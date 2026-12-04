@@ -12,7 +12,13 @@ import {
   seedFixtures,
   verifyFixtures,
 } from '.';
-import { VOLUME_LONG_SUB_CHAT_ID, seedVolumeFixture } from './volume';
+import {
+  VOLUME_LONG_CHAT_ID,
+  VOLUME_LONG_SUB_CHAT_ID,
+  runVolumeCli,
+  seedVolumeFixture,
+  volumePaths,
+} from './volume';
 
 const HOME = mkdtempSync(join(tmpdir(), 'qa-volume-home-'));
 writeFileSync(join(HOME, FIXTURE_CLAUDE_SOURCE_MARKER), '');
@@ -71,5 +77,49 @@ describe('seedVolumeFixture', () => {
         .where(eq(subChatMessages.subChatId, VOLUME_LONG_SUB_CHAT_ID))
         .all(),
     ).toHaveLength(6);
+  });
+});
+
+describe('volumePaths', () => {
+  // Reading a missing flag used to open the bun binary's own path, or an empty one, as the database.
+  it('reads the two positional paths and refuses a missing or empty one', () => {
+    expect(volumePaths(['/x/agents.db', '/p'])).toEqual({ db: '/x/agents.db', projectPath: '/p' });
+    expect(() => volumePaths(['/x/agents.db'])).toThrow(/usage/);
+    expect(() => volumePaths(['', '/p'])).toThrow(/usage/);
+  });
+});
+
+describe('runVolumeCli', () => {
+  // The bun-only entry point is one call into this; a swapped argument or a missing close would
+  // seed the wrong project or leave the profile's database open for the app boot that follows.
+  it('opens the first path, seeds the volume for the second, then closes', () => {
+    const db = freshDb();
+    seedFixtures(
+      db,
+      '/tmp/qa-volume-project',
+      fixtureSourceUri(join(HOME, FIXTURE_CLAUDE_SOURCE_MARKER)),
+    );
+    const calls: string[] = [];
+    class FakeDatabase {
+      constructor(path: string) {
+        calls.push(`open ${path}`);
+      }
+      exec(sql: string) {
+        calls.push(sql);
+      }
+      transaction(fn: () => void) {
+        return () => {
+          calls.push('begin');
+          fn();
+        };
+      }
+      close() {
+        calls.push('close');
+      }
+    }
+    runVolumeCli(['/x/agents.db', '/repo/under-test'], FakeDatabase, () => db);
+    expect(calls).toEqual(['open /x/agents.db', 'PRAGMA foreign_keys = ON', 'begin', 'close']);
+    const long = db.select().from(chats).where(eq(chats.id, VOLUME_LONG_CHAT_ID)).get();
+    expect(long?.worktreePath).toBe('/repo/under-test');
   });
 });

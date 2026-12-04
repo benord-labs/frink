@@ -195,15 +195,39 @@ export function seedVolumeFixture(
   seedVolumeFlows(db, options);
 }
 
-// `bun scripts/qa/fixtures/volume.ts --db <agents.db> --project-path <dir>`, after seed-db.ts, which
+type VolumePaths = { db: string; projectPath: string };
+
+/** The CLI's two positional paths; a missing or empty one is refused, never opened. */
+export function volumePaths([db, projectPath]: readonly string[]): VolumePaths {
+  if (!db || !projectPath)
+    throw new Error('usage: bun scripts/qa/fixtures/volume.ts <agents.db> <project-path>');
+  return { db, projectPath };
+}
+
+type SqliteHandle = {
+  exec(sql: string): void;
+  transaction(fn: () => void): () => void;
+  close(): void;
+};
+
+/** The CLI's work, with bun's `Database` and `drizzle` passed in so a test can drive it. */
+export function runVolumeCli<H extends SqliteHandle>(
+  args: readonly string[],
+  Database: new (path: string) => H,
+  drizzle: (handle: H, config: { schema: typeof schema }) => SqliteDb,
+): void {
+  const { db, projectPath } = volumePaths(args);
+  const sqlite = new Database(db);
+  sqlite.exec('PRAGMA foreign_keys = ON');
+  sqlite.transaction(() => seedVolumeFixture(drizzle(sqlite, { schema }), projectPath))();
+  sqlite.close();
+}
+
+// `bun scripts/qa/fixtures/volume.ts <agents.db> <project-path>`, after seed-db.ts, which
 // has already migrated the DB. seed.sh runs it under QA_VOLUME=1.
 if (import.meta.main) {
   const { Database } = await import('bun:sqlite');
   const { drizzle } = await import('drizzle-orm/bun-sqlite');
-  const arg = (flag: string) => process.argv[process.argv.indexOf(flag) + 1] ?? '';
-  const sqlite = new Database(arg('--db'));
-  sqlite.exec('PRAGMA foreign_keys = ON');
-  sqlite.transaction(() => seedVolumeFixture(drizzle(sqlite, { schema }), arg('--project-path')))();
-  sqlite.close();
+  runVolumeCli(process.argv.slice(2), Database, drizzle);
   console.log('seed: perf volume added');
 }

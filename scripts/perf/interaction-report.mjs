@@ -34,13 +34,23 @@ export function longTasks(events, threadName, { minMs = 50 } = {}) {
 export const ACTION_MARK = 'perf:action-start';
 
 /**
- * Drop the tasks that ran before the action began: starting a trace itself costs a long task on
- * each main thread, which would otherwise rank as the interaction's cost.
+ * Keep only what ran after the action began: starting a trace itself costs a long task on each
+ * main thread, which would otherwise rank as the interaction's cost.
  */
 export function sinceAction(events) {
   const mark = events.find((e) => e.name === 'TimeStamp' && e.args?.data?.message === ACTION_MARK);
   if (!mark) throw new Error(`the trace has no ${ACTION_MARK} marker`);
-  return events.filter((e) => !(e.name === 'RunTask' && e.ts < mark.ts));
+  return events
+    .filter((e) => !(e.name === 'RunTask' && e.ts + (e.dur ?? 0) <= mark.ts))
+    .map((e) => (e.name === 'RunTask' && e.ts < mark.ts ? afterMark(e, mark.ts) : e));
+}
+
+/** The part of a task that ran after `at`; its CPU time is scaled by the same share. */
+function afterMark(task, at) {
+  const dur = task.ts + task.dur - at;
+  const clipped = { ...task, ts: at, dur };
+  if (task.tdur !== undefined) clipped.tdur = Math.round((task.tdur * dur) / task.dur);
+  return clipped;
 }
 
 /** Event Timing entries (`{ name, duration, inputDelay, processing, presentation }`) → latency. */
@@ -82,7 +92,8 @@ export function heapTrend(samples, { minGrowthMb = 5 } = {}) {
   const first = b - a;
   const second = c - b;
   if (second < minGrowthMb) return first < minGrowthMb ? 'flat' : 'settles';
-  return first >= minGrowthMb && second >= first / 2 ? 'linear' : 'grows late';
+  if (first < minGrowthMb) return 'grows late';
+  return second >= first / 2 ? 'linear' : 'slowing';
 }
 
 /**
@@ -150,7 +161,14 @@ const worstMs = (r) => Math.max(r.frame?.ms ?? 0, r.renderer[0]?.ms ?? 0, r.brow
 
 /** The runner's flags. Counts that would measure nothing are refused rather than reported. */
 export function parseArgs(argv, env) {
-  const value = (flag, fallback) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : fallback);
+  const value = (flag, fallback) => {
+    const inline = argv.find((arg) => arg.startsWith(`${flag}=`));
+    if (!inline && !argv.includes(flag)) return fallback;
+    // Both forms get one check, so `--flag=` and a trailing `--flag` fail alike.
+    const given = inline ? inline.slice(flag.length + 1) : argv[argv.indexOf(flag) + 1];
+    if (!given || given.startsWith('--')) throw new Error(`${flag} needs a value`);
+    return given;
+  };
   const count = (flag, fallback, min) => {
     const n = Number(value(flag, fallback));
     if (!Number.isInteger(n) || n < min)

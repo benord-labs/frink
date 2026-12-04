@@ -99,6 +99,8 @@ describe('heapTrend', () => {
     expect(heapTrend(at(100, 140, 141))).toBe('settles');
     expect(heapTrend(at(100, 101, 102))).toBe('flat');
     expect(heapTrend(at(100, 101, 140))).toBe('grows late');
+    // Still growing after warm-up, just less: a leak that slows is not a heap that settled.
+    expect(heapTrend(at(0, 20, 26))).toBe('slowing');
     expect(heapTrend(at(100, 101))).toBe('incomplete');
   });
 });
@@ -191,10 +193,33 @@ describe('formatTable', () => {
 describe('sinceAction', () => {
   it('drops the tasks the trace start-up ran before the action marker', () => {
     const early = { ...task(1, 1, 140), ts: 10 };
-    const late = { ...task(1, 1, 90), ts: 30 };
-    const mark = { name: 'TimeStamp', ts: 20, args: { data: { message: 'perf:action-start' } } };
+    const late = { ...task(1, 1, 90), ts: 300_000 };
+    const mark = {
+      name: 'TimeStamp',
+      ts: 200_000,
+      args: { data: { message: 'perf:action-start' } },
+    };
     expect(sinceAction([early, mark, late])).toEqual([mark, late]);
     expect(() => sinceAction([early])).toThrow(/no perf:action-start marker/);
+  });
+
+  // Dropping it hid the post-marker cost; keeping it whole counted the pre-marker time.
+  it('keeps only the part of a task after the marker, with CPU time scaled to match', () => {
+    const straddling = { ...task(1, 1, 60), ts: 15 };
+    const mark = {
+      name: 'TimeStamp',
+      ts: 20_000,
+      args: { data: { message: 'perf:action-start' } },
+    };
+    const cpuBound = { ...task(1, 1, 60, 30), ts: 0 };
+    expect(sinceAction([cpuBound, mark])).toEqual([
+      { ...cpuBound, ts: 20_000, dur: 40_000, tdur: 20_000 },
+      mark,
+    ]);
+    expect(sinceAction([{ ...straddling, dur: 1_000 }, mark])).toEqual([mark]);
+    // A begin/end RunTask has no `dur`; it is judged by its start rather than kept as NaN.
+    const { dur: _dur, ...unsized } = straddling;
+    expect(sinceAction([unsized, mark])).toEqual([mark]);
   });
 });
 
@@ -217,6 +242,22 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--runs', '0'], {})).toThrow(/--runs/);
     expect(() => parseArgs(['--memory', '-1'], {})).toThrow(/--memory/);
     expect(() => parseArgs(['--memory', 'lots'], {})).toThrow(/--memory/);
+  });
+
+  // A trailing `--scenario` ran the whole suite; `--out --keep-traces` made a dir named `--keep-traces`.
+  it('refuses a flag whose value is missing instead of taking the next flag or the default', () => {
+    expect(() => parseArgs(['--scenario'], {})).toThrow(/--scenario needs a value/);
+    expect(() => parseArgs(['--out', '--keep-traces'], {})).toThrow(/--out needs a value/);
+    expect(() => parseArgs(['--scenario='], {})).toThrow(/--scenario needs a value/);
+    expect(() => parseArgs(['--memory='], {})).toThrow(/--memory needs a value/);
+    expect(() => parseArgs(['--scenario=--typing'], {})).toThrow(/--scenario needs a value/);
+  });
+
+  it('reads the --flag=value form too', () => {
+    expect(parseArgs(['--memory=3', '--scenario=typing'], {})).toMatchObject({
+      memory: 3,
+      scenario: 'typing',
+    });
   });
 });
 
