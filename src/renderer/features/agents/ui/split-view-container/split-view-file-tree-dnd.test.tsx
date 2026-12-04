@@ -413,3 +413,48 @@ describe('SplitViewContainer initial file trees atom', () => {
     expect(Array.from(store.get(splitPaneFileTreesAtom)).sort((a, b) => a - b)).toEqual([]);
   });
 });
+
+describe('SplitViewContainer linear pane sizing', () => {
+  afterEach(cleanup);
+
+  function renderRatios(ratios: number[]) {
+    return (
+      <TooltipProvider>
+        <Provider>
+          <SplitViewContainer
+            panes={panes}
+            ratios={ratios}
+            onRatiosChange={() => {}}
+            onRemovePane={() => {}}
+            onCloseSplit={() => {}}
+            activePaneIndex={0}
+            onSetActivePane={() => {}}
+            layout="horizontal"
+            initialFileTreeOpen
+          />
+        </Provider>
+      </TooltipProvider>
+    );
+  }
+
+  // SplitDivider finds the panes as the container's direct children and writes their flex-grow
+  // during a drag; React must size them from the same property and leave a live drag alone.
+  it('sizes direct-child panes by flex-grow, keeps a drag across re-renders, and applies the commit', () => {
+    const { rerender } = render(renderRatios([0.5, 0.5]));
+    const first = document.querySelector<HTMLElement>('[data-pane-index="0"]');
+    const container = first?.parentElement;
+    const direct = [
+      ...(container?.querySelectorAll<HTMLElement>(':scope > [data-pane-index]') ?? []),
+    ];
+    expect(direct.map((p) => p.style.flexGrow)).toEqual(['0.5', '0.5']);
+    expect(container?.getAttribute('style')).toBeNull();
+
+    // Mid-drag, a streaming chat re-renders the split with the ratios unchanged.
+    direct[0].style.flexGrow = '0.7';
+    rerender(renderRatios([0.5, 0.5]));
+    expect(direct[0].style.flexGrow).toBe('0.7');
+
+    rerender(renderRatios([0.7, 0.3]));
+    expect(direct.map((p) => p.style.flexGrow)).toEqual(['0.7', '0.3']);
+  });
+});

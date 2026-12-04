@@ -66,6 +66,10 @@ export function SplitDivider({
 
         const minRatio = MIN_PANE_SIZE / containerSize;
         const combined = (startRatios[index] ?? 0) + (startRatios[index + 1] ?? 0);
+        const paneAt = (i: number) =>
+          container.querySelector<HTMLElement>(`:scope > [data-pane-index="${i}"]`);
+        const firstPane = paneAt(index);
+        const secondPane = paneAt(index + 1);
 
         return {
           onMove: (e) => {
@@ -87,9 +91,10 @@ export function SplitDivider({
             newRatios[index] = newFirst;
             newRatios[index + 1] = newSecond;
             finalRatios = newRatios;
-            // Update CSS vars on container so pane sizes change without React re-render (avoids resize lag)
-            container.style.setProperty(`--pane-${index}`, String(newFirst));
-            container.style.setProperty(`--pane-${index + 1}`, String(newSecond));
+            // Size the two panes directly, without a React render. An inherited variable on the
+            // container would restyle every element in every pane on each move.
+            if (firstPane) firstPane.style.flexGrow = String(newFirst);
+            if (secondPane) secondPane.style.flexGrow = String(newSecond);
           },
           onFinish: () => {
             setIsResizing(false);
@@ -98,6 +103,12 @@ export function SplitDivider({
               onCloseSplit();
             } else {
               perfMark('pane:resize-end', { divider: index, panes: startRatios.length });
+              // A pane swap mid-drag moves a sized pane to another index, where React may see no
+              // change to write; size every pane by index so the DOM matches what is committed.
+              finalRatios.forEach((ratio, i) => {
+                const pane = paneAt(i);
+                if (pane) pane.style.flexGrow = String(ratio);
+              });
               onCommitRatios(finalRatios);
             }
           },

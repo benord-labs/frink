@@ -117,6 +117,53 @@ export function summarizeRestyles(events, { minMs = 20, limit = 8 } = {}) {
   };
 }
 
+/** Nearest-rank percentile of an ascending array. */
+function percentile(sorted, p) {
+  if (!sorted.length) return 0;
+  return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
+}
+
+function spread(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return { median: percentile(sorted, 50), p95: percentile(sorted, 95), max: sorted.at(-1) ?? 0 };
+}
+
+const round1 = (x) => Math.round(x * 10) / 10;
+
+/**
+ * Every style recalc and layout on the renderer main threads, however short: how many elements
+ * each recalc touched and what both cost. The median is the steady-state frame; p95 and max catch
+ * the frames a container query or breakpoint widened.
+ */
+export function summarizeFrameStyle(events) {
+  const ofName = (name) =>
+    rendererThreads(events)
+      .flat()
+      .filter((e) => e.name === name && e.ph === 'X');
+  const recalcs = ofName('UpdateLayoutTree');
+  const msOf = (list) => {
+    const { median, p95, max } = spread(list.map((e) => e.dur / 1000));
+    return { median: round1(median), p95: round1(p95), max: round1(max) };
+  };
+  return {
+    recalcs: recalcs.length,
+    elements: spread(recalcs.map((e) => e.args?.elementCount ?? 0)),
+    styleMs: msOf(recalcs),
+    layoutMs: msOf(ofName('Layout')),
+  };
+}
+
+export function formatFrameStyle({ recalcs, elements, styleMs, layoutMs }) {
+  const row = (label, s, unit = '') =>
+    `  ${label.padEnd(18)} median ${s.median}${unit}, p95 ${s.p95}${unit}, max ${s.max}${unit}`;
+  return [
+    `Every style recalc: ${recalcs}`,
+    row('elements/recalc', elements),
+    row('style', styleMs, 'ms'),
+    row('layout', layoutMs, 'ms'),
+  ].join('\n');
+}
+
 export function formatRestyles(summary, minMs = 20) {
   if (summary.count === 0) return `No style recalc over ${minMs}ms.`;
   const rows = (entries) => entries.map(([k, n]) => `    ${String(n).padStart(5)} ${k}`);
