@@ -1,6 +1,8 @@
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { buildSpawnArgs } from '../spawn-args';
 import {
+  CodexConfigInvalidError,
   CodexSettingsOverriddenError,
   CodexSettingsUncheckedError,
   launchLocks,
@@ -87,6 +89,43 @@ describe('verifyLaunchLocks', () => {
   it('fails closed with a retry message when a read fails', async () => {
     const peer = { sendRequest: vi.fn().mockRejectedValue(new Error('boom')) };
     await expect(verifyLaunchLocks(peer, ARGS)).rejects.toThrow('Send your message again');
+  });
+
+  it('names the file and line when Codex rejects a legacy profile key', async () => {
+    const legacy =
+      'failed to reload config: legacy `profile = "x"` config is no longer supported; use `--profile x` with `x.config.toml` instead';
+    const peer = { sendRequest: vi.fn().mockRejectedValue(new Error(legacy)) };
+    const refusal = await verifyLaunchLocks(peer, ARGS, '/repo', '/h').then(
+      () => new Error('passed'),
+      (err: Error) => err,
+    );
+    expect(refusal).toBeInstanceOf(CodexConfigInvalidError);
+    const { message } = refusal;
+    expect(message).toContain(`\`${path.join('/h', 'config.toml')}\``);
+    expect(message).toContain('`profile = "x"`');
+    expect(message).toContain('`[profiles.x]`');
+  });
+
+  it('names a quoted profile table when only config/read reports the legacy key', async () => {
+    const peer = codex();
+    const legacy = 'legacy `profile = "work.eu"` config is no longer supported';
+    peer.sendRequest.mockImplementation(async (method: string) => {
+      if (method === 'config/read') {
+        throw new Error(`failed to resolve feature override precedence: ${legacy}`);
+      }
+      return { data: cleanFeatures(), nextCursor: null };
+    });
+    await expect(verifyLaunchLocks(peer, ARGS, '/repo', '/h')).rejects.toThrow(
+      '`[profiles."work.eu"]`',
+    );
+  });
+
+  it("passes on Codex's reason for any other settings that fail to load", async () => {
+    const broken = new Error('failed to load configuration: expected `=` at line 3.\n');
+    const peer = { sendRequest: vi.fn().mockRejectedValue(broken) };
+    await expect(verifyLaunchLocks(peer, ARGS, '/repo', '/h')).rejects.toThrow(
+      'Codex says: expected `=` at line 3. Fix it in',
+    );
   });
 
   it('fails closed instead of looping when Codex keeps returning the same feature page', async () => {
