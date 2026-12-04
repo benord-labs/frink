@@ -5,49 +5,27 @@ import { chats, flowRuns, nodeRuns, subChatMessages, subChats, tasks } from '../
 import { seedFlowRun } from '../../../db/test-utils/flow-fixtures';
 import { freshDb, type TestDb } from '../../../db/test-utils/fresh-db';
 
-const mocks = vi.hoisted(() => ({
-  db: null as unknown,
-  recover: vi.fn(),
-  executionReady: vi.fn(() => true),
-  cancelWorkQueueTask: vi.fn(),
-  cancelFlowRun: vi.fn(),
-  sendMobileMessage: vi.fn(),
-  hasQueuedResume: vi.fn(async () => false),
-  stoppedRows: undefined as undefined | ((rows: unknown[]) => unknown[]),
-}));
-
-vi.mock('electron-log', () => ({ default: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-vi.mock('../../../db', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../db')>()),
-  getDatabase: () => mocks.db,
-}));
-vi.mock('../../../trpc/routers/tasks', () => ({
-  tasksRouter: { createCaller: () => ({ recover: mocks.recover }) },
-}));
-vi.mock('../../../mobile/domain/context', () => ({ executionReady: mocks.executionReady }));
-vi.mock('../../../tasks/cancel-work-queue-task', () => ({
-  cancelWorkQueueTask: mocks.cancelWorkQueueTask,
-}));
-vi.mock('../../../flows/engine', () => ({ cancelFlowRun: mocks.cancelFlowRun }));
-vi.mock('../../../mobile/domain/chat', () => ({ sendMobileMessage: mocks.sendMobileMessage }));
-vi.mock('../../../trpc/routers/tasks-recovery', () => ({
-  hasQueuedResume: mocks.hasQueuedResume,
-}));
-// Real recovery resolution, unless a test pins the row the Work Queue would show.
-vi.mock('../../../trpc/routers/tasks-subchat', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../trpc/routers/tasks-subchat')>();
-  return {
-    ...actual,
-    withStoppedTaskRecoveries: async (db: never, rows: never[]) => {
-      const resolved = await actual.withStoppedTaskRecoveries(db, rows);
-      return mocks.stoppedRows ? mocks.stoppedRows(resolved) : resolved;
-    },
-  };
-});
-
+import * as database from '../../../db';
+import * as engine from '../../../flows/engine';
+import * as chat from '../../../mobile/domain/chat';
+import * as context from '../../../mobile/domain/context';
+import * as cancelTask from '../../../tasks/cancel-work-queue-task';
+import * as tasksRouter from '../../../trpc/routers/tasks';
+import * as tasksRecovery from '../../../trpc/routers/tasks-recovery';
+import * as tasksSubchat from '../../../trpc/routers/tasks-subchat';
 import { resetRunControlCount } from '../gating/session-call-limiters';
 import { handleFlowsToolCall } from '../index';
 import { handleCancelRun, handleContinueRun } from './index';
+
+const realStoppedRecoveries = tasksSubchat.withStoppedTaskRecoveries;
+const realCreateCaller = tasksRouter.tasksRouter.createCaller;
+const recover = vi.fn();
+const executionReady = vi.spyOn(context, 'executionReady');
+const sendMobileMessage = vi.spyOn(chat, 'sendMobileMessage');
+const cancelWorkQueueTask = vi.spyOn(cancelTask, 'cancelWorkQueueTask');
+const cancelFlowRun = vi.spyOn(engine, 'cancelFlowRun');
+const hasQueuedResume = vi.spyOn(tasksRecovery, 'hasQueuedResume');
+const stoppedRecoveries = vi.spyOn(tasksSubchat, 'withStoppedTaskRecoveries');
 
 const GRAPH = { nodes: [{ id: 'agent', blockType: 'agent', config: { instructions: 'w' } }] };
 
@@ -57,13 +35,24 @@ let runId: string;
 /** A run paused on an agent step whose session answered and now waits for the user's reply. */
 beforeEach(async () => {
   vi.clearAllMocks();
-  mocks.stoppedRows = undefined;
-  mocks.hasQueuedResume.mockResolvedValue(false);
   resetRunControlCount();
-  mocks.executionReady.mockReturnValue(true);
-  mocks.recover.mockResolvedValue({ ok: true, outcome: 'queued' });
   db = freshDb();
-  mocks.db = db;
+  vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+  executionReady.mockReturnValue(true);
+  recover.mockResolvedValue({ ok: true, outcome: 'queued' });
+  // A caller typed as the real one that answers only .recover, the one procedure recoverRun calls.
+  vi.spyOn(tasksRouter.tasksRouter, 'createCaller').mockImplementation(
+    (ctx) =>
+      new Proxy(realCreateCaller(ctx), {
+        get: (_caller, key) => (key === 'recover' ? recover : undefined),
+      }),
+  );
+  sendMobileMessage.mockResolvedValue({ ok: true });
+  cancelWorkQueueTask.mockResolvedValue({ task: null });
+  cancelFlowRun.mockResolvedValue(null);
+  hasQueuedResume.mockResolvedValue(false);
+  // Back to the real recovery: clearAllMocks keeps a one-shot override a test never consumed.
+  stoppedRecoveries.mockReset();
   ({ flowRunId: runId } = await seedFlowRun(db, { ...GRAPH, edges: [] }));
   await db.update(flowRuns).set({ status: 'paused' }).where(eq(flowRuns.id, runId));
   await db.insert(chats).values({ id: 'chat-1', name: 'Flow chat' });
@@ -105,7 +94,7 @@ describe('frink_flows_continue_run', () => {
     await parkOnUsageLimit();
     const result = await handleContinueRun({ runId, nodeRunId: 'nr-1' }, {});
     expect(result.isError).toBe(false);
-    expect(mocks.recover).toHaveBeenCalledWith({
+    expect(recover).toHaveBeenCalledWith({
       taskId: 'task-1',
       kind: 'continue',
       recoveryNodeRunId: undefined,
@@ -116,12 +105,12 @@ describe('frink_flows_continue_run', () => {
   it('asks for a message when the step waits for a reply', async () => {
     const result = await handleContinueRun({ runId }, {});
     expect(text(result)).toContain('waiting for a reply');
-    expect(mocks.recover).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
   });
 
   it("sends the message as the reply typed in the step's chat, guarded on that step", async () => {
     const result = await handleContinueRun({ runId, message: 'devkit is fixed, ship again' }, {});
-    expect(mocks.sendMobileMessage).toHaveBeenCalledWith(
+    expect(sendMobileMessage).toHaveBeenCalledWith(
       expect.objectContaining({ chatId: 'chat-1', subChatId: 'sub-1', text: 'devkit is fixed, ship again' }),
       { expectedFlowTaskId: 'task-1' },
     );
@@ -132,7 +121,7 @@ describe('frink_flows_continue_run', () => {
     await db.update(flowRuns).set({ status: 'failed' }).where(eq(flowRuns.id, runId));
     const result = await handleContinueRun({ runId, message: 'go' }, {});
     expect(text(result)).toContain('not waiting for a reply');
-    expect(mocks.sendMobileMessage).not.toHaveBeenCalled();
+    expect(sendMobileMessage).not.toHaveBeenCalled();
   });
 
   it.each([{}, { message: 'here' }])('leaves a secret request to its form (%o)', async (extra) => {
@@ -140,8 +129,8 @@ describe('frink_flows_continue_run', () => {
     await db.update(tasks).set({ result: result_ }).where(eq(tasks.id, 'task-1'));
     const result = await handleContinueRun({ runId, ...extra }, {});
     expect(text(result)).toContain('waiting for a secret');
-    expect(mocks.sendMobileMessage).not.toHaveBeenCalled();
-    expect(mocks.recover).not.toHaveBeenCalled();
+    expect(sendMobileMessage).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
   });
 
   it('acts on the step the Work Queue shows, not an earlier finished one', async () => {
@@ -154,28 +143,29 @@ describe('frink_flows_continue_run', () => {
       createdAt: new Date(Date.now() - 60_000),
     });
     await handleContinueRun({ runId, message: 'go' }, {});
-    expect(mocks.sendMobileMessage).toHaveBeenCalledWith(expect.anything(), {
+    expect(sendMobileMessage).toHaveBeenCalledWith(expect.anything(), {
       expectedFlowTaskId: 'task-1',
     });
   });
 
   /** A run that failed on a later step without a task: it recovers through that step. */
   const failedOnLaterStep = (confirmSideEffects: boolean) => {
-    mocks.stoppedRows = (rows) =>
-      rows.map((row) => ({
-        ...(row as object),
+    stoppedRecoveries.mockImplementationOnce(async (d, rows) =>
+      (await realStoppedRecoveries(d, rows)).map((row) => ({
+        ...row,
         status: 'failed',
         effectiveStatus: 'failed',
         recoveryKind: 'retry',
         recoveryNodeRunId: 'nr-ship',
         confirmSideEffects,
-      }));
+      })),
+    );
   };
 
   it('retries a failed step pinned to it when the retry repeats nothing', async () => {
     failedOnLaterStep(false);
     const result = await handleContinueRun({ runId, nodeRunId: 'nr-ship' }, {});
-    expect(mocks.recover).toHaveBeenCalledWith({
+    expect(recover).toHaveBeenCalledWith({
       taskId: 'task-1',
       kind: 'retry',
       recoveryNodeRunId: 'nr-ship',
@@ -187,7 +177,7 @@ describe('frink_flows_continue_run', () => {
     failedOnLaterStep(true);
     const result = await handleContinueRun({ runId }, {});
     expect(text(result)).toContain('offers no Continue');
-    expect(mocks.recover).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
   });
 
   it("refuses a held run's Start: it has no step yet", async () => {
@@ -213,25 +203,25 @@ describe('frink_flows_continue_run', () => {
     const result = await handleContinueRun({ runId }, {});
     expect(result.isError).toBe(true);
     expect(text(result)).toContain('offers no Continue');
-    expect(mocks.recover).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
   });
 
   it('refuses when the inspected step is no longer the one to continue', async () => {
     const result = await handleContinueRun({ runId, nodeRunId: 'nr-old' }, {});
     expect(text(result)).toContain('no longer the one');
-    expect(mocks.recover).not.toHaveBeenCalled();
+    expect(recover).not.toHaveBeenCalled();
   });
 
   it('refuses while Frink has no window to run the step in', async () => {
-    mocks.executionReady.mockReturnValue(false);
+    executionReady.mockReturnValue(false);
     const result = await handleContinueRun({ runId, message: 'go' }, {});
     expect(text(result)).toContain('no open window');
-    expect(mocks.sendMobileMessage).not.toHaveBeenCalled();
+    expect(sendMobileMessage).not.toHaveBeenCalled();
   });
 
   it('reports a recover refusal as a tool error', async () => {
     await parkOnUsageLimit();
-    mocks.recover.mockRejectedValue(new Error('This item changed'));
+    recover.mockRejectedValue(new Error('This item changed'));
     const result = await handleContinueRun({ runId }, {});
     expect(result.isError).toBe(true);
     expect(text(result)).toContain('This item changed');
@@ -239,7 +229,7 @@ describe('frink_flows_continue_run', () => {
 
   it("rewords the phone send path's refusal for an agent", async () => {
     const { MobileApiError } = await import('../../../mobile/domain/errors');
-    mocks.sendMobileMessage.mockRejectedValue(
+    sendMobileMessage.mockRejectedValue(
       new MobileApiError(409, 'This Flow step changed. Refresh the chat before replying.'),
     );
     const result = await handleContinueRun({ runId, message: 'go' }, {});
@@ -255,12 +245,12 @@ describe('frink_flows_continue_run', () => {
 
 describe('frink_flows_cancel_run', () => {
   it("cancels through the Work Queue's Cancel on the run's row", async () => {
-    mocks.cancelWorkQueueTask.mockImplementation(async () => {
+    cancelWorkQueueTask.mockImplementation(async () => {
       await db.update(flowRuns).set({ status: 'cancelled' }).where(eq(flowRuns.id, runId));
-      return { task: { id: 'task-1' } };
+      return { task: (await db.select().from(tasks).where(eq(tasks.id, 'task-1')))[0] ?? null };
     });
     const result = await handleCancelRun({ runId }, {});
-    expect(mocks.cancelWorkQueueTask).toHaveBeenCalledWith(db, 'task-1');
+    expect(cancelWorkQueueTask).toHaveBeenCalledWith(db, 'task-1');
     expect(JSON.parse(text(result))).toEqual({ runId, status: 'cancelled' });
   });
 
@@ -268,22 +258,23 @@ describe('frink_flows_cancel_run', () => {
     await db.delete(tasks);
     await db.update(flowRuns).set({ status: 'pending' }).where(eq(flowRuns.id, runId));
     await handleCancelRun({ runId }, {});
-    expect(mocks.cancelFlowRun).toHaveBeenCalledWith(runId);
-    expect(mocks.cancelWorkQueueTask).not.toHaveBeenCalled();
+    expect(cancelFlowRun).toHaveBeenCalledWith(runId);
+    expect(cancelWorkQueueTask).not.toHaveBeenCalled();
   });
 
   it("cancels a finished run's queued Retry, as the Work Queue's Cancel does", async () => {
     await db.update(flowRuns).set({ status: 'failed' }).where(eq(flowRuns.id, runId));
-    mocks.hasQueuedResume.mockResolvedValue(true);
-    mocks.cancelWorkQueueTask.mockResolvedValue({ task: { id: 'task-1' } });
+    hasQueuedResume.mockResolvedValue(true);
+    const [task] = await db.select().from(tasks).where(eq(tasks.id, 'task-1'));
+    cancelWorkQueueTask.mockResolvedValue({ task: task ?? null });
     const result = await handleCancelRun({ runId }, {});
-    expect(mocks.cancelWorkQueueTask).toHaveBeenCalledWith(db, 'task-1');
+    expect(cancelWorkQueueTask).toHaveBeenCalledWith(db, 'task-1');
     expect(result.isError).toBe(false);
   });
 
   it('treats every live run of the calling chat as its own, not only the newest', async () => {
     const [{ id: versionId }] = await db.select({ id: flowRuns.flowVersionId }).from(flowRuns);
-    const { run: newer } = await getOrCreateFlowRunByIdempotencyKey(db as never, {
+    const { run: newer } = await getOrCreateFlowRunByIdempotencyKey(db, {
       flowVersionId: versionId,
       status: 'running',
       triggerContext: null,
@@ -300,14 +291,14 @@ describe('frink_flows_cancel_run', () => {
     });
     const result = await handleCancelRun({ runId }, { sessionId: 'sub-1' });
     expect(text(result)).toContain('your own run');
-    expect(mocks.cancelWorkQueueTask).not.toHaveBeenCalled();
+    expect(cancelWorkQueueTask).not.toHaveBeenCalled();
   });
 
   it('refuses a finished run', async () => {
     await db.update(flowRuns).set({ status: 'completed' }).where(eq(flowRuns.id, runId));
     const result = await handleCancelRun({ runId }, {});
     expect(text(result)).toContain('already finished');
-    expect(mocks.cancelWorkQueueTask).not.toHaveBeenCalled();
+    expect(cancelWorkQueueTask).not.toHaveBeenCalled();
   });
 
   it("refuses the calling chat's own run, with the chat passed through the tool dispatcher", async () => {
@@ -317,6 +308,6 @@ describe('frink_flows_cancel_run', () => {
       sessionId: 'sub-1',
     }))!;
     expect(text(result)).toContain('your own run');
-    expect(mocks.cancelWorkQueueTask).not.toHaveBeenCalled();
+    expect(cancelWorkQueueTask).not.toHaveBeenCalled();
   });
 });
