@@ -4,14 +4,17 @@
  * `perf-trace.mjs --invalidations`.
  */
 
-/** The trace covers every Chromium process; the page's JS runs on the renderer main thread. */
-export function rendererMainThreads(events) {
+/** pid:tid of every thread the trace names `threadName` (CrRendererMain, CrBrowserMain). */
+export function threadsNamed(events, threadName) {
   return new Set(
     events
-      .filter((e) => e.ph === 'M' && e.name === 'thread_name' && e.args?.name === 'CrRendererMain')
+      .filter((e) => e.ph === 'M' && e.name === 'thread_name' && e.args?.name === threadName)
       .map((e) => `${e.pid}:${e.tid}`),
   );
 }
+
+/** The trace covers every Chromium process; the page's JS runs on the renderer main thread. */
+export const rendererMainThreads = (events) => threadsNamed(events, 'CrRendererMain');
 
 const shortNode = (name = '') => (name.length > 70 ? `${name.slice(0, 70)}…` : name);
 
