@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatRestyles, summarizeRestyles } from './restyles.mjs';
+import {
+  formatFrameStyle,
+  formatRestyles,
+  summarizeFrameStyle,
+  summarizeRestyles,
+} from './restyles.mjs';
 
 describe('summarizeRestyles', () => {
   const thread = { pid: 1, tid: 10 };
@@ -67,6 +72,40 @@ describe('summarizeRestyles', () => {
   it('says so when no recalc is slow', () => {
     expect(formatRestyles(summarizeRestyles(restyles, { minMs: 100 }), 100)).toBe(
       'No style recalc over 100ms.',
+    );
+  });
+
+  it('spreads every recalc and layout on the renderer thread, cheap ones included', () => {
+    const layout = (ts: number, ms: number) => ({
+      name: 'Layout',
+      ph: 'X',
+      ...thread,
+      ts,
+      dur: ms * 1000,
+    });
+    // Another process's recalc must not count.
+    const browser = { ...recalc(5, 500, 99_999), pid: 2 };
+    const summary = summarizeFrameStyle([...restyles, browser, layout(300, 4), layout(400, 12)]);
+    expect(summary).toEqual({
+      recalcs: 3,
+      elements: { median: 9000, p95: 9100, max: 9100 },
+      styleMs: { median: 70, p95: 90, max: 90 },
+      layoutMs: { median: 4, p95: 12, max: 12 },
+    });
+    expect(formatFrameStyle(summary)).toContain(
+      'elements/recalc    median 9000, p95 9100, max 9100',
+    );
+  });
+
+  // A hidden window pauses rAF and the trace holds no recalc at all; zeros, not NaN or -Infinity.
+  it('reports zeros for a trace with no recalc', () => {
+    expect(formatFrameStyle(summarizeFrameStyle([]))).toBe(
+      [
+        'Every style recalc: 0',
+        '  elements/recalc    median 0, p95 0, max 0',
+        '  style              median 0ms, p95 0ms, max 0ms',
+        '  layout             median 0ms, p95 0ms, max 0ms',
+      ].join('\n'),
     );
   });
 });

@@ -5,7 +5,7 @@
  * renderer thread did, sampled by the V8 CPU profiler.
  *
  *   bun scripts/perf/perf-trace.mjs [--seconds 25] [--out <tmpdir>/frink-perf-trace.json] [--probe] [--invalidations]
- *     [--port 9222]
+ *     [--min-style-ms 20] [--port 9222]
  *   bun scripts/perf/perf-trace.mjs --history [seconds]
  *
  * --history skips recording: it prints the slow frames the browser already buffered (every
@@ -18,13 +18,20 @@
  *
  * --invalidations also records Blink's style-invalidation tracking and reports every style recalc
  * over 20ms with what changed just before it and which CSS rules widened it to whole subtrees
- * (e.g. a non-subject `:has()` restyling the entire document on each DOM insert).
+ * (e.g. a non-subject `:has()` restyling the entire document on each DOM insert), then the
+ * elements touched and style/layout ms across every recalc. --min-style-ms lowers the 20ms cut.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { formatRestyles, rendererMainThreads, summarizeRestyles } from './restyles.mjs';
+import {
+  formatFrameStyle,
+  formatRestyles,
+  rendererMainThreads,
+  summarizeFrameStyle,
+  summarizeRestyles,
+} from './restyles.mjs';
 
 const TRACE_CATEGORIES = [
   '-*',
@@ -280,6 +287,7 @@ function parseArgs(argv) {
     out: join(os.tmpdir(), 'frink-perf-trace.json'),
     probe: false,
     invalidations: false,
+    minStyleMs: 20,
     port: null,
     history: 0,
   };
@@ -290,6 +298,7 @@ function parseArgs(argv) {
     else if (argv[i] === '--port') args.port = Number(argv[++i]);
     else if (argv[i] === '--probe') args.probe = true;
     else if (argv[i] === '--invalidations') args.invalidations = true;
+    else if (argv[i] === '--min-style-ms') args.minStyleMs = Number(argv[++i]);
   }
   return args;
 }
@@ -482,7 +491,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
           recorded.probeLines,
         ),
       );
-      if (args.invalidations) console.log(formatRestyles(summarizeRestyles(recorded.events)));
+      if (args.invalidations) {
+        const minMs = args.minStyleMs;
+        console.log(formatRestyles(summarizeRestyles(recorded.events, { minMs }), minMs));
+        console.log(formatFrameStyle(summarizeFrameStyle(recorded.events)));
+      }
     })
     .catch((error) => {
       console.error(error.message);

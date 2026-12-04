@@ -517,7 +517,7 @@ export function SplitViewContainer({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [panes.length, activePaneIndex, handleSwapPanes, isVertical, jotaiStore]);
 
-  // Ratios from state only; during drag SplitDivider updates CSS vars on container (no state) for smooth resize.
+  // Ratios from state only; during a drag SplitDivider writes the two panes' flex-grow (no state) for smooth resize.
   const currentRatios = (() => {
     if (!isLinear) return getDefaultRatios(panes.length);
     if (ratios.length === panes.length) return ratios;
@@ -625,12 +625,6 @@ export function SplitViewContainer({
         ['--grid-col-1' as string]: gridRatios.cols[1],
       }
     : {};
-  const linearContainerStyle: React.CSSProperties = {};
-  if (isLinear) {
-    for (let i = 0; i < panes.length; i++) {
-      (linearContainerStyle as Record<string, number>)[`--pane-${i}`] = currentRatios[i] ?? 0;
-    }
-  }
   const dividerPlacements = getGridDividerPlacements(layout);
   const handleResetGridToEqual = () => {
     onGridRatiosChange?.(getDefaultGridRatios().rows, getDefaultGridRatios().cols);
@@ -643,12 +637,11 @@ export function SplitViewContainer({
         'h-full w-full',
         isLinear ? cn('relative', isVertical ? 'flex flex-col' : 'flex') : 'grid',
       )}
-      style={isLinear ? linearContainerStyle : gridContainerStyle}
+      style={isLinear ? undefined : gridContainerStyle}
     >
       {panes.map((pane, i) => {
-        const sizeStyle: React.CSSProperties = isVertical
-          ? { flexGrow: `var(--pane-${i})`, flexShrink: 1, flexBasis: 0, minHeight: 0 }
-          : { flexGrow: `var(--pane-${i})`, flexShrink: 1, flexBasis: 0, minWidth: 0 };
+        const min = isVertical ? { minHeight: 0 } : { minWidth: 0 };
+        const sizeStyle = { flexGrow: currentRatios[i] ?? 0, flexShrink: 1, flexBasis: 0, ...min };
         const showFileTree = openFileTrees.has(i) && !!pane.projectPath;
         return (
           <Fragment key={pane.id}>

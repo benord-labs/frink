@@ -22,6 +22,14 @@ function setup(ratios = [0.5, 0.5]) {
   const container = document.createElement('div');
   container.getBoundingClientRect = () =>
     ({ width: CONTAINER_SIZE, height: CONTAINER_SIZE }) as DOMRect;
+  // The real container's direct children are the pane sections, sized by inline flex-grow.
+  const panes = ratios.map((ratio, i) => {
+    const pane = document.createElement('section');
+    pane.dataset.paneIndex = String(i);
+    pane.style.flexGrow = String(ratio);
+    container.append(pane);
+    return pane;
+  });
   const containerRef = createRef<HTMLDivElement>() as React.RefObject<HTMLDivElement | null>;
   containerRef.current = container;
 
@@ -44,8 +52,10 @@ function setup(ratios = [0.5, 0.5]) {
   handle.hasPointerCapture = vi.fn(() => true);
   handle.releasePointerCapture = vi.fn();
 
-  return { handle, container, onCommitRatios, onCloseSplit };
+  return { handle, container, panes, ratiosRef, onCommitRatios, onCloseSplit };
 }
+
+const flexGrows = (panes: HTMLElement[]) => panes.map((p) => Number(p.style.flexGrow));
 
 function pointerDown(handle: HTMLElement, init: MouseEventInit = {}) {
   handle.dispatchEvent(
@@ -128,6 +138,115 @@ describe('SplitDivider click-vs-drag discrimination', () => {
 
     expect(onCloseSplit).not.toHaveBeenCalled();
     expect(onCommitRatios).not.toHaveBeenCalled();
+  });
+});
+
+describe('SplitDivider live sizing during a drag', () => {
+  it('writes flex-grow on the two panes it separates, not an inherited variable on the container', () => {
+    const { handle, container, panes } = setup([0.4, 0.3, 0.3]);
+
+    pointerDown(handle);
+    pointerMoveTo(600); // +0.1 from pane 0 to pane 1
+
+    const [first, second, third] = flexGrows(panes);
+    expect(first).toBeCloseTo(0.5, 5);
+    expect(second).toBeCloseTo(0.2, 5);
+    expect(third).toBe(0.3);
+    expect(container.getAttribute('style')).toBeNull();
+    pointerUp();
+  });
+
+  // A keyboard swap mid-drag moves the pane being sized to another index. React writes nothing to
+  // it when the ratio it now gets is unchanged, so release must size every pane by its index.
+  it('sizes every pane by its index on release after a swap mid-drag', () => {
+    const { handle, container, panes, onCommitRatios } = setup([0.4, 0.3, 0.3]);
+
+    pointerDown(handle);
+    pointerMoveTo(600);
+    const [a, b, c] = panes;
+    b.dataset.paneIndex = '2';
+    c.dataset.paneIndex = '1';
+    container.replaceChildren(a, c, b);
+    pointerUp();
+
+    const committed: number[] = onCommitRatios.mock.calls[0]?.[0] ?? [];
+    const byIndex = [a, c, b].map((p) => Number(p.style.flexGrow));
+    expect(committed).toHaveLength(3);
+    committed.forEach((ratio, i) => expect(byIndex[i]).toBeCloseTo(ratio, 5));
+  });
+
+  it('keeps sizing the panes beside the divider after a swap mid-drag', () => {
+    const { handle, container, panes } = setup([0.4, 0.3, 0.3]);
+
+    pointerDown(handle);
+    pointerMoveTo(600);
+    const [a, b, c] = panes;
+    b.dataset.paneIndex = '2';
+    c.dataset.paneIndex = '1';
+    container.replaceChildren(a, c, b);
+    pointerMoveTo(550); // +0.05: pane 0 → 0.45, the pane now at index 1 → 0.25
+
+    expect(Number(a.style.flexGrow)).toBeCloseTo(0.45, 5);
+    expect(Number(c.style.flexGrow)).toBeCloseTo(0.25, 5);
+    pointerUp();
+  });
+
+  // Closing a pane mid-drag leaves ratios for a split that no longer exists; committing or showing
+  // them would leave a gap React does not repaint when its own values have not changed.
+  it('drops the drag and shows the split’s own ratios when a pane closes mid-drag', () => {
+    const { handle, container, panes, ratiosRef, onCommitRatios } = setup([0.4, 0.3, 0.3]);
+
+    pointerDown(handle);
+    pointerMoveTo(600);
+    panes[2].remove();
+    ratiosRef.current = [0.5, 0.5];
+    pointerMoveTo(650);
+    pointerUp();
+
+    expect(onCommitRatios).not.toHaveBeenCalled();
+    expect(flexGrows(panes.slice(0, 2))).toEqual([0.5, 0.5]);
+    expect(container.children).toHaveLength(2);
+  });
+
+  it('does not read a drag that starts after a pane closes as a click that closes the split', () => {
+    const { handle, panes, ratiosRef, onCommitRatios, onCloseSplit } = setup([0.4, 0.3, 0.3]);
+
+    pointerDown(handle);
+    panes[2].remove();
+    ratiosRef.current = [0.5, 0.5];
+    pointerMoveTo(600);
+    pointerUp();
+
+    expect(onCloseSplit).not.toHaveBeenCalled();
+    expect(onCommitRatios).not.toHaveBeenCalled();
+    expect(flexGrows(panes.slice(0, 2))).toEqual([0.5, 0.5]);
+  });
+
+  it('drops the drag when a pane is replaced mid-drag, though the count is unchanged', () => {
+    const { handle, container, panes, onCommitRatios } = setup([0.4, 0.3, 0.3]);
+
+    pointerDown(handle);
+    pointerMoveTo(600);
+    const replacement = document.createElement('section');
+    replacement.dataset.paneIndex = '2';
+    replacement.style.flexGrow = '0.3';
+    panes[2].replaceWith(replacement);
+    pointerMoveTo(650);
+    pointerUp();
+
+    expect(onCommitRatios).not.toHaveBeenCalled();
+    expect(Number(panes[0].style.flexGrow)).toBeCloseTo(0.4, 5);
+    expect(container.children).toHaveLength(3);
+  });
+
+  it('leaves every pane alone on a click inside the dead zone', () => {
+    const { handle, panes } = setup([0.4, 0.3, 0.3]);
+
+    pointerDown(handle);
+    pointerMoveTo(502);
+    pointerUp();
+
+    expect(flexGrows(panes)).toEqual([0.4, 0.3, 0.3]);
   });
 });
 
