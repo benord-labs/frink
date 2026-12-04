@@ -51,3 +51,35 @@ code they run. If nothing visible changed, say so in the PR description instead.
 
 A `.env` is optional: without one the app has no backend URLs or keys, but it boots and renders local
 screens.
+
+## Measuring interactions
+
+`scripts/perf/interactions.mjs` drives one interaction at a time in a running instance and reports
+what it cost: the worst frame and what it spent time on, input latency, and the longest renderer and
+Electron main-process tasks, with wall time beside thread CPU time.
+
+```
+QA_VOLUME=1 FRINK_QA_PORT=40087 bash scripts/qa/seed.sh
+QA_FOREGROUND=1 FRINK_QA_PORT=40087 bash scripts/qa/boot.sh &
+FRINK_QA_PORT=40087 node scripts/perf/interactions.mjs [--scenario chat-switch] [--memory 15] [--keep-traces]
+```
+
+- `QA_VOLUME=1` adds a real workspace's size on top of the fixtures (`fixtures/volume.ts`): 345 chats,
+  a 320-message transcript, and 1,700 finished Flow runs with their tasks and node runs.
+- `QA_FOREGROUND=1` passes Chromium's `--disable-backgrounding-occluded-windows` and
+  `--disable-renderer-backgrounding`, so a covered window should keep drawing frames. A window hidden
+  at any point in a trace draws none, and the runner discards that trace either way.
+  `QA_INSPECT_PORT=<port>` opens the main process to a Node CPU profiler.
+- The fake `claude` streams its reply for `QA_STREAM_SECONDS` (default 60) when sent
+  `Stream a long answer for the perf run.` The typing and panes scenarios use this, and they fail if
+  the stream stops before the trace ends.
+- `--keep-traces` writes each trace, which opens in the DevTools Performance panel, and a screenshot
+  taken after the action. Check the screenshot: an action that opened nothing measures as clean.
+- Run it with node, on a quiet machine. A long task whose CPU time is under half its wall time spent
+  most of it off the CPU. With the load above the core count the verdict reads `starved` (waiting
+  for a core); otherwise `off-CPU wait` (a disk, paging or a lock). Neither is slow code. A chat
+  switch slower than 100 ms from press to painted transcript reads `slow response`.
+
+This instance is not the shipped app. `IS_DEV` is true in main, Sentry is off, background throttling
+is off and there is no asar. Confirm a cost in a packaged build before fixing one that could depend
+on those.

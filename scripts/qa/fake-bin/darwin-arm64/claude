@@ -31,6 +31,9 @@ const SCENARIOS = {
     ],
   },
 };
+// Not a background scenario: the reply itself streams, for scripts/perf/interactions.mjs.
+const STREAM_REQUEST = 'Stream a long answer for the perf run.';
+const STREAM_SECONDS = Number(process.env.QA_STREAM_SECONDS) || 60;
 const MODEL = 'claude-sonnet-4-6';
 
 const args = process.argv.slice(2);
@@ -117,14 +120,44 @@ function startWorkflow(task) {
   return { id, type: 'workflow', status: 'running', description: task.name, name: task.name };
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const streamEvent = (event) => send({ type: 'stream_event', event, parent_tool_use_id: null, ...base() });
+const WORDS = 'the agent renders each chunk while the query cache and the worktree diff stay in sync'.split(' ');
+
+/** About 50 text deltas a second in four segments, each closed by a Bash call with a large output. */
+async function streamReply() {
+  const deadline = Date.now() + STREAM_SECONDS * 1000;
+  for (let segment = 0; segment < 4; segment += 1) {
+    const segmentEnd = Date.now() + (deadline - Date.now()) / (4 - segment);
+    const id = `msg_${randomUUID()}`;
+    streamEvent({ type: 'message_start', message: { id, type: 'message', role: 'assistant', model: MODEL, content: [], usage: { input_tokens: 1, output_tokens: 1 } } });
+    streamEvent({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+    let text = '';
+    for (let i = 0; Date.now() < segmentEnd; i += 1) {
+      const delta = `${WORDS.slice(i % 8, (i % 8) + 6).join(' ')} `;
+      text += delta;
+      streamEvent({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: delta } });
+      await sleep(20);
+    }
+    streamEvent({ type: 'content_block_stop', index: 0 });
+    streamEvent({ type: 'message_stop' });
+    assistant([{ type: 'text', text }]);
+    const toolUseId = `toolu_${randomUUID().replace(/-/g, '')}`;
+    assistant([{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: `rg -n render src # ${segment}`, description: 'Search the source' } }]);
+    toolResult(toolUseId, `src/renderer/file.tsx:${segment}: render\n`.repeat(2_000));
+  }
+}
+
 async function runTurn(text) {
   send({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Workflow'], mcp_servers: [], model: MODEL, permissionMode: 'default', slash_commands: [], apiKeySource: 'none', output_style: 'default', ...base() });
   const scenario = Object.values(SCENARIOS).find((s) => text.includes(s.request));
   // A one-shot caller (chat naming) registers no Stop hook: it only wants a title back.
   const live = scenario && stopHookId;
   const backgroundTasks = live ? scenario.tasks.map((t) => (t.kind === 'shell' ? startShell(t) : startWorkflow(t))) : [];
+  const streaming = text.includes(STREAM_REQUEST) && stopHookId;
+  if (streaming) await streamReply();
   // A live scenario answers with its tool calls alone, so the chat never reads as a model reply.
-  const reply = live ? '' : (scenario?.title ?? 'QA fixture chat');
+  const reply = live || streaming ? '' : (scenario?.title ?? 'QA fixture chat');
   if (reply) assistant([{ type: 'text', text: reply }]);
   if (stopHookId) {
     await request({

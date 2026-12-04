@@ -20,6 +20,8 @@ cd "$(dirname "$0")/../.."
 # populated shell instead of "No projects registered". Fail loud: a half-seeded
 # profile produces confusing judge verdicts.
 FRINK_HOME="$QA_FRINK_HOME" bun scripts/qa/seed-db.ts --db "$QA_USER_DATA/data/agents.db" --project-path "${QA_PROJECT_PATH:-$(pwd)}"
+# QA_VOLUME=1 adds a real workspace's volume for perf runs (scripts/perf/interactions.mjs).
+[ -z "${QA_VOLUME:-}" ] || bun scripts/qa/fixtures/volume.ts --db "$QA_USER_DATA/data/agents.db" --project-path "${QA_PROJECT_PATH:-$(pwd)}"
 
 # Slash-command fixtures. The vendored Slack payload is the real reported case (four of its
 # five templates consume $ARGUMENTS and none declares argument-hint), so mirror it when the
