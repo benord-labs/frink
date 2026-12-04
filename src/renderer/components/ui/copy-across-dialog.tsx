@@ -28,8 +28,8 @@ type Props = {
 
 /**
  * "Copy across" picker — mirrors ChangeScopeDialog but COPIES (file-copy) instead of moving DB scope.
- * Target = Global (machine-local `~`) or a project (its own tool dirs). Breadth = Portable (each tool's
- * native dir → readable everywhere) or just the active tool's dir. A project target may add committable
+ * Target = Global (machine-local `~`) or a project (its own tool dirs). Breadth = Portable (the fewest dirs
+ * every tool reads → readable everywhere) or just the active tool's dir. A project target may add committable
  * repo files — surfaced as a note, never a gate (provider-config-canonical-home).
  */
 export const CopyAcrossDialog = memo(function CopyAcrossDialog({
