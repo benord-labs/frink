@@ -1026,19 +1026,25 @@ describe('projectSkill (PCH-2)', () => {
     });
   });
 
-  // Crash debris (`<name>.staging-<pid>-<ts>` / `<name>.old-<ts>`) is swept before a fresh
-  // copy — but ONLY exact debris grammar: a user skill merely containing ".old-" survives.
-  it('sweeps crash-orphaned staging/backup dirs but never a look-alike user dir', async () => {
+  // Crash debris carries a `Date.now()` millisecond stamp; a user folder whose name only
+  // looks like debris (short number, or a word) is the user's and must survive the sweep.
+  it('sweeps crash debris with a millisecond stamp but never a look-alike user folder', async () => {
     const base = path.join(tmp, '.claude', 'skills');
-    await fs.mkdir(path.join(base, 'reviewer.staging-123-456'), { recursive: true });
-    await fs.mkdir(path.join(base, 'reviewer.old-1718000000000'), { recursive: true });
-    const userDir = path.join(base, 'my-prompt.old-draft'); // user-authored, NOT debris
-    await fs.mkdir(userDir, { recursive: true });
-    await fs.writeFile(path.join(userDir, 'SKILL.md'), 'keep me\n');
-    await projectSkill('reviewer', srcSkill);
-    expect(existsSync(path.join(base, 'reviewer.staging-123-456'))).toBe(false);
-    expect(existsSync(path.join(base, 'reviewer.old-1718000000000'))).toBe(false);
-    expect(await fs.readFile(path.join(userDir, 'SKILL.md'), 'utf8')).toBe('keep me\n');
+    const debris = ['reviewer.staging-123-1718000000000', 'reviewer.old-1718000000000'];
+    for (const name of debris) await fs.mkdir(path.join(base, name), { recursive: true });
+    // A torn provenance write leaves a file, not a folder, under the same name.
+    const tempFile = 'reviewer.staging-123-1718000000001';
+    await fs.writeFile(path.join(base, tempFile), '{}');
+    const users = ['release.old-2', 'notes.staging-1-2', 'my-prompt.old-draft'];
+    for (const name of users) {
+      await fs.mkdir(path.join(base, name), { recursive: true });
+      await fs.writeFile(path.join(base, name, 'SKILL.md'), 'keep me\n');
+    }
+    await projectSkill('reviewer', srcSkill); // fresh copy → sweepOrphans(base) runs
+    for (const name of [...debris, tempFile]) expect(existsSync(path.join(base, name))).toBe(false);
+    for (const name of users) {
+      expect(await fs.readFile(path.join(base, name, 'SKILL.md'), 'utf8')).toBe('keep me\n');
+    }
   });
 
   // sc-849: a DANGLING symlink target (lstat sees a symlink, existsSync would not) migrates.
@@ -1051,21 +1057,6 @@ describe('projectSkill (PCH-2)', () => {
     const lst = await fs.lstat(target);
     expect(lst.isSymbolicLink()).toBe(false);
     expect(existsSync(path.join(target, 'SKILL.md'))).toBe(true);
-  });
-
-  // Orphan sweep is anchored to the EXACT debris grammar — a user dir that merely
-  // contains "old-"/"staging-" must survive; only real `<name>.old-<ts>` is removed.
-  it('sweeps real crash debris but never a similarly-named user dir', async () => {
-    const base = path.join(tmp, '.claude', 'skills');
-    await fs.mkdir(base, { recursive: true });
-    const userDir = path.join(base, 'notes.old-draft'); // "old-" but not all-numeric ts
-    await fs.mkdir(userDir, { recursive: true });
-    await fs.writeFile(path.join(userDir, 'x.md'), 'mine');
-    const orphan = path.join(base, 'reviewer.old-1700000000000'); // real debris
-    await fs.mkdir(orphan, { recursive: true });
-    await projectSkill('reviewer', srcSkill); // fresh copy → sweepOrphans(base) runs
-    expect(existsSync(userDir)).toBe(true);
-    expect(existsSync(orphan)).toBe(false);
   });
 });
 
