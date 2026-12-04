@@ -60,18 +60,19 @@ export function skillCopyDirs(
   return [...dirs];
 }
 
-/** Where each tool natively owns/reads its AGENTS. Unlike skills there is NO shared `.agents` for agents,
- * so each tool needs its own dir. */
+/** Where each tool natively owns its AGENTS — the target of a one-tool ('native') copy. */
 const AGENT_NATIVE_DIR: Record<SkillTool, string> = {
   'claude-code': '.claude',
   cursor: '.cursor',
 };
 
+/** Shared agent dirs a portable copy may use, in preference order. */
+const SHARED_AGENT_DIR_ORDER = ['.claude', '.cursor'] as const;
+
 /**
  * The tool dirs (bare names; the caller joins `<base>/<dir>/agents`) a USER-initiated agent copy should
  * write, by breadth:
- * - 'portable': the native agents dir of EVERY configured tool — there is NO universal `.agents` for
- *   agents, so portable = one dir per configured tool (Claude reads .claude/agents, Cursor .cursor/agents).
+ * - 'portable': the first dir EVERY configured tool reads, so no `.cursor` copy shadows it in Cursor.
  * - 'native': just `activeTool`'s own agents dir.
  * Deliberately NOT skillCopyDirs: the SKILLS read-map lets Cursor read `.agents`, which is false for agents.
  */
@@ -81,7 +82,10 @@ export function agentCopyDirs(
   activeTool?: SkillTool,
 ): string[] {
   if (mode === 'native') return activeTool ? [AGENT_NATIVE_DIR[activeTool]] : [];
-  return [...new Set(configuredTools.map((t) => AGENT_NATIVE_DIR[t]))];
+  const shared = SHARED_AGENT_DIR_ORDER.find((d) =>
+    configuredTools.every((t) => AGENT_READ_DIRS[t].includes(d)),
+  );
+  return shared ? [shared] : [...new Set(configuredTools.map((t) => AGENT_NATIVE_DIR[t]))];
 }
 
 /** Whether `filePath` sits in any dir `tool` reads (per the verified read-map for `kind`). */

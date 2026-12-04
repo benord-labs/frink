@@ -6,10 +6,7 @@ import { z } from 'zod';
 import { expandHomePath } from '../../../../shared/lib/expand-home';
 import type { AgentInfo } from '../../agents';
 import { BRIDGED_TOOLS, skillCopyDirs } from '../../agents/follows-you';
-import { getDatabase } from '../../db';
-import { listProjects } from '../../db/repos/projects';
 import { skillSourceDirsFor } from '../../frink-skills-dir';
-import { anyCommittableDir } from '../../git/git-utils';
 import {
   copyUserSkill,
   isFrinkProjection,
@@ -19,9 +16,9 @@ import {
 import { publicProcedure, router } from '../index';
 import { formatResourceDisplayPath } from './agent-utils';
 import { aggregatedScan } from './aggregated-scan';
+import { copyAcrossFields, copyAcrossItems, runCopyAcross } from './copy-across-target';
 import { listResources } from './list-resources';
 import { changeResourceScope } from './resource-scope';
-import { frinkUserHome } from '../../platform/frink-home';
 
 export type FileSkill = {
   name: string;
@@ -242,69 +239,17 @@ export const skillsRouter = router({
    * (provider-config-canonical-home: the user's deliberate choice).
    */
   copyAcross: publicProcedure
-    .input(
-      z.object({
-        skills: z.array(z.object({ name: z.string(), sourcePath: z.string() })).min(1),
-        target: z.enum(['global', 'project']),
-        projectId: z.string().optional(),
-        mode: z.enum(['portable', 'native']).default('portable'),
-        activeTool: z.enum(['claude-code', 'cursor']).optional(),
+    .input(z.object({ skills: copyAcrossItems, ...copyAcrossFields }))
+    .mutation(({ input }) =>
+      runCopyAcross(input, input.skills, {
+        toolDirs: (base) =>
+          skillCopyDirs(input.mode, BRIDGED_TOOLS, input.activeTool).map((d) =>
+            path.join(base, d, 'skills'),
+          ),
+        dirPath: (d) => d,
+        sourceRoots: (bases) => bases.flatMap((b) => skillSourceDirsFor(b)),
+        copyOne: copyOneSkill,
       }),
-    )
-    .mutation(
-      async ({
-        input,
-      }): Promise<{
-        copied: string[];
-        skipped: string[];
-        committedRepo: boolean;
-        error?: string;
-      }> => {
-        const projects = await listProjects(getDatabase());
-        const project =
-          input.target === 'project' ? projects.find((p) => p.id === input.projectId) : undefined;
-        if (input.target === 'project' && !input.projectId) {
-          return { copied: [], skipped: [], committedRepo: false, error: 'Project ID required' };
-        }
-        if (input.target === 'project' && !project) {
-          return { copied: [], skipped: [], committedRepo: false, error: 'Project not found' };
-        }
-        const projectPath = project?.path;
-
-        const toolDirs = skillCopyDirs(input.mode, BRIDGED_TOOLS, input.activeTool).map((d) =>
-          path.join(projectPath ?? frinkUserHome(), d, 'skills'),
-        );
-        if (toolDirs.length === 0) {
-          return { copied: [], skipped: [], committedRepo: false, error: 'No destination tool' };
-        }
-
-        // Renderer-supplied source paths must stay inside a known skill root (home or a registered project).
-        const allowedRoots = [frinkUserHome(), ...projects.map((p) => p.path)].flatMap((b) =>
-          skillSourceDirsFor(b),
-        );
-        const copied: string[] = [];
-        const skipped: string[] = [];
-        const failed: string[] = [];
-        for (const s of input.skills) {
-          const outcome = await copyOneSkill(s, allowedRoots, toolDirs);
-          (outcome === 'copied' ? copied : outcome === 'skipped' ? skipped : failed).push(s.name);
-        }
-
-        // Every copy errored → surface the failure, never a false "added to the repo".
-        if (copied.length === 0 && skipped.length === 0) {
-          return {
-            copied,
-            skipped,
-            committedRepo: false,
-            error: `Could not copy ${failed.join(', ')}`,
-          };
-        }
-        const committedRepo =
-          projectPath != null &&
-          copied.length > 0 &&
-          (await anyCommittableDir(projectPath, toolDirs));
-        return { copied, skipped, committedRepo };
-      },
     ),
 
   /**

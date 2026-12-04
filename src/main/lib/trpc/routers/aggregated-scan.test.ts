@@ -43,6 +43,25 @@ function entry(
   };
 }
 
+describe('dedupeByLogicalName — Frink mirrors (agents)', () => {
+  const mirrorOf = (name: string): RawEntry<ScannedResource> => {
+    const e = entry('.claude', name);
+    return { ...e, item: { ...e.item, mirror: true } };
+  };
+
+  it('a .frink agent with its ~/.claude mirror follows you, but the row and chips stay on .frink', () => {
+    const rows = dedupeByLogicalName([mirrorOf('rev'), entry('.frink', 'rev')], 'agent', TOOLS);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].followsYou).toBe(true);
+    expect(rows[0].path).toContain('/.frink/');
+    expect(rows[0].sources).toBeUndefined();
+  });
+
+  it('a mirror whose source is gone yields no row', () => {
+    expect(dedupeByLogicalName([mirrorOf('gone')], 'agent', TOOLS)).toEqual([]);
+  });
+});
+
 describe('dedupeByLogicalName — follows-you (read-map)', () => {
   it('in .claude+.cursor+.agents → follows you (every tool can read a copy)', () => {
     const rows = dedupeByLogicalName(
