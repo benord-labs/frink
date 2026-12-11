@@ -6,6 +6,7 @@
   <a href="https://github.com/benord-labs/frink"><img src="https://img.shields.io/github/stars/benord-labs/frink?style=flat&amp;label=%E2%98%85&amp;color=8B5CF6" alt="GitHub stars" /></a>
   <img src="https://img.shields.io/badge/license-MIT-8B5CF6?style=flat" alt="License: MIT" />
   <img src="https://img.shields.io/badge/macOS%2013%2B%20%7C%20Linux-4493F8?style=flat-square" alt="Supported platforms: macOS 13 or later, and Linux" />
+  <a href="https://github.com/NipunaRanasinghe/awesome-ai-agents"><img src="https://img.shields.io/badge/Featured_in-Awesome_AI_Agents-2ea44f" alt="Featured in Awesome AI Agents" /></a>
 </p>
 
 <p align="center">
