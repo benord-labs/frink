@@ -52,7 +52,7 @@ describe('readableBy / followsYouAcross (read-map)', () => {
 describe('BRIDGED_TOOLS', () => {
   it('carries Cursor even though Frink does not run it, so the bridge keeps projecting', () => {
     expect(BRIDGED_TOOLS).toEqual(['claude-code', 'cursor']);
-    expect(agentCopyDirs('portable', BRIDGED_TOOLS)).toEqual(['.claude', '.cursor']);
+    expect(agentCopyDirs('portable', BRIDGED_TOOLS)).toEqual(['.claude']);
   });
 });
 
@@ -91,16 +91,13 @@ describe('skillCopyDirs (copy breadth)', () => {
 });
 
 describe('agentCopyDirs (agent read-map ≠ skill read-map)', () => {
-  it('portable = each configured tool’s native agents dir, and NEVER .agents (no agent reads it)', () => {
-    // The skills map lets Cursor read .agents; for agents there is no such dir, so portable writes each
-    // tool's own dir and must NOT write .agents (nothing would read it).
-    expect(agentCopyDirs('portable', TOOLS)).toEqual(['.claude', '.cursor']);
+  it('portable = .claude only: Cursor reads it, so no shadowing .cursor copy and never .agents', () => {
+    expect(agentCopyDirs('portable', TOOLS)).toEqual(['.claude']);
   });
 
-  it('portable for a Cursor-only user is .cursor (NOT .agents like skills)', () => {
-    expect(agentCopyDirs('portable', ['cursor'])).toEqual(['.cursor']);
+  it('portable for a Cursor-only user is still .claude (NOT .cursor, NOT .agents like skills)', () => {
+    expect(agentCopyDirs('portable', ['cursor'])).toEqual(['.claude']);
   });
-
   it('native writes only the active tool’s own agents dir', () => {
     expect(agentCopyDirs('native', TOOLS, 'claude-code')).toEqual(['.claude']);
     expect(agentCopyDirs('native', TOOLS, 'cursor')).toEqual(['.cursor']);

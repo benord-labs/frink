@@ -28,4 +28,14 @@ describe('scanAgentsDirectory — Frink mirror exclusion', () => {
     const agents = await scanAgentsDirectory(tmpDir, 'user');
     expect(agents.map((a) => a.name)).toEqual(['origin']);
   });
+
+  it('returns the mirror flagged `mirror: true` when includeMirrors is set', async () => {
+    await fs.writeFile(
+      path.join(tmpDir, 'mirror.md'),
+      '---\nname: mirror\ndescription: a mirror\nfrinkProjected: true\n---\nbody',
+    );
+
+    const agents = await scanAgentsDirectory(tmpDir, 'user', undefined, { includeMirrors: true });
+    expect(agents.map((a) => [a.name, a.mirror])).toEqual([['mirror', true]]);
+  });
 });

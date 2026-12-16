@@ -35,6 +35,8 @@ export type ScannedResource = {
   description: string;
   /** Frink-shipped first-party asset (skills only — `.baseline.json` present). */
   builtIn?: boolean;
+  /** Frink's own projected copy (agents): counts toward who can read it, never a row/chip/edit target. */
+  mirror?: boolean;
 };
 
 /** A scan function that reads a directory and returns resources. */
@@ -141,6 +143,8 @@ export function dedupeByLogicalName<T extends ScannedResource>(
 
   const out: AgentInfo[] = [];
   for (const members of groups.values()) {
+    // A stale mirror whose source is gone is not a resource.
+    if (members.every((m) => m.item.mirror)) continue;
     // Rank by the GROUP's tool priority — for a project that's its active CLI's order, so the canonical
     // copy + first chip match the tool actually in use (and the details-sidebar's CLI filter keeps the
     // row, instead of dropping a Cursor project's copy because `.claude` outranks `.cursor` globally).
@@ -193,18 +197,19 @@ function buildAgentInfo<T extends ScannedResource>(
   type: AgentResourceType,
   userTools: SkillTool[],
 ): AgentInfo {
-  const primary = members[0];
+  const real = members.filter((m) => !m.item.mirror);
+  const primary = real[0];
   const { scope, projectPath, cliType } = primary;
-  const sources = presenceChips(members, type);
+  const sources = presenceChips(real, type);
   // Read-only ONLY when no user-authored copy exists — a same-name user override stays editable.
-  const builtIn = members.every((m) => m.item.builtIn === true);
+  const builtIn = real.every((m) => m.item.builtIn === true);
   // Follows you = every configured tool can READ a copy (per the verified read-map). Hooks never bridge.
   // Agents use a DIFFERENT read-map than skills (no shared .agents dir) — pass the kind.
   const paths = members.map((m) => m.item.path);
   const readKind = type === 'agent' ? 'agent' : 'skill';
   const followsYou = type !== 'hook' && followsYouAcross(paths, userTools, readKind);
   const reads = type === 'hook' ? [] : readableBy(paths, userTools, readKind);
-  const { path: canonicalPath, item: canonical } = pickCanonical(members, sources);
+  const { path: canonicalPath, item: canonical } = pickCanonical(real, sources);
 
   return {
     name: primary.item.name,

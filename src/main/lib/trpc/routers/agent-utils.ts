@@ -165,6 +165,8 @@ export type ParsedAgent = {
 export type FileAgent = ParsedAgent & {
   source: 'user' | 'project';
   path: string;
+  /** A Frink-projected mirror (only returned with `includeMirrors`). */
+  mirror?: true;
 };
 
 /**
@@ -327,6 +329,7 @@ export async function scanAgentsDirectory(
   dir: string,
   source: 'user' | 'project',
   basePath?: string, // For project agents, cwd to make paths relative to
+  opts: { includeMirrors?: boolean } = {},
 ): Promise<FileAgent[]> {
   const agents: FileAgent[] = [];
 
@@ -346,10 +349,11 @@ export async function scanAgentsDirectory(
         try {
           const content = await fs.readFile(agentPath, 'utf-8');
 
-          // Skip Frink's own projected MIRROR copies — a mirror is never a distinct
-          // source. The stamp is read from RAW frontmatter: parseAgentMd strips
+          // Frink's own projected MIRROR copies are never a distinct source: skipped
+          // unless asked for. The stamp is read from RAW frontmatter: parseAgentMd strips
           // `frinkProjected`, so checking the parsed result would never see it.
-          if (matter(content).data.frinkProjected === true) continue;
+          const mirror = matter(content).data.frinkProjected === true;
+          if (mirror && !opts.includeMirrors) continue;
 
           const parsed = parseAgentMd(content, entry.name);
 
@@ -365,6 +369,7 @@ export async function scanAgentsDirectory(
               model: parsed.model,
               source,
               path: displayPath,
+              ...(mirror && { mirror: true as const }),
             });
           }
         } catch (_err) {}

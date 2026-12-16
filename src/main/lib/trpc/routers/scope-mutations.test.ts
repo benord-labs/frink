@@ -1,3 +1,4 @@
+import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -355,16 +356,17 @@ describe('agents.copyAcross', () => {
     anyCommittableDirMock.mockResolvedValue(false);
   });
 
-  it('copies agents globally into each tool’s OWN agents dir — .claude + .cursor, never .agents', async () => {
+  it('copies a .frink-only agent globally into .claude/agents only — no shadowing .cursor copy', async () => {
+    const frinkSrc = path.join(home, '.frink', 'agents', 'reviewer.md');
+    resolveAgentSourceMock.mockResolvedValue(frinkSrc);
     const res = await caller().copyAcross({
-      agents: [{ name: 'reviewer', sourcePath: path.join(cursorAgents, 'reviewer.md') }],
+      agents: [{ name: 'reviewer', sourcePath: frinkSrc }],
       target: 'global',
     });
     expect(res).toEqual({ copied: ['reviewer'], skipped: [], committedRepo: false });
-    // Agent breadth: native dir per configured tool, NO universal `.agents` (the skill-map trap).
-    expect(copyUserAgentMock).toHaveBeenCalledWith(path.join(claudeAgents, 'x.md'), [
+    // Cursor reads .claude/agents; a .cursor copy would win the name clash and hide this one.
+    expect(copyUserAgentMock).toHaveBeenCalledWith(frinkSrc, [
       { dir: claudeAgents, flavor: 'claude' },
-      { dir: cursorAgents, flavor: 'cursor' },
     ]);
     expect(anyCommittableDirMock).not.toHaveBeenCalled();
   });
@@ -381,10 +383,9 @@ describe('agents.copyAcross', () => {
       projectId: 'p1',
     });
     expect(res.committedRepo).toBe(true);
-    // Absolute agent dirs actually written (portable = .claude + .cursor), never a hardcoded path.
+    // Absolute agent dirs actually written (portable = .claude), never a hardcoded path.
     expect(anyCommittableDirMock).toHaveBeenCalledWith('/proj/p1', [
       path.join('/proj/p1', '.claude', 'agents'),
-      path.join('/proj/p1', '.cursor', 'agents'),
     ]);
   });
 
@@ -429,5 +430,32 @@ describe('agents.copyAcross', () => {
     });
     expect(res.copied).toEqual([]);
     expect(res.skipped).toEqual(['reviewer']);
+  });
+});
+
+describe('agents.getAggregatedAgentInfo — Frink mirrors', () => {
+  it('a .frink agent with its stamped ~/.claude mirror follows you (no gap, no Copy across)', async () => {
+    const tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agg-mirror-'));
+    vi.stubEnv('FRINK_HOME', tmpHome);
+    listProjectsMock.mockResolvedValue([]);
+    try {
+      const md = (extra: string) => `---\nname: rev\ndescription: d\n${extra}---\nbody`;
+      await fs.mkdir(path.join(tmpHome, '.frink', 'agents'), { recursive: true });
+      await fs.mkdir(path.join(tmpHome, '.claude', 'agents'), { recursive: true });
+      await fs.writeFile(path.join(tmpHome, '.frink', 'agents', 'rev.md'), md(''));
+      await fs.writeFile(
+        path.join(tmpHome, '.claude', 'agents', 'rev.md'),
+        md('frinkProjected: true\n'),
+      );
+
+      const rows = await agentsRouter
+        .createCaller({ getWindow: () => null })
+        .getAggregatedAgentInfo();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].followsYou).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      await fs.rm(tmpHome, { recursive: true, force: true });
+    }
   });
 });

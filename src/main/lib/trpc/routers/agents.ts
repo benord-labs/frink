@@ -10,9 +10,6 @@ import {
   resolveAgentSource,
 } from '../../agents/agent-copy';
 import { agentCopyDirs, BRIDGED_TOOLS, type SkillTool } from '../../agents/follows-you';
-import { getDatabase } from '../../db';
-import { listProjects } from '../../db/repos/projects';
-import { anyCommittableDir } from '../../git/git-utils';
 import type { AgentDir } from '../../provider/handlers/agent-brain';
 import { publicProcedure, router } from '../index';
 import {
@@ -26,6 +23,7 @@ import {
   VALID_AGENT_MODELS,
 } from './agent-utils';
 import { aggregatedScan } from './aggregated-scan';
+import { copyAcrossFields, copyAcrossItems, runCopyAcross } from './copy-across-target';
 import { listResources } from './list-resources';
 import { changeResourceScope } from './resource-scope';
 import { frinkUserHome } from '../../platform/frink-home';
@@ -57,22 +55,6 @@ async function copyOneAgent(
     log.warn(`[agents.copyAcross] ${agent.name} failed: ${String(err)}`);
     return 'failed';
   }
-}
-
-/** Copy every agent and bucket the outcomes by name (copied / kept-as-skipped / failed). */
-async function copyAllAgents(
-  agents: { name: string; sourcePath: string }[],
-  roots: AgentRoots,
-  toolDirs: AgentDir[],
-): Promise<{ copied: string[]; skipped: string[]; failed: string[] }> {
-  const copied: string[] = [];
-  const skipped: string[] = [];
-  const failed: string[] = [];
-  for (const a of agents) {
-    const outcome = await copyOneAgent(a, roots, toolDirs);
-    (outcome === 'copied' ? copied : outcome === 'skipped' ? skipped : failed).push(a.name);
-  }
-  return { copied, skipped, failed };
 }
 
 /** The AgentDir copy targets (dir + flavor) for a breadth `mode`/`activeTool` under `base`. */
@@ -361,76 +343,26 @@ export const agentsRouter = router({
 
   /**
    * USER-initiated "copy across" for AGENTS — copy custom agent `.md`(s) into the chosen breadth of tool
-   * dirs under a target scope so the user's tools can read them. `mode` = 'portable' (the native agents
-   * dir of every configured tool → Synced) or 'native' (just `activeTool`'s dir). Plain user-OWNED copies
+   * dirs under a target scope so the user's tools can read them. `mode` = 'portable' (the one agents dir
+   * every configured tool reads, `.claude` → Synced) or 'native' (just `activeTool`'s dir). Plain user-OWNED copies
    * (no `frinkProjected` stamp → the spawn-time auto-mirror never overwrites them); Claude-only typed
    * fields are stripped per target via the shared `crossFlavorAgentMd`; never clobbers a stamped mirror or
    * a hand-edit (those come back in `skipped`). A project target may add committable repo files — surfaced
    * via `committedRepo`, NEVER refused (provider-config-canonical-home: the user's deliberate choice).
    */
   copyAcross: publicProcedure
-    .input(
-      z.object({
-        agents: z.array(z.object({ name: z.string(), sourcePath: z.string() })).min(1),
-        target: z.enum(['global', 'project']),
-        projectId: z.string().optional(),
-        mode: z.enum(['portable', 'native']).default('portable'),
-        activeTool: z.enum(['claude-code', 'cursor']).optional(),
-      }),
-    )
-    .mutation(
-      async ({
-        input,
-      }): Promise<{
-        copied: string[];
-        skipped: string[];
-        committedRepo: boolean;
-        error?: string;
-      }> => {
-        const projects = await listProjects(getDatabase());
-        const project =
-          input.target === 'project' ? projects.find((p) => p.id === input.projectId) : undefined;
-        if (input.target === 'project' && !input.projectId) {
-          return { copied: [], skipped: [], committedRepo: false, error: 'Project ID required' };
-        }
-        if (input.target === 'project' && !project) {
-          return { copied: [], skipped: [], committedRepo: false, error: 'Project not found' };
-        }
-        const projectPath = project?.path;
-        const base = projectPath ?? frinkUserHome();
-
-        const toolDirs = agentToolDirs(input.mode, BRIDGED_TOOLS, input.activeTool, base);
-        if (toolDirs.length === 0) {
-          return { copied: [], skipped: [], committedRepo: false, error: 'No destination tool' };
-        }
-
-        // Renderer-supplied source paths must stay inside a known agent dir (home or a registered project).
+    .input(z.object({ agents: copyAcrossItems, ...copyAcrossFields }))
+    .mutation(({ input }) =>
+      runCopyAcross(input, input.agents, {
+        toolDirs: (base) => agentToolDirs(input.mode, BRIDGED_TOOLS, input.activeTool, base),
+        dirPath: (t) => t.dir,
         // realpath the roots ONCE for the whole batch (not per agent).
-        const allowedRoots = [frinkUserHome(), ...projects.map((p) => p.path)].flatMap((b) =>
-          agentSourceRootsFor(b),
-        );
-        const roots = { allowedRoots, realRoots: await agentRealRoots(allowedRoots) };
-
-        const { copied, skipped, failed } = await copyAllAgents(input.agents, roots, toolDirs);
-
-        // Every copy errored → surface the failure, never a false "added to the repo".
-        if (copied.length === 0 && skipped.length === 0) {
-          return {
-            copied,
-            skipped,
-            committedRepo: false,
-            error: `Could not copy ${failed.join(', ')}`,
-          };
-        }
-        const committedRepo =
-          projectPath != null &&
-          copied.length > 0 &&
-          (await anyCommittableDir(
-            projectPath,
-            toolDirs.map((t) => t.dir),
-          ));
-        return { copied, skipped, committedRepo };
-      },
+        sourceRoots: async (bases) => {
+          const allowedRoots = bases.flatMap((b) => agentSourceRootsFor(b));
+          return { allowedRoots, realRoots: await agentRealRoots(allowedRoots) };
+        },
+        copyOne: copyOneAgent,
+      }),
     ),
 
   /**
@@ -439,6 +371,9 @@ export const agentsRouter = router({
    * Only imported resources appear here — IDE dirs feed the discovery/import UI.
    */
   getAggregatedAgentInfo: publicProcedure.query(async (): Promise<AgentInfo[]> => {
-    return aggregatedScan('agent', 'agents', scanAgentsDirectory);
+    // Mirrors count toward "follows you" (Cursor reads ~/.claude/agents) without becoming rows.
+    return aggregatedScan('agent', 'agents', (dir, source) =>
+      scanAgentsDirectory(dir, source, undefined, { includeMirrors: true }),
+    );
   }),
 });
