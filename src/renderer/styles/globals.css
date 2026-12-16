@@ -14,6 +14,13 @@
 /* Inside a sticky element with container-type: scroll-state, while it is stuck to the top. */
 @custom-variant stuck (@container scroll-state(stuck: top));
 
+/* Grid split ratios, rewritten on the container on every divider-drag frame. Only the container's
+   own grid template reads them; inheriting would restyle every element in every pane. */
+@property --grid-col-0 { syntax: '<number>'; inherits: false; initial-value: 0.5; }
+@property --grid-col-1 { syntax: '<number>'; inherits: false; initial-value: 0.5; }
+@property --grid-row-0 { syntax: '<number>'; inherits: false; initial-value: 0.5; }
+@property --grid-row-1 { syntax: '<number>'; inherits: false; initial-value: 0.5; }
+
 @theme {
   --breakpoint-min-420: 420px;
 

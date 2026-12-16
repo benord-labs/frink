@@ -194,6 +194,24 @@ describe('production CSS', () => {
     expect([...offenders]).toEqual([]);
   });
 
+  // A divider drag rewrites these on the split container every frame. Inherited, each write
+  // restyled all ~3k elements in a four-pane grid (17ms a frame); non-inherited, about 14.
+  it('ships the grid split ratios as non-inherited registered properties', async () => {
+    const inherits: Record<string, string | undefined> = {};
+    postcss.parse(await built).walkAtRules('property', (rule) => {
+      if (!rule.params.startsWith('--grid-')) return;
+      rule.walkDecls('inherits', (decl) => {
+        inherits[rule.params] = decl.value;
+      });
+    });
+    expect(inherits).toEqual({
+      '--grid-col-0': 'false',
+      '--grid-col-1': 'false',
+      '--grid-row-0': 'false',
+      '--grid-row-1': 'false',
+    });
+  });
+
   // The chroma band is a box swept over the word; only the text mask gives it the word's shape.
   // `text` is a non-standard mask-clip value, so an optimiser may drop it.
   it('keeps the chroma band clipped to its word', async () => {
