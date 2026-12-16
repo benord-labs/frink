@@ -11,6 +11,7 @@ import {
   type CanonicalPlanPartLike,
 } from '../../../../shared/plan-parts-filter';
 import { SUBAGENT_TEXT_PART_TYPE } from '../../../../shared/subagent-parts';
+import { chatArtifactLabel, isChatArtifactPart } from '../../../../shared/types/chat-artifacts';
 import {
   type ApprovedPlanContext,
   findApprovablePlan,
@@ -122,6 +123,8 @@ function messagePartProjection(
 ): MobileMessagePart[] {
   const part = record(value);
   if (isImagePart(part)) return [{ type: 'attachment', kind: 'image', name: 'Image' }];
+  if (isChatArtifactPart(part))
+    return [{ type: 'attachment', kind: 'image', name: chatArtifactLabel(part.data) }];
   if (part.type === 'text') return textParts(text(part.text), role);
   if (part.type === SUBAGENT_TEXT_PART_TYPE)
     return textParts(text(record(part.input).text), 'assistant');

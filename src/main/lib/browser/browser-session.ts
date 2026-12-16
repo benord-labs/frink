@@ -1,0 +1,202 @@
+import { randomUUID } from 'node:crypto';
+import type { BrowserWindow, Rectangle } from 'electron';
+import log from 'electron-log';
+import type {
+  BrowserDownloadEntry,
+  BrowserState,
+  EmulationState,
+  ViewRect,
+} from '../../../shared/types/browser';
+import { scaleViewBounds } from '../../windows/native-view';
+import { type BrowserPageDeps, Page } from './browser-page';
+import type { BrowserSession, OpenBrowserPageOptions } from './types';
+
+const MAX_PAGES_PER_SESSION = 6;
+const STATE_COALESCE_MS = 32;
+const DOWNLOADS_KEPT = 5;
+
+export const TOO_MANY_TABS_MESSAGE =
+  'This chat already has 6 browser tabs open. Close one, then try again.';
+
+/** The registry's side of a session: the live-page cap, host tracking and state fan-out. */
+export type BrowserSessionContext = {
+  deps: BrowserPageDeps;
+  chatId: string;
+  projectId: string | null;
+  partition: string;
+  /** Throws a plain message when no page can be discarded to make room for one more live page. */
+  reserveLivePage: () => void;
+  revived: (page: Page) => void;
+  attached: (host: BrowserWindow) => void;
+  publish: (state: BrowserState) => void;
+  subscribe: (fn: (state: BrowserState) => void) => () => void;
+};
+
+export class Session implements BrowserSession {
+  readonly chatId: string;
+  private readonly pageList: Page[] = [];
+  private activeId: string | null = null;
+  private placement: Rectangle | null = null;
+  private showEpoch = -1;
+  private emulation: EmulationState = {};
+  private downloads: BrowserDownloadEntry[] = [];
+  private emitTimer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
+
+  constructor(private readonly ctx: BrowserSessionContext) {
+    this.chatId = ctx.chatId;
+  }
+
+  get pages(): readonly Page[] {
+    return this.pageList;
+  }
+
+  get activePageId(): string | null {
+    return this.activeId;
+  }
+
+  pageFor(subChatId: string): Page | null {
+    for (let i = this.pageList.length - 1; i >= 0; i--) {
+      if (this.pageList[i].ownerSubChatId === subChatId) return this.pageList[i];
+    }
+    return null;
+  }
+
+  async openPage(opts: OpenBrowserPageOptions): Promise<Page> {
+    // A page a site opens while the chat's browser is closing would outlive it.
+    if (this.disposed) throw new Error("This chat's browser was closed.");
+    if (this.pageList.length >= MAX_PAGES_PER_SESSION) throw new Error(TOO_MANY_TABS_MESSAGE);
+    this.ctx.reserveLivePage();
+    const page = new Page(
+      {
+        deps: this.ctx.deps,
+        chatId: this.chatId,
+        projectId: this.ctx.projectId,
+        partition: this.ctx.partition,
+        changed: () => this.scheduleEmit(),
+        attached: this.ctx.attached,
+        revived: this.ctx.revived,
+        openPopup: (url) => this.openPopup(url),
+        downloaded: (entry) => {
+          this.downloads = [...this.downloads, entry].slice(-DOWNLOADS_KEPT);
+          this.scheduleEmit();
+        },
+        emulation: () => this.emulation,
+      },
+      randomUUID(),
+      opts.ownerSubChatId,
+    );
+    this.pageList.push(page);
+    if (opts.activate || this.activeId === null) this.selectPage(page.id);
+    // A new page is already blank; loading about:blank anyway can cancel the caller's own first load.
+    if (opts.url !== 'about:blank') {
+      page.navigate(opts.url).catch((error) => log.info('[browser] first load ended early', error));
+    }
+    this.scheduleEmit();
+    return page;
+  }
+
+  closePage(pageId: string): void {
+    const index = this.pageList.findIndex((page) => page.id === pageId);
+    if (index < 0) return;
+    const [page] = this.pageList.splice(index, 1);
+    page.dispose();
+    if (this.activeId === pageId) {
+      const next = this.pageList[index] ?? this.pageList[index - 1] ?? null;
+      this.activeId = next?.id ?? null;
+      if (next && this.placement) next.show(this.placement);
+    }
+    this.scheduleEmit();
+  }
+
+  selectPage(pageId: string): void {
+    const page = this.pageList.find((candidate) => candidate.id === pageId);
+    if (!page) throw new Error('That browser tab is already closed.');
+    if (this.activeId === pageId) return;
+    this.activePage()?.hide();
+    this.activeId = pageId;
+    if (this.placement) page.show(this.placement);
+    this.scheduleEmit();
+  }
+
+  present(bounds: ViewRect | null, zoom: number, epoch: number): void {
+    if (bounds === null) {
+      if (epoch < this.showEpoch) return;
+      this.placement = null;
+      this.activePage()?.hide();
+      return;
+    }
+    const host = this.ctx.deps.getHost();
+    if (!host || host.isDestroyed()) return;
+    this.showEpoch = Math.max(this.showEpoch, epoch);
+    this.placement = scaleViewBounds(bounds, zoom, host.getContentBounds());
+    this.activePage()?.show(this.placement);
+  }
+
+  async freeze(epoch: number): Promise<string | null> {
+    if (epoch < this.showEpoch) return null;
+    const still = (await this.activePage()?.still()) ?? null;
+    // A slot that showed the page during the capture has superseded this one.
+    return epoch < this.showEpoch ? null : still;
+  }
+
+  setEmulation(next: EmulationState): void {
+    this.emulation = next;
+    this.scheduleEmit();
+  }
+
+  state(): BrowserState {
+    return {
+      chatId: this.chatId,
+      pages: this.pageList.map((page) => page.state()),
+      activePageId: this.activeId,
+      emulation: this.emulation,
+      downloads: this.downloads,
+      favicons: Object.fromEntries(
+        this.pageList.flatMap((page) => (page.favicon ? [[page.id, page.favicon]] : [])),
+      ),
+    };
+  }
+
+  onState(fn: (state: BrowserState) => void): () => void {
+    return this.ctx.subscribe(fn);
+  }
+
+  /** The renderer that placed the page is gone or reloading; it presents again once it mounts. */
+  hide(): void {
+    this.placement = null;
+    this.activePage()?.hide();
+  }
+
+  releaseHost(host: BrowserWindow): void {
+    this.placement = null;
+    for (const page of this.pageList) page.releaseHost(host);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.emitTimer) clearTimeout(this.emitTimer);
+    this.emitTimer = null;
+    for (const page of this.pageList.splice(0)) page.dispose();
+    this.activeId = null;
+  }
+
+  private activePage(): Page | null {
+    return this.pageList.find((page) => page.id === this.activeId) ?? null;
+  }
+
+  /** A page a site opened is the user's: it never becomes an agent's default page unasked. */
+  private openPopup(url: string): void {
+    this.openPage({ url, ownerSubChatId: null, activate: true }).catch((error) =>
+      log.info('[browser] popup not opened', error),
+    );
+  }
+
+  private scheduleEmit(): void {
+    if (this.emitTimer || this.disposed) return;
+    this.emitTimer = setTimeout(() => {
+      this.emitTimer = null;
+      this.ctx.publish(this.state());
+    }, STATE_COALESCE_MS);
+  }
+}

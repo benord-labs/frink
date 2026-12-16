@@ -12,6 +12,7 @@
 import log from 'electron-log';
 import { isFrinkMutatingFlowTool, isFrinkOwnedMcpTool } from '../../../../shared/lib/mcp-tool-name';
 import { PATH_TOOLS } from '../../../../shared/types/permissions';
+import { browserGrantOrigin, checkBrowserGrant, isBrowserGrantTool } from './browser-grant';
 import { checkBash } from './check-bash';
 import { checkEdit, type FileOpInput, type PathToolName } from './check-edit';
 import { checkMcp } from './check-mcp';
@@ -83,6 +84,10 @@ export async function checkPermission(
     return req.tool === 'Read' && req.linkedRoots?.length
       ? applyLinkedRead(result, req, docs)
       : result;
+  }
+
+  if (isBrowserGrantTool(req.tool)) {
+    return checkBrowserGrant(req.tool, browserGrantOrigin(req.input), docs);
   }
 
   if (req.tool.startsWith('mcp__')) {

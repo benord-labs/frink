@@ -51,4 +51,7 @@ export const LAUNCH_FLAGS = {
   cursorAccounts: true,
   /** Grok Build as an AI provider. Nothing can start it yet, even with this on. */
   grokAccounts: false,
+  /** The agent-controlled in-app browser. Off: no Browser tab, no browser_* tools, no browser IPC;
+   * screenshot cards already in chats still show. */
+  inAppBrowser: true,
 } as const;

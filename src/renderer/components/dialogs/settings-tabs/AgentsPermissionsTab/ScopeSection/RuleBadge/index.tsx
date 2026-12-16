@@ -4,6 +4,7 @@ import { memo, useMemo } from 'react';
 import { friendlyMcpName } from '../../../../../../../shared/lib/mcp-tool-name';
 import { parseRule } from '../../../../../../../shared/lib/rule-parser';
 import type { RuleType } from '../../../../../../../shared/types/permissions';
+import { browserRuleLabel } from '../../../../../../lib/browser/page-labels';
 import { cn } from '../../../../../../lib/utils';
 import { Badge } from '../../../../../ui/badge';
 
@@ -21,18 +22,19 @@ const RULE_TYPE_VARIANT: Record<RuleType, 'default' | 'destructive' | 'secondary
 };
 
 /**
- * Derive the display label for an MCP rule. Returns null for non-MCP rules
- * (caller falls back to the raw rule string). Wildcards (`mcp__server__*`)
- * render as "All tools"; specific tools use the snake/kebab → Title formatter.
+ * Two-line label for a browser or MCP rule; null for others (caller shows the raw rule string).
+ * MCP wildcards (`mcp__server__*`) render as "All tools".
  */
-function mcpDisplay(ruleString: string): { tool: string; server: string } | null {
+function ruleDisplay(ruleString: string): { primary: string; secondary: string } | null {
+  const browser = browserRuleLabel(ruleString);
+  if (browser) return { primary: browser, secondary: ruleString };
   const parsed = parseRule(ruleString);
   if ('error' in parsed) return null;
   if (!parsed.tool.startsWith('mcp__')) return null;
   const friendly = friendlyMcpName(parsed.tool);
   if (!friendly.server) return null;
   const tool = parsed.tool.endsWith('__*') ? 'All tools' : friendly.tool;
-  return { tool, server: friendly.server };
+  return { primary: tool, secondary: friendly.server };
 }
 
 export const RuleBadge = memo(function RuleBadge({
@@ -40,11 +42,11 @@ export const RuleBadge = memo(function RuleBadge({
   ruleType,
   onDelete,
 }: RuleBadgeProps) {
-  const mcp = useMemo(() => mcpDisplay(ruleString), [ruleString]);
+  const display = useMemo(() => ruleDisplay(ruleString), [ruleString]);
   return (
     <div
       className={cn(
-        // Fixed row height ≥ the two-line MCP variant (tool + server) so MCP
+        // Fixed row height ≥ the two-line variant (label + detail) so two-line
         // and single-line rules share one consistent card height.
         'group relative flex min-h-11 items-center gap-2 px-3 py-1.5',
         'transition-colors duration-150',
@@ -60,12 +62,14 @@ export const RuleBadge = memo(function RuleBadge({
       >
         {ruleType}
       </Badge>
-      {mcp ? (
+      {display ? (
         <div className="flex min-w-0 flex-1 flex-col leading-tight" title={ruleString}>
           <span className="truncate text-xs text-foreground/85 transition-colors group-hover:text-foreground">
-            {mcp.tool}
+            {display.primary}
           </span>
-          <code className="truncate font-mono text-[10px] text-muted-foreground">{mcp.server}</code>
+          <code className="truncate font-mono text-[10px] text-muted-foreground">
+            {display.secondary}
+          </code>
         </div>
       ) : (
         <code className="flex-1 truncate font-mono text-xs text-foreground/85 transition-colors group-hover:text-foreground">

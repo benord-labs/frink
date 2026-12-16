@@ -84,7 +84,7 @@ function serve(
 const vite = (cwd: string, port = 5173) => ({
   pid: 100 + port,
   command: 'node',
-  address: '::1',
+  address: '*',
   port,
   cwd,
   commandLine: `node ${cwd}/node_modules/.bin/vite`,
@@ -176,8 +176,8 @@ describe('portManager', () => {
   it("skips Frink's own app processes, ignored ports and duplicate IPv4/IPv6 binds", async () => {
     const onChange = vi.fn();
     serve([
-      vite(worktree),
       { ...vite(worktree), address: '127.0.0.1' },
+      { ...vite(worktree), address: '::1' },
       {
         pid: 42,
         command: 'Frink Helper',
@@ -190,7 +190,9 @@ describe('portManager', () => {
       { pid: 8, command: 'node', address: '*', port: 51118, cwd: worktree },
     ]);
     await subscribe(onChange);
-    expect(onChange.mock.calls[0][0].map((s: DevServer) => s.port)).toEqual([5173]);
+    expect(onChange.mock.calls[0][0].map((s: DevServer) => [s.port, s.url])).toEqual([
+      [5173, 'http://localhost:5173'],
+    ]);
   });
 
   it("hides a desktop app's renderer server and keeps a web server beside it", async () => {
@@ -227,10 +229,10 @@ describe('portManager', () => {
       { pid: 31, command: 'node', address: '::1', port: 4000, cwd: repo },
     ]);
     await subscribe(onChange);
-    expect(onChange.mock.calls[0][0].map((s: DevServer) => [s.pid, s.port])).toEqual([
-      [20, 3000],
-      [30, 4000],
-      [31, 4000],
+    expect(onChange.mock.calls[0][0].map((s: DevServer) => [s.pid, s.url])).toEqual([
+      [20, 'http://localhost:3000'],
+      [30, 'http://127.0.0.1:4000'],
+      [31, 'http://[::1]:4000'],
     ]);
   });
 

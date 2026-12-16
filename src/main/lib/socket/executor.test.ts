@@ -24,6 +24,7 @@ import {
   registerFlowRunEndedTests,
   registerLinkedReadPermissionTests,
   registerOperatorReminderDeliveryTests,
+  registerChatArtifactStreamTests,
   registerTurnUsageStampTests,
   registerUndeliveredMessageTests,
   registerValidateToolPermissionTests,
@@ -2370,6 +2371,8 @@ describe('socket file permission edge cases', () => {
     expect(turns[1]?.freshSessionFallbackPrompt).toContain('hello');
     expect(turns[1]?.freshSessionFallbackPrompt?.endsWith('again')).toBe(true);
   });
+
+  registerChatArtifactStreamTests({ basePayload, handleRemoteExecute });
 
   it('streams a GitHub Copilot chat through its own turn and continues that session next turn', async () => {
     vi.mocked(getDefaultClaudeCodeToken).mockResolvedValue({

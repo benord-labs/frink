@@ -6,6 +6,8 @@
  * boundary so an ordered chunk sequence always reduces to the same parts in both processes.
  */
 
+import { CHAT_ARTIFACT_PART_TYPE } from '../../types/chat-artifacts';
+
 export type AssistantPartShape = {
   type: string;
   text?: string;
@@ -173,6 +175,7 @@ export function applyAssistantChunkToParts<TPart extends AssistantPartShape>(
       break;
     case 'data-compact':
     case 'data-goal':
+    case CHAT_ARTIFACT_PART_TYPE:
       applyDataPart(state, chunk);
       break;
   }

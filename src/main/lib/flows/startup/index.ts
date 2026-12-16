@@ -106,6 +106,9 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
     const { sweepOrphanedAttachments } = await import('../attachments-cleanup');
     await sweepOrphanedAttachments();
   });
+  await step('chat artifacts sweep', async () => {
+    await (await import('../../chat-artifacts')).sweepChatArtifacts();
+  });
   await step('integrations plugin connect unwind', async () => {
     const { unwindUnconnectedInstalls } = await import('../../integrations');
     await unwindUnconnectedInstalls(getDatabase());

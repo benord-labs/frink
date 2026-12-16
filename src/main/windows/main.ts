@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { app, BrowserWindow, clipboard, ipcMain, nativeImage, nativeTheme, shell } from 'electron';
 import log from 'electron-log';
 import { createIPCHandler, ELECTRON_TRPC_CHANNEL } from 'trpc-electron/main';
+import { LAUNCH_FLAGS } from '../../shared/launch-flags';
 import { isAllowedShellOpenExternalUrl } from '../../shared/shell-external-url';
+import { registerBrowserIpc } from '../lib/browser';
 import { registerGitWatcherIPC } from '../lib/git/watcher';
 import { shellOpenExternalGuarded } from '../lib/open-external-guarded';
 import { createAppRouter } from '../lib/trpc/routers';
@@ -173,6 +175,7 @@ function registerIpcHandlers(getWindow: () => BrowserWindow | null): void {
 
   registerGitWatcherIPC(getWindow);
   registerArtifactPreviewIpc(() => currentWindow);
+  if (LAUNCH_FLAGS.inAppBrowser) registerBrowserIpc(() => currentWindow);
 }
 
 // Current window reference

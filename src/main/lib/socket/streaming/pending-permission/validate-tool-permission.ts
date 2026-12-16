@@ -169,7 +169,7 @@ export async function validateToolPermission(
   const isMcp = toolName.startsWith('mcp__');
   const fallbackPath = isBash
     ? String((toolInput as { command?: string }).command ?? '')
-    : String((toolInput as { file_path?: string }).file_path ?? '');
+    : String((toolInput as { file_path?: string }).file_path ?? toolInput.url ?? '');
   // Apply worktree FILE-path override here only — for prompt rendering + rule.
   const remappedPath = permissionPathOverride ?? fallbackPath;
   const requestId = generatePermissionRequestId();

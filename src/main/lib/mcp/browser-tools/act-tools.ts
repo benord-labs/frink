@@ -1,0 +1,215 @@
+import { realpath } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { app } from 'electron';
+import type { BrowserEmulateOutput, BrowserEvaluateOutput } from '../../../../shared/types/browser';
+import { type ActTarget, PAGE_NAVIGATED } from '../../browser/driver';
+import { emulate } from '../../browser/emulation';
+import { markAgentSeen, takeAgentProblems } from '../../browser/watch';
+import { artifactToolResult, type McpToolResult } from '../tool-result';
+import {
+  binding,
+  type BrowserToolContext,
+  type BrowserToolDeps,
+  claimPage,
+  isResult,
+  movedResult,
+  openPageEnv,
+  pageResult,
+  regate,
+  runAgentAction,
+  textBlock,
+  untrusted,
+} from './runtime';
+import type { BrowserActInput, BrowserEmulateInput, BrowserEvaluateInput } from './schemas';
+import { trackAgentEmulation } from './turn';
+
+const EVALUATE_MAX_CHARS = 16_000;
+
+const VERBS: Readonly<Record<BrowserActInput['action'], string>> = {
+  click: 'Clicking',
+  dblclick: 'Double-clicking',
+  hover: 'Pointing at',
+  type: 'Typing into',
+  press: 'Pressing a key in',
+  select: 'Choosing in',
+  scroll: 'Scrolling',
+  drag: 'Dragging',
+  upload: 'Attaching files to',
+  dialog: 'Answering the dialog',
+  wait_for: 'Waiting for',
+};
+
+function actTarget(input: BrowserActInput): ActTarget | null {
+  if (input.action === 'dialog') return null;
+  const { ref, selector } = input;
+  const xy = 'x' in input && input.x !== undefined ? { x: input.x, y: input.y } : {};
+  return ref || selector || 'x' in xy ? { ref, selector, ...xy } : null;
+}
+
+function isInside(file: string, root: string): boolean {
+  const relative = path.relative(root, file);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+async function realOrResolved(folder: string): Promise<string> {
+  return realpath(folder).catch(() => path.resolve(folder));
+}
+
+const ASK_USER = 'Ask the user to attach it in the page themselves.';
+
+/** The user's own document folders, which a chat with no project may attach files from. */
+function personalFolders(): string[] {
+  return (['documents', 'desktop', 'downloads'] as const).map((name) => app.getPath(name));
+}
+
+/** A chat whose folder is the home directory has no project to scope uploads to. */
+function isHomeFolder(folder: string | undefined): boolean {
+  return !!folder && path.resolve(folder) === path.resolve(os.homedir());
+}
+
+/** In a chat without a project: no hidden files or folders, and only from `folders`. */
+export function generalUploadRefusal(file: string, folders: readonly string[]): string | null {
+  const name = path.basename(file);
+  const root = folders.find((folder) => isInside(file, folder));
+  if (!root) {
+    return `${name} is not in the Documents, Desktop or Downloads folder, so the agent cannot attach it in a chat without a project. Move it there first, or ${ASK_USER.toLowerCase()}`;
+  }
+  if (
+    path
+      .relative(root, file)
+      .split(path.sep)
+      .some((part) => part.startsWith('.'))
+  ) {
+    return `${name} is a hidden file or sits in a hidden folder, so the agent cannot attach it. ${ASK_USER}`;
+  }
+  return null;
+}
+
+type UploadFolders = { general: boolean; artifacts: string; project: string[]; personal: string[] };
+
+type Checked = { refused: string } | { real: string };
+
+/** The file's real path once it may be attached, or why not. */
+async function checkFile(
+  file: string,
+  folders: UploadFolders,
+  ctx: BrowserToolContext,
+  deps: BrowserToolDeps,
+): Promise<Checked> {
+  const name = path.basename(file);
+  if (!path.isAbsolute(file))
+    return { refused: `Pass the full path of ${name}, not a relative one.` };
+  const real = await realpath(file).catch(() => null);
+  if (!real) return { refused: `There is no file at ${file}.` };
+  const own =
+    isInside(real, folders.artifacts) || folders.project.some((root) => isInside(real, root));
+  const outside = folders.general
+    ? generalUploadRefusal(real, folders.personal)
+    : `${name} is outside this chat's project folder, so the agent cannot attach it. ${ASK_USER}`;
+  if (!own && outside) return { refused: outside };
+  const refused = await deps.checkFileRead(ctx, real);
+  return refused ? { refused } : { real };
+}
+
+/** Project (or document) folders and this chat's screenshots, each through the Read check; the
+ * checked real paths go to the page, so a link swapped afterwards cannot send another file. */
+async function checkUpload(
+  ctx: BrowserToolContext,
+  deps: BrowserToolDeps,
+  paths: readonly string[],
+): Promise<{ refused: string } | { paths: string[] }> {
+  const general = isHomeFolder(ctx.projectPath);
+  const folders: UploadFolders = {
+    general,
+    artifacts: await realOrResolved(deps.artifactsDir(ctx.subChatId)),
+    project: ctx.projectPath && !general ? [await realOrResolved(ctx.projectPath)] : [],
+    personal: general ? await Promise.all(personalFolders().map(realOrResolved)) : [],
+  };
+  const real: string[] = [];
+  for (const file of paths) {
+    const checked = await checkFile(file, folders, ctx, deps);
+    if ('refused' in checked) return checked;
+    real.push(checked.real);
+  }
+  return { paths: real };
+}
+
+export async function browserAct(
+  input: BrowserActInput,
+  ctx: BrowserToolContext,
+  deps: BrowserToolDeps,
+): Promise<McpToolResult> {
+  const env = await openPageEnv(ctx, deps, input.pageId);
+  if (isResult(env)) return env;
+  let act = input;
+  if (input.action === 'upload') {
+    const checked = await checkUpload(ctx, deps, input.paths);
+    if ('refused' in checked)
+      return pageResult(env, [textBlock(checked.refused)], { isError: true, unbound: true });
+    act = { ...input, paths: checked.paths };
+  }
+  const log = deps.driver.log(env.page);
+  // Problems from between calls; the action's own result lists what happened during it.
+  const problems = takeAgentProblems(log);
+  const verb = VERBS[input.action];
+  // Input meant for the checked document is never sent to one the page moved to meanwhile.
+  const run = await runAgentAction(
+    env,
+    { caption: (name) => (name ? `${verb} ${name}` : verb), target: actTarget(input) },
+    (signal) => deps.driver.act(env.page, act, signal, binding(env)),
+  );
+  markAgentSeen(log);
+  if (!run.ok) {
+    return pageResult(env, [textBlock(run.message)], { isError: true, problems, unbound: true });
+  }
+  // A click or Enter can take the page to another site; its content needs that site's grant.
+  const landed = await regate(env);
+  if (isResult(landed)) return movedResult(env, run.value.summary, landed);
+  // The report describes one document; past it, the page shows another the check never saw.
+  if (landed.navGen !== run.value.navGen) {
+    const body = [untrusted(env, run.value.summary, 'snapshot'), textBlock(PAGE_NAVIGATED)];
+    return pageResult(env, body, { isError: !run.value.ok, quiet: true });
+  }
+  const body = [untrusted(landed, run.value.text, 'snapshot')];
+  return pageResult(landed, body, { isError: !run.value.ok, problems });
+}
+
+export async function browserEvaluate(
+  input: BrowserEvaluateInput,
+  ctx: BrowserToolContext,
+  deps: BrowserToolDeps,
+): Promise<McpToolResult> {
+  const env = await openPageEnv(ctx, deps, input.pageId, 'script');
+  if (isResult(env)) return env;
+  const run = await runAgentAction(env, { caption: () => 'Running a script' }, (signal) =>
+    deps.driver.evaluate(env.page, input.expression, signal, binding(env)),
+  );
+  if (!run.ok) return pageResult(env, [textBlock(run.message)], { isError: true, unbound: true });
+  const outcome = run.value;
+  if (!outcome.ok) {
+    return pageResult(env, [untrusted(env, `The script threw: ${outcome.error}`, 'script')], {
+      isError: true,
+    });
+  }
+  const truncated = outcome.json.length > EVALUATE_MAX_CHARS;
+  const head: Omit<BrowserEvaluateOutput, 'value'> = { pageId: env.page.id, truncated };
+  const value = truncated ? outcome.json.slice(0, EVALUATE_MAX_CHARS) : outcome.json;
+  return pageResult(env, [textBlock(JSON.stringify(head)), untrusted(env, value, 'script')]);
+}
+
+/** Emulation is the chat's, shared with the panel; what the agent sets is undone when its turn ends. */
+export async function browserEmulate(
+  input: BrowserEmulateInput,
+  ctx: BrowserToolContext,
+  deps: BrowserToolDeps,
+): Promise<McpToolResult> {
+  const session = await deps.registry().ensureSession(ctx.chatId);
+  const own = session.pageFor(ctx.subChatId);
+  if (own) await claimPage(ctx, deps, session, own);
+  const before = session.state().emulation;
+  const emulation = await emulate(session, input);
+  trackAgentEmulation(ctx.executionId, session, before, emulation);
+  const payload: BrowserEmulateOutput = { emulation };
+  return artifactToolResult(payload);
+}

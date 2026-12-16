@@ -5,6 +5,7 @@ import {
   parseMcpToolFullName,
 } from '../../../../../shared/lib/mcp-tool-name';
 import { isPermissionPresentation } from '../../../../../shared/lib/permissions/presentation';
+import { BROWSER_GRANT_TOOLS } from '../../../../../shared/types/browser';
 import type { PromptData } from '../../../../../shared/types/permissions';
 import { cn } from '../../../../lib/utils';
 import { CustomNodeRegistrationPreview } from './CustomNodeRegistrationPreview';
@@ -22,6 +23,7 @@ type PromptBodyProps = {
 
 type PromptKindFlags = {
   isBash: boolean;
+  isBrowser: boolean;
   isFileOpTool: boolean;
   isFlowPatch: boolean;
   isMcp: boolean;
@@ -29,6 +31,7 @@ type PromptKindFlags = {
 
 const PROMPT_HEADER_LABELS: Record<PromptKind, string> = {
   bash: 'Bash',
+  browser: 'Browser',
   file: 'File',
   flow: 'Flow',
   mcp: 'MCP',
@@ -36,9 +39,17 @@ const PROMPT_HEADER_LABELS: Record<PromptKind, string> = {
 };
 
 const CUSTOM_NODE_REGISTRATION_TOOL = frinkToolPartName('frink_register_node');
+const BROWSER_GRANT_TOOL_NAMES: ReadonlySet<string> = new Set(Object.values(BROWSER_GRANT_TOOLS));
 
-function promptKind({ isBash, isFileOpTool, isFlowPatch, isMcp }: PromptKindFlags): PromptKind {
+function promptKind({
+  isBash,
+  isBrowser,
+  isFileOpTool,
+  isFlowPatch,
+  isMcp,
+}: PromptKindFlags): PromptKind {
   if (isBash) return 'bash';
+  if (isBrowser) return 'browser';
   if (isFileOpTool) return 'file';
   if (isFlowPatch) return 'flow';
   if (isMcp) return 'mcp';
@@ -71,6 +82,7 @@ export const PromptBody = memo(function PromptBody({
       : null;
   const kind = promptKind({
     isBash,
+    isBrowser: BROWSER_GRANT_TOOL_NAMES.has(prompt.tool),
     isFileOpTool,
     isFlowPatch,
     isMcp,

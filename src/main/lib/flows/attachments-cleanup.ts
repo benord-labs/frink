@@ -18,6 +18,7 @@ import log from 'electron-log';
 import { inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db';
+import { isPlainDirectory } from '../fs-helpers';
 import { batchStageRuns, flowRuns, tasks } from '../db/schema';
 import { attachmentsRoot, parseAttachmentUrl } from './attachments-storage';
 
@@ -118,16 +119,6 @@ async function loadDispatchedCopies(
     );
   }
   return [...flowCopies, ...taskCopies];
-}
-
-/** lstat, never stat: a symlink under flow-attachments/ must not let rm reach outside it. */
-async function isPlainDirectory(full: string): Promise<boolean> {
-  try {
-    const stat = await lstat(full);
-    return stat.isDirectory() && !stat.isSymbolicLink();
-  } catch {
-    return false;
-  }
 }
 
 type SweepRefs = { liveIds: Set<string>; referenced: Set<string>; referencedRunIds: Set<string> };

@@ -4,6 +4,8 @@ import { app, BrowserWindow, dialog } from 'electron';
 import log from 'electron-log';
 import { z } from 'zod';
 import { trackProjectOpened, trackWorkspaceDeleted } from '../../analytics';
+import { disposeChatBrowser } from '../../browser';
+import { removeSubChatArtifacts } from '../../chat-artifacts';
 import { getLaunchDirectory } from '../../cli';
 import { getDatabase } from '../../db';
 import {
@@ -55,9 +57,10 @@ async function deleteExistingProject(
     .select({ id: chats.id, worktreePath: chats.worktreePath, branch: chats.branch })
     .from(chats)
     .where(eq(chats.projectId, existing.id));
+  let subChatRows: Array<{ id: string; chatId: string }> = [];
   if (projectChats.length > 0) {
-    const subChatRows = await db
-      .select({ id: subChats.id })
+    subChatRows = await db
+      .select({ id: subChats.id, chatId: subChats.chatId })
       .from(subChats)
       .where(
         inArray(
@@ -87,6 +90,7 @@ async function deleteExistingProject(
   // another project in between survives, and keeps its session, cache and worktree.
   for (const c of deletedChats) {
     clearCodexSession(c.id);
+    disposeChatBrowser(c.id);
     trackWorkspaceDeleted(c.id);
     if (c.worktreePath) {
       gitCache.invalidateStatus(c.worktreePath);
@@ -99,6 +103,8 @@ async function deleteExistingProject(
     log.warn('[projects.delete] worktree cleanup failed; boot sweep will reclaim', error),
   );
   const cascaded = deletedChats.map((c) => c.id);
+  const goneSubChats = subChatRows.filter((row) => cascaded.includes(row.chatId));
+  void removeSubChatArtifacts(goneSubChats.map((row) => row.id)).catch(() => {});
   const alsoGone = await goneChatIds(db, chatIds);
   return { project: existing, deletedChatIds: [...new Set([...cascaded, ...alsoGone])] };
 }

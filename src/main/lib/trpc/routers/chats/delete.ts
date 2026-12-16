@@ -1,6 +1,8 @@
 import log from 'electron-log';
 import { z } from 'zod';
 import { trackWorkspaceDeleted } from '../../../analytics';
+import { disposeChatBrowser } from '../../../browser';
+import { removeSubChatArtifacts } from '../../../chat-artifacts';
 import { getDatabase } from '../../../db';
 import { getChatById as getChatByIdLocal } from '../../../db/repos/chats';
 import { listSubChatsByChat as listSubChatsByChatLocal } from '../../../db/repos/sub-chats';
@@ -63,8 +65,10 @@ export const deleteRouter = router({
     // Background worktree teardown (chat row already gone — housekeeping). Kill terminals cwd'd in
     // the worktree first so they don't hold a handle that blocks `git worktree remove`; the helper
     // does the tri-state sibling check + retrying removal, and the boot sweep backstops failures.
+    disposeChatBrowser(chat.id);
     void (async () => {
       await terminalManager.killByWorkspaceId(chat.id).catch(() => {});
+      await removeSubChatArtifacts(subChats.map((sc) => sc.id)).catch(() => {});
       await tearDownChatWorktree(db, chat);
     })();
 

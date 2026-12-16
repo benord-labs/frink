@@ -12,6 +12,7 @@ import {
   extractCanonicalPlanTextForFilter,
   filterCanonicalPlanParts,
 } from '../../../../shared/plan-parts-filter';
+import { isChatArtifactPart } from '../../../../shared/types/chat-artifacts';
 import { isFrinkPlanMessagePartType } from '../../../../shared/types/plan';
 import {
   resolveRenderMarkdown,
@@ -25,6 +26,7 @@ import { segmentWorkLog } from '../../../lib/agent-chat/work-log/segment-work-lo
 import { useStableStreaming } from '../../../lib/agent-chat/work-log/use-stable-streaming';
 import * as FlowPatch from '../../../lib/flows/flow-change-tool';
 import { chatMarkdownModeAtom, showMessageJsonAtom } from '../atoms';
+import { ChatArtifactCard } from '../ChatArtifactCard';
 import { HtmlArtifactCard } from '../HtmlArtifactCard';
 import { FileLinkScope } from '../mentions/FileLinkBadge';
 import { PeerMessageQuote } from '../PeerMessageQuote';
@@ -117,7 +119,8 @@ const isHoistedFromCollapse = (part: MessagePart): boolean =>
   part.type === 'tool-ImageGeneration' ||
   part.type === 'tool-Steer' ||
   resolveRegistryKey(part.type) === FLOWS_RUN_TOOL ||
-  FlowPatch.isRootFlowPatchToolPart(part);
+  FlowPatch.isRootFlowPatchToolPart(part) ||
+  isChatArtifactPart(part);
 
 /**
  * Dev-only: isolates showMessageJson subscription from the main message body.
@@ -262,6 +265,9 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
       if (part.toolCallId && nestedToolIds.has(part.toolCallId)) return null;
       if (isHtmlArtifactPart(part)) {
         return <HtmlArtifactCard key={idx} artifact={part.data} />;
+      }
+      if (isChatArtifactPart(part)) {
+        return <ChatArtifactCard key={idx} artifact={part.data} useReadImage={useReadImageFile} />;
       }
 
       if (part.type === 'text') {

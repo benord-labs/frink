@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Scripted stand-in for the bundled `claude` CLI: speaks the Agent SDK's stream-json control protocol and
 // answers fixed scenarios with no model call, so held background states are deterministic and free.
-// A scenario starts on its exact `request`, the text fixtures/background-work.ts sends each seeded chat.
+// A scenario starts on its exact `request`, the text fixtures/background-work.ts sends each seeded chat
+// (the browser one: the text a QA flow sends, around its own page's URL).
 // CommonJS on purpose: an extensionless file is only ESM under a "type": "module" package.
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { mkdirSync, openSync } = require('node:fs');
+const { mkdirSync, openSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { createInterface } = require('node:readline');
 
@@ -45,12 +46,21 @@ const SCENARIOS = {
     ],
     answer: 'Fixed: `formatDate` now includes the time zone, and the date tests pass.',
   },
+  browser: {
+    request: 'in the browser, click the Add button, then take a screenshot.',
+    title: 'Browser check',
+    drive: browseAndScreenshot,
+    answer: 'Clicked Add and took a screenshot.',
+  },
 };
 const STEP_MS = 1500;
 const MODEL = 'claude-sonnet-4-6';
 
 const args = process.argv.slice(2);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+// Frink deletes its --mcp-config file once the CLI answers, so its own server's URL is read up front.
+const mcpConfig = flag('--mcp-config');
+const frinkMcpUrl = mcpConfig && JSON.parse(readFileSync(mcpConfig, 'utf8')).mcpServers?.frink?.url;
 const sessionId = flag('--resume') ?? flag('--session-id') ?? randomUUID();
 const tasksDir = join(
   process.env.CLAUDE_CODE_TMPDIR || '/tmp',
@@ -73,10 +83,10 @@ const assistant = (content) =>
     parent_tool_use_id: null,
     ...base(),
   });
-const toolResult = (toolUseId, text, extra) =>
+const toolResult = (toolUseId, content, extra, isError = false) =>
   send({
     type: 'user',
-    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: text }] },
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content, is_error: isError }] },
     parent_tool_use_id: null,
     tool_use_result: extra,
     ...base(),
@@ -147,15 +157,41 @@ async function runSteps(steps) {
   }
 }
 
+/** Calls a tool on Frink's own MCP server as the real CLI does, and answers with its text the way
+ * the CLI hands it back: the text blocks, or one string for an error. */
+async function useFrinkTool(name, input) {
+  const toolUseId = `toolu_${randomUUID().replace(/-/g, '')}`;
+  assistant([{ type: 'tool_use', id: toolUseId, name: `mcp__frink__${name}`, input }]);
+  const response = await fetch(frinkMcpUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: toolUseId, method: 'tools/call', params: { name, arguments: input } }),
+  });
+  const { result, error } = await response.json();
+  const blocks = result?.content.filter((block) => block.type === 'text') ?? [{ type: 'text', text: error.message }];
+  const text = blocks.map((block) => block.text).join('\n');
+  const isError = !result || result.isError === true;
+  toolResult(toolUseId, isError ? text : blocks, undefined, isError);
+  return text;
+}
+
+/** Opens the page named in the request, clicks its Add button by the snapshot's ref, then screenshots it. */
+async function browseAndScreenshot(text) {
+  await useFrinkTool('browser_open', { url: text.match(/Open (\S+) in the browser/)?.[1] });
+  const snapshot = await useFrinkTool('browser_snapshot', {});
+  await useFrinkTool('browser_act', { action: 'click', ref: snapshot.match(/button "Add" \[ref=(e\d+)\]/)?.[1] });
+  await useFrinkTool('browser_screenshot', {});
+}
+
 async function runTurn(text) {
   send({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Workflow'], mcp_servers: [], model: MODEL, permissionMode: 'default', slash_commands: [], apiKeySource: 'none', output_style: 'default', ...base() });
   const scenario = Object.values(SCENARIOS).find((s) => text.includes(s.request));
   // A one-shot caller (chat naming) registers no Stop hook: it only wants a title back.
   const live = scenario && stopHookId;
   if (live && scenario.steps) await runSteps(scenario.steps);
-  const tasks = (live && scenario.tasks) || [];
-  const backgroundTasks = tasks.map((t) => (t.kind === 'shell' ? startShell(t) : startWorkflow(t)));
-  // A background scenario answers with its tool calls alone, so the chat never reads as a model reply.
+  const backgroundTasks = live ? (scenario.tasks ?? []).map((t) => (t.kind === 'shell' ? startShell(t) : startWorkflow(t))) : [];
+  if (live) await scenario.drive?.(text);
+  // A live scenario with no answer replies with its tool calls alone, so the chat never reads as a model reply.
   const reply = live ? (scenario.answer ?? '') : (scenario?.title ?? 'QA fixture chat');
   if (reply) assistant([{ type: 'text', text: reply }]);
   if (stopHookId) {

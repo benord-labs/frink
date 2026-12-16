@@ -3,6 +3,7 @@ import { friendlyMcpName } from '../../../../shared/lib/mcp-tool-name';
 import { escapeRuleContent, parseRule } from '../../../../shared/lib/rule-parser';
 import { vendorPluginMcpTitle } from '../../dialogs/settings-tabs/AgentsMcpTab/constants';
 import type { PromptData } from '../../../../shared/types/permissions';
+import { browserRuleLabel } from '../../../lib/browser/page-labels';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';
 
 type RuleStringDropdownProps = {
@@ -23,12 +24,15 @@ export function buildFallbackRule(tool: string, input: string): string {
   return tool === 'Bash' ? `Bash(${escaped}:*)` : `${tool}(${escaped})`;
 }
 
-function ruleLabel(prompt: PromptData, rule: string): string {
+export function ruleLabel(prompt: PromptData, rule: string): string {
   if (prompt.tool.endsWith('__frink_flows_patch')) {
     return rule === prompt.tool ? 'Flow changes' : 'All Frink tools';
   }
   const parsed = parseRule(rule);
-  if ('error' in parsed || parsed.content !== undefined) return rule;
+  if ('error' in parsed) return rule;
+  const browserLabel = browserRuleLabel(rule);
+  if (browserLabel) return browserLabel;
+  if (parsed.content !== undefined) return rule;
   const name = friendlyMcpName(parsed.tool);
   const plugin = name.server ? vendorPluginMcpTitle(name.server) : null;
   return plugin ? `${plugin} · ${name.tool === '*' ? 'All tools' : name.tool}` : rule;

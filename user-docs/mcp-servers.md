@@ -27,7 +27,7 @@ Frink supports both.
 
 ## Frink's own tools
 
-Frink also has a server of its own. It gives agents Frink's chat tools: project search, moving a chat to another project, and building and running Flows. You don't add or configure it, and it doesn't show in Settings.
+Frink also has a server of its own. It gives agents Frink's chat tools: the in-app browser, project search, moving a chat to another project, and building and running Flows. You don't add or configure it, and it doesn't show in Settings.
 
 | AI tool | Frink's own tools |
 |---|---|
@@ -37,7 +37,7 @@ Frink also has a server of its own. It gives agents Frink's chat tools: project 
 | GitHub Copilot | Yes |
 | Cursor | Not yet |
 
-Frink checks every call to its own tools itself, with your rules and the same cards, whichever tool the chat uses. Tools that only read run without a card; tools that change your Flows ask unless Auto is on.
+Frink checks every call to its own tools itself, with your rules and the same cards, whichever tool the chat uses. Tools that only read run without a card; tools that change your Flows ask unless Auto is on, and the browser asks before using a site that isn't on this computer, even with Auto on.
 
 ## Where Frink stores MCPs
 
@@ -227,7 +227,7 @@ Yes. Open the MCP's row and click **Turn off**. That keeps the definition and cr
 The data flow is: the MCP server runs locally, talks to whatever upstream service it integrates with, and returns results into your chat. Frink stores the definition (server name, command, URL) and the encrypted credentials on this computer. If your concern is "is my OAuth token traveling through Frink's cloud?", the answer is no. If your concern is "is this third-party MCP server trustworthy with my data?", that's about the server itself, not Frink.
 
 **Q: Why doesn't Frink's own server show in Settings?**
-Frink connects its own server, named `frink`, to each chat itself. It never writes it into `~/.claude.json` or any other tool's config. Because that name is Frink's, a server called `frink` in another tool's config is not imported. Frink's read-only and infrastructure tools are trusted and run silently; tools that change your Flows go through the standard permission prompt like any other MCP tool — with "always allow" options, honored deny rules, and no prompt at all when Auto Mode is on. A rule for all of Frink's tools is written `mcp__frink__*`.
+Frink connects its own server, named `frink`, to each chat itself. It never writes it into `~/.claude.json` or any other tool's config. Because that name is Frink's, a server called `frink` in another tool's config is not imported. Frink's read-only and infrastructure tools are trusted and run silently; tools that change your Flows go through the standard permission prompt like any other MCP tool — with "always allow" options, honored deny rules, and no prompt at all when Auto Mode is on. A rule for all of Frink's tools is written `mcp__frink__*`. It never covers the browser's per-site permission.
 
 **Q: I'm offline. Will the importer still work?**
 Yes. The importer only reads and writes files on this computer: new entries go to `~/.frink/mcp/config.json` and credentials are encrypted as usual.

@@ -26,6 +26,12 @@ describe('validateRuleString — known tools accepted', () => {
     expect(validateRuleString('Edit(src/**)')).toEqual({ ok: true });
     expect(validateRuleString('Read(/abs/path/file.ts)')).toEqual({ ok: true });
   });
+
+  // A refused browser grant rule is dropped on save, so "Always allow" a site would silently not stick.
+  it('accepts browser site and script grants as allow rules', () => {
+    expect(validateRuleString('BrowserOrigin(https://github.com)', 'allow')).toEqual({ ok: true });
+    expect(validateRuleString('BrowserEval(https://github.com)', 'allow')).toEqual({ ok: true });
+  });
 });
 
 describe('validateRuleString — MCP tools accepted (open universe)', () => {

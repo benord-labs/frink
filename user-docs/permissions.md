@@ -48,6 +48,8 @@ ToolName(content)         ← match only when the input matches "content"
 | `Bash(rm -rf:*)` | Match any `rm -rf <anything>` (useful for `deny` rules) |
 | `mcp__shortcut__*` | Allow any tool on the `shortcut` MCP server |
 | `mcp__shortcut__create_story` | Allow exactly that one MCP tool |
+| `BrowserOrigin(https://example.com)` | Let the agent use that site in the [in-app browser](#the-in-app-browser) |
+| `BrowserEval(https://example.com)` | Let the agent run its own code on that site in the in-app browser |
 
 Parens in `content` must be escaped with backslash: `Bash(node -e "console.log\(1\)")`.
 
@@ -73,6 +75,8 @@ Built-in tools Frink recognises:
 | `TodoWrite` | write | Track agent todos |
 | `ExitPlanMode` | write | Transition from plan mode to execute |
 | `Delete` | delete | Delete a file |
+| `BrowserOrigin` | read | Use a site in the in-app browser |
+| `BrowserEval` | read | Run the agent's own code on a site in the in-app browser |
 
 MCP tools (`mcp__server__tool`) are open — any name matching the `mcp__` prefix is accepted because the MCP server universe is open by design.
 
@@ -241,6 +245,18 @@ Auto reviews tool requests in Plan mode too — both the **planning phase** (the
 
 Two things worth knowing. First, if the provider's reviewer cannot run for a plan step — for example on an unsupported model — Auto fails safe: an unattended Flow denies the tool rather than silently allowing it, while an attended chat may show denials instead of prompts in that rare case. The same goes for a request Claude's reviewer gave up on while the plan is being drafted: it is refused, not shown as a card. Second, for a Flow's Plan step that is set to auto-approve, you will see the readout above the input switch from **Plan** to **Agent** with **Auto on** beside it once the plan is accepted, and the implementing half is reviewed the same way — on every kind of plan card.
 
+## The in-app browser
+
+The agent can use the in-app browser without a card. What asks is the site:
+
+- **Local pages are always allowed**: `localhost`, any `127.` address, `::1` and names ending in `.localhost`. No rule can block them.
+- **Any other site needs a `BrowserOrigin` rule.** With none, the card asks "Let the agent use example.com in the browser?". **Always allow** saves `BrowserOrigin(https://example.com)` for the project or the machine; the dropdown and Settings → Permissions show it as "example.com in the browser".
+- **Running the agent's own code on a site needs a `BrowserEval` rule**, asked separately ("Let the agent run its own code on example.com in the browser?"). A `BrowserOrigin` rule never covers it. On local pages it doesn't ask.
+- **The content is the site's address**: the scheme, the host and any port, such as `https://example.com` or `http://192.168.1.20:8080`. It must match exactly; `http` and `https`, other ports and other subdomains are different sites. A `deny` rule blocks the site without a card. `BrowserOrigin` or `BrowserEval` with no address covers every site: as an allow rule that is broad, as a deny rule it blocks all sites but local pages.
+- **Auto never answers a site card**, and **a Flow run never asks**: with no saved rule, the Flow step is refused. Save the rule from a chat first.
+- **A chat with no folder at all can only use local pages.** A general chat works from your home folder, so it asks like any other chat.
+- **In Plan mode** the agent can open and read pages and take screenshots, but not click, type, upload or run code.
+
 ## OpenCode
 
 OpenCode chats (macOS and Linux) use the same cards and the same rules as any other chat.
@@ -251,7 +267,7 @@ OpenCode chats (macOS and Linux) use the same cards and the same rules as any ot
 - **Frink also holds every command until its check has allowed it**, so no command runs that Frink didn't allow.
 - **If OpenCode ever finishes an action without asking, Frink stops the chat.**
 - **Frink ignores your OpenCode config files while it runs OpenCode, for safety**, and won't start OpenCode at all when an organisation, company sign-in or administrator sends it settings.
-- **Frink's own tools are checked by Frink itself**, with the same rules and cards as in any other chat.
+- **Frink's own tools, such as the in-app browser, are checked by Frink itself**, with the same rules and cards as in any other chat.
 - **Auto and hooks don't apply to OpenCode chats yet.**
 
 ## GitHub Copilot
@@ -266,7 +282,7 @@ GitHub Copilot chats (macOS and Linux) use the same cards and the same rules as 
 - **A tool or option Frink can't check is refused**, so it never runs without asking. Copilot is told and usually tries another way.
 - **If Copilot ever finishes an action without asking, Frink stops the chat.**
 - **Your own Copilot hooks, MCP servers and saved approvals don't apply inside Frink, for safety**, and Frink won't start Copilot at all when an organisation or your device manages its settings.
-- **Frink's own tools are checked by Frink itself**, with the same rules and cards as in any other chat.
+- **Frink's own tools, such as the in-app browser, are checked by Frink itself**, with the same rules and cards as in any other chat.
 - **Auto and Frink's hooks don't apply to Copilot chats yet.**
 
 ## Cursor
@@ -282,7 +298,7 @@ Cursor chats (macOS and Linux) use the same cards and the same rules as any othe
 - **A tool or option Frink can't check is refused**, so it never runs without asking. Web fetch, web search and helper agents aren't offered to Cursor at all for now.
 - **If Cursor ever finishes an action without asking, or doesn't load Frink's check, Frink stops the chat.**
 - **Your own Cursor hooks, MCP servers, rules and skills, and the project's `AGENTS.md` and `.cursor/rules`, don't apply inside Frink, for safety.**
-- **Frink's own tools aren't offered to Cursor yet.**
+- **Frink's own tools, such as the in-app browser, aren't offered to Cursor yet.**
 - **Auto and Frink's hooks don't apply to Cursor chats yet.**
 
 ## Agent tool limits

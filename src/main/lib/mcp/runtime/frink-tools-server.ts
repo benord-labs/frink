@@ -1,4 +1,5 @@
 import type { AgentRuntime } from '../../../../shared/lib/ai-providers';
+import { BROWSER_TOOL_NAMES } from '../../../../shared/lib/browser/tool-names';
 import { FRINK_MCP_KEY } from '../../../../shared/lib/mcp-tool-name';
 import { getRuntimeBaseTools } from '../dynamic-chat-tool-catalog';
 import { getChannelToken, withChannelQuery } from '../execution-identity';
@@ -27,7 +28,8 @@ export function frinkToolsServer(input: FrinkToolsServerInput): FrinkToolsServer
 
 /** Every tool Frink's server can list; its kill switches only shorten the listing itself. */
 export function frinkToolNames(): string[] {
-  return [...getRuntimeBaseTools(), ...FLOWS_TOOLS].map(({ name }) => name);
+  const listed = [...getRuntimeBaseTools(), ...FLOWS_TOOLS].map(({ name }) => name);
+  return [...listed, ...BROWSER_TOOL_NAMES];
 }
 
 /** A Frink tool's text result as an MCP result, the shape Claude and Codex cards already read. */

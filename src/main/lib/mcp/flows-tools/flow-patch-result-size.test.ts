@@ -14,7 +14,7 @@ const UPDATE_OPERATION: PatchOperation = {
   config: { instructions: 'PATCHED' },
 };
 
-function parseResult(result: { content: Array<{ text: string }> }): Record<string, unknown> {
+function parseResult(result: { content: Array<{ text?: string }> }): Record<string, unknown> {
   return JSON.parse(result.content[0]?.text ?? '{}') as Record<string, unknown>;
 }
 
@@ -90,7 +90,7 @@ describe('Flow patch result size', () => {
     });
     const body = parseResult(result);
 
-    expect(result.content[0]?.text.length).toBeLessThan(MAX_PATCH_RESULT_CHARS);
+    expect(result.content[0]?.text?.length).toBeLessThan(MAX_PATCH_RESULT_CHARS);
     // Per-node template variables are derived data with no reader on either side of the receipt.
     expect(body).not.toHaveProperty('nodeVariables');
     expect(body).toEqual(
@@ -113,7 +113,7 @@ describe('Flow patch result size', () => {
     });
     const body = parseResult(result);
 
-    expect(result.content[0]?.text.length).toBeLessThan(MAX_PATCH_RESULT_CHARS);
+    expect(result.content[0]?.text?.length).toBeLessThan(MAX_PATCH_RESULT_CHARS);
     expect(body).not.toHaveProperty('nodeVariables');
     expect(body.retryOps).toEqual([0]);
     expect(body.templateWarnings).toEqual([expect.stringContaining('graph is partial')]);
@@ -142,7 +142,7 @@ describe('Flow patch result size', () => {
       const graph = parseResult(heavy).graph as { nodes: Record<string, unknown>[] };
 
       expect(heavyText.length).toBeLessThan(MAX_PATCH_RESULT_CHARS);
-      expect(heavyText.length).toBe(light.content[0]?.text.length);
+      expect(heavyText.length).toBe(light.content[0]?.text?.length);
       expect(graph.nodes).toHaveLength(LARGE_GRAPH.nodes.length);
       for (const node of graph.nodes) {
         expect(Object.keys(node).sort()).toEqual(['blockType', 'id', 'label']);
@@ -173,7 +173,7 @@ describe('Flow patch result size', () => {
       skipped: [],
     });
 
-    expect(result.content[0]?.text.length).toBeLessThan(MAX_PATCH_RESULT_CHARS);
+    expect(result.content[0]?.text?.length).toBeLessThan(MAX_PATCH_RESULT_CHARS);
   });
 });
 
@@ -268,7 +268,7 @@ describe('Flow patch result size — warning volume', () => {
   it('keeps a patch on a warning-heavy flow within the tool-result budget', () => {
     const result = warningPatchResult(WARNING_GRAPH);
 
-    expect(result.content[0]?.text.length).toBeLessThan(MAX_PATCH_RESULT_CHARS);
+    expect(result.content[0]?.text?.length).toBeLessThan(MAX_PATCH_RESULT_CHARS);
   });
 
   it('grows far less than the warning count, quoting a shared field list once', () => {

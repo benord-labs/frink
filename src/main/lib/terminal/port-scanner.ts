@@ -53,13 +53,12 @@ export function isIgnoredPort(port: number): boolean {
   );
 }
 
-const LOOPBACK_OR_WILDCARD = new Set(['*', '0.0.0.0', '::', '::1', 'localhost']);
+const WILDCARD = new Set(['*', '0.0.0.0', '::', 'localhost']);
 
-/** Loopback and wildcard binds open as localhost; a bind to one specific address must use it. */
+/** Wildcard binds open as localhost. A bind to one address, loopback included, must use it:
+ *  localhost may reach another server on the other loopback family's same port. */
 export function toUrl(address: string, port: number): string {
-  if (LOOPBACK_OR_WILDCARD.has(address) || address.startsWith('127.')) {
-    return `http://localhost:${port}`;
-  }
+  if (WILDCARD.has(address)) return `http://localhost:${port}`;
   const host = address.includes(':') ? `[${address}]` : address;
   return `http://${host}:${port}`;
 }
