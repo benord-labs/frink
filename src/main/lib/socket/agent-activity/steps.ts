@@ -19,6 +19,8 @@ import {
 } from './frames';
 
 const AGENT_TOOLS: ReadonlySet<string> = new Set(['Agent', 'Task']);
+/** Tools that end an agent's turn: the model is not called again after them. */
+const END_TURN_TOOLS: ReadonlySet<string> = new Set(['StructuredOutput', 'SubagentHandback']);
 
 /** SendMessage's structured result: `success: false` when the agent is stopped or unknown. */
 const RelayResultSchema = z.object({ success: z.boolean() });
@@ -62,6 +64,7 @@ export function onAssistant(chat: ChatRecord, frame: SDKAssistantMessage, now: n
   if (uses.length === 0) return 'quiet';
   const calls = inFlightOf(chat, agent);
   for (const use of uses) calls.set(use.id, { ...stepOf(use.name, toolInput(use)), since: now });
+  if (uses.some((use) => END_TURN_TOOLS.has(use.name))) chat.finishing.add(agent.id);
   setInFlight(chat, agent, calls);
   return 'quiet';
 }

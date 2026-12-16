@@ -193,7 +193,14 @@ export function registerClaudeSessionCallbackTests(harness: ClaudeSessionCallbac
 
       expect(seen).toHaveBeenCalledExactlyOnceWith({
         bound: undefined,
-        events: ['PreToolUse', 'PostToolUse', 'Stop', 'UserPromptSubmit'],
+        events: [
+          'PreToolUse',
+          'PostToolUse',
+          'PostToolUseFailure',
+          'SubagentStop',
+          'Stop',
+          'UserPromptSubmit',
+        ],
         // Frink's gate, the sub-agent allowlist, and the note taken before the agent's own TaskStop.
         gates: 3,
       });

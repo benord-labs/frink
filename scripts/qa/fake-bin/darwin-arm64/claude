@@ -108,6 +108,8 @@ const tasksDir = join(
 const children = new Map();
 const pending = new Map();
 let stopHookId;
+/** Each hook event's registered callbacks, from the host's initialize request. */
+let hooksByEvent = {};
 let nextRequest = 0;
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -231,20 +233,37 @@ function sendRoster() {
   send({ type: 'system', subtype: 'background_tasks_changed', tasks: [...liveTasks.values()], ...base() });
 }
 
-/** A background helper agent: its own steps stream under its Agent call, the CLI summarises it every
- * few seconds, and it may finish with a result. */
 /** Appends to the transcript the CLI keeps for each agent, under the chat's own config dir. */
 function transcriptOf(id) {
   if (!process.env.CLAUDE_CONFIG_DIR) return () => {};
   const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', '-qa', sessionId, 'subagents');
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `agent-${id}.jsonl`);
-  return (type, content) => {
-    const line = { type, uuid: randomUUID(), isSidechain: true, agentId: id, sessionId, message: { role: type, content } };
-    appendFileSync(file, `${JSON.stringify(line)}\n`);
-  };
+  const append = (line) => appendFileSync(file, `${JSON.stringify({ uuid: randomUUID(), isSidechain: true, agentId: id, sessionId, ...line })}\n`);
+  const write = (type, content) => append({ type, message: { role: type, content } });
+  // Context a hook hands the agent lands in its transcript as an attachment, as the CLI records it.
+  write.context = (hookEvent, text) => append({ type: 'attachment', attachment: { type: 'hook_additional_context', hookName: hookEvent, hookEvent, content: [text] } });
+  return write;
 }
 
+/** Runs the host's hooks for one event inside an agent, as the CLI does; resolves with the context
+ * they hand back, or '' when there is none. */
+async function agentHookContext(event, agentId, extra) {
+  const ids = (hooksByEvent[event] ?? [])
+    .filter((entry) => !entry.matcher || (extra.tool_name && new RegExp(`^(${entry.matcher})$`).test(extra.tool_name)))
+    .flatMap((entry) => entry.hookCallbackIds ?? []);
+  const texts = [];
+  for (const callbackId of ids) {
+    const input = { session_id: sessionId, transcript_path: join(tasksDir, '..', 'transcript.jsonl'), cwd: process.cwd(), hook_event_name: event, agent_id: agentId, agent_type: 'Explore', ...extra };
+    const answer = await request({ subtype: 'hook_callback', callback_id: callbackId, input });
+    const context = answer?.response?.hookSpecificOutput?.additionalContext;
+    if (context) texts.push(context);
+  }
+  return texts.join('\n\n');
+}
+
+/** A background helper agent: its own steps stream under its Agent call, the CLI summarises it every
+ * few seconds, and it may finish with a result. After each step it reads what its hooks hand it. */
 function startAgent(task) {
   const id = `a${randomUUID().replace(/-/g, '').slice(0, 16)}`;
   const write = transcriptOf(id);
@@ -264,7 +283,13 @@ function startAgent(task) {
       const note = tick % 2 === 0 ? task.notes?.[tick / 2] : undefined;
       if (note) write('assistant', [{ type: 'text', text: note }]);
       write('assistant', [{ type: 'tool_use', id: stepId, ...step }]);
-      setTimeout(() => write('user', [{ type: 'tool_result', tool_use_id: stepId, content: output }]), 1200);
+      setTimeout(async () => {
+        write('user', [{ type: 'tool_result', tool_use_id: stepId, content: output }]);
+        const context = await agentHookContext('PostToolUse', id, { tool_name: step.name, tool_input: step.input, tool_response: output, tool_use_id: stepId });
+        if (!context) return;
+        write.context('PostToolUse', context);
+        write('assistant', [{ type: 'text', text: 'Got your message. I will take it into account from here.' }]);
+      }, 1200);
       tick += 1;
       send({ type: 'assistant', message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model: MODEL, content: [{ type: 'tool_use', id: stepId, ...step }], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }, parent_tool_use_id: toolUseId, agent_id: id, ...base() });
       setTimeout(() => send({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: stepId, content: 'ok' }] }, parent_tool_use_id: toolUseId, ...base() }), 1200);
@@ -316,7 +341,10 @@ async function runTurn(text) {
 }
 
 function onControlRequest({ request_id: requestId, request: body }) {
-  if (body?.subtype === 'initialize') stopHookId = body.hooks?.Stop?.[0]?.hookCallbackIds?.[0];
+  if (body?.subtype === 'initialize') {
+    hooksByEvent = body.hooks ?? {};
+    stopHookId = body.hooks?.Stop?.[0]?.hookCallbackIds?.[0];
+  }
   if (body?.subtype === 'stop_task' && agentTimers.has(body.task_id)) {
     finishAgent(body.task_id, 'stopped', 'Stopped');
   } else if (body?.subtype === 'stop_task') {

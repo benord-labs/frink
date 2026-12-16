@@ -1,6 +1,7 @@
 /** One display-only record per agent, workflow and command a chat started, folded at the frame
  * chokepoint so background agents stay visible after their turn. It never ends a wait. */
 
+import { randomUUID } from 'node:crypto';
 import type {
   SDKBackgroundTasksChangedMessage,
   SDKMessage,
@@ -55,6 +56,7 @@ function chatOf(subChatId: string): ChatRecord {
       inFlight: new Map(),
       relays: new Map(),
       ignored: new Set(),
+      finishing: new Set(),
     };
     chats.set(subChatId, chat);
   }
@@ -160,6 +162,7 @@ function reopen(
     lastActivityAt: now,
   });
   for (const key of ['endedAt', 'result', 'error', 'retry'] as const) delete entry[key];
+  chat.finishing.delete(entry.id);
   setInFlight(chat, entry, null);
 }
 
@@ -389,6 +392,58 @@ export function isLiveCommand(subChatId: string, taskId: string): boolean {
   return Boolean(
     entry && (entry.kind === 'command' || entry.kind === 'watcher') && isLive(entry.status),
   );
+}
+
+/** Agents a hook can reach: the ones that run inside this chat's own session. */
+const MESSAGEABLE: ReadonlySet<string> = new Set(['agent', 'workflow-agent']);
+
+/** Queues the user's message for a running agent; false when it can't take one. */
+export function queueAgentMessage(
+  subChatId: string,
+  agentId: string,
+  text: string,
+  now = Date.now(),
+): boolean {
+  const chat = chats.get(subChatId);
+  const entry = chat?.agents.get(agentId);
+  if (!chat || !entry || !MESSAGEABLE.has(entry.kind) || !isLive(entry.status)) return false;
+  entry.unread = [...(entry.unread ?? []), { id: randomUUID(), text, at: now }];
+  chat.rev += 1;
+  schedulePublish(subChatId, true);
+  return true;
+}
+
+/** Hands an agent the messages waiting for it, once. Never throws (called from a hook). */
+export function takeAgentMessages(subChatId: string, agentId: string): string[] {
+  try {
+    const chat = chats.get(subChatId);
+    const entry = chat?.agents.get(agentId);
+    if (!chat || !entry?.unread?.length || chat.finishing.has(agentId)) return [];
+    const taken = withinBudget(entry.unread);
+    entry.unread = entry.unread.slice(taken.length);
+    if (entry.unread.length === 0) delete entry.unread;
+    chat.rev += 1;
+    schedulePublish(subChatId, true);
+    return taken.map((message) => message.text);
+  } catch (error) {
+    captureMainException(error, { surface: 'agent-activity', stage: 'take-messages' });
+    return [];
+  }
+}
+
+/** The CLI swaps hook context over 10,000 characters for a file preview, so one hand-over stays
+ * under it; the rest waits for the agent's next step. */
+const CONTEXT_BUDGET = 8_000;
+
+function withinBudget<T extends { text: string }>(messages: readonly T[]): T[] {
+  let used = 0;
+  const taken: T[] = [];
+  for (const message of messages) {
+    used += message.text.length;
+    if (taken.length > 0 && used > CONTEXT_BUDGET) break;
+    taken.push(message);
+  }
+  return taken;
 }
 
 /** Boot pull for a renderer that reloaded: the list is otherwise only pushed on a change. */

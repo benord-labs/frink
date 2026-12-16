@@ -24,6 +24,8 @@ export type ChatRecord = {
   relays: Map<string, string>;
   /** Tasks the Stop hook judged finished followers: never shown. */
   ignored: Set<string>;
+  /** Agents whose latest tool call ends their turn: nothing handed to them now is ever read. */
+  finishing: Set<string>;
 };
 
 export type Change = 'none' | 'quiet' | 'urgent';
