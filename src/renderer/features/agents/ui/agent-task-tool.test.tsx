@@ -88,6 +88,15 @@ describe('AgentTaskTool — async subagent liveness', () => {
     renderCard(new Set(['tu-other']));
     expect(screen.getByText('Agent finished')).toBeInTheDocument();
   });
+
+  it('reads Agent stopped once the user stops it, not Agent finished', () => {
+    const store = renderCard(new Set(['tu-async-1']));
+    act(() => {
+      const [stopped] = recordOf(new Set(['tu-async-1']));
+      if (stopped) store.set(agentActivityAtomFamily('sub-1'), [{ ...stopped, status: 'stopped' }]);
+    });
+    expect(screen.getByText('Agent stopped')).toBeInTheDocument();
+  });
 });
 
 describe('AgentTaskTool — nested narration', () => {

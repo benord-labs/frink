@@ -71,7 +71,12 @@ export const chatAgentsSummaryAtomFamily = atomFamily((chatId: string) =>
   ),
 );
 
-type ToolCallAgent = { running: boolean; step: AgentActivityStep | null; id: string };
+type ToolCallAgent = {
+  running: boolean;
+  stopped: boolean;
+  step: AgentActivityStep | null;
+  id: string;
+};
 
 /** The agent a chat card's tool call started, reduced to what the card shows, so the card only
  * re-renders when that changes, not on every published step of every agent. */
@@ -83,7 +88,8 @@ export const toolCallAgentAtomFamily = atomFamily(
         const entry = agents?.find((candidate) => candidate.toolCallId === toolCallId);
         if (!entry) return null;
         const running = isLiveStatus(entry.status);
-        return { id: entry.id, running, step: entry.tool ?? entry.lastStep ?? null };
+        const step = entry.tool ?? entry.lastStep ?? null;
+        return { id: entry.id, running, stopped: entry.status === 'stopped', step };
       },
       sameJson,
     ),
