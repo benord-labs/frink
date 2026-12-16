@@ -242,7 +242,13 @@ export function AgentTaskTool({
             </div>
           </div>
         </Button>
-        {recorded ? <OpenInAgents subChatId={subChatId} label={subtitle || 'this agent'} /> : null}
+        {recorded ? (
+          <OpenInAgents
+            subChatId={subChatId}
+            agentId={recorded.id}
+            label={subtitle || 'this agent'}
+          />
+        ) : null}
       </div>
 
       {/* Current action line - collapsed card only, no gap from title */}
