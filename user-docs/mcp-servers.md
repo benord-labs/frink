@@ -228,5 +228,8 @@ Frink connects its own server, named `frink`, to each chat itself. It never writ
 **Q: I'm offline. Will the importer still work?**
 Yes. The importer only reads and writes files on this computer: new entries go to `~/.frink/mcp/config.json` and credentials are encrypted as usual.
 
+**Q: A server that runs on this computer failed to start in a chat. Do I need to open Settings?**
+No. A first start through `npx` or `uvx` downloads the server first, which can take minutes, longer than a chat waits. When the chat is next idle, Frink starts that server again in the background, waits for the download to finish, then reconnects it to the chat. Each chat tries this once per server. Servers that go through `mcp-remote` are not restarted this way, because each start can open a sign-in page in your browser.
+
 **Q: An MCP is imported but not working in chat. How do I debug?**
 Check the MCP's row in **Settings → Plugins → MCP servers**. If the status shows "needs credentials" or "needs auth", click **Configure** and add the missing token or run the OAuth flow. If it's "connected" but tool calls fail, the server itself is hitting an error (expired token, network issue, upstream API down). The Reconnect button on the row forces a re-probe and surfaces the underlying error. As a last resort, **Edit config file** (in the ⋯ menu next to **Add server**) lets you inspect the raw config; the credentials file is intentionally not editable from the UI.

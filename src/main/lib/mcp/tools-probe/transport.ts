@@ -82,6 +82,8 @@ export type McpClientContext = {
   serverName?: string;
   /** SDK budget for the operation step; `connect`'s budget follows `kind`. */
   operationTimeoutMs: number;
+  /** Replaces `kind`'s connect budget, for a background warm that waits out a cold download. */
+  connectTimeoutMs?: number;
 };
 
 const SPAWN_ERROR_CODES = new Set(['ENOENT', 'EACCES', 'EPERM']);
@@ -175,7 +177,8 @@ export async function withMcpClient<T>(
     const client = new Client({ name: 'frink', version: '1.0.0' });
     transport = createTransport();
     const connectTimeoutMs =
-      context.kind === 'stdio' ? MCP_STDIO_CONNECT_TIMEOUT_MS : MCP_HTTP_CONNECT_TIMEOUT_MS;
+      context.connectTimeoutMs ??
+      (context.kind === 'stdio' ? MCP_STDIO_CONNECT_TIMEOUT_MS : MCP_HTTP_CONNECT_TIMEOUT_MS);
     await withOuterGuard(
       client.connect(transport, { timeout: connectTimeoutMs }),
       outerGuardMs(connectTimeoutMs),
