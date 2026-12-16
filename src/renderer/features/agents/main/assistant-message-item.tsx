@@ -2,9 +2,10 @@
 
 import { Button } from '@benord-labs/frink-primitives';
 import { useAtomValue } from 'jotai';
+import { selectAtom } from 'jotai/utils';
 import { ListTree } from 'lucide-react';
 import { ExpandIcon } from '../../../components/ui/expand-icon';
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useMemo, useState } from 'react';
 import { isHtmlArtifactPart } from '../../../../shared/lib/artifacts/html-artifact';
 import {
   type CanonicalPlanPartLike,
@@ -18,8 +19,10 @@ import {
 } from '../../../hooks/use-chat-markdown-toggle';
 import { useReadImageFile } from '../../../lib/code-editor/files/use-read-image-file';
 import { useCollapseBoundary } from '../../../lib/agent-chat/collapse/use-collapse-boundary';
-import { pendingTurnCard } from '../../../lib/agent-chat/planning/planning-status-message';
-import { compactingAtomFor } from '../lib/compaction-flag';
+import { runningSubagentToolIdsAtom } from '../../../lib/stores/active-transport-registry';
+import { formatWorkedLabel } from '../../../lib/agent-chat/elapsed-time/format-elapsed-time';
+import { segmentWorkLog } from '../../../lib/agent-chat/work-log/segment-work-log';
+import { useStableStreaming } from '../../../lib/agent-chat/work-log/use-stable-streaming';
 import * as FlowPatch from '../../../lib/flows/flow-change-tool';
 import { chatMarkdownModeAtom, showMessageJsonAtom } from '../atoms';
 import { HtmlArtifactCard } from '../HtmlArtifactCard';
@@ -33,12 +36,10 @@ import { AgentImageGenerationTool } from '../ui/AgentImageGenerationTool';
 import { AgentAskUserQuestionTool } from '../ui/agent-ask-user-question-tool';
 import { AgentBashTool } from '../ui/agent-bash-tool';
 import { AgentEditTool } from '../ui/agent-edit-tool';
-import { AgentExploringGroup } from '../ui/agent-exploring-group';
 import { AgentMcpToolCall } from '../ui/agent-mcp-tool-call';
 import { type AgentMessageMetadata, AgentMessageUsage } from '../ui/agent-message-usage';
 import { AgentPlanTool } from '../ui/agent-plan-tool';
 import { AgentTaskTool } from '../ui/agent-task-tool';
-import { AgentTaskToolsGroup } from '../ui/agent-task-tools';
 import { AgentThinkingTool, type ThinkingToolPart } from '../ui/agent-thinking-tool';
 import { AgentTodoTool } from '../ui/agent-todo-tool';
 import { AgentToolCall } from '../ui/agent-tool-call';
@@ -58,62 +59,30 @@ import {
   MarkdownToggleButton,
 } from '../ui/message-action-buttons';
 import { MessageJsonDisplay } from '../ui/message-json-display';
-import {
-  buildNestedToolsMap,
-  groupExploringTools,
-  groupTaskTools,
-  isExploringGroup,
-  isTaskGroup,
-} from './active-chat/utils';
+import { WorkLog } from '../ui/WorkLog';
+import { buildNestedToolsMap } from './active-chat/utils';
 import { toAgentPlanToolPartFromFrinkPlan } from './assistant-message-item-plan-part';
 import { MemoizedTextPart } from './memoized-text-part';
 
-type CollapsibleStepsProps = {
-  stepsCount: number;
-  children: React.ReactNode;
-  defaultExpanded?: boolean;
-};
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
 
-function CollapsibleSteps({
-  stepsCount,
-  children,
-  defaultExpanded = false,
-}: CollapsibleStepsProps) {
-  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
-
-  const handleToggle = useCallback(() => {
-    setIsExpanded((prev) => !prev);
-  }, []);
-
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        handleToggle();
-      }
-    },
-    [handleToggle],
-  );
-
-  if (stepsCount === 0) return null;
-
+/** A settled turn's steps folded behind one "Worked for …" bar. */
+function CollapsibleSteps({ label, children }: { label: string; children: React.ReactNode }) {
+  const [isExpanded, setIsExpanded] = useState(false);
   return (
     <div className="mb-2" data-collapsible-steps="true">
       <Button
         variant="ghost"
         size="auto"
         className="w-full justify-start text-left font-normal flex justify-between rounded-md py-0.5 px-2 focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2"
-        onClick={handleToggle}
-        onKeyDown={handleKeyDown}
-        tabIndex={0}
+        onClick={() => setIsExpanded((prev) => !prev)}
         aria-expanded={isExpanded}
-        aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${stepsCount} ${stepsCount === 1 ? 'step' : 'steps'}`}
       >
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <ListTree className="w-3.5 h-3.5 shrink-0" />
-          <span className="font-medium whitespace-nowrap">
-            {stepsCount} {stepsCount === 1 ? 'step' : 'steps'}
-          </span>
+          <span className="font-medium whitespace-nowrap">{label}</span>
         </div>
         <span className="p-1 rounded-md" aria-hidden="true">
           <ExpandIcon expanded={isExpanded} />
@@ -136,12 +105,18 @@ type AssistantMessageItemProps = {
   subChatId: string;
   /** Unused — kept for plumbing parity with messages-list/isolated-message-group. */
   chatId: string;
-  sandboxSetupStatus?: 'cloning' | 'ready' | 'error';
 };
+
+const FLOWS_RUN_TOOL = 'tool-frink_flows_run';
+
+/** Cards the user must see or act on: never folded into a run, never hidden by the collapse. */
 const isHoistedFromCollapse = (part: MessagePart): boolean =>
   isFrinkPlanMessagePartType(part.type) ||
+  isHtmlArtifactPart(part) ||
   part.type === 'tool-AskUserQuestion' ||
   part.type === 'tool-ImageGeneration' ||
+  part.type === 'tool-Steer' ||
+  resolveRegistryKey(part.type) === FLOWS_RUN_TOOL ||
   FlowPatch.isRootFlowPatchToolPart(part);
 
 /**
@@ -195,7 +170,6 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   status,
   isMobile,
   subChatId,
-  sandboxSetupStatus = 'ready',
 }: AssistantMessageItemProps) {
   const messageParts = message?.parts || [];
   const { interruptedBy, peerMessage } = (message?.metadata ?? {}) as AgentMessageMetadata;
@@ -214,72 +188,68 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
     return filtered;
   }, [messageParts]);
 
-  // Debounce isStreaming→false to prevent steps from collapsing during brief
-  // streaming gaps (e.g. chat move transitions). True propagates immediately.
-  const [stableIsStreaming, setStableIsStreaming] = useState(isStreaming);
-  const streamingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    if (isStreaming) {
-      if (streamingTimerRef.current) {
-        clearTimeout(streamingTimerRef.current);
-        streamingTimerRef.current = null;
-      }
-      setStableIsStreaming(true);
-    } else {
-      streamingTimerRef.current = setTimeout(() => {
-        setStableIsStreaming(false);
-        streamingTimerRef.current = null;
-      }, 600);
-    }
-    return () => {
-      if (streamingTimerRef.current) clearTimeout(streamingTimerRef.current);
-    };
-  }, [isStreaming]);
-
-  const contentParts = useMemo(
-    () => messagePartsForRender.filter((p: MessagePart) => p.type !== 'step-start'),
-    [messagePartsForRender],
-  );
-
-  const isSandboxReady = sandboxSetupStatus === 'ready';
-  const hasNoContent = contentParts.length === 0;
-  const shouldShowPlanning = isSandboxReady && isStreaming && isLastMessage && hasNoContent;
-  const isCompacting = useAtomValue(compactingAtomFor(subChatId, shouldShowPlanning));
-  const planningMeta = AgentToolRegistry['tool-planning'];
-  const planningId = `ui-streaming-planning:${subChatId}:msg:${message.id}`;
+  // Steps collapse only once the turn is really over, not during a brief streaming gap.
+  const stableIsStreaming = useStableStreaming(isStreaming);
+  const isLiveMessage = isLastMessage && stableIsStreaming;
 
   const { nestedToolsMap, nestedToolIds } = useMemo(
     () => buildNestedToolsMap(messagePartsForRender),
     [messagePartsForRender],
   );
 
+  // A running subagent stays a card, even after the turn's own stream ended: parallel work belongs
+  // in plain sight. Once it finishes it folds into its run like any other step.
+  const subagentIds = useMemo(
+    () => messagePartsForRender.filter(isSubagentTaskPart).map((part) => part.toolCallId ?? ''),
+    [messagePartsForRender],
+  );
+  // Selected per message, so a subagent starting or finishing re-renders only the message holding it.
+  const runningSubagentIds = useAtomValue(
+    useMemo(
+      () =>
+        selectAtom(
+          runningSubagentToolIdsAtom,
+          (running) => subagentIds.filter((id) => running.has(id)),
+          sameIds,
+        ),
+      [subagentIds],
+    ),
+  );
+  const isAlwaysShown = useCallback(
+    (part: MessagePart) =>
+      isHoistedFromCollapse(part) ||
+      (isSubagentTaskPart(part) &&
+        (runningSubagentIds.includes(part.toolCallId ?? '') ||
+          (isLiveMessage && getToolStatus(part, status).isPending))),
+    [runningSubagentIds, isLiveMessage, status],
+  );
+
   const {
     shouldCollapse,
     collapseBeforeIndex,
     hoistedEntries: hoistedCollapsedEntries,
-    collapsedStepParts,
+    collapsedStepEntries,
   } = useCollapseBoundary({
     messageId: message?.id,
     parts: messagePartsForRender,
     stableIsStreaming,
     isLastMessage,
-    isHoisted: isHoistedFromCollapse,
+    isHoisted: isAlwaysShown,
   });
 
-  const visibleStepsCount = useMemo(() => {
-    return collapsedStepParts.filter((p: MessagePart) => {
-      if (p.type === 'step-start') return false;
-      if (p.type === 'tool-TaskOutput') return false;
-      if (p.toolCallId && nestedToolIds.has(p.toolCallId)) return false;
-      if (p.type === 'text' && !p.text?.trim()) return false;
-      return true;
-    }).length;
-  }, [collapsedStepParts, nestedToolIds]);
+  const collapsedSegments = useMemo(
+    () => segmentWorkLog(collapsedStepEntries, nestedToolIds, isAlwaysShown),
+    [collapsedStepEntries, nestedToolIds, isAlwaysShown],
+  );
+  const visibleStepsCount = collapsedSegments.length;
 
-  const finalParts = useMemo(() => {
-    if (!shouldCollapse || collapseBeforeIndex === -1) return messagePartsForRender;
-    return messagePartsForRender.slice(collapseBeforeIndex);
-  }, [messagePartsForRender, shouldCollapse, collapseBeforeIndex]);
+  const finalSegments = useMemo(() => {
+    const start = shouldCollapse ? collapseBeforeIndex : 0;
+    const entries = messagePartsForRender
+      .slice(start)
+      .map((part, i) => ({ part, index: start + i }));
+    return segmentWorkLog(entries, nestedToolIds, isAlwaysShown);
+  }, [messagePartsForRender, shouldCollapse, collapseBeforeIndex, nestedToolIds, isAlwaysShown]);
 
   const hasTextContent = useMemo(
     () => messagePartsForRender.some((p: MessagePart) => p.type === 'text' && p.text?.trim()),
@@ -287,15 +257,9 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   );
 
   const renderPart = useCallback(
-    (part: MessagePart, idx: number, isFinal = false) => {
-      if (part.type === 'step-start') return null;
-      if (part.type === 'tool-TaskOutput') return null;
-      // Plan mode: Claude emits this tool; IPC may suppress streaming — hide stray part so we don't print "ExitPlanMode" as text.
-      if (part.type === 'tool-ExitPlanMode') return null;
-
+    (part: MessagePart, idx: number) => {
+      // A subagent's own steps render inside its card, never on their own.
       if (part.toolCallId && nestedToolIds.has(part.toolCallId)) return null;
-      if (part.type === 'exploring-group') return null;
-
       if (isHtmlArtifactPart(part)) {
         return <HtmlArtifactCard key={idx} artifact={part.data} />;
       }
@@ -303,7 +267,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
       if (part.type === 'text') {
         if (!part.text?.trim()) return null;
         // One response per turn: every wake burst ends in text, but only the last is the answer.
-        const isFinalText = isFinal && isLastAssistantMessage && idx === collapseBeforeIndex;
+        const isFinalText = isLastAssistantMessage && idx === collapseBeforeIndex;
         const isTextStreaming = isLastMessage && isStreaming;
         return (
           <MemoizedTextPart
@@ -491,7 +455,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         return <AgentFlowTool key={idx} part={part} chatStatus={status} />;
       }
 
-      if (resolvedType === 'tool-frink_flows_run') {
+      if (resolvedType === FLOWS_RUN_TOOL) {
         return <AgentFlowRunTool key={idx} part={part} chatStatus={status} />;
       }
 
@@ -506,7 +470,6 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
             subtitle={meta.subtitle?.(part)}
             isPending={isPending}
             isError={isError}
-            titleShimmerVariant={meta.titleShimmerVariant}
           />
         );
       }
@@ -540,6 +503,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   );
 
   if (!message) return null;
+  const workLogContext = { chatStatus: status, subChatId, nestedToolIds, renderPart };
 
   return (
     <FileLinkScope isStreaming={isStreaming && isLastMessage}>
@@ -547,119 +511,19 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         {peerMessage && <PeerMessageQuote message={peerMessage} />}
         <div className="flex flex-col gap-1.5">
           {shouldCollapse && visibleStepsCount > 0 && (
-            <CollapsibleSteps stepsCount={visibleStepsCount}>
-              {(() => {
-                const taskGrouped = groupTaskTools(collapsedStepParts, nestedToolIds);
-                const grouped = groupExploringTools(taskGrouped, nestedToolIds);
-                return grouped.map(
-                  (
-                    part:
-                      | MessagePart
-                      | { type: 'exploring-group'; parts: MessagePart[] }
-                      | { type: 'task-group'; parts: MessagePart[] },
-                    idx: number,
-                  ) => {
-                    if (isExploringGroup(part)) {
-                      const isLast = idx === grouped.length - 1;
-                      const isGroupStreaming = isStreaming && isLastMessage && isLast;
-                      // Use first part's toolCallId as unique key, or fallback to composite key
-                      const groupKey =
-                        part.parts[0]?.toolCallId ||
-                        `group-${part.parts.map((p: MessagePart) => p.toolCallId || '').join('-')}`;
-                      return (
-                        <AgentExploringGroup
-                          key={groupKey}
-                          parts={part.parts}
-                          chatStatus={status}
-                          isStreaming={isGroupStreaming}
-                        />
-                      );
-                    }
-                    if (isTaskGroup(part)) {
-                      const isLast = idx === grouped.length - 1;
-                      const isGroupStreaming = isStreaming && isLastMessage && isLast;
-                      const groupKey =
-                        part.parts[0]?.toolCallId ||
-                        `task-group-${part.parts.map((p: MessagePart) => p.toolCallId || '').join('-')}`;
-                      return (
-                        <AgentTaskToolsGroup
-                          key={groupKey}
-                          parts={part.parts}
-                          chatStatus={status}
-                          isStreaming={isGroupStreaming}
-                          subChatId={subChatId}
-                        />
-                      );
-                    }
-                    return renderPart(part, idx, false);
-                  },
-                );
-              })()}
+            <CollapsibleSteps label={formatWorkedLabel(message.metadata?.durationMs)}>
+              <WorkLog segments={collapsedSegments} isLive={false} {...workLogContext} />
             </CollapsibleSteps>
           )}
 
           {/* Durable artifacts remain visible after the turn's generic execution steps collapse. */}
           {hoistedCollapsedEntries.map(({ index, part }) => (
             <Fragment key={`hoisted-artifact-${message.id}-${index}`}>
-              {renderPart(part, index, false)}
+              {renderPart(part, index)}
             </Fragment>
           ))}
 
-          {(() => {
-            const taskGrouped = groupTaskTools(finalParts, nestedToolIds);
-            const grouped = groupExploringTools(taskGrouped, nestedToolIds);
-            return grouped.map(
-              (
-                part:
-                  | MessagePart
-                  | { type: 'exploring-group'; parts: MessagePart[] }
-                  | { type: 'task-group'; parts: MessagePart[] },
-                idx: number,
-              ) => {
-                if (isExploringGroup(part)) {
-                  const isLast = idx === grouped.length - 1;
-                  const isGroupStreaming = isStreaming && isLastMessage && isLast;
-                  // Use first part's toolCallId as unique key, or fallback to composite key
-                  const groupKey =
-                    part.parts[0]?.toolCallId ||
-                    `group-${part.parts.map((p: MessagePart) => p.toolCallId || '').join('-')}`;
-                  return (
-                    <AgentExploringGroup
-                      key={groupKey}
-                      parts={part.parts}
-                      chatStatus={status}
-                      isStreaming={isGroupStreaming}
-                    />
-                  );
-                }
-                if (isTaskGroup(part)) {
-                  const isLast = idx === grouped.length - 1;
-                  const isGroupStreaming = isStreaming && isLastMessage && isLast;
-                  const groupKey =
-                    part.parts[0]?.toolCallId ||
-                    `task-group-${part.parts.map((p: MessagePart) => p.toolCallId || '').join('-')}`;
-                  return (
-                    <AgentTaskToolsGroup
-                      key={groupKey}
-                      parts={part.parts}
-                      chatStatus={status}
-                      isStreaming={isGroupStreaming}
-                      subChatId={subChatId}
-                    />
-                  );
-                }
-                return renderPart(
-                  part,
-                  shouldCollapse ? collapseBeforeIndex + idx : idx,
-                  shouldCollapse,
-                );
-              },
-            );
-          })()}
-
-          {shouldShowPlanning && (
-            <AgentToolCall {...pendingTurnCard(isCompacting, planningMeta, planningId)} />
-          )}
+          <WorkLog segments={finalSegments} isLive={isLiveMessage} {...workLogContext} />
         </div>
 
         {/* Survives the reload that caused it — the matching error IPC does not. */}

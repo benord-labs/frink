@@ -478,7 +478,10 @@ describe('the Cursor host', () => {
       tools: CURSOR_TOOL_NAMES,
       local: { cwd: root, settingSources: ['user'], store: true },
     });
-    expect(chunks.at(-1)).toEqual({ type: 'finish', messageMetadata: { sessionId: 'agent-new' } });
+    expect(chunks.at(-1)).toEqual({
+      type: 'finish',
+      messageMetadata: { sessionId: 'agent-new', durationMs: expect.any(Number) },
+    });
   });
 
   it('passes Plan mode and images, and continues an earlier agent in its folder', async () => {
@@ -492,7 +495,10 @@ describe('the Cursor host', () => {
     });
 
     expect(seen).toMatchObject({ text: 'hello', images: 1, mode: 'plan' });
-    expect(chunks.at(-1)).toEqual({ type: 'finish', messageMetadata: { sessionId: 'agent-7' } });
+    expect(chunks.at(-1)).toEqual({
+      type: 'finish',
+      messageMetadata: { sessionId: 'agent-7', durationMs: expect.any(Number) },
+    });
   });
 
   it('sends the chat so far to a new agent when the earlier one is gone', async () => {
@@ -504,7 +510,10 @@ describe('the Cursor host', () => {
     });
 
     expect(seen).toMatchObject({ text: 'history then hello' });
-    expect(chunks.at(-1)).toEqual({ type: 'finish', messageMetadata: { sessionId: 'agent-new' } });
+    expect(chunks.at(-1)).toEqual({
+      type: 'finish',
+      messageMetadata: { sessionId: 'agent-new', durationMs: expect.any(Number) },
+    });
   });
 
   it('ends with the sign-in text and starts nothing when Cursor is signed out', async () => {

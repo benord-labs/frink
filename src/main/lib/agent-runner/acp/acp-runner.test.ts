@@ -24,13 +24,16 @@ describe('runAcpAgent', () => {
 
     expect(chunks.slice(0, 2)).toEqual([
       { type: 'start' },
-      { type: 'message-metadata', messageMetadata: { sessionId: 'fake-session' } },
+      {
+        type: 'message-metadata',
+        messageMetadata: { sessionId: 'fake-session' },
+      },
     ]);
     expect(textOf(chunks)).toBe('Hello there');
     expect(typesOf(chunks).slice(-2)).toEqual(['text-end', 'finish']);
     expect(chunks.at(-1)).toEqual({
       type: 'finish',
-      messageMetadata: { sessionId: 'fake-session' },
+      messageMetadata: { sessionId: 'fake-session', durationMs: expect.any(Number) },
     });
     expect(fake.launches).toEqual([{ ...runnerParams().launch, cwd: '/workspace/project' }]);
     await vi.waitFor(() => expect(fake.wasDisposed()).toBe(true));
@@ -274,7 +277,7 @@ describe('runAcpAgent when the agent fails', () => {
       expect(chunks).toEqual([
         { type: 'start' },
         { type: 'error', errorText: 'The agent did not finish starting in time.' },
-        { type: 'finish', messageMetadata: undefined },
+        { type: 'finish', messageMetadata: { durationMs: expect.any(Number) } },
       ]);
       await vi.advanceTimersByTimeAsync(5000);
       expect(disposed).toBe(true);
@@ -302,7 +305,7 @@ describe('runAcpAgent when the agent fails', () => {
     expect(chunks).toEqual([
       { type: 'start' },
       { type: 'error', errorText: 'spawn E2BIG' },
-      { type: 'finish', messageMetadata: undefined },
+      { type: 'finish', messageMetadata: { durationMs: expect.any(Number) } },
     ]);
   });
 });
@@ -320,7 +323,10 @@ describe('runAcpAgent when the user stops the turn', () => {
       }),
     );
 
-    expect(chunks).toEqual([{ type: 'start' }, { type: 'finish', messageMetadata: undefined }]);
+    expect(chunks).toEqual([
+      { type: 'start' },
+      { type: 'finish', messageMetadata: { durationMs: expect.any(Number) } },
+    ]);
     expect(fake.requests).toEqual([]);
     await vi.waitFor(() => expect(fake.wasDisposed()).toBe(true));
   });

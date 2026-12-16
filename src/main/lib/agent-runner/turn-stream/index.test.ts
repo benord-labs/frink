@@ -39,7 +39,7 @@ describe('frameTurn', () => {
       { type: 'text-start', id: 't1' },
       TEXT,
       { type: 'text-end', id: 't1' },
-      { type: 'finish', messageMetadata: { sessionId: 's1' } },
+      { type: 'finish', messageMetadata: { sessionId: 's1', durationMs: expect.any(Number) } },
     ]);
     expect(release).not.toHaveBeenCalled();
   });

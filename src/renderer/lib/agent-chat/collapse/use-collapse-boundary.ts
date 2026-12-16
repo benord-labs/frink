@@ -41,7 +41,7 @@ export function useCollapseBoundary<P extends CollapsiblePart>(params: {
   shouldCollapse: boolean;
   collapseBeforeIndex: number;
   hoistedEntries: { index: number; part: P }[];
-  collapsedStepParts: P[];
+  collapsedStepEntries: { index: number; part: P }[];
 } {
   const { messageId, parts, stableIsStreaming, isLastMessage, isHoisted } = params;
   const highWaterRef = useRef({ msgId: messageId, index: -1 });
@@ -64,18 +64,17 @@ export function useCollapseBoundary<P extends CollapsiblePart>(params: {
   }, [messageId, collapseBeforeIndex]);
 
   /** Split the collapsed region: parts the bar hides vs parts hoisted above it (never hidden). */
-  const { hoistedEntries, collapsedStepParts } = useMemo(() => {
+  const { hoistedEntries, collapsedStepEntries } = useMemo(() => {
     const hoisted: { index: number; part: P }[] = [];
-    const steps: P[] = [];
+    const steps: { index: number; part: P }[] = [];
     if (shouldCollapse && collapseBeforeIndex !== -1) {
       for (let i = 0; i < collapseBeforeIndex; i++) {
         const p = parts[i];
-        if (isHoisted(p)) hoisted.push({ index: i, part: p });
-        else steps.push(p);
+        (isHoisted(p) ? hoisted : steps).push({ index: i, part: p });
       }
     }
-    return { hoistedEntries: hoisted, collapsedStepParts: steps };
+    return { hoistedEntries: hoisted, collapsedStepEntries: steps };
   }, [shouldCollapse, collapseBeforeIndex, parts, isHoisted]);
 
-  return { shouldCollapse, collapseBeforeIndex, hoistedEntries, collapsedStepParts };
+  return { shouldCollapse, collapseBeforeIndex, hoistedEntries, collapsedStepEntries };
 }

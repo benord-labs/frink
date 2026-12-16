@@ -86,6 +86,6 @@ describe('useCollapseBoundary', () => {
     const { result } = mount({ parts: [tool(), ask, tool(), text()] });
     expect(result.current.collapseBeforeIndex).toBe(3);
     expect(result.current.hoistedEntries).toEqual([{ index: 1, part: ask }]);
-    expect(result.current.collapsedStepParts).toEqual([tool(), tool()]);
+    expect(result.current.collapsedStepEntries.map(({ index }) => index)).toEqual([0, 2]);
   });
 });

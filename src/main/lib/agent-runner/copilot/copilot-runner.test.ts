@@ -148,7 +148,7 @@ describe('runCopilotAgent', () => {
     expect(textOf(result)).toBe('Hello there');
     expect(result.at(-1)).toEqual({
       type: 'finish',
-      messageMetadata: { sessionId: 'copilot-session' },
+      messageMetadata: { sessionId: 'copilot-session', durationMs: expect.any(Number) },
     });
     expect(created).toEqual([
       {
@@ -418,7 +418,10 @@ describe('runCopilotAgent', () => {
     expect(fake.opened.map(({ how }) => how)).toEqual(['resume']);
     expect(fake.calls).toContain('getEvents');
     expect(fake.sent[0]?.prompt).toBe('hello');
-    expect(result.at(-1)).toEqual({ type: 'finish', messageMetadata: { sessionId: 'earlier' } });
+    expect(result.at(-1)).toEqual({
+      type: 'finish',
+      messageMetadata: { sessionId: 'earlier', durationMs: expect.any(Number) },
+    });
   });
 
   it('sends the history fallback in a new session when the earlier one is gone', async () => {
@@ -461,7 +464,10 @@ describe('runCopilotAgent', () => {
 
     expect(errorsOf(result)).toEqual([SIGNED_OUT]);
     expect(fake.sent).toEqual([]);
-    expect(result.at(-1)).toEqual({ type: 'finish', messageMetadata: undefined });
+    expect(result.at(-1)).toEqual({
+      type: 'finish',
+      messageMetadata: { durationMs: expect.any(Number) },
+    });
     await vi.waitFor(() => expect(fake.calls).toContain('stop'));
   });
 

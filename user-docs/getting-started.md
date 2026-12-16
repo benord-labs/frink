@@ -38,6 +38,13 @@ The picker under the message box decides where files live:
 
 [Projects & general chat](./projects.md) covers the difference.
 
+### While the agent works
+
+- **Steps fold into one line each.** Each run of steps (reading files, searching, running commands) shows as one line, naming the step in progress, such as "Editing date.ts". Click a line to see every step in it.
+- **A timer runs under the reply.** It reads "Working for 12s", "Waiting for you" while the agent has a question for you, or "Compacting…" while the conversation is being shortened.
+- **A finished reply folds its steps away.** They sit behind one "Worked for 2m 5s" line above the answer; click it to open them.
+- **Some things always stay visible:** questions, plans, images, Flow changes and runs, HTML previews, and subagents that are still running.
+
 ## Where to go next
 
 Once you're chatting:

@@ -991,7 +991,7 @@ describe('runCodexAgent', () => {
     ).toBeUndefined();
     expect(chunks.at(-1)).toEqual({
       type: 'finish',
-      messageMetadata: { sessionId: 'fresh-thread' },
+      messageMetadata: { sessionId: 'fresh-thread', durationMs: expect.any(Number) },
     });
   });
 
@@ -1019,7 +1019,10 @@ describe('runCodexAgent', () => {
 
     expect(fake.sent.map((sent) => sent.method)).toEqual(['turn/start']);
     expect(chunks).toContainEqual({ type: 'error', errorText: 'Permission denied' });
-    expect(chunks.at(-1)).toEqual({ type: 'finish', messageMetadata: undefined });
+    expect(chunks.at(-1)).toEqual({
+      type: 'finish',
+      messageMetadata: { durationMs: expect.any(Number) },
+    });
   });
 
   it('does not recover a missing thread after the turn is aborted', async () => {
@@ -1048,7 +1051,10 @@ describe('runCodexAgent', () => {
     );
 
     expect(fake.sent.map((sent) => sent.method)).toEqual(['turn/start']);
-    expect(chunks).toEqual([{ type: 'start' }, { type: 'finish', messageMetadata: undefined }]);
+    expect(chunks).toEqual([
+      { type: 'start' },
+      { type: 'finish', messageMetadata: { durationMs: expect.any(Number) } },
+    ]);
   });
 
   it('sends the Fast service tier on turn/start only, never on thread/start', async () => {

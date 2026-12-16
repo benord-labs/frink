@@ -122,7 +122,10 @@ describe('runCursorAgent', () => {
       type: 'message-metadata',
       messageMetadata: { sessionId: 'agent-1' },
     });
-    expect(chunks.at(-1)).toEqual({ type: 'finish', messageMetadata: { sessionId: 'agent-1' } });
+    expect(chunks.at(-1)).toEqual({
+      type: 'finish',
+      messageMetadata: { sessionId: 'agent-1', durationMs: expect.any(Number) },
+    });
     expect(textOf(chunks)).toBe('Hello there');
   });
 
@@ -230,7 +233,10 @@ describe('runCursorAgent', () => {
       fallbackText: 'hello, with the chat so far',
       message: { text: 'hello' },
     });
-    expect(chunks.at(-1)).toEqual({ type: 'finish', messageMetadata: { sessionId: 'agent-1' } });
+    expect(chunks.at(-1)).toEqual({
+      type: 'finish',
+      messageMetadata: { sessionId: 'agent-1', durationMs: expect.any(Number) },
+    });
   });
 
   it('starts a new agent with the chat so far once the chat has moved to another folder', async () => {

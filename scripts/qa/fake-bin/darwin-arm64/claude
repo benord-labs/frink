@@ -30,7 +30,23 @@ const SCENARIOS = {
       { kind: 'shell', description: 'Start the dev server', command: 'echo "Local: http://localhost:5173"; for i in $(seq 1 3600); do echo "[vite] hmr update /src/App.tsx ($i)"; sleep 5; done' },
     ],
   },
+  // A foreground turn of several steps, paced so the transcript's live work log can be watched.
+  worklog: {
+    request: 'Fix the failing date test.',
+    title: 'Fix the date test',
+    steps: [
+      { text: 'Let me look at the failing test first.' },
+      { tool: 'Read', input: { file_path: 'src/lib/date.test.ts' }, result: 'expect(formatDate(d)).toBe("15 Dec 2026, 18:00 GMT")' },
+      { tool: 'Grep', input: { pattern: 'formatDate', path: 'src' }, result: 'src/lib/date.ts\nsrc/lib/date.test.ts' },
+      { tool: 'Read', input: { file_path: 'src/lib/date.ts' }, result: 'export const formatDate = (d) => d.toLocaleString("en-GB");' },
+      { text: 'The formatter drops the time zone. Fixing it now.' },
+      { tool: 'Edit', input: { file_path: 'src/lib/date.ts', old_string: '"en-GB")', new_string: '"en-GB", { timeZoneName: "short" })' }, result: 'Updated src/lib/date.ts' },
+      { tool: 'Bash', input: { command: 'bun test src/lib/date.test.ts', description: 'Run the date tests' }, result: '1 pass, 0 fail', ms: 3000 },
+    ],
+    answer: 'Fixed: `formatDate` now includes the time zone, and the date tests pass.',
+  },
 };
+const STEP_MS = 1500;
 const MODEL = 'claude-sonnet-4-6';
 
 const args = process.argv.slice(2);
@@ -117,14 +133,30 @@ function startWorkflow(task) {
   return { id, type: 'workflow', status: 'running', description: task.name, name: task.name };
 }
 
+/** Each step is a text block or a tool call whose result lands after a pause. */
+async function runSteps(steps) {
+  for (const step of steps) {
+    if (step.text) {
+      assistant([{ type: 'text', text: step.text }]);
+      continue;
+    }
+    const toolUseId = `toolu_${randomUUID().replace(/-/g, '')}`;
+    assistant([{ type: 'tool_use', id: toolUseId, name: step.tool, input: step.input }]);
+    await new Promise((resolve) => setTimeout(resolve, step.ms ?? STEP_MS));
+    toolResult(toolUseId, step.result, {});
+  }
+}
+
 async function runTurn(text) {
   send({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Workflow'], mcp_servers: [], model: MODEL, permissionMode: 'default', slash_commands: [], apiKeySource: 'none', output_style: 'default', ...base() });
   const scenario = Object.values(SCENARIOS).find((s) => text.includes(s.request));
   // A one-shot caller (chat naming) registers no Stop hook: it only wants a title back.
   const live = scenario && stopHookId;
-  const backgroundTasks = live ? scenario.tasks.map((t) => (t.kind === 'shell' ? startShell(t) : startWorkflow(t))) : [];
-  // A live scenario answers with its tool calls alone, so the chat never reads as a model reply.
-  const reply = live ? '' : (scenario?.title ?? 'QA fixture chat');
+  if (live && scenario.steps) await runSteps(scenario.steps);
+  const tasks = (live && scenario.tasks) || [];
+  const backgroundTasks = tasks.map((t) => (t.kind === 'shell' ? startShell(t) : startWorkflow(t)));
+  // A background scenario answers with its tool calls alone, so the chat never reads as a model reply.
+  const reply = live ? (scenario.answer ?? '') : (scenario?.title ?? 'QA fixture chat');
   if (reply) assistant([{ type: 'text', text: reply }]);
   if (stopHookId) {
     await request({

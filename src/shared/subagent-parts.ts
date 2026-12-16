@@ -26,3 +26,16 @@ export const NARRATION_PART_TYPES: ReadonlySet<string> = new Set([
  * mints these parts and the renderer classifies them.
  */
 export const CODEX_SUBAGENT_TOOL_NAME = 'CodexSubagent';
+
+/** Any subagent tool part (Claude's Task/Agent, codex's collab items), keyed off tool identity
+ * alone: the input may be partial when the SDK stream truncates mid-field. */
+export function isSubagentTaskPart(part: { type: string; toolName?: string }): boolean {
+  return (
+    part.type === 'tool-Task' ||
+    part.type === 'tool-Agent' ||
+    part.type === `tool-${CODEX_SUBAGENT_TOOL_NAME}` ||
+    part.toolName === 'Task' ||
+    part.toolName === 'Agent' ||
+    part.toolName === CODEX_SUBAGENT_TOOL_NAME
+  );
+}

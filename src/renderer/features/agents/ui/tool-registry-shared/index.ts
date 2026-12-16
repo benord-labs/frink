@@ -1,7 +1,7 @@
 import type React from 'react';
-import type { TextShimmerVariant } from '../../../../components/ui/text-shimmer';
-import { CODEX_SUBAGENT_TOOL_NAME } from '../../../../../shared/subagent-parts';
 import type { MessagePart } from '../../stores/message-store';
+
+export { isSubagentTaskPart } from '../../../../../shared/subagent-parts';
 
 /**
  * Types + value readers shared by agent-tool-registry.tsx and the per-surface entry modules split
@@ -23,8 +23,6 @@ export type ToolMeta = {
   subtitleLong?: (part: MessagePart) => string;
   tooltipContent?: (part: MessagePart) => string;
   variant: ToolVariant;
-  /** Pending title shimmer style; only `tool-planning` uses spectrum. */
-  titleShimmerVariant?: TextShimmerVariant;
 };
 
 /** Safely extract a string value from a tool part's input. */
@@ -67,22 +65,6 @@ export function reRootAtProjectDir(filePath: string): string | null {
   const parts = filePath.split('/');
   const rootIndex = parts.findIndex((part: string) => ROOT_INDICATORS.includes(part));
   return rootIndex > 0 ? parts.slice(rootIndex).join('/') : null;
-}
-
-/** Any subagent tool part (renderer-side, regardless of input parse state). Input may be
- * partial/missing when the SDK stream truncates mid-field, so this check must stay
- * shape-agnostic — keyed off the tool identity only. Claude spawns subagents through its
- * Task/Agent tools; codex through its own collab protocol items, minted under a shared
- * pseudo-tool name so both providers land on the same card. */
-export function isSubagentTaskPart(part: MessagePart): boolean {
-  return (
-    part.type === 'tool-Task' ||
-    part.type === 'tool-Agent' ||
-    part.type === `tool-${CODEX_SUBAGENT_TOOL_NAME}` ||
-    part.toolName === 'Task' ||
-    part.toolName === 'Agent' ||
-    part.toolName === CODEX_SUBAGENT_TOOL_NAME
-  );
 }
 
 /**

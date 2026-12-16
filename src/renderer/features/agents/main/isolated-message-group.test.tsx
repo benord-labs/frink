@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { type ComponentType, type ReactNode, useLayoutEffect } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { type ReactNode, useLayoutEffect } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TRIGGER_BUBBLE_MARKER } from '../../../../shared/lib/trigger-bubble-marker';
 import { PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT } from '../../../../shared/types/plan';
 import { TooltipProvider } from '../../../components/ui/tooltip';
-import { COMPACTING_PENDING } from '../../../lib/agent-chat/planning/planning-status-message';
 import { type IsolatedChatToolRegistry, IsolatedMessageGroup } from './isolated-message-group';
 
 /** Stubbed atoms are keys: strings for the mocked families, symbols for derived atoms. */
@@ -40,6 +39,7 @@ vi.mock('../atoms', () => ({
   showMessageJsonAtom: 'show-message-json',
   pendingChatRetryAtomFamily: (subChatId: string) => `pending-retry:${subChatId}`,
   compactingForSubChatAtomFamily: (subChatId: string) => `compacting:${subChatId}`,
+  pendingUserQuestionsAtom: 'pending-questions',
   compactingSubChatsAtom: Symbol('compactingSubChatsAtom'),
 }));
 
@@ -144,15 +144,7 @@ const UserBubbleComponent = ({
   </div>
 );
 
-const StubPlanningIcon: ComponentType<{ className?: string }> = () => null;
-
-/** Minimal registry: isolated chat requires tool-planning. */
-const toolRegistryWithPlanning = {
-  'tool-planning': {
-    icon: StubPlanningIcon,
-    title: () => 'Planning...',
-  },
-};
+const toolRegistry: IsolatedChatToolRegistry = {};
 
 function renderGroup(messageText: string) {
   cleanup();
@@ -179,7 +171,7 @@ function renderGroup(messageText: string) {
       UserBubbleComponent={UserBubbleComponent}
       ToolCallComponent={() => null}
       MessageGroupWrapper={({ children }) => <>{children}</>}
-      toolRegistry={toolRegistryWithPlanning}
+      toolRegistry={toolRegistry}
       showChatRetryControl={false}
       retryInFlight={false}
       onRetryChat={() => {}}
@@ -239,7 +231,7 @@ describe('IsolatedMessageGroup orphan anchor rendering', () => {
         UserBubbleComponent={UserBubbleComponent}
         ToolCallComponent={() => null}
         MessageGroupWrapper={({ children }) => <>{children}</>}
-        toolRegistry={toolRegistryWithPlanning}
+        toolRegistry={toolRegistry}
         showChatRetryControl={false}
         retryInFlight={false}
         onRetryChat={() => {}}
@@ -274,7 +266,7 @@ describe('IsolatedMessageGroup orphan anchor rendering', () => {
           UserBubbleComponent={UserBubbleComponent}
           ToolCallComponent={() => null}
           MessageGroupWrapper={({ children }) => <>{children}</>}
-          toolRegistry={toolRegistryWithPlanning}
+          toolRegistry={toolRegistry}
           showChatRetryControl={true}
           retryInFlight={false}
           onRetryChat={() => {}}
@@ -321,7 +313,7 @@ describe('IsolatedMessageGroup orphan anchor rendering', () => {
         UserBubbleComponent={UserBubbleComponent}
         ToolCallComponent={NoTool}
         MessageGroupWrapper={PassThrough}
-        toolRegistry={toolRegistryWithPlanning}
+        toolRegistry={toolRegistry}
         showChatRetryControl={true}
         retryInFlight={false}
         onRetryChat={onRetryChat}
@@ -412,7 +404,7 @@ describe('IsolatedMessageGroup orphan anchor rendering', () => {
           UserBubbleComponent={UserBubbleComponent}
           ToolCallComponent={() => null}
           MessageGroupWrapper={({ children }) => <>{children}</>}
-          toolRegistry={toolRegistryWithPlanning}
+          toolRegistry={toolRegistry}
           showChatRetryControl={true}
           retryInFlight={true}
           onRetryChat={() => {}}
@@ -448,7 +440,7 @@ describe('IsolatedMessageGroup orphan anchor rendering', () => {
         UserBubbleComponent={UserBubbleComponent}
         ToolCallComponent={() => null}
         MessageGroupWrapper={({ children }) => <>{children}</>}
-        toolRegistry={toolRegistryWithPlanning}
+        toolRegistry={toolRegistry}
         showChatRetryControl={false}
         retryInFlight={false}
         onRetryChat={() => {}}
@@ -459,257 +451,124 @@ describe('IsolatedMessageGroup orphan anchor rendering', () => {
 
     expect(container.innerHTML).toBe('');
   });
-
-  it('shows planning indicator for orphan anchor when streaming and no assistant rows yet', () => {
-    const orphanId = '__orphan_anchor__sub-1';
-    atomValues.set('show-message-json', false);
-    atomValues.set(`message:${orphanId}`, undefined);
-    atomValues.set(`assistant-ids:sub-1:${orphanId}`, []);
-    atomValues.set(`is-last-user:sub-1:${orphanId}`, true);
-    atomValues.set('is-streaming:sub-1', true);
-
-    const PlanningStub: ComponentType<{
-      icon: ComponentType<{ className?: string }>;
-      title: string;
-      isPending: boolean;
-      isError: boolean;
-    }> = (props) => <div data-testid="planning-indicator">{props.title}</div>;
-
-    render(
-      <IsolatedMessageGroup
-        userMsgId={orphanId}
-        subChatId="sub-1"
-        chatId="chat-1"
-        taskId={null}
-        isMobile={false}
-        sandboxSetupStatus="ready"
-        stickyTopClass=""
-        UserBubbleComponent={UserBubbleComponent}
-        ToolCallComponent={PlanningStub}
-        MessageGroupWrapper={({ children }) => <>{children}</>}
-        toolRegistry={toolRegistryWithPlanning}
-        showChatRetryControl={false}
-        retryInFlight={false}
-        onRetryChat={() => {}}
-        onCarryOnChat={() => {}}
-        chatRetryTooltipText={null}
-      />,
-    );
-
-    expect(screen.getByTestId('planning-indicator')).toHaveTextContent('Planning...');
-  });
-
-  it('names compaction on the pending card instead of showing a planning phrase', () => {
-    const orphanId = '__orphan_anchor__sub-1';
-    atomValues.set('show-message-json', false);
-    atomValues.set(`message:${orphanId}`, undefined);
-    atomValues.set(`assistant-ids:sub-1:${orphanId}`, []);
-    atomValues.set(`is-last-user:sub-1:${orphanId}`, true);
-    atomValues.set('is-streaming:sub-1', true);
-    atomValues.set('compacting:sub-1', true);
-
-    let receivedIcon: ComponentType<{ className?: string }> | null = null;
-    const ToolCapture: ComponentType<{
-      icon: ComponentType<{ className?: string }>;
-      title: string;
-      isPending: boolean;
-      isError: boolean;
-    }> = (props) => {
-      receivedIcon = props.icon;
-      return <div data-testid="planning-indicator">{props.title}</div>;
-    };
-
-    render(
-      <IsolatedMessageGroup
-        userMsgId={orphanId}
-        subChatId="sub-1"
-        chatId="chat-1"
-        taskId={null}
-        isMobile={false}
-        sandboxSetupStatus="ready"
-        stickyTopClass=""
-        UserBubbleComponent={UserBubbleComponent}
-        ToolCallComponent={ToolCapture}
-        MessageGroupWrapper={({ children }) => <>{children}</>}
-        toolRegistry={toolRegistryWithPlanning}
-        showChatRetryControl={false}
-        retryInFlight={false}
-        onRetryChat={() => {}}
-        onCarryOnChat={() => {}}
-        chatRetryTooltipText={null}
-      />,
-    );
-
-    expect(screen.getByTestId('planning-indicator')).toHaveTextContent(COMPACTING_PENDING.title);
-    expect(receivedIcon).toBe(COMPACTING_PENDING.icon);
-  });
-
-  it('passes tool-planning icon from registry to ToolCallComponent', () => {
-    const orphanId = '__orphan_anchor__sub-1';
-    atomValues.set('show-message-json', false);
-    atomValues.set(`message:${orphanId}`, undefined);
-    atomValues.set(`assistant-ids:sub-1:${orphanId}`, []);
-    atomValues.set(`is-last-user:sub-1:${orphanId}`, true);
-    atomValues.set('is-streaming:sub-1', true);
-
-    const CustomIcon: ComponentType<{ className?: string }> = () => (
-      <span data-testid="custom-planning-icon" />
-    );
-
-    let receivedIcon: ComponentType<{ className?: string }> | null = null;
-    const ToolCapture: ComponentType<{
-      icon: ComponentType<{ className?: string }>;
-      title: string;
-      isPending: boolean;
-      isError: boolean;
-    }> = (props) => {
-      receivedIcon = props.icon;
-      return <div data-testid="planning-row">{props.title}</div>;
-    };
-
-    render(
-      <IsolatedMessageGroup
-        userMsgId={orphanId}
-        subChatId="sub-1"
-        chatId="chat-1"
-        taskId={null}
-        isMobile={false}
-        sandboxSetupStatus="ready"
-        stickyTopClass=""
-        UserBubbleComponent={UserBubbleComponent}
-        ToolCallComponent={ToolCapture}
-        MessageGroupWrapper={({ children }) => <>{children}</>}
-        toolRegistry={{
-          'tool-planning': {
-            icon: CustomIcon,
-            title: () => 'From registry',
-          },
-        }}
-        showChatRetryControl={false}
-        retryInFlight={false}
-        onRetryChat={() => {}}
-        onCarryOnChat={() => {}}
-        chatRetryTooltipText={null}
-      />,
-    );
-
-    expect(screen.getByTestId('planning-row')).toHaveTextContent('From registry');
-    expect(receivedIcon).toBe(CustomIcon);
-  });
-
-  it('throws when tool-planning is missing from registry while streaming planning (orphan anchor)', () => {
-    const orphanId = '__orphan_anchor__sub-1';
-    atomValues.set('show-message-json', false);
-    atomValues.set(`message:${orphanId}`, undefined);
-    atomValues.set(`assistant-ids:sub-1:${orphanId}`, []);
-    atomValues.set(`is-last-user:sub-1:${orphanId}`, true);
-    atomValues.set('is-streaming:sub-1', true);
-
-    expect(() =>
-      render(
-        <IsolatedMessageGroup
-          userMsgId={orphanId}
-          subChatId="sub-1"
-          chatId="chat-1"
-          taskId={null}
-          isMobile={false}
-          sandboxSetupStatus="ready"
-          stickyTopClass=""
-          UserBubbleComponent={UserBubbleComponent}
-          ToolCallComponent={() => <div data-testid="tc" />}
-          MessageGroupWrapper={({ children }) => <>{children}</>}
-          toolRegistry={{} as unknown as IsolatedChatToolRegistry}
-          showChatRetryControl={false}
-          retryInFlight={false}
-          onRetryChat={() => {}}
-          onCarryOnChat={() => {}}
-          chatRetryTooltipText={null}
-        />,
-      ),
-    ).toThrow('tool-planning entry is required in toolRegistry when streaming');
-  });
 });
 
-describe('IsolatedMessageGroup tool-planning registry', () => {
-  const emptyRegistry = {} as unknown as IsolatedChatToolRegistry;
+/** The one "Working for …" line under a streaming turn, which replaced the pending planning card. */
+/** Marks where a group renders, so a test can tell an empty group from none. */
+function GroupWrapper({ children }: { children: React.ReactNode }) {
+  return <div data-group>{children}</div>;
+}
 
+describe('IsolatedMessageGroup working row', () => {
   beforeEach(() => {
     cleanup();
     atomValues.clear();
   });
-
-  it('does not throw when tool-planning is missing while not streaming (last group, no assistants)', () => {
-    atomValues.set('show-message-json', false);
-    atomValues.set('message:user-1', {
-      id: 'user-1',
-      role: 'user',
-      parts: [{ type: 'text', text: 'Hello' }],
-    });
-    atomValues.set('assistant-ids:sub-1:user-1', []);
-    atomValues.set('is-last-user:sub-1:user-1', true);
-    atomValues.set('is-streaming:sub-1', false);
-
-    expect(() =>
-      render(
-        <IsolatedMessageGroup
-          userMsgId="user-1"
-          subChatId="sub-1"
-          chatId="chat-1"
-          taskId={null}
-          isMobile={false}
-          sandboxSetupStatus="ready"
-          stickyTopClass=""
-          UserBubbleComponent={UserBubbleComponent}
-          ToolCallComponent={() => null}
-          MessageGroupWrapper={({ children }) => <>{children}</>}
-          toolRegistry={emptyRegistry}
-          showChatRetryControl={false}
-          retryInFlight={false}
-          onRetryChat={() => {}}
-          onCarryOnChat={() => {}}
-          chatRetryTooltipText={null}
-        />,
-      ),
-    ).not.toThrow();
-
-    expect(screen.getByTestId('user-bubble')).toHaveTextContent('Hello');
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  it('does not throw when tool-planning is missing while streaming on a non-last group', () => {
+  function groupElement(userMsgId: string, sandboxSetupStatus: 'cloning' | 'ready' = 'ready') {
+    return (
+      <IsolatedMessageGroup
+        userMsgId={userMsgId}
+        subChatId="sub-1"
+        chatId="chat-1"
+        taskId={null}
+        isMobile={false}
+        sandboxSetupStatus={sandboxSetupStatus}
+        stickyTopClass=""
+        UserBubbleComponent={UserBubbleComponent}
+        ToolCallComponent={() => null}
+        MessageGroupWrapper={GroupWrapper}
+        toolRegistry={toolRegistry}
+        showChatRetryControl={false}
+        retryInFlight={false}
+        onRetryChat={() => {}}
+        onCarryOnChat={() => {}}
+        chatRetryTooltipText={null}
+      />
+    );
+  }
+
+  function renderStreamingGroup(
+    userMsgId: string,
+    isLastGroup = true,
+    sandboxSetupStatus: 'cloning' | 'ready' = 'ready',
+  ) {
     atomValues.set('show-message-json', false);
+    atomValues.set(`is-last-user:sub-1:${userMsgId}`, isLastGroup);
+    atomValues.set('is-streaming:sub-1', true);
+    if (!atomValues.has('pending-questions')) atomValues.set('pending-questions', new Map());
+    return render(groupElement(userMsgId, sandboxSetupStatus));
+  }
+
+  function userTurn(text: string, assistantIds: string[]) {
     atomValues.set('message:user-1', {
       id: 'user-1',
       role: 'user',
-      parts: [{ type: 'text', text: 'Earlier turn' }],
+      parts: [{ type: 'text', text }],
     });
-    atomValues.set('assistant-ids:sub-1:user-1', []);
-    atomValues.set('is-last-user:sub-1:user-1', false);
+    atomValues.set('assistant-ids:sub-1:user-1', assistantIds);
+  }
+
+  it('shows the working row before an orphan anchor has any assistant rows', () => {
+    const orphanId = '__orphan_anchor__sub-1';
+    atomValues.set(`assistant-ids:sub-1:${orphanId}`, []);
+    const { container } = renderStreamingGroup(orphanId);
+    expect(container.querySelector('[data-working-row]')).toHaveTextContent('Working…');
+  });
+
+  it('renders nothing for a streaming orphan anchor while the sandbox is still being set up', () => {
+    const orphanId = '__orphan_anchor__sub-1';
+    atomValues.set(`assistant-ids:sub-1:${orphanId}`, []);
+    const { container } = renderStreamingGroup(orphanId, true, 'cloning');
+    expect(container.querySelector('[data-group]')).toBeNull();
+  });
+
+  it('names compaction rather than work while the sub-chat is compacting', () => {
+    atomValues.set('compacting:sub-1', true);
+    userTurn('Hello', []);
+    const { container } = renderStreamingGroup('user-1');
+    expect(container.querySelector('[data-working-row]')).toHaveTextContent('Compacting…');
+  });
+
+  it('times the turn from when it started streaming, ticking each second', () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    userTurn('Hello', ['asst-1']);
+    const { container } = renderStreamingGroup('user-1');
+    const row = container.querySelector('[data-working-row]');
+    expect(row).toHaveTextContent('Working…');
+
+    vi.advanceTimersByTime(64_000);
+    expect(row).toHaveTextContent('Working for 1m 4s');
+  });
+
+  it('restarts the timer when new work streams in before the finished turn line has cleared', () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    userTurn('Hello', ['asst-1']);
+    const view = renderStreamingGroup('user-1');
+    vi.advanceTimersByTime(64_000);
+    atomValues.set('is-streaming:sub-1', false);
+    view.rerender(groupElement('user-1'));
+    vi.advanceTimersByTime(300);
     atomValues.set('is-streaming:sub-1', true);
+    view.rerender(groupElement('user-1'));
+    expect(view.container.querySelector('[data-working-row]')).toHaveTextContent('Working…');
+  });
 
-    expect(() =>
-      render(
-        <IsolatedMessageGroup
-          userMsgId="user-1"
-          subChatId="sub-1"
-          chatId="chat-1"
-          taskId={null}
-          isMobile={false}
-          sandboxSetupStatus="ready"
-          stickyTopClass=""
-          UserBubbleComponent={UserBubbleComponent}
-          ToolCallComponent={() => null}
-          MessageGroupWrapper={({ children }) => <>{children}</>}
-          toolRegistry={emptyRegistry}
-          showChatRetryControl={false}
-          retryInFlight={false}
-          onRetryChat={() => {}}
-          onCarryOnChat={() => {}}
-          chatRetryTooltipText={null}
-        />,
-      ),
-    ).not.toThrow();
+  it('says it is waiting for you while a question to you is open', () => {
+    atomValues.set('pending-questions', new Map([['toolu-1', { subChatId: 'sub-1' }]]));
+    userTurn('Hello', ['asst-1']);
+    const { container } = renderStreamingGroup('user-1');
+    expect(container.querySelector('[data-working-row]')).toHaveTextContent('Waiting for you');
+  });
 
+  it('shows no working row on an earlier turn while a later one streams', () => {
+    userTurn('Earlier turn', []);
+    const { container } = renderStreamingGroup('user-1', false);
     expect(screen.getByTestId('user-bubble')).toHaveTextContent('Earlier turn');
+    expect(container.querySelector('[data-working-row]')).toBeNull();
   });
 });
 
@@ -746,7 +605,7 @@ describe('IsolatedMessageGroup rollback affordance', () => {
         UserBubbleComponent={UserBubbleComponent}
         ToolCallComponent={() => null}
         MessageGroupWrapper={({ children }) => <>{children}</>}
-        toolRegistry={toolRegistryWithPlanning}
+        toolRegistry={toolRegistry}
         showChatRetryControl={false}
         retryInFlight={false}
         onRetryChat={() => {}}

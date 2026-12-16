@@ -1,13 +1,13 @@
 /**
  * Text shimmer for loading-style copy. `variant="spectrum"` is reserved for the
- * tool-planning status line (theme gradient sweep); other callers use `default`.
+ * chat-title generation line (theme gradient sweep); other callers use `default`.
  */
 import { motion } from 'motion/react';
 import React, { type JSX, useEffect, useMemo, useState } from 'react';
 import { usePrefersReducedMotion } from '../../hooks/use-prefers-reduced-motion';
 import { cn } from '../../lib/utils';
 
-export type TextShimmerVariant = 'default' | 'spectrum';
+type TextShimmerVariant = 'default' | 'spectrum';
 
 type TextShimmerProps = {
   children: React.ReactNode;

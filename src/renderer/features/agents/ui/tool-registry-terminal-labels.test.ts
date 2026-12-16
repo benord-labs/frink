@@ -37,7 +37,6 @@ const STATE_INDEPENDENT_TITLES: Readonly<Record<string, string>> = {
   'tool-Steer': 'records a user action that has already happened',
   'data-compact': 'the opening chunk is transient, so a part exists only once compaction settled',
   'tool-cloning': 'synthetic UI-only card, rendered only while pending',
-  'tool-planning': 'synthetic UI-only card, rendered only while pending',
 };
 
 /** Inputs a title or subtitle closure may read. Broad so no card is skipped for want of a field. */
