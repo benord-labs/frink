@@ -57,6 +57,7 @@ function chatOf(subChatId: string): ChatRecord {
       relays: new Map(),
       ignored: new Set(),
       finishing: new Set(),
+      requests: new Map(),
     };
     chats.set(subChatId, chat);
   }
@@ -134,6 +135,7 @@ function onTaskStarted(chat: ChatRecord, frame: SDKTaskStartedMessage, now: numb
   };
   if (frame.is_backgrounded !== undefined) entry.backgrounded = frame.is_backgrounded;
   chat.agents.set(taskId, entry);
+  markWaiting(chat, entry);
   if (toolCallId) {
     chat.byToolUse.set(toolCallId, taskId);
     chat.calls.delete(toolCallId);
@@ -273,6 +275,7 @@ function settle(
 ): void {
   entry.status = status;
   if (isLive(status)) return;
+  delete entry.waitingOnYou;
   entry.endedAt = at;
   delete entry.retry;
   setInFlight(chat, entry, null);
@@ -444,6 +447,39 @@ function withinBudget<T extends { text: string }>(messages: readonly T[]): T[] {
     taken.push(message);
   }
   return taken;
+}
+
+/** A permission card opened or closed for one of this chat's agents. Never throws (called from the
+ * permission broker); a card no agent asked for is the main agent's and changes nothing here. */
+export function noteAgentRequest(
+  subChatId: string,
+  agentId: string | undefined,
+  requestId: string,
+  open: boolean,
+): void {
+  try {
+    const chat = chatOf(subChatId);
+    const owner = open ? agentId : chat.requests.get(requestId);
+    if (!owner) return;
+    if (open) chat.requests.set(requestId, owner);
+    else chat.requests.delete(requestId);
+    // The card can open before the agent's own first frame is read; it is marked when it appears.
+    const entry = chat.agents.get(owner);
+    if (!entry || !markWaiting(chat, entry)) return;
+    chat.rev += 1;
+    schedulePublish(subChatId, true);
+  } catch (error) {
+    captureMainException(error, { surface: 'agent-activity', stage: 'note-request' });
+  }
+}
+
+/** Syncs an entry's mark with the cards open for it; true when it changed. */
+function markWaiting(chat: ChatRecord, entry: AgentActivity): boolean {
+  const waiting = isLive(entry.status) && [...chat.requests.values()].includes(entry.id);
+  if (Boolean(entry.waitingOnYou) === waiting) return false;
+  if (waiting) entry.waitingOnYou = true;
+  else delete entry.waitingOnYou;
+  return true;
 }
 
 /** Boot pull for a renderer that reloaded: the list is otherwise only pushed on a change. */

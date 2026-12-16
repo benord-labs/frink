@@ -39,14 +39,12 @@ describe('display state', () => {
     );
   });
 
-  it('never calls an agent stuck while a tool runs, however long, or while an unnamed request waits', () => {
+  it('never calls an agent stuck while a tool runs, however long', () => {
     const longBuild = agent({
       lastActivityAt: NOW - 90 * MIN,
       tool: { name: 'Bash', input: {}, since: NOW - 90 * MIN, lastBeatAt: NOW },
     });
     expect(displayState(longBuild, { now: NOW })).toBe('working');
-    const silent = agent({ lastActivityAt: NOW - 30 * MIN });
-    expect(displayState(silent, { now: NOW, unattributedRequest: true })).toBe('working');
   });
 
   it('keeps workflow agents and commands neutral, and maps settled statuses', () => {
@@ -55,11 +53,25 @@ describe('display state', () => {
     expect(displayState(agent({ ...quiet, kind: 'command' }), { now: NOW })).toBe('working');
     expect(displayState(agent({ status: 'queued' }), { now: NOW })).toBe('up-next');
     expect(displayState(agent({ lastStep: undefined }), { now: NOW })).toBe('starting');
-    expect(displayState(agent(), { now: NOW, needsYou: new Set(['a1']) })).toBe('needs-you');
+    expect(displayState(agent({ waitingOnYou: true }), { now: NOW })).toBe('needs-you');
+    expect(displayState(agent({ waitingOnYou: true, status: 'done' }), { now: NOW })).toBe('done');
   });
 });
 
 describe('now line', () => {
+  it('says which step waits for the user’s OK, in amber', () => {
+    const waiting = agent({
+      waitingOnYou: true,
+      tool: { name: 'Read', input: { file_path: '/repo/.env' }, since: NOW },
+    });
+    expect(nowLine(waiting, 'needs-you', NOW, (step) => `Reading ${step.input.file_path}`)).toEqual(
+      {
+        text: 'Waiting for your OK: Reading /repo/.env',
+        tone: 'attention',
+      },
+    );
+  });
+
   it('prefers a fresh summary, then the step in flight with its age, then the last step', () => {
     expect(line(agent({ summary: { text: 'Checking the refresh logic', at: NOW - 30_000 } }))).toBe(
       'Checking the refresh logic',

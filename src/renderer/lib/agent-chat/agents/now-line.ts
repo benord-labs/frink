@@ -87,11 +87,23 @@ export function nowLine(
   const settled = SETTLED_LINES[state]?.(entry, now);
   if (settled) return { text: settled, tone: 'muted' };
   return (
-    attentionLine(entry, state, now) ?? { text: liveLine(entry, now, describe), tone: 'muted' }
+    attentionLine(entry, state, now, describe) ?? {
+      text: liveLine(entry, now, describe),
+      tone: 'muted',
+    }
   );
 }
 
-function attentionLine(entry: AgentActivity, state: DisplayState, now: number): NowLine | null {
+function attentionLine(
+  entry: AgentActivity,
+  state: DisplayState,
+  now: number,
+  describe: DescribeStep,
+): NowLine | null {
+  if (state === 'needs-you') {
+    const step = entry.tool ? `: ${describe(entry.tool)}` : '';
+    return { text: `Waiting for your OK${step}`, tone: 'attention' };
+  }
   if (entry.retry) {
     const { attempt, max } = entry.retry;
     return { text: `Retrying after an error (${attempt} of ${max})`, tone: 'attention' };

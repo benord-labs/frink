@@ -26,6 +26,8 @@ export type ChatRecord = {
   ignored: Set<string>;
   /** Agents whose latest tool call ends their turn: nothing handed to them now is ever read. */
   finishing: Set<string>;
+  /** Open permission cards → the agent that asked for each. */
+  requests: Map<string, string>;
 };
 
 export type Change = 'none' | 'quiet' | 'urgent';

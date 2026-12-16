@@ -1,6 +1,7 @@
 import log from 'electron-log';
 import type { SocketPermissionProjection } from '../../../../../shared/types/permissions';
 import { PERMISSION_PROMPT_TIMEOUT_MS } from '../../../permissions/constants';
+import { askingAgent, noteAgentRequest } from '../../agent-activity';
 
 export type PermissionResponse = {
   chatId: string;
@@ -73,6 +74,7 @@ export function createPendingPermissionRequestBroker(input: {
         clearTimeout(timeout);
         detachAbort();
         pendingPermissionRequests.delete(requestId);
+        noteAgentRequest(payload.subChatId, undefined, requestId, false);
         if (dismiss) {
           input.sendDismiss({
             requestId,
@@ -111,6 +113,8 @@ export function createPendingPermissionRequestBroker(input: {
           true,
         );
       pendingPermissionRequests.set(requestId, { subChatId: payload.subChatId, payload, settle });
+      // The Agents tab marks the sub-agent that asked, so the user sees which one is waiting.
+      noteAgentRequest(payload.subChatId, askingAgent(), requestId, true);
       if (signal) {
         detachAbort = () => signal.removeEventListener('abort', abort);
         if (signal.aborted) abort();

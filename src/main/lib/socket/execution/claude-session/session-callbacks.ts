@@ -48,7 +48,7 @@ import {
   submitPlanForReview,
 } from '../../streaming/plan-auto-approve';
 import { holdOrParkQuestion } from '../../streaming/question-hold-park';
-import { agentMessageHook, ignoreAgentActivity } from '../../agent-activity';
+import { agentMessageHook, ignoreAgentActivity, runAsAgent } from '../../agent-activity';
 
 /** What a session's callbacks read that holds for the session's whole life. The last two are
  * injected because the executor owns the permission prompt and the abort-reason map. */
@@ -236,7 +236,9 @@ function createPreToolUseHook(
       if (submitted) return denyToolUse(submitted);
     }
 
-    const verdict = await judgeToolCall(scope, turn, toolName, finalInput, hookInput.cwd);
+    const verdict = await runAsAgent(hookInput.agent_id, () =>
+      judgeToolCall(scope, turn, toolName, finalInput, hookInput.cwd),
+    );
     if (verdict.allowed === null) {
       return preToolUseOutput(user, { updatedInput: user.updatedInput });
     }
@@ -364,12 +366,8 @@ function createCanUseTool(scope: ClaudeSessionScope, session: ClaudeSessionRef):
     const turn = asking.currentTurn;
     if (turn.planSubmissionHalt()) return { behavior: 'deny', message: PLAN_SUBMITTED };
     if (turn.autoReviewTools && isClassifierFallbackAsk(toolName, options.decisionReason)) {
-      const refusal = await refuseUnlessPersonApproves(
-        scope,
-        turn,
-        toolName,
-        toolInput,
-        options.signal,
+      const refusal = await runAsAgent(options.agentID, () =>
+        refuseUnlessPersonApproves(scope, turn, toolName, toolInput, options.signal),
       );
       if (refusal) return refusal;
     }

@@ -63,6 +63,11 @@ export function AgentView({ row, now, onBack, onOpen }: AgentViewProps) {
         <div ref={contentRef} className="space-y-3 px-3 py-3">
           <AgentBody row={row} now={now} onOpen={onOpen} />
           <Unread row={row} />
+          {row.state === 'needs-you' ? (
+            <p role="status" className="text-xs text-warning">
+              It’s waiting for your OK on a step. Answer the request in the chat to let it go on.
+            </p>
+          ) : null}
         </div>
       </div>
       {acceptsMessages(row) ? (
