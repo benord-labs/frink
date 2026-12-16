@@ -9,6 +9,7 @@ import { captureMainMessage } from '../sentry/init';
 import type { TaskStopHook } from '../task-stop-hook';
 import type { registerClaudeDelivery } from './execution/message-provenance/claude';
 import type { ClaudeTurnContext } from './claude-turn-context';
+import { type HealableSession, healIdleMcpServers } from './execution/claude-session/mcp-heal';
 import { diffKeyParts } from './execution/claude-session/session-key';
 import type { SelfStartedAdoption } from './execution/claude-session/self-started-turn';
 import {
@@ -69,6 +70,8 @@ export interface ClaudeSession {
   readonly onSelfStartedTurn?: (session: ClaudeSession) => void;
   /** Set from such a turn's first frame until an execute takes it over or it fails. */
   selfStartedAdoption: SelfStartedAdoption | null;
+  readonly healedMcpServers: Set<string>;
+  mcpHeal: HealableSession['mcpHeal'];
 }
 
 /** Builds the live `Query` from the persistent input stream. Injected by the executor
@@ -162,6 +165,8 @@ export function createSession(
     loop: createSessionLoop(),
     onSelfStartedTurn: spec.onSelfStartedTurn,
     selfStartedAdoption: null,
+    healedMcpServers: new Set(),
+    mcpHeal: null,
   };
   if (ref) ref.current = session;
   sessions.set(subChatId, session);
@@ -269,7 +274,9 @@ export function retainSession(session: ClaudeSession, { prewarm = false } = {}):
   session.pendingDeliveries = [];
   session.currentTurn = null;
   evictOverCap(session);
-  if (session.retained === retained) watchRetainedSession(session);
+  if (session.retained !== retained) return;
+  watchRetainedSession(session);
+  healIdleMcpServers(session);
 }
 
 /** The teardown of its chat since the session's inputs were read: its turn end must end it. */
@@ -359,6 +366,8 @@ function claimMiss(
   request: ClaimRequest,
 ): string | null {
   if (request.flowTurn) return 'flow-turn';
+  // The CLI would hold the send's message until the reconnect settles; a fresh CLI starts at once.
+  if (session.mcpHeal?.reconnecting) return 'mcp-reconnecting';
   const changed = diffKeyParts(session.keyParts, request.keyParts);
   if (changed.length > 0) return `key-mismatch:${changed.join(',')}`;
   // A pre-warm that never ran a turn serves a send that starts its conversation, too.

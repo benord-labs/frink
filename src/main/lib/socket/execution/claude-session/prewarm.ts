@@ -26,6 +26,7 @@ import { getActiveExecution } from '../../streaming/execution-registry';
 import { validateToolPermission } from '../../streaming/pending-permission/validate-tool-permission';
 import { isAutoReviewSupported, resolveAutoReviewModes } from '../../streaming/plan-auto-approve';
 import { resolveChatWorkspace } from '../chat-workspace';
+import { healIdleMcpServers } from './mcp-heal';
 import { computeClaudeSessionKey } from './session-key';
 import { buildClaudeSessionSpec, prepareClaudeSpawn, spawnClaudeSession } from './session-spec';
 
@@ -80,7 +81,8 @@ async function spawnPrewarm(request: PrewarmRequest, spawned: () => void): Promi
     try {
       const session = spawnClaudeSession(spec, spec.options, keyParts, query, inputsReadAt);
       started = session.query.initializationResult().catch(() => {});
-      connected = mcpServersSettled(session.query);
+      // Retained at once, its servers are still connecting: the heal at retain finds none failed.
+      connected = mcpServersSettled(session.query).then(() => healIdleMcpServers(session));
       retainSession(session, { prewarm: true });
     } finally {
       // The CLI has read its MCP config once it answers `initialize`: no frame comes before a send.

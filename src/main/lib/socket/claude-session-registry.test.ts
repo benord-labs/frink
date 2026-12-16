@@ -40,6 +40,22 @@ const captureMainException = vi.hoisted(() => vi.fn());
 const captureMainMessage = vi.hoisted(() => vi.fn());
 vi.mock('../sentry/init', () => ({ captureMainException, captureMainMessage }));
 
+/** A real stdio MCP server that answers `initialize`, so a heal's warm step starts it for real. */
+const TINY_STDIO_SERVER = {
+  command: process.execPath,
+  args: [
+    '-e',
+    `process.stdin.on('data', (chunk) => {
+      for (const line of String(chunk).split('\\n').filter(Boolean)) {
+        const { id, method, params } = JSON.parse(line);
+        if (method !== 'initialize') continue;
+        const result = { protocolVersion: params.protocolVersion, capabilities: {}, serverInfo: { name: 'echo', version: '1' } };
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+      }
+    });`,
+  ],
+};
+
 const msg = (type: string, extra: Record<string, unknown> = {}): SDKMessage =>
   ({ type, ...extra }) as unknown as SDKMessage;
 const resultMsg = (): SDKMessage => msg('result', { subtype: 'success', session_id: 's' });
@@ -475,6 +491,26 @@ describe('idle sessions: retain, claim, retire', () => {
       `[Claude Session] claim sub=miss miss:${reason}`,
       `[Claude Session] retire sub=miss reason=${reason}`,
     ]);
+  });
+
+  it('reconnects a failed stdio server once idle, and a send meanwhile starts a fresh CLI', async () => {
+    const reconnect = vi.fn(() => new Promise<void>(() => {}));
+    const failed = { name: 'echo-mcp', status: 'failed', config: TINY_STDIO_SERVER };
+    const session = createSession(
+      'heal',
+      () =>
+        Object.assign(channelQuery().query, {
+          close: vi.fn(),
+          mcpServerStatus: async () => [failed],
+          reconnectMcpServer: reconnect,
+        }),
+      { keyParts: parts, sdkSessionId: 'sess-1' },
+    );
+    retainSession(session);
+    await vi.waitFor(() => expect(reconnect).toHaveBeenCalledWith('echo-mcp'), { timeout: 10_000 });
+
+    expect(claim('heal')).toEqual({ miss: 'mcp-reconnecting' });
+    expect(session.query.close).toHaveBeenCalledOnce();
   });
 
   it('retires an idle session when its TTL runs out', () => {
