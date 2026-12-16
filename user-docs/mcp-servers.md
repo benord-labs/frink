@@ -104,7 +104,7 @@ Every MCP row has an enabled toggle. Switching it off keeps the definition and c
 
 ### What happens when a chat starts
 
-A Claude chat or Flow step never waits for MCP servers before it starts working. Servers keep connecting in the background, and their tools reach Claude as soon as each one is up, even partway through its first reply.
+A Claude chat or Flow step no longer waits for MCP servers to connect before it starts working. Servers keep connecting in the background, and their tools reach Claude as soon as each one is up, even partway through its first reply. Two waits remain: a Flow step that must report its result waits up to 5 seconds for Frink's own server, and a server whose sign-in token has expired or is about to expire is refreshed before the chat starts (up to 15 seconds per request).
 
 ### Config shape reference
 

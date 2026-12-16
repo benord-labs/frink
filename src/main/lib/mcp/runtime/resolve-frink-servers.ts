@@ -18,6 +18,8 @@ type ResolvedFrinkMcpServer = {
   headers?: Record<string, string>;
   /** Carried through so provider transports can tell frink-owned entries apart. */
   managedBy?: 'vendor_plugin';
+  /** Claude only: the CLI connects this server before turn 1 (capped at 5 s) and never defers its tools. */
+  alwaysLoad?: boolean;
   _oauth?: {
     accessToken: string;
     refreshToken?: string;

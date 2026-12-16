@@ -45,6 +45,7 @@ import { expectLoaded } from './loaded-check';
 import { chatSessionNameEnv, dispatchSelfStartedTurn } from './peer-messaging';
 import { buildClaudeSessionCallbacks, type ClaudeSessionScope } from './session-callbacks';
 import { MESSAGE_PROVENANCE_RULE } from '../../../../../shared/lib/message-markers/message-provenance';
+import { FRINK_MCP_KEY } from '../../../../../shared/lib/mcp-tool-name';
 
 /** Stdio MCPs connect in batches (CLI default 3); one batch of 30 starts every configured server at once. */
 const MCP_STDIO_BATCH_SIZE = '30';
@@ -114,6 +115,16 @@ export function buildOAuthServersForConfig(
     }
   }
   return result;
+}
+
+/** A turn that owes a completion signal needs Frink's own tools before its first reply can end, so
+ * the CLI connects that one server before turn 1; every other server still joins in the background. */
+function loadFrinkServerFirst(
+  mcpServers: Awaited<ReturnType<typeof resolveFrinkMcpServers>>['servers'],
+  owesTaskSignal: boolean,
+) {
+  const frinkServer = mcpServers?.[FRINK_MCP_KEY];
+  if (owesTaskSignal && frinkServer) frinkServer.alwaysLoad = true;
 }
 
 /** Everything that decides what a Claude CLI is spawned with. The session scope's fields come
@@ -201,6 +212,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
   // Task signal (frink_task_signal) flows through the dynamic-chat MCP. Only enforce Stop-hook
   // retries, lifecycle prompt, and signal persistence when that server is mounted and we have a task id.
   const taskSignalIntegrationReady = Boolean(signalTaskId && claudeDynamicChatMcpUrl);
+  loadFrinkServerFirst(mcpServers, taskSignalIntegrationReady);
 
   // Log MCP server count (not full config to avoid leaking API keys)
   if (mcpServers && Object.keys(mcpServers).length > 0) {
