@@ -12,6 +12,7 @@ import { atom } from 'jotai';
 import { atomFamily } from 'jotai/utils';
 import type { WakeHoldState } from '../../../shared/types/wake-hold';
 import type { BackgroundRosterTask } from '../../../shared/types/wake-hold/subagent-task';
+import type { AgentActivity } from '../../../shared/types/wake-hold/agent-activity';
 
 /**
  * subChatId → listener cleanup fn (`closeStream` also closes the owned stream on teardown). The
@@ -89,3 +90,9 @@ export const wakeHoldAdoptedAtomFamily = atomFamily((_subChatId: string) => atom
  * lifetime. In-memory only, same trade as the hold flag above.
  */
 export const runningSubagentToolIdsAtom = atom<ReadonlySet<string>>(new Set<string>());
+
+/** What every agent, workflow and command of a sub-chat is doing ('socket:agent-activity-changed');
+ * null until main has said. Display-only, like the roster above. */
+export const agentActivityAtomFamily = atomFamily((_subChatId: string) =>
+  atom<AgentActivity[] | null>(null),
+);

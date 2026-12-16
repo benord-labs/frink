@@ -1,0 +1,345 @@
+import type {
+  SDKBackgroundTasksChangedMessage,
+  SDKMessage,
+  SDKTaskNotificationMessage,
+  SDKTaskProgressMessage,
+  SDKTaskStartedMessage,
+  SDKToolProgressMessage,
+} from '@anthropic-ai/claude-agent-sdk';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentActivityPayload } from '../../../../shared/types/wake-hold/agent-activity';
+import captured from '../streaming/__fixtures__/workflow-task-progress.json';
+import { __resetAgentActivityPublishForTest, setAgentActivityPublisher } from './publish';
+import {
+  __resetAgentActivityForTest,
+  endAgentActivity,
+  ignoreAgentActivity,
+  listAgentActivity,
+  noteAgentActivityFrame,
+  readAgentActivity,
+  setAgentActivityChatResolver,
+} from './record';
+
+const CHAT = 'sub-1';
+const UUID: SDKMessage['uuid'] = '00000000-0000-4000-8000-000000000000';
+const note = (frame: SDKMessage, now = 1_000) => noteAgentActivityFrame(CHAT, frame, now);
+const agents = () => readAgentActivity(CHAT).agents;
+const agent = (id: string) => agents().find((entry) => entry.id === id);
+
+const started = (extra: Partial<SDKTaskStartedMessage> = {}): SDKTaskStartedMessage => ({
+  type: 'system',
+  subtype: 'task_started',
+  task_id: 'task-1',
+  run_id: 'r1',
+  tool_use_id: 'call-1',
+  description: 'Explore the auth module',
+  subagent_type: 'Explore',
+  task_type: 'local_agent',
+  uuid: UUID,
+  session_id: 'sess-1',
+  ...extra,
+});
+
+const progress = (extra: Partial<SDKTaskProgressMessage> = {}): SDKTaskProgressMessage => ({
+  type: 'system',
+  subtype: 'task_progress',
+  task_id: 'task-1',
+  run_id: 'r1',
+  description: 'Explore the auth module',
+  usage: { total_tokens: 10, tool_uses: 3, duration_ms: 100 },
+  uuid: UUID,
+  session_id: 'sess-1',
+  ...extra,
+});
+
+const notification = (
+  extra: Partial<SDKTaskNotificationMessage> = {},
+): SDKTaskNotificationMessage => ({
+  type: 'system',
+  subtype: 'task_notification',
+  task_id: 'task-1',
+  run_id: 'r1',
+  status: 'completed',
+  output_file: '/tmp/out',
+  summary: 'Found the refresh race in lock.ts',
+  uuid: UUID,
+  session_id: 'sess-1',
+  ...extra,
+});
+
+const heartbeat = (extra: Partial<SDKToolProgressMessage>): SDKToolProgressMessage => ({
+  type: 'tool_progress',
+  tool_use_id: 'g1',
+  tool_name: 'Grep',
+  parent_tool_use_id: 'call-1',
+  elapsed_time_seconds: 1,
+  uuid: UUID,
+  session_id: 'sess-1',
+  ...extra,
+});
+
+type Use = { id: string; name: string; input: Record<string, string> };
+type ResultBlock = { type: 'tool_result'; tool_use_id: string; content: string };
+type Fragment = {
+  type: 'assistant' | 'user';
+  parent_tool_use_id: string | null;
+  content: (ResultBlock | (Use & { type: 'tool_use' }))[];
+  tool_use_result?: { success: boolean };
+};
+
+/** An assistant or user frame with only the fields the record reads. */
+function frame({ content, ...rest }: Fragment): SDKMessage {
+  // SAFETY: the record reads only type, parent_tool_use_id, tool_use_result and message.content.
+  return { ...rest, uuid: UUID, session_id: 'sess-1', message: { content } } as SDKMessage;
+}
+
+const toolUse = (use: Use) => ({ type: 'tool_use' as const, ...use });
+const toolResult = (toolUseId: string): ResultBlock => ({
+  type: 'tool_result',
+  tool_use_id: toolUseId,
+  content: 'ok',
+});
+
+const subagentTools = (...uses: Use[]) =>
+  frame({ type: 'assistant', parent_tool_use_id: 'call-1', content: uses.map(toolUse) });
+const subagentResult = (toolUseId: string) =>
+  frame({ type: 'user', parent_tool_use_id: 'call-1', content: [toolResult(toolUseId)] });
+const mainCall = (use: Use) =>
+  frame({ type: 'assistant', parent_tool_use_id: null, content: [toolUse(use)] });
+const mainResult = (toolUseId: string, success: boolean) =>
+  frame({
+    type: 'user',
+    parent_tool_use_id: null,
+    content: [toolResult(toolUseId)],
+    tool_use_result: { success },
+  });
+
+type RosterTask = SDKBackgroundTasksChangedMessage['tasks'][number];
+
+const roster = (
+  ...tasks: Pick<RosterTask, 'task_id' | 'task_type' | 'ambient'>[]
+): SDKBackgroundTasksChangedMessage => ({
+  type: 'system',
+  subtype: 'background_tasks_changed',
+  tasks: tasks.map((task) => ({ description: `run ${task.task_id}`, ...task })),
+  uuid: UUID,
+  session_id: 'sess-1',
+});
+
+/** The CLI's own progress frame for a running workflow, captured from a real run. */
+const capturedRunning: SDKTaskProgressMessage = {
+  ...captured.running,
+  type: 'system',
+  subtype: 'task_progress',
+  uuid: UUID,
+  session_id: 'sess-1',
+};
+
+const published: AgentActivityPayload[] = [];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  published.length = 0;
+  setAgentActivityPublisher((payload) => published.push(payload));
+});
+
+afterEach(() => {
+  __resetAgentActivityForTest();
+  __resetAgentActivityPublishForTest();
+  vi.useRealTimers();
+});
+
+describe('agent record', () => {
+  it('names an agent from its call and follows its own steps after the launching turn', () => {
+    note(
+      mainCall({
+        id: 'call-1',
+        name: 'Agent',
+        input: { name: 'explorer', description: 'Explore auth', prompt: 'Find the race' },
+      }),
+    );
+    note(started());
+    expect(agent('task-1')).toMatchObject({
+      status: 'running',
+      name: 'explorer',
+      title: 'Explore the auth module',
+      role: 'Explore',
+      prompt: 'Find the race',
+      toolCallId: 'call-1',
+      depth: 0,
+      tool: null,
+    });
+
+    const input = { command: 'cd /x && bun test', description: 'Run the auth tests' };
+    note(subagentTools({ id: 't1', name: 'Bash', input }), 2_000);
+    expect(agent('task-1')?.tool).toEqual({ name: 'Bash', input, since: 2_000 });
+    note(subagentResult('t1'), 3_000);
+    expect(agent('task-1')).toMatchObject({
+      tool: null,
+      lastStep: { name: 'Bash', input },
+      lastActivityAt: 3_000,
+    });
+
+    // A summary is the CLI describing the agent, not the agent acting.
+    note(progress({ summary: 'Checking the session refresh logic' }), 4_000);
+    expect(agent('task-1')).toMatchObject({
+      summary: { text: 'Checking the session refresh logic', at: 4_000 },
+      steps: 3,
+      lastActivityAt: 3_000,
+    });
+  });
+
+  it('keeps an outcome against late frames until a newer run reopens the agent', () => {
+    note(started());
+    note(notification(), 2_000);
+    note(progress({ summary: 'late' }), 3_000);
+    expect(agent('task-1')).toMatchObject({
+      status: 'done',
+      result: 'Found the refresh race in lock.ts',
+      endedAt: 2_000,
+    });
+    expect(agent('task-1')?.summary).toBeUndefined();
+
+    note(started({ run_id: 'r2' }), 4_000);
+    expect(agent('task-1')).toMatchObject({ status: 'running', runId: 'r2', startedAt: 4_000 });
+    expect(agent('task-1')?.result).toBeUndefined();
+  });
+
+  it('files a workflow’s agents under it by agent id, and stops them with it', () => {
+    note(
+      started({
+        task_id: 'weqw5kxv6',
+        task_type: 'local_workflow',
+        workflow_name: 'two-phases',
+        tool_use_id: 'wf-call',
+        subagent_type: undefined,
+      }),
+    );
+    note(capturedRunning, 5_000);
+    expect(agent('af6b29961230dd51a')).toMatchObject({
+      kind: 'workflow-agent',
+      parentId: 'weqw5kxv6',
+      depth: 1,
+      status: 'running',
+      title: 'a2',
+      phase: { index: 1, title: 'Alpha' },
+      lastActivityAt: 1790856248933,
+    });
+    expect(agent('weqw5kxv6')?.title).toBe('two-phases');
+
+    note(notification({ task_id: 'weqw5kxv6', status: 'stopped' }), 6_000);
+    const members = agents().filter((entry) => entry.parentId === 'weqw5kxv6');
+    expect(members.map((entry) => entry.status)).toEqual(['stopped', 'stopped']);
+  });
+
+  it('lists background commands from the live set, and lets a late outcome replace "ended"', () => {
+    note(
+      roster(
+        { task_id: 'sh-1', task_type: 'local_bash' },
+        { task_id: 'dream-1', task_type: 'dream', ambient: true },
+      ),
+    );
+    expect(agents().map((entry) => [entry.id, entry.kind, entry.status])).toEqual([
+      ['sh-1', 'command', 'running'],
+    ]);
+
+    note(roster(), 2_000);
+    expect(agent('sh-1')).toMatchObject({ status: 'ended', endedAt: 2_000 });
+    note(notification({ task_id: 'sh-1', run_id: undefined, status: 'failed', summary: 'exit 1' }));
+    expect(agent('sh-1')).toMatchObject({ status: 'failed', error: 'exit 1' });
+  });
+
+  it('tracks parallel tools and heartbeats without counting them as activity', () => {
+    note(started());
+    note(
+      subagentTools(
+        { id: 'g1', name: 'Grep', input: { pattern: 'refresh' } },
+        { id: 'r1', name: 'Read', input: { file_path: 'lock.ts' } },
+      ),
+      2_000,
+    );
+    note(subagentResult('r1'), 3_000);
+    expect(agent('task-1')?.tool).toMatchObject({ name: 'Grep', input: { pattern: 'refresh' } });
+
+    note(heartbeat({ elapsed_time_seconds: 58 }), 60_000);
+    expect(agent('task-1')).toMatchObject({
+      tool: { name: 'Grep', since: 2_000, lastBeatAt: 60_000 },
+      lastActivityAt: 3_000,
+    });
+
+    note(
+      heartbeat({
+        tool_use_id: 'call-1',
+        tool_name: 'Agent',
+        parent_tool_use_id: null,
+        subagent_retry: {
+          agent_id: 'task-1',
+          attempt: 2,
+          max_retries: 10,
+          retry_delay_ms: 1,
+          error_status: 529,
+          error_category: 'overloaded',
+        },
+      }),
+    );
+    expect(agent('task-1')?.retry).toEqual({ attempt: 2, max: 10 });
+  });
+
+  it('counts a relay only when the main agent’s SendMessage succeeded', () => {
+    note(started({ task_id: 'task-2', tool_use_id: 'call-2' }));
+    const send = (id: string) =>
+      mainCall({ id, name: 'SendMessage', input: { to: 'task-2', message: 'skip mobile' } });
+    note(send('m1'), 7_000);
+    note(mainResult('m1', false), 7_500);
+    expect(agent('task-2')?.lastRelayAt).toBeUndefined();
+    note(send('m2'), 8_000);
+    note(mainResult('m2', true), 8_500);
+    expect(agent('task-2')?.lastRelayAt).toBe(8_500);
+  });
+
+  it('ends live agents when the session goes, hides ignored ones, and caps finished history', () => {
+    note(started());
+    endAgentActivity(CHAT);
+    expect(agent('task-1')?.status).toBe('ended');
+
+    for (let index = 0; index < 60; index += 1) {
+      note(started({ task_id: `done-${index}`, tool_use_id: `c-${index}` }));
+      note(notification({ task_id: `done-${index}` }));
+    }
+    note(started({ task_id: 'live', tool_use_id: 'c-live' }));
+    expect(agents()).toHaveLength(50);
+    expect(agent('live')?.status).toBe('running');
+
+    ignoreAgentActivity(CHAT, new Set(['live']));
+    expect(agent('live')).toBeUndefined();
+  });
+
+  it('publishes a status change at once, coalesces steps, numbers each change and names the chat', () => {
+    setAgentActivityChatResolver((subChatId) => (subChatId === CHAT ? 'chat-1' : null));
+    note(started());
+    expect(published).toHaveLength(1);
+    note(subagentTools({ id: 't1', name: 'Read', input: { file_path: 'a.ts' } }));
+    note(subagentTools({ id: 't2', name: 'Read', input: { file_path: 'b.ts' } }));
+    expect(published).toHaveLength(1);
+    vi.advanceTimersByTime(500);
+    expect(published).toHaveLength(2);
+    expect(published[1]?.agents[0]?.tool?.input).toEqual({ file_path: 'b.ts' });
+    expect(published[1]?.rev).toBeGreaterThan(published[0]?.rev ?? Infinity);
+    expect(published[0]?.chatId).toBe('chat-1');
+    expect(listAgentActivity()).toEqual([readAgentActivity(CHAT)]);
+  });
+
+  it('never throws on malformed frames', () => {
+    note(started());
+    // Wire data that breaks the SDK's own types, as a misbehaving CLI could send.
+    const junk: SDKMessage[] = JSON.parse(
+      JSON.stringify([
+        { type: 'system', subtype: 'task_progress', task_id: 'task-1', workflow_progress: 'x' },
+        { type: 'assistant', parent_tool_use_id: 'call-1', message: { content: 'text' } },
+        { type: 'system', subtype: 'background_tasks_changed', tasks: [null, 3, { task_id: 1 }] },
+      ]),
+    );
+    for (const frame of junk) expect(() => note(frame)).not.toThrow();
+    expect(agent('task-1')?.status).toBe('running');
+  });
+});

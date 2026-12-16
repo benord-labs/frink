@@ -2,6 +2,7 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import log from 'electron-log';
 import { captureMainMessage } from '../../sentry/init';
 import type { ClaudeSession } from '../claude-session-registry';
+import { endAgentActivity } from '../agent-activity';
 import { clearSubagentTasks } from '../streaming/subagent-task-status';
 import type { WakePumpCallbacks } from './wake-pump-types';
 
@@ -47,6 +48,7 @@ function beginWaitOverDrain(params: {
   const { session } = params;
   params.retract();
   clearSubagentTasks(session.subChatId);
+  endAgentActivity(session.subChatId);
   params.releaseBusy();
   if (!session.queue.closed) session.queue.close();
   const closedAt = Date.now();
