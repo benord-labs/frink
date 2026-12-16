@@ -202,6 +202,9 @@ export const TOOL_OPERATIONS: Readonly<Record<string, ToolOperation>> = {
   TodoWrite: 'write',
   ExitPlanMode: 'write',
   Delete: 'delete',
+  // In-app browser grants: rule-store subjects whose content is a site origin, not a file.
+  BrowserOrigin: 'read',
+  BrowserEval: 'read',
 };
 
 /** The PATH_TOOLS that change a file on disk: every one but the reads. */

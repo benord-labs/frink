@@ -14,6 +14,7 @@ import type {
 import type { TaskChatReadyData } from '../shared/types/task-chat-ready';
 import type { TrayTarget } from '../shared/types/tray';
 import { type ArtifactPreviewApi, artifactPreviewApi } from './artifact-preview';
+import { browserBridge } from './browser';
 import { type LeaveGuardApi, leaveGuardApi } from './leave-guard';
 import { initPreloadSentry } from './sentry';
 
@@ -171,6 +172,7 @@ contextBridge.exposeInMainWorld('desktopApi', {
   windowToggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
   windowIsFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
   artifactPreview: artifactPreviewApi,
+  browser: browserBridge,
   setWindowFramePreference: (useNativeFrame: boolean) =>
     ipcRenderer.invoke('window:set-frame-preference', useNativeFrame),
   getWindowFrameState: () => ipcRenderer.invoke('window:get-frame-state'),
@@ -637,6 +639,7 @@ export type DesktopApi = LeaveGuardApi & {
   windowToggleFullscreen: () => Promise<void>;
   windowIsFullscreen: () => Promise<boolean>;
   artifactPreview: ArtifactPreviewApi;
+  browser: typeof browserBridge;
   setWindowFramePreference: (useNativeFrame: boolean) => Promise<boolean>;
   getWindowFrameState: () => Promise<boolean>;
   onFullscreenChange: (callback: (isFullscreen: boolean) => void) => () => void;

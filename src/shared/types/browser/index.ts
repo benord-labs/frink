@@ -1,2 +1,234 @@
+import type { BrowserViewportPresetId } from '../../lib/browser/viewport-presets';
+import type { PageIssues } from '../chat-artifacts';
+
 /** CSS pixels relative to the host window's content area. */
 export type ViewRect = { x: number; y: number; width: number; height: number };
+
+/** Who drives a page. `subChatId` names the agent's sub-chat when `kind` is 'agent'. */
+export type BrowserController = { kind: 'agent' | 'human' | 'none'; subChatId?: string };
+
+export type BrowserPageState = {
+  pageId: string;
+  url: string;
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  crashed: boolean;
+  /** Unread console errors and failed requests, for the panel badge. */
+  errorCount: number;
+  /** The sub-chat whose agent opened this page; null when the user opened it. */
+  ownerSubChatId: string | null;
+  controller: BrowserController;
+  /** What the agent is doing right now, e.g. 'Clicking "Save"'. */
+  caption: string | null;
+  /** The last main-frame load that failed; cleared by the next successful navigation. */
+  loadError?: BrowserLoadError | null;
+  /** Page zoom from 0.5 to 3; 1 is 100%. */
+  zoomFactor?: number;
+  /** A link the page wanted another app to open (e.g. mailto:), waiting for the user to decide. */
+  externalLink?: string | null;
+};
+
+/** Chromium's net error, e.g. code -102 with description 'ERR_CONNECTION_REFUSED'. */
+export type BrowserLoadError = { code: number; description: string; url: string };
+
+/** A file a page in this chat downloaded; `at` is when it finished, in ms since the epoch. */
+export type BrowserDownloadEntry = {
+  id: string;
+  name: string;
+  path: string;
+  status: 'done' | 'failed';
+  at: number;
+};
+
+export type BrowserZoomStep = 'in' | 'out' | 'reset';
+/** Page zoom moves in steps of 0.1 between these factors. */
+export const BROWSER_ZOOM_LIMITS = { min: 0.5, max: 3 } as const;
+
+export type BrowserColorScheme = 'light' | 'dark';
+export type BrowserNetworkProfile = 'offline' | 'slow-3g' | 'fast-3g';
+export type BrowserCustomViewport = { width: number; height: number; mobile: boolean };
+
+/** Emulation shared by the agent and the panel. An absent field means the browser default. */
+export type EmulationState = {
+  viewport?: BrowserViewportPresetId | BrowserCustomViewport;
+  colorScheme?: BrowserColorScheme;
+  reducedMotion?: boolean;
+  network?: BrowserNetworkProfile;
+  cpuSlowdown?: 2 | 4 | 6;
+};
+
+/** A change to `EmulationState`; 'reset' (or cpuSlowdown 1) clears that one setting. */
+export type EmulationPatch = {
+  viewport?: BrowserViewportPresetId | BrowserCustomViewport | 'reset';
+  colorScheme?: BrowserColorScheme | 'reset';
+  reducedMotion?: boolean;
+  network?: BrowserNetworkProfile | 'reset';
+  cpuSlowdown?: 1 | 2 | 4 | 6;
+};
+
+/** One chat's browser, as the panel renders it. */
+export type BrowserState = {
+  chatId: string;
+  pages: BrowserPageState[];
+  activePageId: string | null;
+  emulation: EmulationState;
+  /** The last few downloads, newest last. */
+  downloads?: BrowserDownloadEntry[];
+  /** Site icons by pageId, as data URLs of at most 64 KB; off the page states, which agents read. */
+  favicons?: Record<string, string>;
+};
+
+/** A dev server the agent can open by port or label. */
+export type DevServerTarget = { port: number; label: string; url: string };
+
+/** One element the user picked in the page, handed to the composer. */
+export type PickedElement = {
+  url: string;
+  selector: string;
+  tag: string;
+  /** Visible text, at most 200 characters. */
+  text: string;
+  /** At most 2 KB. */
+  outerHtml: string;
+  rect: ViewRect;
+  /** Framework component names, innermost first (React, Vue, Svelte). */
+  components: string[];
+  /** Source location when the dev build exposes it; `approximate` when read from a stack frame. */
+  source: { file: string; line?: number; approximate: boolean } | null;
+  /** A handful of computed styles, e.g. color, font-size, padding. */
+  styles: Record<string, string>;
+  /** JPEG crop of the element. */
+  cropDataUrl: string | null;
+};
+
+/** The element picker running on one of the chat's pages. */
+export type BrowserPickState = { pageId: string; count: number; max: number };
+
+/** Raw IPC between the browser slot in the renderer and main. */
+export const BROWSER_CHANNELS = {
+  /** renderer → main, fire-and-forget: place the active page, or hide it with null bounds. */
+  present: 'browser:present',
+  /** renderer → main, invoke: a still of the active page; the renderer hides the page after. */
+  freeze: 'browser:freeze',
+  /** main → renderer: an app shortcut pressed while the page had focus. */
+  shortcut: 'browser:shortcut',
+  /** renderer → main, fire-and-forget: the app's Cmd/Ctrl chords a focused page hands back. */
+  shortcuts: 'browser:shortcuts',
+} as const;
+
+/** Platform hotkey strings as the shortcut registry writes them, e.g. 'cmd+alt+b' or 'ctrl+k'. */
+type BrowserShortcutsRequest = { hotkeys: string[] };
+
+/** `epoch` grows with every slot change; main ignores a hide older than the latest show. */
+export type BrowserPresentRequest = { chatId: string; bounds: ViewRect | null; epoch: number };
+export type BrowserFreezeRequest = { chatId: string; epoch: number };
+/** Mirrors the fields of Electron's `Input` that hotkey matching reads. */
+export type BrowserShortcutEvent = {
+  chatId: string;
+  key: string;
+  code: string;
+  alt: boolean;
+  control: boolean;
+  meta: boolean;
+  shift: boolean;
+};
+
+/** Exposed as `window.desktopApi.browser`. */
+export type BrowserBridgeApi = {
+  present: (request: BrowserPresentRequest) => void;
+  /** Resolves to a data URL of the still, or null when nothing could be captured. */
+  freeze: (request: BrowserFreezeRequest) => Promise<string | null>;
+  onShortcut: (callback: (event: BrowserShortcutEvent) => void) => () => void;
+  /** The app's hotkeys, as platform strings, that a focused page should hand back to the app. */
+  setShortcuts: (request: BrowserShortcutsRequest) => void;
+};
+
+/** How a gated browser tool reached an origin. */
+export type BrowserGrantVia = 'loopback' | 'rule' | 'user';
+
+/** Permission-rule tools for a site (`BrowserOrigin(https://github.com)`) and for running code on it. */
+export const BROWSER_GRANT_TOOLS = { site: 'BrowserOrigin', script: 'BrowserEval' } as const;
+export type BrowserGrantKind = keyof typeof BROWSER_GRANT_TOOLS;
+export type BrowserGrantTool = (typeof BROWSER_GRANT_TOOLS)[BrowserGrantKind];
+
+/** Page summary returned by browser_open, browser_navigate and browser_pages. */
+export type BrowserPageSummary = {
+  pageId: string;
+  url: string;
+  loading: boolean;
+  via?: BrowserGrantVia;
+};
+
+export type BrowserDialogInfo = {
+  type: 'alert' | 'confirm' | 'prompt' | 'beforeunload';
+  message: string;
+  defaultPrompt?: string;
+};
+
+// structuredContent shapes of the browser_* tools; the text block carries the same JSON.
+export type BrowserStatusOutput = {
+  pages: BrowserPageState[];
+  activePageId: string | null;
+  /** This sub-chat's own page, the default target of every tool. */
+  yourPageId: string | null;
+  dialog: BrowserDialogInfo | null;
+  emulation: EmulationState;
+  devServers: DevServerTarget[];
+};
+
+export type BrowserActOutput = {
+  pageId: string;
+  ok: boolean;
+  /** One line, e.g. '✓ clicked e5 "Save"'. */
+  summary: string;
+  navigated: boolean;
+  url: string;
+};
+
+export type BrowserScreenshotOutput = {
+  artifactId: string;
+  pageId: string;
+  /** The site captured; the page's title and path stay out of the model's plain text. */
+  origin: string | null;
+  /** The model-sized JPEG the agent can open with its own file tools. */
+  path: string;
+  fullPath: string;
+  width: number;
+  height: number;
+  /** CSS pixels per image pixel, to map image coordinates back to the page. */
+  scale: number;
+  truncated: boolean;
+  issues: { console: number; network: number };
+};
+
+export type BrowserEvaluateOutput = { pageId: string; value: unknown; truncated: boolean };
+
+export type BrowserEmulateOutput = { emulation: EmulationState };
+
+export type BrowserPagesOutput = { pages: BrowserPageState[]; activePageId: string | null };
+
+export type BrowserConsoleOutput = { pageId: string; issues: PageIssues; omitted: number };
+
+export type BrowserProofRegion = { x: number; y: number; w: number; h: number; near?: string };
+
+export type BrowserProofOutput =
+  | { step: 'baseline'; pageId: string; path: string }
+  | {
+      step: 'compare';
+      pageId: string;
+      artifactId: string;
+      changedPct: number;
+      /** Viewport CSS px; `near` is page-derived text. */
+      regions: BrowserProofRegion[];
+      path: string;
+      /** Why the comparison may mislead, e.g. the page moved to another URL. */
+      notes?: string[];
+    };
+
+export type BrowserSheetOutput = {
+  artifactId: string;
+  pageId: string;
+  cells: Array<{ viewport: BrowserViewportPresetId; theme: BrowserColorScheme; path: string }>;
+};

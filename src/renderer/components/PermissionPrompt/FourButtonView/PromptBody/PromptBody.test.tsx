@@ -323,3 +323,31 @@ describe('PromptBody — MCP branch', () => {
     expect(container.textContent ?? '').not.toContain('private-');
   });
 });
+
+describe('PromptBody — browser grant branch', () => {
+  function renderGrant(tool: string, origin: string) {
+    return render(
+      <PromptBody
+        prompt={makePrompt({ tool, input: { url: origin } })}
+        isBash={false}
+        isFileOpTool={false}
+        isPathInCurrentProject={false}
+        projectDisplayName="frink"
+        requestPath={origin}
+      />,
+    );
+  }
+
+  it('asks in plain words to use the site, naming its host', () => {
+    const { container } = renderGrant('BrowserOrigin', 'https://github.com');
+    expect(screen.getByText('Browser')).toBeTruthy();
+    expect(container.textContent).toContain(
+      'Let the agent use github.com in the browser? It can read and click there, signed in as you if you are.',
+    );
+  });
+
+  it('says running code is a bigger ask than using the site', () => {
+    const { container } = renderGrant('BrowserEval', 'https://shop.example:8443');
+    expect(container.textContent).toContain('Let the agent run its own code on shop.example:8443');
+  });
+});

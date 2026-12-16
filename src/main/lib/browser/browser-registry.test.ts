@@ -1,0 +1,679 @@
+import { EventEmitter } from 'node:events';
+import type {
+  BrowserWindow,
+  NativeImage,
+  NavigationEntry,
+  NavigationHistory,
+  Session,
+  WebContents,
+} from 'electron';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BrowserState } from '../../../shared/types/browser';
+import { DISCARD_AFTER_MS, FREEZE_AFTER_MS, type BrowserView } from './browser-page';
+import { BROWSERS_BUSY_MESSAGE, MAX_LIVE_PAGES, Registry } from './browser-registry';
+import { TOO_MANY_TABS_MESSAGE } from './browser-session';
+import { emulate } from './emulation';
+import { stub } from './test-stub';
+import type { BrowserCdp, BrowserPagePolicy, CdpParams } from './types';
+
+const STILL = 'data:image/png;base64,STILL';
+const BOUNDS = { x: 10, y: 20, width: 400, height: 300 };
+
+type Listener = Parameters<EventEmitter['on']>[1];
+
+/** The browser session pages of one partition share; it reports downloads. */
+class FakeBrowserSession extends EventEmitter {
+  readonly fetch = vi.fn(async () => new Response(null, { status: 404 }));
+  readonly session: Session = stub<Session>({
+    fetch: this.fetch,
+    on: (event: string, listener: Listener) => {
+      this.on(event, listener);
+      return this.session;
+    },
+    off: (event: string, listener: Listener) => {
+      this.off(event, listener);
+      return this.session;
+    },
+  });
+}
+
+/** Just enough of a page's WebContents for the host: navigation, history, capture and close. */
+class FakeContents extends EventEmitter {
+  /** The page's view of these contents; its `on` returns it, as Electron's does. */
+  readonly webContents: WebContents;
+  constructor(session: Session) {
+    super();
+    this.webContents = stub<WebContents>({
+      session,
+      navigationHistory: this.navigationHistory,
+      reload: this.reload,
+      stop: this.stop,
+      on: (event: string, listener: Listener) => {
+        this.on(event, listener);
+        return this.webContents;
+      },
+      loadURL: (url) => this.loadURL(url),
+      getZoomFactor: () => this.zoom,
+      getURL: () => this.url,
+      getTitle: () => this.url,
+      isLoading: () => false,
+      isDestroyed: () => this.destroyed,
+      close: () => {
+        this.destroyed = true;
+      },
+      capturePage: () => this.capturePage(),
+    });
+  }
+  url = '';
+  zoom = 1;
+  entries: NavigationEntry[] = [];
+  index = -1;
+  destroyed = false;
+  /** While set, a frame capture waits for it, as a slow capture of a hidden page does. */
+  captureHold: Promise<void> | null = null;
+  restoredFrom: { entries: NavigationEntry[]; index: number } | null = null;
+  readonly navigationHistory = stub<NavigationHistory>({
+    canGoBack: () => this.index > 0,
+    canGoForward: () => this.index < this.entries.length - 1,
+    getAllEntries: () => this.entries,
+    getActiveIndex: () => this.index,
+    goBack: vi.fn(),
+    goForward: vi.fn(),
+    restore: async (options) => {
+      const index = options.index ?? 0;
+      this.restoredFrom = { entries: options.entries, index };
+      this.entries = options.entries;
+      this.index = index;
+      this.url = options.entries[index]?.url ?? '';
+    },
+  });
+  readonly reload = vi.fn();
+  readonly stop = vi.fn();
+
+  async loadURL(url: string): Promise<void> {
+    this.url = url;
+    this.entries = [...this.entries.slice(0, this.index + 1), { url, title: url }];
+    this.index = this.entries.length - 1;
+    this.emit('did-navigate', {}, url);
+  }
+  async capturePage(): Promise<NativeImage> {
+    if (this.captureHold) await this.captureHold;
+    const thumbnail = stub<NativeImage>({ toJPEG: () => Buffer.from('thumb') });
+    return stub<NativeImage>({
+      isEmpty: () => false,
+      toDataURL: () => STILL,
+      resize: () => thumbnail,
+    });
+  }
+  crash(): void {
+    this.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 });
+  }
+}
+
+type FakeView = BrowserView & { contents: FakeContents; visible: boolean };
+
+function harness() {
+  const views: FakeView[] = [];
+  const browserSession = new FakeBrowserSession();
+  const leased = new Set<WebContents>();
+  const cdpCalls: Array<{ wc: WebContents; method: string; state?: string; params?: CdpParams }> =
+    [];
+  let freezeHold: Promise<void> | null = null;
+  const hostEvents = new EventEmitter();
+  const hostContentsEvents = new EventEmitter();
+  let hostDestroyed = false;
+  const hostFake = {
+    isDestroyed: () => hostDestroyed,
+    getContentBounds: () => ({ x: 0, y: 0, width: 1200, height: 800 }),
+    once: (event: string, fn: () => void) => hostEvents.once(event, fn),
+    webContents: { on: (event: string, fn: () => void) => hostContentsEvents.on(event, fn) },
+  };
+  // SAFETY: the host only calls the members the fake implements.
+  const host = hostFake as BrowserWindow;
+  const createView = vi.fn((): BrowserView => {
+    const contents = new FakeContents(browserSession.session);
+    const view: FakeView = {
+      contents,
+      visible: true,
+      webContents: contents.webContents,
+      setBounds: vi.fn(),
+      setVisible: (visible) => {
+        view.visible = visible;
+      },
+      attach: vi.fn(),
+      detach: vi.fn(),
+    };
+    views.push(view);
+    return view;
+  });
+  // One CDP per page, as BrowserCdp.for keeps it, so per-page emulation state carries over.
+  const cdps = new WeakMap<WebContents, BrowserCdp>();
+  const cdpFor = (wc: WebContents): BrowserCdp => {
+    const known = cdps.get(wc);
+    if (known) return known;
+    const cdp = newCdp(wc);
+    cdps.set(wc, cdp);
+    return cdp;
+  };
+  const newCdp = (wc: WebContents): BrowserCdp => ({
+    send: async <T>(method: string, params?: CdpParams) => {
+      cdpCalls.push({ wc, method, state: String(params?.state ?? ''), params });
+      if (params?.state === 'frozen' && freezeHold) await freezeHold;
+      // SAFETY: the host reads no result from the lifecycle commands it sends.
+      return {} as T;
+    },
+    on: () => () => {},
+    navGen: 0,
+    pendingDialog: null,
+    dialogOf: () => null,
+  });
+  const webPreferences = vi.fn((partition: string) => ({ partition }));
+  const install = vi.fn<BrowserPagePolicy['install']>();
+  const registry = new Registry({
+    getHost: () => (hostDestroyed ? null : host),
+    createView,
+    lease: {
+      acquire: (wc) => leased.add(wc),
+      release: () => {},
+      isHeld: (wc) => leased.has(wc),
+    },
+    cdpFor,
+    policy: { webPreferences, install },
+    projectIdFor: async (chatId) => (chatId.startsWith('general') ? null : 'proj_1'),
+  });
+  const lifecycle = (view: FakeView) =>
+    cdpCalls.filter((call) => call.wc === view.webContents).map((call) => call.state);
+  const methods = (view: FakeView) =>
+    cdpCalls.filter((call) => call.wc === view.webContents).map((call) => call.method);
+  const lastParams = (view: FakeView, method: string) =>
+    cdpCalls.findLast((call) => call.wc === view.webContents && call.method === method)?.params;
+  const holdFreeze = (hold: Promise<void>) => {
+    freezeHold = hold;
+  };
+  const closeHost = () => {
+    hostDestroyed = true;
+    hostEvents.emit('closed');
+  };
+  return {
+    registry,
+    views,
+    leased,
+    lifecycle,
+    methods,
+    lastParams,
+    holdFreeze,
+    install,
+    webPreferences,
+    hostContentsEvents,
+    closeHost,
+    browserSession,
+  };
+}
+
+async function openPages(h: ReturnType<typeof harness>, chatId: string, count: number) {
+  const session = await h.registry.ensureSession(chatId);
+  for (let i = 0; i < count; i++) {
+    await session.openPage({
+      url: `http://localhost:3000/${i}`,
+      ownerSubChatId: null,
+      activate: false,
+    });
+  }
+  await vi.advanceTimersByTimeAsync(0);
+  return session;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('browser tiers', () => {
+  it('freezes a hidden page after a minute, discards it after fifteen, and restores its history', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    const [view] = h.views;
+    await view.contents.loadURL('http://localhost:3000/next');
+
+    await vi.advanceTimersByTimeAsync(FREEZE_AFTER_MS);
+    expect(session.pages[0].tier).toBe('frozen');
+    expect(h.lifecycle(view)).toEqual(['frozen']);
+
+    await vi.advanceTimersByTimeAsync(DISCARD_AFTER_MS - FREEZE_AFTER_MS);
+    expect(session.pages[0].tier).toBe('discarded');
+    expect(view.contents.destroyed).toBe(true);
+    expect(session.pages[0].state()).toMatchObject({
+      url: 'http://localhost:3000/next',
+      canGoBack: true,
+    });
+
+    await session.pages[0].wake();
+    const restored = h.views[1].contents;
+    expect(restored.restoredFrom?.index).toBe(1);
+    expect(session.pages[0].webContents.getURL()).toBe('http://localhost:3000/next');
+    expect(session.pages[0].tier).toBe('hidden');
+  });
+
+  it('lays out a page no slot has shown, and a restored page at its last shown size', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    expect(h.views[0].setBounds).toHaveBeenCalledWith({ x: 0, y: 0, width: 1280, height: 800 });
+
+    session.present(BOUNDS, 1, 1);
+    session.present(null, 1, 2);
+    await vi.advanceTimersByTimeAsync(DISCARD_AFTER_MS);
+    await session.pages[0].wake();
+    expect(h.views[1].setBounds).toHaveBeenCalledWith({ x: 0, y: 0, width: 400, height: 300 });
+  });
+
+  it('starts no load for a blank page, so the first real load is never cancelled', async () => {
+    const h = harness();
+    const session = await h.registry.ensureSession('chat-a');
+    await session.openPage({ url: 'about:blank', ownerSubChatId: 'sub-1', activate: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.views[0].contents.entries).toEqual([]);
+  });
+
+  it('never freezes or discards a page an agent holds, and freezes it once the lease ends', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    const [view] = h.views;
+    h.leased.add(view.webContents);
+
+    await vi.advanceTimersByTimeAsync(DISCARD_AFTER_MS + FREEZE_AFTER_MS);
+    expect(session.pages[0].tier).toBe('hidden');
+    expect(h.lifecycle(view)).toEqual([]);
+
+    h.leased.clear();
+    await vi.advanceTimersByTimeAsync(FREEZE_AFTER_MS);
+    expect(session.pages[0].tier).toBe('frozen');
+  });
+
+  it('shows a frozen page at once and thaws it', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    await vi.advanceTimersByTimeAsync(FREEZE_AFTER_MS);
+
+    session.present(BOUNDS, 1, 1);
+    expect(h.views[0].visible).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.lifecycle(h.views[0])).toEqual(['frozen', 'active']);
+    expect(session.pages[0].tier).toBe('visible');
+  });
+
+  it('thaws a page shown while its freeze was still being sent', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    let release = () => {};
+    h.holdFreeze(new Promise<void>((resolve) => (release = resolve)));
+    await vi.advanceTimersByTimeAsync(FREEZE_AFTER_MS);
+
+    session.present(BOUNDS, 1, 1);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.lifecycle(h.views[0])).toEqual(['frozen', 'active']);
+    expect(session.pages[0].tier).toBe('visible');
+  });
+
+  it('thaws a page an agent claimed while its freeze was still being sent', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    let release = () => {};
+    h.holdFreeze(new Promise<void>((resolve) => (release = resolve)));
+    await vi.advanceTimersByTimeAsync(FREEZE_AFTER_MS);
+
+    h.leased.add(h.views[0].webContents);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.lifecycle(h.views[0])).toEqual(['frozen', 'active']);
+    expect(session.pages[0].tier).toBe('hidden');
+  });
+
+  it('does not count a page as frozen when it crashed while its freeze was being sent', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    let release = () => {};
+    h.holdFreeze(new Promise<void>((resolve) => (release = resolve)));
+    await vi.advanceTimersByTimeAsync(FREEZE_AFTER_MS);
+
+    h.views[0].contents.crash();
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.views).toHaveLength(2);
+    expect(session.pages[0].tier).toBe('hidden');
+  });
+
+  it('keeps a page an agent claims while its discard is still capturing a thumbnail', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    const [view] = h.views;
+    let release = () => {};
+    view.contents.captureHold = new Promise<void>((resolve) => (release = resolve));
+    session.pages[0].discard();
+    await vi.advanceTimersByTimeAsync(0);
+
+    h.leased.add(view.webContents);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.contents.destroyed).toBe(false);
+    expect(session.pages[0].tier).toBe('hidden');
+  });
+
+  it('brings a page it wakes in line with emulation set while it slept', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    await vi.advanceTimersByTimeAsync(DISCARD_AFTER_MS);
+    session.setEmulation({ colorScheme: 'dark' });
+
+    session.present(BOUNDS, 1, 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.methods(h.views[1])).toContain('Emulation.setEmulatedMedia');
+  });
+});
+
+describe('device emulation', () => {
+  it('fits an applied device to the panel again when the panel is resized', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    session.present(BOUNDS, 1, 1);
+    await emulate(session, { viewport: 'desktop-1280' });
+    session.present({ ...BOUNDS, width: 640 }, 1, 2);
+    await vi.advanceTimersByTimeAsync(0);
+    const override = h.lastParams(h.views[0], 'Emulation.setDeviceMetricsOverride');
+    expect(override).toMatchObject({ width: 1280, scale: 0.5 });
+  });
+});
+
+describe('live page cap', () => {
+  it('discards the least recently used hidden page across chats, skipping leased and shown ones', async () => {
+    const h = harness();
+    const a = await openPages(h, 'chat-a', 3);
+    await vi.advanceTimersByTimeAsync(1000);
+    const b = await openPages(h, 'chat-b', 3);
+    h.leased.add(a.pages[0].webContents);
+    a.selectPage(a.pages[1].id);
+    a.present(BOUNDS, 1, 1);
+
+    await b.openPage({ url: 'http://localhost:3000/new', ownerSubChatId: null, activate: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.pages.map((page) => page.tier)).toEqual(['hidden', 'visible', 'discarded']);
+    expect(h.registry.liveCount).toBe(MAX_LIVE_PAGES);
+  });
+
+  it('refuses a new page when every live page is busy, and a seventh tab in one chat', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 6);
+    for (const page of session.pages) h.leased.add(page.webContents);
+    const other = await h.registry.ensureSession('chat-b');
+    await expect(
+      other.openPage({ url: 'http://localhost:3000', ownerSubChatId: null, activate: true }),
+    ).rejects.toThrow(BROWSERS_BUSY_MESSAGE);
+
+    h.leased.clear();
+    await expect(
+      session.openPage({ url: 'http://localhost:3000', ownerSubChatId: null, activate: true }),
+    ).rejects.toThrow(TOO_MANY_TABS_MESSAGE);
+  });
+});
+
+describe('slot presentation', () => {
+  it('ignores a hide older than the latest show, and a still for a superseded slot', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    session.present(BOUNDS, 2, 5);
+    expect(h.views[0].setBounds).toHaveBeenLastCalledWith({
+      x: 20,
+      y: 40,
+      width: 800,
+      height: 600,
+    });
+
+    session.present(null, 1, 4);
+    expect(h.views[0].visible).toBe(true);
+    await expect(session.freeze(4)).resolves.toBeNull();
+    await expect(session.freeze(5)).resolves.toBe(STILL);
+
+    session.present(null, 1, 5);
+    expect(h.views[0].visible).toBe(false);
+  });
+
+  it('gives no still to a slot another slot superseded while the still was captured', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    session.present(BOUNDS, 1, 5);
+    let release = () => {};
+    h.views[0].contents.captureHold = new Promise<void>((resolve) => (release = resolve));
+    const still = session.freeze(5);
+
+    session.present(BOUNDS, 1, 6);
+    release();
+    await expect(still).resolves.toBeNull();
+  });
+
+  it('shows a newly selected page where the slot is and hides the previous one', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 2);
+    session.present(BOUNDS, 1, 1);
+    session.selectPage(session.pages[1].id);
+    expect(h.views.map((view) => view.visible)).toEqual([false, true]);
+  });
+
+  it('hides every page when the app window reloads, and discards idle ones when it closes', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 2);
+    h.leased.add(session.pages[1].webContents);
+    session.present(BOUNDS, 1, 1);
+    h.hostContentsEvents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    expect(h.views[0].visible).toBe(false);
+
+    h.closeHost();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.pages.map((page) => page.tier)).toEqual(['discarded', 'hidden']);
+  });
+});
+
+describe('crash recovery', () => {
+  it('restores a crashed page three times in 30 s, then reports it crashed until reloaded', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    const page = session.pages[0];
+    for (let crash = 0; crash < 3; crash++) {
+      h.views.at(-1)?.contents.crash();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(page.tier).toBe('hidden');
+    }
+    h.views.at(-1)?.contents.crash();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.state().crashed).toBe(true);
+    expect(page.tier).toBe('discarded');
+
+    page.reload();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.state()).toMatchObject({ crashed: false, url: 'http://localhost:3000/0' });
+  });
+});
+
+describe('sessions', () => {
+  it('gives each sub-chat its own most recent page', async () => {
+    const h = harness();
+    const session = await h.registry.ensureSession('chat-a');
+    const first = await session.openPage({
+      url: 'http://a.localhost',
+      ownerSubChatId: 's1',
+      activate: false,
+    });
+    await session.openPage({ url: 'http://b.localhost', ownerSubChatId: 's2', activate: false });
+    expect(session.pageFor('s1')).toBe(first);
+    const latest = await session.openPage({
+      url: 'http://c.localhost',
+      ownerSubChatId: 's1',
+      activate: false,
+    });
+    expect(session.pageFor('s1')).toBe(latest);
+    session.closePage(latest.id);
+    expect(session.pageFor('s1')).toBe(first);
+    expect(session.pageFor('s3')).toBeNull();
+
+    // A page a site opens is the user's, so the agent's default page never changes under it.
+    const opener = h.install.mock.calls.at(-1)?.[1];
+    opener?.openPage('http://popup.localhost');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.pages.at(-1)?.ownerSubChatId).toBeNull();
+    expect(session.pageFor('s1')).toBe(first);
+  });
+
+  it('creates one session per chat with its project partition, and emits state coalesced', async () => {
+    const h = harness();
+    const states: BrowserState[] = [];
+    h.registry.onState('chat-a', (state) => states.push(state));
+    expect(states).toEqual([{ chatId: 'chat-a', pages: [], activePageId: null, emulation: {} }]);
+
+    const [one, two] = await Promise.all([
+      h.registry.ensureSession('chat-a'),
+      h.registry.ensureSession('chat-a'),
+    ]);
+    expect(one).toBe(two);
+    await one.openPage({ url: 'http://localhost:5173', ownerSubChatId: null, activate: true });
+    h.views[0].contents.emit('did-start-loading');
+    h.views[0].contents.emit('page-title-updated');
+    h.views[0].contents.emit('did-stop-loading');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(states).toHaveLength(2);
+    expect(states[1].pages[0].url).toBe('http://localhost:5173');
+    expect(h.webPreferences).toHaveBeenCalledWith('persist:frink-browser-proj_1');
+
+    await (
+      await h.registry.ensureSession('general-1')
+    ).openPage({
+      url: 'about:blank',
+      ownerSubChatId: null,
+      activate: true,
+    });
+    expect(h.webPreferences).toHaveBeenLastCalledWith('frink-browser-chat-general-1');
+
+    h.registry.disposeSession('chat-a');
+    expect(h.views[0].contents.destroyed).toBe(true);
+    expect(states.at(-1)?.pages).toEqual([]);
+  });
+});
+
+describe('closing a chat', () => {
+  it('removes a session the chat was still creating when it closed', async () => {
+    const h = harness();
+    const creating = h.registry.ensureSession('chat-a');
+    h.registry.disposeSession('chat-a');
+    await creating;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.registry.getSession('chat-a')).toBeNull();
+  });
+
+  it('opens no page and publishes no state once the session is disposed', async () => {
+    const h = harness();
+    const session = await h.registry.ensureSession('chat-a');
+    const states: BrowserState[] = [];
+    h.registry.onState('chat-a', (state) => states.push(state));
+    h.registry.disposeSession('chat-a');
+    const published = states.length;
+    // A page's window.open while it is closing, and a late state change.
+    await expect(
+      session.openPage({ url: 'http://localhost:3000', ownerSubChatId: null, activate: true }),
+    ).rejects.toThrow();
+    session.setEmulation({ colorScheme: 'dark' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(h.views).toHaveLength(0);
+    expect(states).toHaveLength(published);
+  });
+});
+
+describe('discarding a page', () => {
+  it('keeps the live cap when a page queued for discard is shown and stays', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', MAX_LIVE_PAGES - 1);
+    const other = await openPages(h, 'chat-b', 1);
+    const [oldest] = h.views;
+    let release = () => {};
+    oldest.contents.captureHold = new Promise<void>((resolve) => (release = resolve));
+    await other.openPage({
+      url: 'http://localhost:3000/new',
+      ownerSubChatId: null,
+      activate: false,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    // The least recently used page is shown while its discard captures a thumbnail.
+    session.selectPage(session.pages[0].id);
+    session.present(BOUNDS, 1, 1);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.pages[0].tier).toBe('visible');
+    expect(h.registry.liveCount).toBe(MAX_LIVE_PAGES);
+  });
+});
+
+describe('page status', () => {
+  it('reports a failed main-frame load and a link for another app until the next navigation', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    const [page] = session.pages;
+    const { contents } = h.views[0];
+    const refused = {
+      code: -102,
+      description: 'ERR_CONNECTION_REFUSED',
+      url: 'http://localhost:9/',
+    };
+    contents.emit('did-fail-load', {}, -3, 'ERR_ABORTED', refused.url, true);
+    contents.emit(
+      'did-fail-load',
+      {},
+      refused.code,
+      refused.description,
+      'http://ads.test/',
+      false,
+    );
+    expect(page.state().loadError).toBeNull();
+    contents.emit('did-fail-load', {}, refused.code, refused.description, refused.url, true);
+    contents.emit('will-navigate', { url: 'https://example.com/' });
+    contents.emit('will-navigate', { url: 'mailto:ada@example.com' });
+    expect(page.state()).toMatchObject({
+      loadError: refused,
+      externalLink: 'mailto:ada@example.com',
+    });
+
+    await contents.loadURL('http://localhost:3000/ok');
+    expect(page.state()).toMatchObject({ loadError: null, externalLink: null, zoomFactor: 1 });
+  });
+
+  it('keeps the site icon in the session icon map, never in the page state agents read', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    const icon = 'data:image/png;base64,AAAA';
+    h.views[0].contents.emit('page-favicon-updated', {}, ['file:///icon.png', icon]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.state().favicons).toEqual({ [session.pages[0].id]: icon });
+    expect(JSON.stringify(session.pages[0].state())).not.toContain('base64');
+  });
+
+  it("lists a download once, under the page that started it, in the session's state", async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 2);
+    const item = Object.assign(new EventEmitter(), {
+      getSavePath: () => '/downloads/report.pdf',
+      getFilename: () => 'report.pdf',
+    });
+    h.browserSession.emit('will-download', {}, item, h.views[1].webContents);
+    item.emit('done', {}, 'completed');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(session.state().downloads).toEqual([
+      expect.objectContaining({
+        name: 'report.pdf',
+        path: '/downloads/report.pdf',
+        status: 'done',
+      }),
+    ]);
+
+    session.closePage(session.pages[1].id);
+    expect(h.browserSession.listenerCount('will-download')).toBe(1);
+  });
+});

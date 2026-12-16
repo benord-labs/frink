@@ -953,6 +953,30 @@ describe('mobile attachments', () => {
       if (part.type === 'text') expect(part.runs?.map((run) => run.text).join('')).toBe(part.text);
   });
 
+  it('shows a browser screenshot as a named picture, never its file path', () => {
+    const file = { path: '/data/a.view.jpg', width: 1, height: 1, bytes: 1, mime: 'image/jpeg' };
+    const shot = { v: 1, id: 's1', createdAt: 0, kind: 'screenshot', view: file, full: file };
+    const history = [
+      {
+        id: 'assistant-1',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'data-chat-artifact',
+            id: 's1',
+            data: { ...shot, page: { url: 'http://localhost:3000/a' } },
+          },
+        ],
+      },
+    ];
+
+    const [message] = mergeMobileTranscript(history, { streams: [], terminals: [] });
+
+    expect(message.parts).toEqual([
+      { type: 'attachment', kind: 'image', name: 'Screenshot · localhost:3000' },
+    ]);
+  });
+
   it('still hides a wake message after leading whitespace or a blank text part', () => {
     const wake = (parts: unknown[]) => [{ id: 'wake', role: 'user', parts }];
     const marked = '<!--FRINK_HIDDEN_WAKE-->Continue';

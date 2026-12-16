@@ -36,3 +36,13 @@ export async function isFileWith(file: string, mode: number): Promise<boolean> {
     return false;
   }
 }
+
+/** A real directory, never a symlink to one: lstat, so callers that rm inside it cannot leave it. */
+export async function isPlainDirectory(full: string): Promise<boolean> {
+  try {
+    const stat = await fs.lstat(full);
+    return stat.isDirectory() && !stat.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}

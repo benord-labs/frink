@@ -22,6 +22,7 @@ import { runCodexAgent } from '../agent-runner';
 import { createCodexHostPermissionCheck } from '../agent-runner/codex/permissions';
 import { buildCodexDynamicChatMcpUrl } from '../agent-runner/codex/spawn-args';
 import { codexCatalogForModel } from '../agent-runner/codex/usage';
+import { withChatArtifacts, withChatArtifactsSync } from '../chat-artifacts';
 import { createTransformer, getBundledClaudeBinaryPath } from '../claude';
 import { clearPendingApprovals } from '../claude/ask-user-question-approval';
 import { relaunchWithCredential } from '../claude/credential-fd-spawn';
@@ -987,7 +988,7 @@ export async function handleRemoteExecute(
             autoReview: codexAutoReview,
           });
         }
-        for await (const chunk of stream) {
+        for await (const chunk of withChatArtifacts(stream, executionContextId)) {
           if (abortController.signal.aborted) break;
           // An agent that answers took the prompt; an error alone proves nothing.
           if (USER_VISIBLE_CHUNK_TYPES.has(chunk.type) && !chunk.type.endsWith('error')) {
@@ -1338,7 +1339,7 @@ export async function handleRemoteExecute(
           await armAutoDuringPlan(session);
         }
 
-        for (const rawChunk of transform(sdkMessage)) {
+        for (const rawChunk of withChatArtifactsSync(transform(sdkMessage), ownExecution)) {
           const chunk = recoverSpilledFlowPatchChunk(rawChunk, {
             subChatId,
             toolName:

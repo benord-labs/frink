@@ -46,7 +46,7 @@ const FINAL_GRAPH: FlowGraph = {
 
 type PersistedPatch = Extract<PatchResult, { status: 'success' | 'partial' }>;
 
-function parseResult(result: { content: Array<{ text: string }> }): Record<string, unknown> {
+function parseResult(result: { content: Array<{ text?: string }> }): Record<string, unknown> {
   return JSON.parse(result.content[0]?.text ?? '{}') as Record<string, unknown>;
 }
 

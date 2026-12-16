@@ -13,6 +13,7 @@ import {
   isArtifactPreviewCloseRequest,
   isArtifactPreviewOpenRequest,
 } from '../../../shared/lib/artifacts/html-artifact';
+import { urlScheme } from '../../../shared/lib/browser/origin';
 import {
   ARTIFACT_PREVIEW_CHANNELS,
   type ArtifactPreviewBounds,
@@ -140,14 +141,6 @@ function previewHostFor(window: BrowserWindow): ArtifactPreviewHost {
 
 const policySessions = new WeakSet<ArtifactPreviewSession>();
 
-function protocolOf(value: string): string {
-  try {
-    return new URL(value).protocol;
-  } catch {
-    return '';
-  }
-}
-
 function installSessionPolicy(previewSession: ArtifactPreviewSession): void {
   if (policySessions.has(previewSession)) return;
 
@@ -155,7 +148,7 @@ function installSessionPolicy(previewSession: ArtifactPreviewSession): void {
   previewSession.webRequest.onBeforeRequest(
     { urls: ['<all_urls>', 'data:*', 'blob:*'] },
     ({ url }, callback) => {
-      const protocol = protocolOf(url);
+      const protocol = urlScheme(url);
       callback({ cancel: protocol !== 'data:' && protocol !== 'blob:' });
     },
   );

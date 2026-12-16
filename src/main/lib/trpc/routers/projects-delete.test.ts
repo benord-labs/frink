@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import log from 'electron-log';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as analyticsModule from '../../analytics';
+import * as browserModule from '../../browser';
 import { createChat, getChatById, moveChatToProjectLocal } from '../../db/repos/chats';
 import { getFlowRun, setFlowRunStatus } from '../../db/repos/flow-runs';
 import * as projectsRepo from '../../db/repos/projects';
@@ -50,6 +51,7 @@ function spyOnChatCleanup() {
     trackWorkspaceDeleted: vi
       .spyOn(analyticsModule, 'trackWorkspaceDeleted')
       .mockImplementation(() => {}),
+    disposeChatBrowser: vi.spyOn(browserModule, 'disposeChatBrowser').mockImplementation(() => {}),
     invalidateStatus: vi.spyOn(gitCache, 'invalidateStatus'),
     invalidateParsedDiff: vi.spyOn(gitCache, 'invalidateParsedDiff'),
   };
@@ -136,6 +138,9 @@ describe('projectsRouter.delete', () => {
       [a.id, b.id].sort(),
     );
     expect(cleanup.trackWorkspaceDeleted).toHaveBeenCalledTimes(2);
+    expect(cleanup.disposeChatBrowser.mock.calls.map(([id]) => id).sort()).toEqual(
+      [a.id, b.id].sort(),
+    );
   });
 
   it('invalidates git caches only for chats that have a worktree', async () => {

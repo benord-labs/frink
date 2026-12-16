@@ -2,6 +2,7 @@
 
 import { toast } from 'sonner';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AiProviderId } from '../../../shared/lib/ai-providers';
 import { describeToolSwitch, notifyToolSwitch } from './tool-switch-message';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn() } }));
@@ -38,7 +39,16 @@ describe('describeToolSwitch (sc-840 at-switch toast copy)', () => {
   });
 
   it('a provider with no checked sentence → null, never the Claude or OpenAI copy', () => {
-    expect(describeToolSwitch('claude-code', 'opencode')).toBeNull();
+    expect(describeToolSwitch('claude-code', 'cursor')).toBeNull();
+  });
+
+  it('→ OpenCode or Copilot says Frink tools came, but your MCP servers did not', () => {
+    for (const tool of ['opencode', 'copilot'] satisfies AiProviderId[]) {
+      const description = describeToolSwitch('claude-code', tool)?.description;
+      expect(description).toContain("Frink's own tools came with you");
+      expect(description).toContain('MCP servers, commands, agents');
+      expect(description).not.toContain('fully enforced');
+    }
   });
 });
 

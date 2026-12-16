@@ -1,3 +1,4 @@
+import type { ChatArtifactPart } from '../../../shared/types/chat-artifacts';
 import type { GoalPartData } from '../../../shared/types/goal';
 import type { TaskSignalState } from '../../../shared/types/task-signal';
 
@@ -97,6 +98,7 @@ export type UIMessageChunk =
     }
   /** Claude's `/goal` state for one turn, upserted by `id` like `data-compact`. */
   | { type: 'data-goal'; id: string; data: GoalPartData }
+  | ChatArtifactPart
   // Session initialization (MCP servers, plugins, tools)
   | {
       type: 'session-init';

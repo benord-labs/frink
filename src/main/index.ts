@@ -15,6 +15,7 @@ import { initAnalytics, shutdown as shutdownAnalytics } from './lib/analytics';
 import { buildAppSubmenu } from './windows/app-menu';
 import { forceReloadMenuItem } from './windows/leave-guard';
 import { checkForUpdates, initAutoUpdater, setupFocusUpdateCheck } from './lib/auto-updater';
+import { installBrowserAppPolicy } from './lib/browser';
 import { getBundledClaudeVersion } from './lib/claude';
 import { parseLaunchDirectory } from './lib/cli';
 import { closeDatabase, getDatabase, getDatabasePath, initDatabase } from './lib/db';
@@ -248,6 +249,7 @@ if (gotTheLock) {
 
     // Register protocol handler (must be after app is ready)
     initialRegistration = registerProtocol();
+    installBrowserAppPolicy(app);
 
     // Handle deep link on macOS (app already running)
     app.on('open-url', (event, url) => {
@@ -299,13 +301,7 @@ if (gotTheLock) {
             {
               label: 'New Chat',
               accelerator: 'CmdOrCtrl+N',
-              click: () => {
-                const win = getWindow();
-                if (win) {
-                  win.webContents.send('shortcut:new-agent');
-                } else {
-                }
-              },
+              click: () => getWindow()?.webContents.send('shortcut:new-agent'),
             },
           ],
         },

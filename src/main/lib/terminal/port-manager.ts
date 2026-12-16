@@ -164,10 +164,16 @@ export class PortManager {
       for (const listener of listening) {
         const cwd = cwds.get(listener.pid);
         const command = commands.get(listener.pid) ?? '';
-        // One link per address per folder: IPv4/IPv6 binds and processes sharing a socket collapse.
+        // One link per port per folder: processes sharing a socket collapse, and a port bound on
+        // several addresses (both loopback families, say) opens as localhost, which reaches either.
         const url = toUrl(listener.address, listener.port);
-        const key = `${cwd}\0${url}`;
-        if (!cwd || command.startsWith(this.appRoot) || servers.has(key)) continue;
+        const key = `${cwd}\0${listener.port}`;
+        if (!cwd || command.startsWith(this.appRoot)) continue;
+        const known = servers.get(key);
+        if (known) {
+          if (known.url !== url) known.url = toUrl('localhost', listener.port);
+          continue;
+        }
         const gitRoot = this.gitRootFor(cwd);
         servers.set(key, {
           pid: listener.pid,

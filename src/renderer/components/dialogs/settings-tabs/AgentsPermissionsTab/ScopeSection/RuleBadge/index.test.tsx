@@ -48,6 +48,12 @@ describe('RuleBadge', () => {
     expect(screen.getByText('shortcut-frink')).toBeTruthy();
   });
 
+  it('browser rule reads in plain words, with the raw rule underneath', () => {
+    render(<RuleBadge ruleString="BrowserEval(https://example.com)" ruleType="allow" />);
+    expect(screen.getByText('Run scripts on example.com')).toBeTruthy();
+    expect(screen.getByText('BrowserEval(https://example.com)')).toBeTruthy();
+  });
+
   it('MCP wildcard renders "All tools" with server subtitle', () => {
     render(<RuleBadge ruleString="mcp__codebase__*" ruleType="allow" />);
     expect(screen.getByText('All tools')).toBeTruthy();

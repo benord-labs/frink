@@ -26,6 +26,7 @@ vi.mock('../../../lib/trpc', () => ({
   trpc: {
     chats: { get: { useQuery: () => ({ data: undefined }) } },
     files: {
+      readImageFile: { useQuery: () => ({ data: undefined, error: null }) },
       resolveNames: {
         useQuery: (input: { names: string[] }) => {
           resolveNameInputs.push(input);
@@ -400,6 +401,35 @@ describe('AssistantMessageItem rendering', () => {
     expect(screen.getByText('Thought')).toBeInTheDocument();
     expect(screen.getByText(UNKNOWN_TOOL_LABEL)).toBeInTheDocument();
     expect(screen.getAllByText(UNKNOWN_TOOL_LABEL)).toHaveLength(1);
+  });
+
+  it('keeps a browser screenshot card in view when the steps before it collapse', () => {
+    const view = { path: '/a/s1.view.jpg', width: 640, height: 400, bytes: 1, mime: 'image/jpeg' };
+    const screenshot: MessagePart = {
+      type: 'data-chat-artifact',
+      data: {
+        v: 1,
+        id: 's1',
+        createdAt: 0,
+        kind: 'screenshot',
+        page: { url: 'http://localhost:4317/index.html', title: 'Guest list' },
+        view,
+        full: view,
+      },
+    };
+    renderWithQueries(
+      <AssistantMessageItem
+        {...baseProps}
+        message={buildAssistantMessage('msg-screenshot', [
+          UNKNOWN_TOOL_PART,
+          screenshot,
+          textPart('Done'),
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
+    expect(screen.getByText('localhost:4317/index.html')).toBeInTheDocument();
   });
 
   it('switches from live timeline to collapsed steps when streaming finishes', () => {

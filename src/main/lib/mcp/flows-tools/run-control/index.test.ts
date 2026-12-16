@@ -81,7 +81,7 @@ beforeEach(async () => {
   ]);
 });
 
-const text = (result: { content: Array<{ text: string }> }) => result.content[0]?.text ?? '';
+const text = (result: { content: Array<{ text?: string }> }) => result.content[0]?.text ?? '';
 
 describe('frink_flows_continue_run', () => {
   const parkOnUsageLimit = () =>

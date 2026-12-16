@@ -1,13 +1,5 @@
-/**
- * Copy for the at-switch "what changes" toast (sc-840 / PCH-7b). Fired when a
- * user switches the coding tool behind their work (per-project or workspace
- * default). Leads with what followed them, then the two honest deltas.
- *
- * The deltas mirror the "What follows you" table in user-docs/portable-across-tools.md
- * (the Tool-limits row) + the cross-family model reset (CROSS_FLAVOR_OMIT) — that doc
- * is the reference; this is its prose form for the transient toast. Keep in sync by
- * hand (one short string per verified tool: claude-code, codex).
- */
+// The toast shown when the coding tool behind your work changes: what followed you, then
+// the deltas. Keep in sync by hand with "What follows you" in user-docs/portable-across-tools.md.
 
 import { toast } from 'sonner';
 import { AI_PROVIDERS, type AiProviderId } from '../../../shared/lib/ai-providers';
@@ -20,8 +12,10 @@ const SWITCH_DESCRIPTION = {
   // per-tool rules, like Claude — so no advisory caveat.
   codex:
     "Your MCP servers, skills, commands & agents came with you. Two things change: agent tool limits are now fully enforced (exact per-tool rules), and agent models reset to OpenAI's default.",
-  opencode: null,
-  copilot: null,
+  opencode:
+    "Frink's own tools came with you, including the in-app browser. Your MCP servers, commands, agents and hooks don't reach OpenCode chats yet.",
+  copilot:
+    "Frink's own tools came with you, including the in-app browser. Your MCP servers, commands, agents, skills and hooks don't reach Copilot chats yet.",
   cursor: null,
   grok: null,
 } satisfies Record<AiProviderId, string | null>;

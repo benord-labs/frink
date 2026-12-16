@@ -40,10 +40,10 @@ import type { MessagePart } from '../stores/message-store';
 import { SECRET_REQUEST_TOOL_ENTRY } from './secret-request-tool';
 import { STEER_TOOL_ENTRY } from './steer-card';
 import { FLOWS_TOOL_ENTRIES } from './tool-registry-flows';
+import { BROWSER_TOOL_ENTRIES } from './tool-registry-browser';
+import { getEditToolDenialState } from './agent-edit-permission';
 
 export { formatMcpToolName } from '../../../../shared/lib/mcp-tool-name';
-
-import { getEditToolDenialState } from './agent-edit-permission';
 
 // Regex patterns - hoisted to module level for performance
 const LINE_CONTINUATION_REGEX = /\\\s*\n\s*/g;
@@ -757,6 +757,7 @@ export const AgentToolRegistry = Object.fromEntries(
   [
     agentToolRegistryDefinition,
     FLOWS_TOOL_ENTRIES,
+    BROWSER_TOOL_ENTRIES,
     STEER_TOOL_ENTRY,
     SECRET_REQUEST_TOOL_ENTRY,
   ].flatMap((table) => Object.entries<ToolMeta>(table)),

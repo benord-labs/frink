@@ -16,6 +16,8 @@ import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
 import type { AgentRuntime } from '../../../shared/lib/ai-providers';
 import { FRINK_MCP_KEY } from '../../../shared/lib/mcp-tool-name';
 import type { ChatMode } from '../../../shared/types/chat-mode';
+import { isLocalMcpCaller } from '../browser/safety/local-caller';
+import { endChatArtifacts } from '../chat-artifacts';
 import { getDatabase } from '../db';
 import { dropLinksOverlapping } from '../db/repos/chat-linked-projects';
 import {
@@ -34,6 +36,7 @@ import {
 } from '../socket/streaming/pending-permission/move-chat';
 import * as taskSignal from '../trpc/routers/frink-task-signal';
 import { handleRequestSecretToolCall as handleRequestSecret } from './secret-request';
+import * as browser from './browser-tools';
 import * as toolCatalog from './dynamic-chat-tool-catalog';
 import {
   appendIdentityToEndpointUrl,
@@ -54,7 +57,6 @@ import {
   resetRegisterNodeCount,
 } from './flows-tools';
 import { resetRunControlCount } from './flows-tools/gating/session-call-limiters';
-import { isLocalMcpCaller } from './local-caller';
 import {
   dispatchFlowToolCall,
   type FlowConsentStore,
@@ -220,6 +222,8 @@ export function setCurrentExecutionChat(
     isFlowDrivenTurn: isFlowDrivenTurn ?? previous?.isFlowDrivenTurn ?? false,
     abortSignal: abortSignal ?? previous?.abortSignal,
   });
+  const turn = { executionId: resolvedExecutionId, chatId, subChatId, first: !previous };
+  void browser.beginBrowserTurn(turn);
   // Claude binds its channel at attach (bindChannelExecution), once a held burst has ended.
   if ((runtime ?? previous?.runtime) !== 'claude')
     subChatToExecutionId.set(subChatId, resolvedExecutionId);
@@ -265,8 +269,11 @@ export function setLatestTaskSignal(
   return true;
 }
 
-/** Per-execution budgets, cleared for one execution or (no id) all. */
+/** Per-execution budgets, browser lease/control and unshown chat artifacts, cleared for one
+ * execution or (no id) all. */
 const PER_EXECUTION_COUNTER_RESETS: ReadonlyArray<(executionId?: string) => void> = [
+  browser.endBrowserTurn,
+  endChatArtifacts,
   resetFlowsAddStageRunsCount,
   resetDefineStagesCount,
   resetStartBatchCount,
@@ -342,7 +349,8 @@ async function handleToolsList(toolset?: string) {
   // From the URL's toolset: a session lists its tools at spawn, before a turn binds its channel.
   // The same list in every mode (plan mode refuses flow tools per call); LAUNCH_FLAGS.flows is the kill switch.
   const flowsTools = LAUNCH_FLAGS.flows ? FLOWS_TOOLS : [];
-  return { tools: [...toolCatalog.getRuntimeBaseTools(toolset !== 'nosignal'), ...flowsTools] };
+  const tools = [...toolCatalog.getRuntimeBaseTools(toolset !== 'nosignal'), ...flowsTools];
+  return { tools: LAUNCH_FLAGS.inAppBrowser ? [...tools, ...browser.BROWSER_TOOLS] : tools };
 }
 
 /** Zod schemas for MCP tools/call argument validation (per API security SKILL). */
@@ -812,6 +820,9 @@ async function handleToolsCall(
     return handler(ctx, a);
   }
 
+  const browserCtx = ctx && executionId ? { ...ctx, executionId } : null;
+  const browserResult = browser.dispatchBrowserToolCall(name, a, browserCtx);
+  if (browserResult) return browserResult;
   const flowResult = dispatchFlowToolCall({
     name,
     args: a,
@@ -855,6 +866,7 @@ async function processMethod(
         protocolVersion: clientVersion,
         capabilities: { tools: {} },
         serverInfo: { name: FRINK_MCP_KEY, version: '1.0.0' },
+        instructions: browser.SERVER_INSTRUCTIONS,
       };
     }
     case 'initialized':
