@@ -21,6 +21,7 @@ const autoNameSubChatMock = vi.fn();
 const trackMessageSentMock = vi.spyOn(analytics, 'trackMessageSent');
 const getAiAccountTypeMock = vi.fn();
 const getSubChatByIdMock = vi.fn();
+const getChatByIdMock = vi.fn();
 const updateSubChatMessagesMock = vi.fn();
 
 vi.mock('../../../db', () => ({
@@ -37,6 +38,7 @@ vi.mock('../../../db', () => ({
 vi.mock('../../../db/repos/chats', () => ({
   createChat: createChatLocalMock,
   findChatByWorktree: findChatByWorktreeLocalMock,
+  getChatById: getChatByIdMock,
   updateChat: updateChatLocalMock,
 }));
 vi.mock('../../../db/repos/project-ai-accounts', () => ({
@@ -303,6 +305,38 @@ describe('createRouter (local-first)', () => {
       expect(id).not.toBe(subChatId);
     },
   );
+
+  it.each([
+    ['unused: under that id', null, true],
+    ['already taken: under a fresh one', makeLocalChat({ id: 'taken' }), false],
+  ])('creates the chat the composer minted an id for, %s', async (_label, existing, kept) => {
+    createChatLocalMock.mockResolvedValue(makeLocalChat({ id: 'c1', name: 'Test' }));
+    createSubChatLocalMock.mockResolvedValue(makeLocalSubChat({ id: 's1', chatId: 'c1' }));
+    getChatByIdMock.mockResolvedValue(existing);
+    const chatId = '7c1e9f2a-3b4d-4e5f-8a6b-1c2d3e4f5a6b';
+
+    const { createRouter } = await import('./create');
+    const caller = createRouter.createCaller({ getWindow: () => null });
+    await caller.create({ ...baseInput, chatId });
+
+    expect(createChatLocalMock.mock.calls[0]?.[1]?.id).toBe(kept ? chatId : undefined);
+  });
+
+  it('stores a chat sent in the local work mode in its project folder, on no branch', async () => {
+    // The composer pre-warms its CLI for this row: a change here makes every first send start cold.
+    projectsSelectMock.mockResolvedValue([{ id: 'p1', path: '/repo', name: 'Repo' }]);
+    createChatLocalMock.mockResolvedValue(makeLocalChat({ id: 'c1', name: 'Test' }));
+    createSubChatLocalMock.mockResolvedValue(makeLocalSubChat({ id: 's1', chatId: 'c1' }));
+
+    const { createRouter } = await import('./create');
+    const caller = createRouter.createCaller({ getWindow: () => null });
+    await caller.create({ ...baseInput, projectId: 'p1', mode: 'agent' });
+
+    expect(createChatLocalMock.mock.calls[0]?.[1]).not.toHaveProperty('branch');
+    expect(updateChatLocalMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'c1', {
+      worktreePath: '/repo',
+    });
+  });
 
   it("moves the first message's attachments under a replaced composer id", async () => {
     createChatLocalMock.mockResolvedValue(makeLocalChat({ id: 'c1', name: 'Test' }));
