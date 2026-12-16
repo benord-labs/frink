@@ -1,0 +1,134 @@
+/** The words a row of the Agents tab shows: its title, role, plain "what now" line and time. */
+
+import type {
+  AgentActivity,
+  AgentActivityStep,
+} from '../../../../shared/types/wake-hold/agent-activity';
+import { type DisplayState, isQuiet } from './display-state';
+
+/** Turns a tool call into words; the UI passes the chat's tool registry in. */
+export type DescribeStep = (step: AgentActivityStep) => string;
+
+export type NowLine = { text: string; tone: 'muted' | 'attention' };
+
+/** A summary older than this is stale enough that the current step says more. */
+const FRESH_SUMMARY_MS = 90_000;
+const MAX_PREVIEW = 280;
+const GENERIC_ROLES: ReadonlySet<string> = new Set(['general-purpose', 'default', 'fork']);
+
+/** "<1m", "4m", "1h 12m": minutes are enough for a list, and steadier to read. */
+export function formatSpan(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  if (minutes < 1) return '<1m';
+  if (minutes < 60) return `${minutes}m`;
+  const rest = minutes % 60;
+  return rest === 0 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 60)}h ${rest}m`;
+}
+
+/** A workflow agent's label repeats its phase ("critique:product" in phase "Critique"). */
+export function agentTitle(entry: AgentActivity): string {
+  const phase = entry.phase?.title.trim().toLowerCase();
+  const title = entry.title.trim();
+  if (phase && title.toLowerCase().startsWith(`${phase}:`)) {
+    return title.slice(phase.length + 1).trim() || title;
+  }
+  return title;
+}
+
+export function roleLabel(entry: AgentActivity): string | null {
+  const role = entry.role?.trim();
+  if (!role || GENERIC_ROLES.has(role)) return null;
+  return role.toLowerCase() === agentTitle(entry).toLowerCase() ? null : role;
+}
+
+/** The first sentence of a result, without markdown, cut on a whole character. */
+export function previewText(text: string): string {
+  const plain = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*_`[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const sentence = plain.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? plain;
+  const chars = [...new Intl.Segmenter().segment(sentence)].map((part) => part.segment);
+  return chars.length > MAX_PREVIEW ? `${chars.slice(0, MAX_PREVIEW - 1).join('')}…` : sentence;
+}
+
+function firstLine(text: string | undefined): string | undefined {
+  return text
+    ?.split('\n')
+    .find((line) => line.trim().length > 0)
+    ?.trim();
+}
+
+const COMMAND_KINDS: ReadonlySet<AgentActivity['kind']> = new Set([
+  'command',
+  'watcher',
+  'background-task',
+]);
+
+/** States whose line says only how it ended or why it is not running. */
+const SETTLED_LINES: Partial<Record<DisplayState, (entry: AgentActivity, now: number) => string>> =
+  {
+    failed: (entry) => `Failed: ${firstLine(entry.error) ?? 'no reason given'}`,
+    done: (entry) => (entry.result ? previewText(entry.result) : 'Done'),
+    stopped: (entry, now) => `Stopped after ${formatSpan(spanOf(entry, now))}`,
+    ended: () => 'Ended when the chat’s session closed',
+    paused: () => 'Paused',
+    'up-next': () => 'Up next',
+  };
+
+/** What the row says now, first match wins. */
+export function nowLine(
+  entry: AgentActivity,
+  state: DisplayState,
+  now: number,
+  describe: DescribeStep,
+): NowLine {
+  const settled = SETTLED_LINES[state]?.(entry, now);
+  if (settled) return { text: settled, tone: 'muted' };
+  return (
+    attentionLine(entry, state, now) ?? { text: liveLine(entry, now, describe), tone: 'muted' }
+  );
+}
+
+function attentionLine(entry: AgentActivity, state: DisplayState, now: number): NowLine | null {
+  if (entry.retry) {
+    const { attempt, max } = entry.retry;
+    return { text: `Retrying after an error (${attempt} of ${max})`, tone: 'attention' };
+  }
+  if (state !== 'maybe-stuck') return null;
+  return {
+    text: `Quiet for ${formatSpan(now - entry.lastActivityAt)} · may be stuck`,
+    tone: 'attention',
+  };
+}
+
+function liveLine(entry: AgentActivity, now: number, describe: DescribeStep): string {
+  if (COMMAND_KINDS.has(entry.kind)) return `Running for ${formatSpan(now - entry.startedAt)}`;
+  if (entry.kind === 'workflow-agent') {
+    const step = entry.lastStep ? describe(entry.lastStep) : 'Working';
+    return withAge(step, now - entry.lastActivityAt);
+  }
+  if (isQuiet(entry, now)) {
+    const last = entry.lastStep ? ` · last step: ${describe(entry.lastStep)}` : '';
+    return `Quiet for ${formatSpan(now - entry.lastActivityAt)}${last}`;
+  }
+  return activeLine(entry, now, describe);
+}
+
+function activeLine(entry: AgentActivity, now: number, describe: DescribeStep): string {
+  if (entry.summary && now - entry.summary.at < FRESH_SUMMARY_MS) return entry.summary.text;
+  if (entry.tool) return withAge(describe(entry.tool), now - entry.tool.since);
+  if (entry.lastStep) return describe(entry.lastStep);
+  return entry.summary?.text ?? 'Starting';
+}
+
+/** A step under a minute old reads alone; an older one says for how long. */
+function withAge(step: string, age: number): string {
+  return age < 60_000 ? step : `${step} · ${formatSpan(age)}`;
+}
+
+/** How long it ran: until it ended, or until now. */
+export function spanOf(entry: AgentActivity, now: number): number {
+  return (entry.endedAt ?? now) - entry.startedAt;
+}

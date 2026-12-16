@@ -21,7 +21,6 @@ import {
   watchRetainedSession,
 } from './execution/claude-session-loop';
 import { endAgentActivity } from './agent-activity';
-import { clearSubagentTasks } from './streaming/subagent-task-status';
 import { createStreamingInputQueue, type StreamingInputQueue } from './streaming-input-queue';
 
 /** One persistent Claude `query()` per chat: holding `query({ prompt: queue.stream })` open keeps
@@ -187,7 +186,6 @@ export function endSession(subChatId: string): void {
   const session = sessions.get(subChatId);
   if (!session) return;
   sessions.delete(subChatId);
-  clearSubagentTasks(subChatId);
   endAgentActivity(subChatId);
   stopSessionLoop(session);
   session.pendingDeliveries = [];
@@ -221,7 +219,6 @@ export async function releaseLeftoverSession(subChatId: string): Promise<void> {
 export function unregisterSessionIfOwned(session: ClaudeSession): boolean {
   if (sessions.get(session.subChatId) !== session) return false;
   sessions.delete(session.subChatId);
-  clearSubagentTasks(session.subChatId);
   endAgentActivity(session.subChatId);
   return true;
 }

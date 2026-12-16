@@ -1,36 +1,23 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '../../../components/ui/tooltip';
+import { chatPanelsAtomFamily } from '../../../lib/atoms/side-panel-dock';
 import {
-  backgroundRosterAtomFamily,
+  agentActivityAtomFamily,
   wakeHeldAtomFamily,
 } from '../../../lib/stores/active-transport-registry';
 import type { WakeHoldItem } from '../../../../shared/types/wake-hold';
-import type { BackgroundRosterTask } from '../../../../shared/types/wake-hold/subagent-task';
+import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import { RunStatusRows } from './index';
 
 const sendStopMutate = vi.fn();
 let sendStopPending = false;
 let capturedOnSuccess: ((result: { success: boolean; reason?: string }) => void) | undefined;
 let capturedOnError: ((error: { message: string }) => void) | undefined;
-
-type StopTaskResult =
-  | { ok: true }
-  | { ok: false; reason: 'ended' | 'last' | 'timeout' }
-  | { ok: false; reason: 'failed'; message: string };
-const workflowProgressQuery = vi.fn((_input: unknown) => ({ data: null }));
-const commandOutputQuery = vi.fn(
-  (_input: unknown): { data: { runningForMs: number | null; text: string | null } | null } => ({
-    data: { runningForMs: 192_000, text: 'PASS a.test\nPASS b.test' },
-  }),
-);
-const stopTaskMutate = vi.fn();
-let stopTaskPending = false;
-let stopTaskOnSuccess: ((result: StopTaskResult) => void) | undefined;
 
 const { toastError, toastInfo } = vi.hoisted(() => ({ toastError: vi.fn(), toastInfo: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { error: toastError, info: toastInfo } }));
@@ -46,16 +33,6 @@ vi.mock('../../../lib/trpc', () => ({
           capturedOnSuccess = opts?.onSuccess;
           capturedOnError = opts?.onError;
           return { mutate: sendStopMutate, isPending: sendStopPending };
-        },
-      },
-      getWorkflowProgress: { useQuery: (input: unknown) => workflowProgressQuery(input) },
-      getCommandOutput: {
-        useQuery: (input: unknown, _opts?: unknown) => commandOutputQuery(input),
-      },
-      stopBackgroundTask: {
-        useMutation: (opts?: { onSuccess?: (result: StopTaskResult) => void }) => {
-          stopTaskOnSuccess = opts?.onSuccess;
-          return { mutate: stopTaskMutate, isPending: stopTaskPending };
         },
       },
     },
@@ -102,12 +79,20 @@ const item = (label: string, id = label, extra: Partial<WakeHoldItem> = {}): Wak
 const holdItems = (...waitingOn: WakeHoldItem[]) =>
   store.set(wakeHeldAtomFamily('sc1'), { waitingOn });
 const hold = (...labels: string[]) => holdItems(...labels.map((label, i) => item(label, `t${i}`)));
-const task = (id: string, type: string, description: string, ambient = false) =>
-  ({ id, type, description, ambient }) satisfies BackgroundRosterTask;
-const setRoster = (...tasks: BackgroundRosterTask[]) =>
-  store.set(backgroundRosterAtomFamily('sc1'), tasks);
-const openList = () =>
-  fireEvent.click(screen.getByRole('button', { name: /Working in the background/ }));
+const MIN = 60_000;
+const agent = (id: string, extra: Partial<AgentActivity> = {}): AgentActivity => ({
+  id,
+  depth: 0,
+  kind: 'agent',
+  status: 'running',
+  title: id,
+  startedAt: Date.now() - 2 * MIN,
+  lastActivityAt: Date.now(),
+  tool: null,
+  ...extra,
+});
+const setAgents = (...agents: AgentActivity[]) => store.set(agentActivityAtomFamily('sc1'), agents);
+const STOP = 'Stop everything running in this chat';
 
 describe('RunStatusRows', () => {
   beforeEach(() => {
@@ -118,11 +103,6 @@ describe('RunStatusRows', () => {
     sendStopMutate.mockReset();
     toastError.mockReset();
     toastInfo.mockReset();
-    stopTaskMutate.mockReset();
-    stopTaskPending = false;
-    stopTaskOnSuccess = undefined;
-    workflowProgressQuery.mockClear();
-    commandOutputQuery.mockClear();
   });
   afterEach(cleanup);
 
@@ -132,14 +112,14 @@ describe('RunStatusRows', () => {
     expect(screen.getByTestId('accept-bar')).toBeInTheDocument();
     expect(screen.getByTestId('task-controls')).toBeInTheDocument();
     expect(screen.getByTestId('interrupted-controls')).toBeInTheDocument();
-    expect(screen.queryByText(/Working in the background/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show agents/ })).not.toBeInTheDocument();
   });
 
   it('replaces every end-of-run row with the wait while held', () => {
-    hold('Monitor');
+    holdItems(item('Monitor', 'm1', { description: 'Watch the deploy' }));
     renderRows();
 
-    expect(screen.getByText(/Working in the background/)).toBeInTheDocument();
+    expect(screen.getByText('Watch the deploy')).toBeInTheDocument();
     // Accepting or retrying a run that is about to write more would act on a half-finished state.
     expect(screen.queryByTestId('accept-bar')).not.toBeInTheDocument();
     expect(screen.queryByTestId('task-controls')).not.toBeInTheDocument();
@@ -148,119 +128,96 @@ describe('RunStatusRows', () => {
 
   // A Monitor relaying events wakes the session every few seconds; hiding the row per burst made it
   // blink, and a row that vanishes while the agent speaks reads as "the work ended".
-  it('stays on screen through a wake burst, handing its Stops to the composer', () => {
+  it('stays on screen through a wake burst, handing its Stop to the composer', () => {
     hold('Command', 'Command');
     const { rerender } = renderRows({ isTurnActive: true });
 
-    expect(screen.getByText('Working in the background — 2 Commands')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Stop all background work' })).toBeNull();
-    openList();
-    expect(within(screen.getByRole('list')).queryByRole('button', { name: /^Stop / })).toBeNull();
-    // Still held, so the end-of-run rows stay away too.
+    expect(screen.getByText('2 tasks still running')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: STOP })).toBeNull();
     expect(screen.queryByTestId('accept-bar')).not.toBeInTheDocument();
 
     rerender(rows());
-    expect(screen.getByRole('button', { name: 'Stop all background work' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: STOP })).toBeInTheDocument();
   });
 
-  it('drops a finished item the moment the live roster does, ahead of the next snapshot', () => {
-    holdItems(item('Command', 't0', { description: 'Ship the PR' }), item('Monitor', 'm1'));
-    setRoster(task('m1', 'local_bash', 'Monitor work'));
-    renderRows();
-
-    expect(screen.getByText('Working in the background — Monitor work')).toBeInTheDocument();
-  });
-
-  it('lists work started since the last snapshot, with no row Stop main could not honour', () => {
-    hold('Command', 'Command');
-    setRoster(
-      task('t0', 'local_bash', 'a'),
-      task('t1', 'local_bash', 'b'),
-      task('n1', 'local_bash', 'Re-ship'),
+  it('says what one agent is doing now, in its own words', () => {
+    hold('Agent');
+    setAgents(
+      agent('t0', {
+        title: 'Fix the flaky login test',
+        tool: { name: 'Bash', input: { description: 'Run the auth tests' }, since: Date.now() },
+      }),
     );
     renderRows();
-    openList();
 
-    const list = within(screen.getByRole('list'));
-    expect(list.getByText('Re-ship')).toBeInTheDocument();
-    expect(list.getAllByRole('button', { name: /^Stop / })).toHaveLength(2);
+    expect(screen.getByText('Fix the flaky login test · Run the auth tests')).toBeInTheDocument();
   });
 
-  it('never lists an ambient task on its own', () => {
-    setRoster(task('w1', 'local_bash', 'live-update watcher', true));
-    renderRows({ isTurnActive: true });
+  it('counts several, drops what the record says ended, and names the one that went quiet', () => {
+    holdItems(item('Command', 'done'), item('Agent', 'a1'), item('Agent', 'a2'));
+    setAgents(
+      agent('done', { kind: 'command', status: 'done', endedAt: Date.now() }),
+      agent('a1', { title: 'Draft the migration', lastActivityAt: Date.now() - 12 * MIN }),
+      agent('a2'),
+      agent('n1', { kind: 'command', title: 'Re-ship' }),
+    );
+    renderRows();
 
-    expect(screen.queryByText(/Working in the background/)).not.toBeInTheDocument();
+    expect(screen.getByText(/^2 agents working · 1 command running/)).toBeInTheDocument();
+    expect(screen.getByText('· Draft the migration has been quiet for 12m')).toBeInTheDocument();
   });
 
   // A follow-up adopts the hold (main retracts it), yet the Workflow it was waiting on is still live.
   it('keeps live work on screen through a turn that is not held', () => {
-    setRoster(task('w1', 'local_workflow', 'Code reduction'));
+    setAgents(agent('w1', { kind: 'workflow', title: 'Code reduction' }));
     const { rerender } = renderRows({ isTurnActive: true });
 
-    expect(screen.getByText('Working in the background — Code reduction')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Stop/ })).toBeNull();
+    expect(screen.getByText(/^Code reduction · /)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: STOP })).toBeNull();
     // Not held, so the end-of-run rows stay mounted: the Resume row's lock tracks this turn.
     expect(screen.getByTestId('interrupted-controls')).toBeInTheDocument();
 
     // Idle and not held is a finished turn: its end-of-run rows, not a row nobody can stop.
     rerender(rows());
-    expect(screen.queryByText(/Working in the background/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Code reduction/)).not.toBeInTheDocument();
     expect(screen.getByTestId('accept-bar')).toBeInTheDocument();
   });
 
   // The settling wake has not run yet: the Stop must stay, but the finished task must not be listed.
-  it('keeps a held, idle row and its Stop after the roster emptied, without listing finished work', () => {
+  it('keeps a held, idle row and its Stop once everything ended, without listing finished work', () => {
     hold('Command');
-    setRoster();
+    setAgents(agent('t0', { kind: 'command', status: 'done', endedAt: Date.now() }));
     renderRows();
 
-    expect(screen.getByText('Working in the background — Finishing up')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Stop waiting on background work' }),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Finishing up')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: STOP })).toBeInTheDocument();
   });
 
-  it('names a single item by what it is doing, so a new command never reads as the old one', () => {
-    holdItems(item('Command', 't0', { description: 'Ship the QA rig PR' }));
+  it('says when a check-in will next fire', () => {
+    const at = new Date(2026, 11, 16, 15, 40).getTime();
+    holdItems(item('Scheduled wake', 'c1', { description: 'see if CI passed', nextRunAt: at }));
     renderRows();
 
-    expect(screen.getByText('Working in the background — Ship the QA rig PR')).toBeInTheDocument();
+    const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
+    expect(screen.getByText(`Checks in again at ${time}`)).toBeInTheDocument();
   });
 
-  it('names what the wait is blocked on, aggregated by kind', () => {
-    hold('Monitor', 'Monitor', 'Command');
-    renderRows();
-
-    // Not "Monitor, Monitor, Command" — a wait on five shell commands must not print one word five
-    // times, and the count is what tells the user whether anything has finished since.
-    expect(
-      screen.getByText('Working in the background — 2 Monitors, 1 Command'),
-    ).toBeInTheDocument();
-  });
-
-  // With several items each row has its own Stop, so the banner's one ends them all.
-  it('names the banner Stop for what it ends', () => {
+  it('opens the Agents tab from the row, and offers no way there without a saved chat', () => {
     hold('Monitor');
     const { unmount } = renderRows();
-    expect(
-      screen.getByRole('button', { name: 'Stop waiting on background work' }),
-    ).toHaveTextContent(/^Stop$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Show agents in the side panel' }));
+    expect(store.get(chatPanelsAtomFamily('c1'))).toMatchObject({ open: true, tab: 'agents' });
     unmount();
 
-    // The accessible name says the same as the label: this ends every item, not one.
-    hold('Command', 'Command');
-    renderRows();
-    expect(screen.getByRole('button', { name: 'Stop all background work' })).toHaveTextContent(
-      'Stop all',
-    );
+    renderRows({ chatId: null });
+    expect(screen.queryByRole('button', { name: 'Show agents in the side panel' })).toBeNull();
   });
 
   it('offers Stop as the wait’s only exit, addressed to the chat', () => {
     hold('Monitor');
     renderRows();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Stop waiting on background work' }));
+    fireEvent.click(screen.getByRole('button', { name: STOP }));
 
     expect(sendStopMutate).toHaveBeenCalledWith({ chatId: 'c1', subChatId: 'sc1' });
   });
@@ -271,15 +228,15 @@ describe('RunStatusRows', () => {
     hold('Monitor');
     renderRows({ flowSurfaceOwnsStop: true });
 
-    expect(screen.getByText(/Working in the background/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Stop waiting on background work' })).toBeNull();
+    expect(screen.getByText('Monitor work')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: STOP })).toBeNull();
   });
 
   it('withholds Stop when there is no chat id to address it to', () => {
     hold('Monitor');
     renderRows({ chatId: null });
 
-    expect(screen.queryByRole('button', { name: 'Stop waiting on background work' })).toBeNull();
+    expect(screen.queryByRole('button', { name: STOP })).toBeNull();
   });
 
   it('reports a refused stop, which sendStop returns in its payload rather than throwing', () => {
@@ -288,7 +245,7 @@ describe('RunStatusRows', () => {
 
     capturedOnSuccess?.({ success: false, reason: 'Socket not connected' });
 
-    expect(toastError).toHaveBeenCalledWith('Could not stop the background work', {
+    expect(toastError).toHaveBeenCalledWith('Couldn’t stop it', {
       description: 'Socket not connected',
     });
   });
@@ -299,9 +256,7 @@ describe('RunStatusRows', () => {
 
     capturedOnError?.({ message: 'boom' });
 
-    expect(toastError).toHaveBeenCalledWith('Could not stop the background work', {
-      description: 'boom',
-    });
+    expect(toastError).toHaveBeenCalledWith('Couldn’t stop it', { description: 'boom' });
   });
 
   it('disables Stop while the stop is in flight so a second click cannot re-fire it', () => {
@@ -309,137 +264,7 @@ describe('RunStatusRows', () => {
     hold('Monitor');
     renderRows();
 
-    expect(screen.getByRole('button', { name: 'Stop waiting on background work' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: STOP })).toBeDisabled();
     expect(screen.getByText('Stopping…')).toBeInTheDocument();
-  });
-  it('opens the list of every item from the label', () => {
-    holdItems(
-      item('Command', 's1', { description: 'Run the tests', command: 'bun test' }),
-      item('Workflow', 'w1', { description: 'review-pr' }),
-      item('Scheduled wake', 'c1', { description: 'Check CI' }),
-    );
-    renderRows();
-
-    openList();
-
-    expect(screen.getByText('Background work')).toBeInTheDocument();
-    expect(screen.getByText('Run the tests')).toBeInTheDocument();
-    expect(screen.getByText('bun test')).toBeInTheDocument();
-    expect(screen.getByText('review-pr')).toBeInTheDocument();
-    expect(screen.getByText('Check CI')).toBeInTheDocument();
-  });
-
-  it('stops one item, addressed by its task id', () => {
-    holdItems(
-      item('Command', 's1', { description: 'Run the tests' }),
-      item('Command', 's2', { description: 'Build the app' }),
-    );
-    renderRows();
-    openList();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Stop Command: Run the tests' }));
-
-    expect(stopTaskMutate).toHaveBeenCalledWith({ subChatId: 'sc1', taskId: 's1' });
-  });
-
-  it('offers no row Stop for a scheduled wake or an unverified kind', () => {
-    holdItems(
-      item('Command', 's1'),
-      item('Scheduled wake', 'c1'),
-      item('Monitor', 'm1', { stoppable: false }),
-    );
-    renderRows();
-    openList();
-
-    expect(
-      within(screen.getByRole('list')).getAllByRole('button', { name: /^Stop / }),
-    ).toHaveLength(1);
-    expect(screen.getByText('Stop all ends everything still running.')).toBeInTheDocument();
-  });
-
-  // Main never ends a wait from a per-item stop, so the last item points at the stop that does.
-  it('leaves the last item to the session Stop, or to the flow’s in a Flow chat', () => {
-    hold('Command');
-    renderRows({ flowSurfaceOwnsStop: true });
-    openList();
-
-    expect(within(screen.getByRole('list')).queryByRole('button', { name: /^Stop / })).toBeNull();
-    expect(screen.getByText('The flow’s Stop ends everything still running.')).toBeInTheDocument();
-  });
-
-  it('shows a row stop in flight', () => {
-    stopTaskPending = true;
-    holdItems(item('Command', 's1'), item('Agent', 'a1'));
-    renderRows();
-    openList();
-
-    for (const button of within(screen.getByRole('list')).getAllByRole('button', {
-      name: /^Stop /,
-    })) {
-      expect(button).toHaveAttribute('aria-busy', 'true');
-      expect(button).toBeDisabled();
-    }
-  });
-
-  it('reports a refused or slow row stop, and stays quiet when the wait already moved on', () => {
-    holdItems(item('Command', 's1'), item('Agent', 'a1'));
-    renderRows();
-    openList();
-
-    stopTaskOnSuccess?.({ ok: false, reason: 'ended' });
-    stopTaskOnSuccess?.({ ok: false, reason: 'last' });
-    expect(toastError).not.toHaveBeenCalled();
-    expect(toastInfo).not.toHaveBeenCalled();
-
-    stopTaskOnSuccess?.({ ok: false, reason: 'failed', message: 'not running' });
-    expect(toastError).toHaveBeenCalledWith('Couldn’t stop it', { description: 'not running' });
-    stopTaskOnSuccess?.({ ok: false, reason: 'timeout' });
-    expect(toastInfo).toHaveBeenCalledTimes(1);
-  });
-  it('pulls a workflow’s live progress only while the list is open', () => {
-    holdItems(item('Workflow', 'w1'), item('Command', 's1'));
-    renderRows();
-    expect(workflowProgressQuery).not.toHaveBeenCalled();
-
-    openList();
-
-    expect(workflowProgressQuery).toHaveBeenCalledWith({ subChatId: 'sc1', taskId: 'w1' });
-  });
-
-  it('shows a Command’s runtime and latest output once its row is opened, one row at a time', () => {
-    holdItems(
-      item('Command', 's1', { description: 'Run the tests' }),
-      item('Command', 's2', { description: 'Build the app' }),
-    );
-    renderRows();
-    openList();
-    expect(commandOutputQuery).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: /^Run the tests/ }));
-
-    expect(commandOutputQuery).toHaveBeenCalledWith({ subChatId: 'sc1', commandId: 's1' });
-    expect(screen.getByText('Running for 3m 12s')).toBeInTheDocument();
-    expect(screen.getByText(/PASS b\.test/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /^Build the app/ }));
-
-    expect(screen.getByRole('button', { name: /^Run the tests/ })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
-    expect(commandOutputQuery).toHaveBeenLastCalledWith({ subChatId: 'sc1', commandId: 's2' });
-  });
-
-  it('says so when a Command’s output cannot be read', () => {
-    commandOutputQuery.mockReturnValue({ data: { runningForMs: null, text: null } });
-    holdItems(item('Command', 's1', { description: 'Run the tests' }), item('Workflow', 'w1'));
-    renderRows();
-    openList();
-
-    fireEvent.click(screen.getByRole('button', { name: /^Run the tests/ }));
-
-    expect(screen.getByText('Its output isn’t available.')).toBeInTheDocument();
-    // Only a shell has output to open.
-    expect(screen.queryByRole('button', { name: /^Workflow work/ })).not.toBeInTheDocument();
   });
 });

@@ -213,26 +213,28 @@ export function verifyFixtures(db: SqliteDb): { ok: boolean; detail: string } {
     flowRunAdmissions: db.select().from(schema.flowRunAdmissions).all(),
     nodeRuns: db.select().from(schema.nodeRuns).all(),
   };
-  // Every fixture seeds on every run: 17 chats (incl. two batch members, three background-work
-  // chats and four Continue all runs) / 14 sub-chats / 12 tasks (2 parked + 1 paused + 1 running +
+  // Every fixture seeds on every run: 18 chats (incl. two batch members, four background-work
+  // chats and four Continue all runs) / 15 sub-chats / 12 tasks (2 parked + 1 paused + 1 running +
   // 1 interrupted + 4 Continue all, the plan-ready task, two History examples).
-  const expectedCounts = { projects: 2, chats: 17, subChats: 14, tasks: 12 };
-  const ok =
-    projects.length === expectedCounts.projects &&
-    projects[0]?.id === FIXTURE_PROJECT_ID &&
-    r.chats.length === expectedCounts.chats &&
-    r.subChats.length === expectedCounts.subChats &&
-    r.tasks.length === expectedCounts.tasks &&
-    verifyPlanReadyTask(r) &&
-    verifyHistoryTasks(r) &&
-    verifyParkedFlow(r) &&
-    verifyPausedFlow(r) &&
-    verifyRunningFlow(r) &&
-    verifyInterruptedFlow(r) &&
-    verifyQueuedAdmissions(r) &&
-    verifyCodexFixture(db) &&
-    verifyContinueAllFixture(db) &&
-    isSeededAccountShapeOk(accounts.find((a) => a.id === FIXTURE_ACCOUNT_ID));
+  const expectedCounts = { projects: 2, chats: 18, subChats: 15, tasks: 12 };
+  const checks = [
+    projects.length === expectedCounts.projects,
+    projects[0]?.id === FIXTURE_PROJECT_ID,
+    r.chats.length === expectedCounts.chats,
+    r.subChats.length === expectedCounts.subChats,
+    r.tasks.length === expectedCounts.tasks,
+    verifyPlanReadyTask(r),
+    verifyHistoryTasks(r),
+    verifyParkedFlow(r),
+    verifyPausedFlow(r),
+    verifyRunningFlow(r),
+    verifyInterruptedFlow(r),
+    verifyQueuedAdmissions(r),
+    verifyCodexFixture(db),
+    verifyContinueAllFixture(db),
+    isSeededAccountShapeOk(accounts.find((a) => a.id === FIXTURE_ACCOUNT_ID)),
+  ];
+  const ok = checks.every(Boolean);
   return {
     ok,
     detail: `projects=${projects.length} chats=${r.chats.length} subChats=${r.subChats.length} tasks=${r.tasks.length} accounts=${accounts.length} queued=${r.flowRunAdmissions.filter((a) => a.state === 'queued').length}`,

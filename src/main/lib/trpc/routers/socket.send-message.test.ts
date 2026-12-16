@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingToolApprovals } from '../../claude/ask-user-question-approval';
 import { createPendingPermissionRequestBroker } from '../../socket/streaming/pending-permission/request';
 import {
-  __resetSubagentTaskStatusForTest,
-  noteSubagentTaskFrame,
-} from '../../socket/streaming/subagent-task-status';
+  __resetAgentActivityForTest,
+  noteAgentActivityFrame,
+} from '../../socket/agent-activity/record';
 import type { Context } from '../index';
 import { socketRouter } from './socket';
 
@@ -107,43 +107,24 @@ describe('socketRouter renderer recovery projections', () => {
     ]);
   });
 
-  // The wiring a reloaded renderer boots from: the query must read the live tracker, not a copy.
-  it('lists the subagents the tracker still reports running, and none once they retire', async () => {
-    __resetSubagentTaskStatusForTest();
-    const frame = (subtype: string) =>
-      ({
-        type: 'system',
-        subtype,
-        task_id: 'task-1',
-        tool_use_id: 'tool-1',
-        subagent_type: 'general-purpose',
-      }) as unknown as Parameters<typeof noteSubagentTaskFrame>[1];
+  // The wiring a reloaded renderer boots from: the query must read the live record, not a copy.
+  it('lists each sub-chat’s agents from the live record', async () => {
+    __resetAgentActivityForTest();
     const caller = socketRouter.createCaller({ getWindow: () => null } satisfies Context);
-
-    noteSubagentTaskFrame('sub-1', frame('task_started'));
-    await expect(caller.listRunningSubagentTasks()).resolves.toEqual([
-      { subChatId: 'sub-1', toolCallId: 'tool-1', running: true },
-    ]);
-
-    noteSubagentTaskFrame('sub-1', frame('task_notification'));
-    await expect(caller.listRunningSubagentTasks()).resolves.toEqual([]);
-  });
-
-  it('lists the live background roster a reloaded renderer seeds the row from', async () => {
-    __resetSubagentTaskStatusForTest();
-    const caller = socketRouter.createCaller({ getWindow: () => null } satisfies Context);
-    noteSubagentTaskFrame('sub-1', {
+    noteAgentActivityFrame('sub-1', {
       type: 'system',
       subtype: 'background_tasks_changed',
       tasks: [{ task_id: 'b1', task_type: 'local_bash', description: 'npm test' }],
-    } as unknown as Parameters<typeof noteSubagentTaskFrame>[1]);
+      uuid: '00000000-0000-4000-8000-000000000000',
+      session_id: 'sess-1',
+    });
 
-    await expect(caller.listBackgroundRosters()).resolves.toEqual([
-      {
-        subChatId: 'sub-1',
-        tasks: [{ id: 'b1', type: 'local_bash', description: 'npm test', ambient: false }],
-      },
-    ]);
+    const lists = await caller.listAgentActivity();
+    expect(lists).toHaveLength(1);
+    expect(lists[0]).toMatchObject({
+      subChatId: 'sub-1',
+      agents: [{ id: 'b1', kind: 'command', status: 'running', title: 'npm test' }],
+    });
   });
 
   it('augments the live seed with only this sub-chat pending questions', async () => {

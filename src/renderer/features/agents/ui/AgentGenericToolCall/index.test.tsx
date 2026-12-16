@@ -1,16 +1,12 @@
 // @vitest-environment happy-dom
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-// getToolStatus' subagent override reaches the transport registry; stub it so the real module
-// (Sentry/trpc/etc.) never loads. No case here is a subagent part, so the value is irrelevant.
-vi.mock('../../../../lib/stores/active-transport-registry', async () => {
-  const { atom } = await import('jotai');
-  return {
-    hasActiveTransport: () => false,
-    runningSubagentToolIdsAtom: atom<ReadonlySet<string>>(new Set(['tool-running-task'])),
-  };
-});
+import { getDefaultStore } from 'jotai';
+import {
+  agentActivityAtomFamily,
+  agentChatIndexAtom,
+} from '../../../../lib/stores/active-transport-registry';
 
 import { AgentGenericToolCall, firstSubtitle, humanizeToolName } from './index';
 
@@ -74,7 +70,21 @@ describe('AgentGenericToolCall', () => {
   });
 
   it('keeps a settled part pending while its background task still runs', () => {
-    // A Workflow launch resolves its part immediately; main's task tracker says it is still running.
+    // A Workflow launch resolves its part immediately; main's agent record says it is still running.
+    getDefaultStore().set(agentChatIndexAtom, new Map([['sub-1', 'chat-1']]));
+    getDefaultStore().set(agentActivityAtomFamily('sub-1'), [
+      {
+        id: 'wf-1',
+        toolCallId: 'tool-running-task',
+        depth: 0,
+        kind: 'workflow',
+        status: 'running',
+        title: 'review',
+        startedAt: 1,
+        lastActivityAt: 1,
+        tool: null,
+      },
+    ]);
     const settledPart = { type: 'tool-Workflow', state: 'output-available', output: {} } as const;
     const idle = render(
       <AgentGenericToolCall

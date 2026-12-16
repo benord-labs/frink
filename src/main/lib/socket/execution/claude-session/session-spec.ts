@@ -159,6 +159,8 @@ type ClaudeSessionSpec = Awaited<ReturnType<typeof buildClaudeSessionSpec>>;
 
 /** A Claude CLI's spawn options, MCP servers and callback scope. Side effects are MCP resolution
  * and, in debug mode, the ingest server + debug session; prepareClaudeSpawn writes spawn files. */
+// Reason: assembles every session option in one place; splitting it is its own change.
+// fallow-ignore-next-line complexity
 export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
   const { subChatId, projectPath, mode, settings, storedCredential, signalTaskId } = inputs;
   const { nativeAutoReview, planAutoReview, dynamicChatMcpUrl, persistedSessionId } = inputs;
@@ -290,6 +292,8 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     // emitting it; the executor classifies errors from the transient thrown message instead.
     stderr: () => {},
     includePartialMessages: true,
+    // A model-written one-line status per running agent (~30s), which the Agents tab shows.
+    agentProgressSummaries: true,
     // Frink system prompt: platform identity, Flows primer, AGENTS.md, multi-project block.
     // Placed in systemPrompt.append so it is prompt-cached and not repeated each user turn.
     systemPrompt: {

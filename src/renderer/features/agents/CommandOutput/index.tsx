@@ -2,8 +2,8 @@
  * it is on screen. Renders nothing for a command main has no output for. */
 
 import { type RefObject, useEffect, useRef, useState } from 'react';
-import { formatElapsedTime } from '../../../../lib/agent-chat/elapsed-time/format-elapsed-time';
-import { trpc } from '../../../../lib/trpc';
+import { formatElapsedTime } from '../../../lib/agent-chat/elapsed-time/format-elapsed-time';
+import { trpc } from '../../../lib/trpc';
 
 const POLL_MS = 1000;
 
@@ -47,7 +47,7 @@ export function CommandOutput({ subChatId, commandId }: { subChatId: string; com
           {text}
         </pre>
       ) : (
-        <div>{text === null ? 'Its output isn’t available.' : 'No output yet.'}</div>
+        <div>{text === null ? 'Frink can’t read this command’s output.' : 'No output yet.'}</div>
       )}
     </div>
   );

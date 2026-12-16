@@ -119,15 +119,23 @@ describe('carryOverChatPanelsAtom', () => {
 describe('tab visibility', () => {
   it('hides tabs that cannot work and Terminal while it lives in the drawer', () => {
     const general = sidePanelAvailability(CHAT, false, false);
-    expect(visibleSidePanelTabs(general, false)).toEqual(['browser']);
+    expect(visibleSidePanelTabs(general, false)).toEqual(['browser', 'agents']);
 
     const worktree = sidePanelAvailability(CHAT, true, true);
-    expect(visibleSidePanelTabs(worktree, false)).toEqual(['browser', 'changes', 'terminal']);
-    expect(visibleSidePanelTabs(worktree, true)).toEqual(['browser', 'changes']);
+    expect(visibleSidePanelTabs(worktree, false)).toEqual([
+      'browser',
+      'changes',
+      'terminal',
+      'agents',
+    ]);
+    expect(visibleSidePanelTabs(worktree, true)).toEqual(['browser', 'changes', 'agents']);
   });
 
-  it('offers no browser before the new-chat pane has a chat', () => {
-    expect(sidePanelAvailability(newChatTerminalId(), true, true).browser).toBe(false);
+  it('offers no browser or agents before the new-chat pane has a chat', () => {
+    expect(sidePanelAvailability(newChatTerminalId(), true, true)).toMatchObject({
+      browser: false,
+      agents: false,
+    });
   });
 
   it('falls back to the first visible tab when the remembered one is hidden', () => {

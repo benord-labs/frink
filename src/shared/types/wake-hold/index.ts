@@ -28,6 +28,9 @@ export type WakeHoldItem = {
   command?: string;
   /** Whether the user may stop this item on its own (see `stopBackgroundTask`). */
   stoppable: boolean;
+  /** A scheduled wake's next fire time (epoch ms), and whether it repeats. */
+  nextRunAt?: number;
+  recurring?: boolean;
 };
 
 /**

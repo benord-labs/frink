@@ -1,6 +1,7 @@
 export {
   endAgentActivity,
   ignoreAgentActivity,
+  isLiveCommand,
   listAgentActivity,
   noteAgentActivityFrame,
   setAgentActivityChatResolver,

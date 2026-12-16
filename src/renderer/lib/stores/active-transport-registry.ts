@@ -11,7 +11,6 @@
 import { atom } from 'jotai';
 import { atomFamily } from 'jotai/utils';
 import type { WakeHoldState } from '../../../shared/types/wake-hold';
-import type { BackgroundRosterTask } from '../../../shared/types/wake-hold/subagent-task';
 import type { AgentActivity } from '../../../shared/types/wake-hold/agent-activity';
 
 /**
@@ -71,28 +70,16 @@ export const wakeHeldAtomFamily = atomFamily((_subChatId: string) =>
 export const heldSubChatsAtom = atom<ReadonlyMap<string, string>>(new Map<string, string>());
 export const heldChatIdsAtom = atom((get) => new Set(get(heldSubChatsAtom).values()));
 
-/** The sub-chat's live background tasks ('socket:background-tasks-changed'), in every phase; null =
- * unknown. Display-only — what the background-work row lists, never whether a wait has ended. */
-export const backgroundRosterAtomFamily = atomFamily((_subChatId: string) =>
-  atom<BackgroundRosterTask[] | null>(null),
-);
-
 /** True while a follow-up turn runs on an adopted hold, so its Stop also ends the background work.
  * Set by an 'adopted' retraction; cleared by the sub-chat's next wake-hold frame or turn finish. */
 export const wakeHoldAdoptedAtomFamily = atomFamily((_subChatId: string) => atom<boolean>(false));
 
-/**
- * The fourth liveness state: tool-call ids of background SUBAGENTS currently running, fed by
- * 'socket:subagent-task-changed' (main's task-frame tracker). An async Agent launch resolves its
- * tool part immediately, so part state alone reads "Completed Subagent" while the task runs —
- * the Task card ORs this in. One Set-valued atom, not an atomFamily keyed by toolCallId: the
- * running set is tiny and bounded, while per-toolCallId family keys would accrete for the process
- * lifetime. In-memory only, same trade as the hold flag above.
- */
-export const runningSubagentToolIdsAtom = atom<ReadonlySet<string>>(new Set<string>());
-
 /** What every agent, workflow and command of a sub-chat is doing ('socket:agent-activity-changed');
- * null until main has said. Display-only, like the roster above. */
+ * null until main has said. Display-only: it never decides whether a wait has ended. */
 export const agentActivityAtomFamily = atomFamily((_subChatId: string) =>
   atom<AgentActivity[] | null>(null),
 );
+
+/** Sub-chat → its chat, for chat-level surfaces (the sidebar, the Agents tab). Written only by
+ * `useAgentActivitySync`, from the chat id main publishes with each list. */
+export const agentChatIndexAtom = atom<ReadonlyMap<string, string>>(new Map<string, string>());

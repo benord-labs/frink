@@ -5,7 +5,7 @@ import { Check, ShieldAlert, X, Minimize2, Maximize2 } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Spinner } from '../../../components/ui/spinner';
 import { TextShimmer } from '../../../components/ui/text-shimmer';
-import { CommandOutput } from '../BackgroundWorkPopover/CommandOutput';
+import { CommandOutput } from '../CommandOutput';
 import { cn } from '../../../lib/utils';
 import type { MessagePart } from '../stores/message-store';
 import { getBashToolDenialState } from './agent-bash-permission';

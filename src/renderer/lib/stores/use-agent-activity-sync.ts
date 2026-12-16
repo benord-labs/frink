@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/electron/renderer';
-import { atom, useStore } from 'jotai';
+import { useStore } from 'jotai';
 import { useEffect } from 'react';
 import { z } from 'zod';
 import type {
@@ -10,10 +10,7 @@ import { registerChatScopedCleanup } from '../atoms/atom-family-factory';
 import { appStore } from '../jotai-store';
 import { trpcClient } from '../trpc';
 import { isDesktopApp } from '../utils/platform';
-import { agentActivityAtomFamily } from './active-transport-registry';
-
-/** Sub-chat → its chat, for chat-level surfaces (the sidebar) and chat-scoped cleanup. */
-export const agentChatIndexAtom = atom<ReadonlyMap<string, string>>(new Map<string, string>());
+import { agentActivityAtomFamily, agentChatIndexAtom } from './active-transport-registry';
 
 /** IPC data arrives untyped, so a malformed frame leaves the list untouched. The rows are main's own
  * record, so only the envelope is checked. */

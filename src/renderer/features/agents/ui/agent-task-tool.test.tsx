@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * The async-launch label chain: an async Agent's tool part resolves at LAUNCH (output present,
- * chat back to 'ready'), so part state alone reads "Completed Subagent" while the task runs.
- * The card must follow main's task tracker via {@link runningSubagentToolIdsAtom} instead.
+ * chat back to 'ready'), so part state alone reads "Agent finished" while the task runs.
+ * The card must follow main's agent record instead.
  */
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -11,7 +11,8 @@ import userEvent from '@testing-library/user-event';
 import { createStore, Provider } from 'jotai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '../../../components/ui/tooltip';
-import { runningSubagentToolIdsAtom } from '../../../lib/stores/active-transport-registry';
+import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
+import { agentActivityAtomFamily } from '../../../lib/stores/active-transport-registry';
 import type { MessagePart } from '../stores/message-store';
 import { AgentMcpToolCall } from './agent-mcp-tool-call';
 import { AgentTaskTool } from './agent-task-tool';
@@ -32,9 +33,23 @@ const asyncLaunchedPart: MessagePart = {
   output: { output: 'Async agent launched successfully.' },
 };
 
+/** Main's record of the agents in `sub-1`, running for each id given. */
+const recordOf = (runningIds: ReadonlySet<string>): AgentActivity[] =>
+  [...runningIds].map((toolCallId) => ({
+    id: `task-${toolCallId}`,
+    toolCallId,
+    depth: 0,
+    kind: 'agent',
+    status: 'running',
+    title: 'research',
+    startedAt: 1,
+    lastActivityAt: 1,
+    tool: null,
+  }));
+
 function renderCard(runningIds: ReadonlySet<string>) {
   const store = createStore();
-  store.set(runningSubagentToolIdsAtom, runningIds);
+  store.set(agentActivityAtomFamily('sub-1'), recordOf(runningIds));
   render(
     <Provider store={store}>
       <AgentTaskTool
@@ -54,24 +69,24 @@ describe('AgentTaskTool — async subagent liveness', () => {
     cleanup();
   });
 
-  it('reads Completed Subagent when no task is tracked (the pre-channel behaviour)', () => {
+  it('reads Agent finished when no task is tracked (the pre-channel behaviour)', () => {
     renderCard(new Set());
-    expect(screen.getByText('Completed Subagent')).toBeInTheDocument();
+    expect(screen.getByText('Agent finished')).toBeInTheDocument();
   });
 
-  it('reads Running Subagent while the tracker holds its toolCallId, and flips on retraction', () => {
+  it('reads Agent working while the tracker holds its toolCallId, and flips on retraction', () => {
     const store = renderCard(new Set(['tu-async-1']));
-    expect(screen.getByText('Running Subagent')).toBeInTheDocument();
+    expect(screen.getByText('Agent working')).toBeInTheDocument();
 
     act(() => {
-      store.set(runningSubagentToolIdsAtom, new Set());
+      store.set(agentActivityAtomFamily('sub-1'), []);
     });
-    expect(screen.getByText('Completed Subagent')).toBeInTheDocument();
+    expect(screen.getByText('Agent finished')).toBeInTheDocument();
   });
 
   it("ignores another task's toolCallId", () => {
     renderCard(new Set(['tu-other']));
-    expect(screen.getByText('Completed Subagent')).toBeInTheDocument();
+    expect(screen.getByText('Agent finished')).toBeInTheDocument();
   });
 });
 
@@ -121,8 +136,8 @@ describe('AgentTaskTool — nested narration', () => {
   function renderWithNested(nestedTools: MessagePart[], taskIsRunning = false) {
     const store = createStore();
     store.set(
-      runningSubagentToolIdsAtom,
-      taskIsRunning ? new Set([asyncLaunchedPart.toolCallId ?? '']) : new Set<string>(),
+      agentActivityAtomFamily('sub-1'),
+      recordOf(taskIsRunning ? new Set([asyncLaunchedPart.toolCallId ?? '']) : new Set<string>()),
     );
     const tree = (tools: MessagePart[]) => (
       <QueryClientProvider client={queryClient}>
@@ -148,7 +163,7 @@ describe('AgentTaskTool — nested narration', () => {
 
   it('shows a subagent thought and its prose once the card is expanded', async () => {
     renderWithNested([bashPart, thoughtPart, prosePart]);
-    await userEvent.click(screen.getByText('Completed Subagent'));
+    await userEvent.click(screen.getByText('Agent finished'));
 
     expect(screen.getByText('I have enough to write the overview.')).toBeInTheDocument();
     expect(screen.getByText('Thought')).toBeInTheDocument();
@@ -162,7 +177,7 @@ describe('AgentTaskTool — nested narration', () => {
 
   it('renders a nested Flow patch with the same rich artifact as a root patch', async () => {
     renderWithNested([flowPart]);
-    await userEvent.click(screen.getByText('Completed Subagent'));
+    await userEvent.click(screen.getByText('Agent finished'));
 
     expect(screen.getByRole('region', { name: 'Release train' })).toBeInTheDocument();
     expect(screen.getByText('Flow updated')).toBeInTheDocument();
@@ -184,7 +199,7 @@ describe('AgentTaskTool — nested narration', () => {
       category: 'search',
     };
     const { container } = renderWithNested([flowPart, mcpPart]);
-    await userEvent.click(screen.getByText('Completed Subagent'));
+    await userEvent.click(screen.getByText('Agent finished'));
 
     expect(container.querySelectorAll('.glass-card')).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'Release train' })).toHaveClass('bg-muted/30');
@@ -222,7 +237,7 @@ describe('AgentTaskTool — nested narration', () => {
     };
 
     renderWithNested([pendingFlowPart], true);
-    await userEvent.click(screen.getByText('Running Subagent'));
+    await userEvent.click(screen.getByText('Agent working'));
 
     expect(screen.getAllByText('Updating Flow').length).toBeGreaterThan(0);
     expect(screen.queryByText('Unconfirmed')).not.toBeInTheDocument();
@@ -240,7 +255,7 @@ describe('AgentTaskTool — nested narration', () => {
     };
     const nestedTools = [pendingFlowPart];
     const view = renderWithNested(nestedTools, true);
-    await userEvent.click(screen.getByText('Running Subagent'));
+    await userEvent.click(screen.getByText('Agent working'));
     expect(screen.getAllByText('Updating Flow').length).toBeGreaterThan(0);
 
     pendingFlowPart.state = 'output-available';

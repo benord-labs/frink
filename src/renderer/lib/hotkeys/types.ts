@@ -33,6 +33,7 @@ export type ShortcutActionId =
   | 'toggle-terminal-mode'
   | 'open-diff'
   | 'toggle-browser'
+  | 'toggle-agents'
   | 'create-pr'
   | 'file-search'
   | 'find-in-files'

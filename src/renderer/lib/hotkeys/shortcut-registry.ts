@@ -88,9 +88,7 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
   { id: 'open-flows', label: 'Flows', category: 'general', defaultKeys: ['cmd', '1'] },
   { id: 'open-work-queue', label: 'Work Queue', category: 'general', defaultKeys: ['cmd', '2'] },
 
-  // ============================================
-  // WORKSPACES
-  // ============================================
+  // ===== WORKSPACES =====
   {
     id: 'new-workspace',
     label: 'New workspace',
@@ -110,9 +108,7 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
     defaultKeys: ['cmd', 'E'],
   },
 
-  // ============================================
-  // AGENTS
-  // ============================================
+  // ===== AGENTS =====
   {
     id: 'new-agent',
     label: 'Create new agent',
@@ -193,6 +189,12 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
     label: 'Toggle browser',
     category: 'agents',
     defaultKeys: ['cmd', 'alt', 'B'],
+  },
+  {
+    id: 'toggle-agents',
+    label: 'Toggle agents',
+    category: 'agents',
+    defaultKeys: ['cmd', 'alt', 'A'],
   },
   {
     id: 'create-pr',

@@ -10,4 +10,3 @@ export {
   turnBoundaryFor,
   isSetterEcho,
 } from './ambient-idle-frame';
-export { noteSubagentTaskFrame } from './subagent-task-status';

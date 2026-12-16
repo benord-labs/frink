@@ -10,7 +10,7 @@ import type { CustomHotkeysConfig } from './types';
 import { matchChatPanelShortcut, useChatPanelShortcuts } from './use-chat-panel-shortcuts';
 
 const NO_CUSTOM: CustomHotkeysConfig = { version: 1, bindings: {} };
-const ALL: SidePanelAvailability = { browser: true, changes: true, terminal: true };
+const ALL: SidePanelAvailability = { browser: true, changes: true, terminal: true, agents: true };
 
 type Chord = { key: string; code: string; meta?: boolean; ctrl?: boolean; alt?: boolean };
 

@@ -229,8 +229,30 @@ describe('summarizePendingWork', () => {
       { id: 'w1', label: 'Workflow', description: 'review-pr', stoppable: true },
       { id: 'a1', label: 'Agent', description: 'a1 work', stoppable: true },
       { id: 'm1', label: 'Monitor', description: 'm1 work', stoppable: false },
-      { id: cron.id, label: 'Scheduled wake', description: cron.prompt, stoppable: false },
+      {
+        id: cron.id,
+        label: 'Scheduled wake',
+        description: cron.prompt,
+        stoppable: false,
+        recurring: cron.recurring,
+        nextRunAt: expect.any(Number),
+      },
     ]);
+  });
+
+  it('gives a check-in its next fire time, and none for a schedule it cannot read', () => {
+    const now = Date.now();
+    const [every] = summarizePendingWork({
+      backgroundTasks: [],
+      sessionCrons: [{ ...cron, schedule: '*/10 * * * *' }],
+    }).waitingOn;
+    expect(every?.nextRunAt).toBeGreaterThan(now);
+    expect(every?.nextRunAt).toBeLessThanOrEqual(now + 10 * 60_000);
+    const [broken] = summarizePendingWork({
+      backgroundTasks: [],
+      sessionCrons: [{ ...cron, schedule: 'not a schedule' }],
+    }).waitingOn;
+    expect(broken?.nextRunAt).toBeUndefined();
   });
 
   // `type` is unbounded: an unknown kind must not reach the UI verbatim or be offered a stop, and

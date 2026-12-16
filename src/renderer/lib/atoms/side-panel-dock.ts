@@ -10,12 +10,18 @@ import { registerChatScopedCleanup } from './atom-family-factory';
 /** The element right of the main pane that a single chat's side panels render into. */
 export const sidePanelDockAtom = atom<HTMLElement | null>(null);
 
-export type SidePanelTab = 'browser' | 'changes' | 'terminal';
-export const SIDE_PANEL_TABS: readonly SidePanelTab[] = ['browser', 'changes', 'terminal'];
+export type SidePanelTab = 'browser' | 'changes' | 'terminal' | 'agents';
+export const SIDE_PANEL_TABS: readonly SidePanelTab[] = [
+  'browser',
+  'changes',
+  'terminal',
+  'agents',
+];
 export const SIDE_PANEL_TAB_SHORTCUTS: Record<SidePanelTab, ShortcutActionId> = {
   browser: 'toggle-browser',
   changes: 'open-diff',
   terminal: 'toggle-terminal',
+  agents: 'toggle-agents',
 };
 
 /** One chat's dock: the side panel and its tab, plus the bottom terminal drawer. */
@@ -135,7 +141,7 @@ export const carryOverChatPanelsAtom = atom(
   },
 );
 
-/** Changes needs a worktree, Terminal a working folder, Browser a saved chat. */
+/** Changes needs a worktree, Terminal a working folder, Browser and Agents a saved chat. */
 export function sidePanelAvailability(
   chatId: string,
   canOpenChanges: boolean,
@@ -145,6 +151,7 @@ export function sidePanelAvailability(
     browser: LAUNCH_FLAGS.inAppBrowser && !isNewChatSentinelId(chatId),
     changes: canOpenChanges,
     terminal: canOpenTerminal,
+    agents: !isNewChatSentinelId(chatId),
   };
 }
 

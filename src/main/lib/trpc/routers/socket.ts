@@ -20,11 +20,6 @@ import { listWakeHolds } from '../../socket/execution/wake-hold-registry-view';
 import { steerActiveTurn } from '../../socket/steering';
 import { getLiveStreamSeed, listLiveStreamHeaders } from '../../socket/streaming/live-stream';
 import {
-  listBackgroundRosters,
-  listRunningSubagentTasks,
-  readWorkflowProgress,
-} from '../../socket/streaming/subagent-task-status';
-import {
   listPendingMoveChatRequests,
   listPendingPermissionRequests,
 } from '../../socket/streaming/pending-permission';
@@ -93,25 +88,13 @@ export const socketRouter = router({
    */
   listWakeHolds: publicProcedure.query(() => listWakeHolds()),
 
-  /** Same pull-on-boot seam for subagent cards: a reload would otherwise read a running background
-   * subagent as "Completed Subagent" until its task ends. */
-  listRunningSubagentTasks: publicProcedure.query(() => listRunningSubagentTasks()),
-
-  /** And for the background-work row's live roster, which is pushed only on a membership change. */
-  listBackgroundRosters: publicProcedure.query(() => listBackgroundRosters()),
-
-  /** And for each chat's agent list, which is pushed only on a change. */
+  /** Same pull-on-boot seam for each chat's agent list, which is pushed only on a change. */
   listAgentActivity: publicProcedure.query(() => listAgentActivity()),
 
   /** Listener-first renderer boot uses these bounded projections to reattach to main-owned runs. */
   listLiveStreamHeaders: publicProcedure.query(() => listLiveStreamHeaders()),
 
   listPendingQuestionSubChatIds: publicProcedure.query(() => listPendingQuestionSubChatIds()),
-
-  /** A held Workflow's phases and agents, pulled only while the user has the list open. */
-  getWorkflowProgress: publicProcedure
-    .input(z.object({ subChatId: z.string().min(1), taskId: z.string().min(1) }))
-    .query(({ input }) => readWorkflowProgress(input.subChatId, input.taskId)),
 
   /** A running command's latest output, pulled every second only while the user watches it. */
   getCommandOutput: publicProcedure
