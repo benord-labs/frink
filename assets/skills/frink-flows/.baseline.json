@@ -1,6 +1,6 @@
 {
-  "generatedAt": "content-bafbca2a87be",
-  "version": "content-bafbca2a87be",
+  "generatedAt": "content-1cf5c0460afc",
+  "version": "content-1cf5c0460afc",
   "files": {
     "SKILL.md": {
       "sha256": "18da75d578adf5a18d279b16392403f6fc40048fafdefdd6817bcbc772aa5533",
@@ -11,8 +11,8 @@
       "bytes": 6150
     },
     "references/blocks-actions.md": {
-      "sha256": "44b00988f45b2ffe0a3ef7206bebbbfdaae5f848ea1b4c7fe934121ae57f0e58",
-      "bytes": 8380
+      "sha256": "7a307b69a5507e393b0740eadc80797123f1dd0e43758434db7727e3198d342e",
+      "bytes": 8185
     },
     "references/blocks-logic.md": {
       "sha256": "66b00338d70d72e2ac60558ba3dd2bdeb586e011eacd0cabfa7798e007ccff33",

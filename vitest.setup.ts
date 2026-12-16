@@ -12,6 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, vi } from 'vitest';
+import { consumePromisedClipboardItems } from './scripts/testing/happy-dom-clipboard';
 
 // Every test file gets its own absent Frink home (sc-2960, sc-2965): no suite can resolve the
 // operator's ~/.frink, and no file sees another file's writes. Suites that fake a home pin
@@ -61,6 +62,8 @@ vi.mock('./src/main/lib/sentry/init', () => {
 afterEach(() => {
   cleanup();
 });
+
+consumePromisedClipboardItems(globalThis);
 
 if (typeof globalThis.localStorage?.getItem !== 'function') {
   const store = new Map<string, string>();
