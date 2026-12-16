@@ -68,6 +68,23 @@ describe('buildOAuthServersForConfig', () => {
     expect(result['sse-mcp']).toMatchObject({ type: 'sse', url: 'https://example.com/sse' });
   });
 
+  it('keeps alwaysLoad, so this copy of the server never loads its tools differently', () => {
+    const result = buildOAuthServersForConfig({
+      deferred: {
+        type: 'http',
+        url: 'https://a.example/mcp',
+        alwaysLoad: false,
+        _oauth: MOCK_OAUTH,
+      },
+      eager: { type: 'http', url: 'https://b.example/mcp', alwaysLoad: true, _oauth: MOCK_OAUTH },
+      unset: { type: 'http', url: 'https://c.example/mcp', _oauth: MOCK_OAUTH },
+    });
+
+    expect(result.deferred).toMatchObject({ alwaysLoad: false });
+    expect(result.eager).toMatchObject({ alwaysLoad: true });
+    expect(result.unset).not.toHaveProperty('alwaysLoad');
+  });
+
   it('omits headers key when no headers are present on the config', () => {
     const result = buildOAuthServersForConfig({
       'no-headers': { type: 'http', url: 'https://example.com/mcp', _oauth: MOCK_OAUTH },
