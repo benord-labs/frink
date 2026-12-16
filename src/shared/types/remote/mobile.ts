@@ -315,7 +315,7 @@ export type MobileComposer = {
     isAuthenticated: boolean;
     isProjectOverride: boolean;
   } | null;
-  /** The chat's project; account switches are scoped to it (null = changes the default). */
+  /** The chat's project, or null for a chat without one. */
   projectId: string | null;
   accounts: MobileAccount[];
   /** The provider's picker rows, filtered to what the desktop picker shows. */

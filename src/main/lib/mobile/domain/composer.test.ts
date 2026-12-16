@@ -5,13 +5,11 @@ const fixture = vi.hoisted(() => ({
   requireChat: vi.fn(),
   resolved: vi.fn(),
   accounts: vi.fn(),
-  setProjectAccount: vi.fn(),
-  setDefault: vi.fn(),
+  setChatAccount: vi.fn(),
   updateSubChatMode: vi.fn(),
   read: vi.fn(),
   update: vi.fn(),
   thinking: vi.fn(),
-  broadcast: vi.fn(),
 }));
 
 vi.mock('./context', async () => ({
@@ -21,17 +19,14 @@ vi.mock('./context', async () => ({
     claudeCode: {
       getResolvedAccount: fixture.resolved,
       listAccounts: fixture.accounts,
-      setProjectAccount: fixture.setProjectAccount,
-      setDefault: fixture.setDefault,
     },
-    chats: { updateSubChatMode: fixture.updateSubChatMode },
+    chats: { updateSubChatMode: fixture.updateSubChatMode, setChatAccount: fixture.setChatAccount },
   },
 }));
 vi.mock('../../chat-composer', () => ({
   readComposerSettings: fixture.read,
   updateComposerSettings: fixture.update,
   setThinkingEnabled: fixture.thinking,
-  broadcastComposerChange: fixture.broadcast,
 }));
 vi.mock('../../claude', () => ({
   getBundledClaudeVersion: () => '2.2.0',
@@ -302,18 +297,10 @@ describe('phone composer', () => {
     expect(fixture.updateSubChatMode).not.toHaveBeenCalled();
   });
 
-  it('scopes an account switch to the project, or changes the default without one', async () => {
+  it('switches the open chat itself, never the project or the default account', async () => {
     await setMobileAccount({ type: 'setAccount', ...identity, accountId: 'acc-2' });
-    expect(fixture.setProjectAccount).toHaveBeenCalledWith({
-      projectId: 'project',
-      accountId: 'acc-2',
-    });
-    // Desktop windows refetch the account now instead of when their cache expires.
-    expect(fixture.broadcast).toHaveBeenCalledWith({ kind: 'accounts', projectId: 'project' });
 
-    withChat(null);
-    await setMobileAccount({ type: 'setAccount', ...identity, accountId: 'acc-2' });
-    expect(fixture.setDefault).toHaveBeenCalledWith({ id: 'acc-2' });
+    expect(fixture.setChatAccount).toHaveBeenCalledWith({ chatId: 'chat', accountId: 'acc-2' });
   });
 
   it.each([

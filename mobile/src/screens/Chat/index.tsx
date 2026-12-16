@@ -23,6 +23,7 @@ import { voiceModeSupported } from '../../lib/voice/mode/use-voice-mode';
 import { duration } from '../../lib/status';
 import { closeDeletedChat } from '../../navigation/after-chat-deletion';
 import { useRootNavigation, type DecisionTarget, type RootRoutes } from '../../navigation/routes';
+import { confirmProviderSwitch } from '../../ui/confirm';
 import { GlassSurface } from '../../ui/material';
 import { ResourceStatus } from '../../ui/resource-status';
 import { Screen } from '../../ui/screen';
@@ -304,7 +305,13 @@ function ChatView({
                 attachments={attachments}
                 onUpdate={(patch) => composerState.change({ type: 'updateComposer', patch })}
                 onMode={(mode) => composerState.change({ type: 'setMode', mode })}
-                onAccount={(accountId) => composerState.change({ type: 'setAccount', accountId })}
+                onAccount={(accountId) => {
+                  const { account, accounts = [] } = composerState.composer ?? {};
+                  const to = accounts.find((row) => row.id === accountId)?.type;
+                  void confirmProviderSwitch(account?.type, to).then(
+                    (ok) => ok && composerState.change({ type: 'setAccount', accountId }),
+                  );
+                }}
                 onVoice={
                   voiceModeSupported
                     ? () => navigation.navigate('Voice', { id, subChatId: data.subChatId })
