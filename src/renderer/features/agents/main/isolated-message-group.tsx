@@ -5,7 +5,6 @@ import { atom, useAtomValue } from 'jotai';
 import { Code2, GitBranch, MessageSquare, Play, Undo2 } from 'lucide-react';
 import { memo, useMemo, useRef } from 'react';
 import { formatAttachmentSummaryLabel } from '@/lib/agent-chat/format-attachment-summary';
-import { pendingTurnCard } from '@/lib/agent-chat/planning/planning-status-message';
 import { hasTurnOutput } from '@/lib/agent-chat/turn-output';
 import {
   type AnsweredQuestion,
@@ -21,7 +20,6 @@ import {
 } from '../../../components/ui/dropdown-menu';
 import { cn } from '../../../lib/utils';
 import { pendingChatRetryAtomFamily, showMessageJsonAtom } from '../atoms';
-import { compactingAtomFor } from '../lib/compaction-flag';
 import { extractTextMentions, TextMentionBlocks } from '../mentions/render-file-mentions';
 import {
   assistantIdsForSubChatMsgAtomFamily,
@@ -38,6 +36,7 @@ import {
 import { ContinueAfterUsageLimit } from '../ui/account-indicator';
 import type { IsolatedChatToolRegistry } from '../ui/agent-tool-registry';
 import { MessageJsonDisplay } from '../ui/message-json-display';
+import { WorkingRow } from '../ui/WorkingRow';
 import { RetryActionButton } from './active-chat/components/RetryActionButton';
 import type { IsolatedChatSharedProps } from './active-chat/types';
 import { agentsChatUserBubbleShellClass } from './chat-composer-shell-classes';
@@ -57,7 +56,7 @@ import { MemoizedAssistantMessages } from './messages-list';
 // - User message content changes (rare)
 // - New assistant message is added to this group
 // - This becomes/stops being the last group
-// - Streaming starts/stops (for planning indicator)
+// - Streaming starts/stops (for the working row)
 // ============================================================================
 
 export type { IsolatedChatToolRegistry };
@@ -218,7 +217,6 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
   const isRollingBack = useAtomValue(isRollingBackAtom);
   const isFlowRunIncomplete = useAtomValue(flowRunIncompleteAtomFamily(subChatId));
   const hasGitContext = useAtomValue(chatHasGitContextAtomFamily(subChatId));
-  const isCompacting = useAtomValue(compactingAtomFor(subChatId, isLastGroup));
 
   // Extract user message content
   const rawTextContent =
@@ -246,31 +244,16 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
     [rawTextContent],
   );
 
-  // Orphan anchor group: assistant-only (no user bubble). Same retry / planning rules as the main
-  // path when this group is last — omitting them here hid controls for leading-assistant threads.
-  const showStreamingPlanning =
-    isStreaming && isLastGroup && assistantIds.length === 0 && sandboxSetupStatus === 'ready';
+  // Orphan anchor group: assistant-only (no user bubble). Same retry / working-row rules as the
+  // main path when this group is last — omitting them here hid controls for leading-assistant threads.
   const showRetryAfterGroup = showChatRetryControl && isLastGroup && !taskId && !isStreaming;
-
-  const planningMeta = toolRegistry['tool-planning'];
-  if (showStreamingPlanning && !planningMeta) {
-    throw new Error('tool-planning entry is required in toolRegistry when streaming');
-  }
-
-  const planningCard = showStreamingPlanning && (
-    <div className="mt-4">
-      <ToolCallComponent
-        {...pendingTurnCard(
-          isCompacting,
-          planningMeta,
-          `ui-streaming-planning:${subChatId}:user:${userMsgId}`,
-        )}
-      />
-    </div>
+  const workingRow = isLastGroup && sandboxSetupStatus === 'ready' && (
+    <WorkingRow subChatId={subChatId} isStreaming={isStreaming} />
   );
 
   if (isOrphanAnchor) {
-    const hasContent = assistantIds.length > 0 || showStreamingPlanning || showRetryAfterGroup;
+    const hasContent =
+      assistantIds.length > 0 || Boolean(workingRow && isStreaming) || showRetryAfterGroup;
     if (!hasContent) return null;
     return (
       <MessageGroupWrapper isLastGroup={isLastGroup}>
@@ -280,7 +263,6 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
             subChatId={subChatId}
             chatId={chatId}
             isMobile={isMobile}
-            sandboxSetupStatus={sandboxSetupStatus}
           />
         )}
         {showRetryAfterGroup && (
@@ -294,7 +276,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
             chatRetryTooltipText={chatRetryTooltipText}
           />
         )}
-        {planningCard}
+        {workingRow}
       </MessageGroupWrapper>
     );
   }
@@ -471,7 +453,6 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
           subChatId={subChatId}
           chatId={chatId}
           isMobile={isMobile}
-          sandboxSetupStatus={sandboxSetupStatus}
         />
       )}
 
@@ -487,7 +468,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
         />
       )}
 
-      {planningCard}
+      {workingRow}
     </MessageGroupWrapper>
   );
 }, areGroupPropsEqual);

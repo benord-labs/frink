@@ -356,7 +356,6 @@ export function AgentTaskTool({
                         isPending={nestedIsPending}
                         isError={nestedIsError}
                         allowWrap
-                        titleShimmerVariant={nestedMeta.titleShimmerVariant}
                       />
                     );
                   }

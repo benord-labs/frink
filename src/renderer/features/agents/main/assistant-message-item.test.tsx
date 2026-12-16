@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { getDefaultStore } from 'jotai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getDefaultStore } from 'jotai';
 import { LAUNCH_FLAGS } from '../../../../shared/launch-flags';
-import { COMPACTING_PENDING } from '../../../lib/agent-chat/planning/planning-status-message';
-import { compactingSubChatsAtom } from '../atoms';
+import { runningSubagentToolIdsAtom } from '../../../lib/stores/active-transport-registry';
 import { HtmlArtifactPaneProvider } from '../HtmlArtifactPane';
 import type { AssistantMessageMetadata } from '../../../../shared/types/assistant-message';
 import type { Message, MessagePart } from '../stores/message-store';
@@ -66,7 +65,6 @@ const baseProps = {
   isMobile: false,
   subChatId: 'sub-1',
   chatId: 'chat-1',
-  sandboxSetupStatus: 'ready' as const,
 };
 /** The rich Flow card loads the step diff's base version through react-query. */
 function renderWithQueries(ui: React.ReactElement) {
@@ -74,7 +72,7 @@ function renderWithQueries(ui: React.ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-const EXPAND_STEPS_LABEL_REGEX = /Expand \d+ steps?/;
+const WORKED_BAR = /^Worked/;
 const APPROVE_AND_RUN_LABEL_REGEX = /Approve & Run/;
 const UNKNOWN_TOOL_PART: MessagePart = {
   type: 'tool-UnknownLegacyTool',
@@ -82,6 +80,13 @@ const UNKNOWN_TOOL_PART: MessagePart = {
 };
 /** An unregistered tool falls to the generic card, which reads its name as prose. */
 const UNKNOWN_TOOL_LABEL = 'Unknown legacy tool';
+
+/** Opens every folded work run, so the cards inside it can be asserted on. */
+function openWorkRuns() {
+  document
+    .querySelectorAll('[data-work-run] > button[aria-expanded="false"]')
+    .forEach((row) => fireEvent.click(row));
+}
 
 function thinkingPart(text: string): MessagePart {
   return {
@@ -163,6 +168,9 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
+    // Folded into a run that still counts it, never dropped.
+    expect(screen.getByRole('button', { name: /Used 1 tool/ })).toBeInTheDocument();
+    openWorkRuns();
     expect(screen.getByText(UNKNOWN_TOOL_LABEL)).toBeInTheDocument();
   });
 
@@ -235,6 +243,7 @@ describe('AssistantMessageItem rendering', () => {
         ])}
       />,
     );
+    openWorkRuns();
 
     // AgentTaskTool's title, and its subtitle drawn from getSubagentLabel(input.description).
     expect(screen.getByText('Running Subagent')).toBeInTheDocument();
@@ -260,6 +269,8 @@ describe('AssistantMessageItem rendering', () => {
         ])}
       />,
     );
+    expect(screen.getByRole('button', { name: /Ran 1 agent · 1 failed/ })).toBeInTheDocument();
+    openWorkRuns();
 
     // Rendered twice by design: the visible title plus an aria-live announcement.
     expect(screen.getAllByText('Task failed').length).toBeGreaterThan(0);
@@ -279,6 +290,7 @@ describe('AssistantMessageItem rendering', () => {
 
     // Pending-vs-settled presentation is asserted in the AgentGenericToolCall unit test; here the
     // point is only that an in-flight unknown tool reaches the card at all.
+    openWorkRuns();
     expect(screen.getByText(UNKNOWN_TOOL_LABEL)).toBeInTheDocument();
   });
 
@@ -298,6 +310,7 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
+    openWorkRuns();
     expect(screen.queryByRole('region', { name: 'Spoofed Flow' })).not.toBeInTheDocument();
     expect(screen.getByText(/Frink Flows Patch/i)).toBeInTheDocument();
   });
@@ -330,7 +343,7 @@ describe('AssistantMessageItem rendering', () => {
     );
 
     expect(screen.getByRole('region', { name: 'Cursor release flow' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: EXPAND_STEPS_LABEL_REGEX })).toBeNull();
+    expect(screen.queryByRole('button', { name: WORKED_BAR })).toBeNull();
   });
 
   it('routes a saved result-state Cursor Flow patch to the rich artifact', () => {
@@ -361,7 +374,7 @@ describe('AssistantMessageItem rendering', () => {
     );
 
     expect(screen.getByRole('region', { name: 'Cursor release flow' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: EXPAND_STEPS_LABEL_REGEX })).toBeNull();
+    expect(screen.queryByRole('button', { name: WORKED_BAR })).toBeNull();
   });
 
   it('keeps pre-final thinking and tool actions inside collapsed steps', () => {
@@ -376,13 +389,13 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
-    const expandButton = screen.getByRole('button', { name: 'Expand 2 steps' });
-    expect(expandButton).toBeInTheDocument();
+    const expandButton = screen.getByRole('button', { name: WORKED_BAR });
     expect(screen.getByText('Final answer')).toBeInTheDocument();
     expect(screen.queryByText('Thought')).toBeNull();
     expect(screen.queryByText(UNKNOWN_TOOL_LABEL)).toBeNull();
 
     fireEvent.click(expandButton);
+    openWorkRuns();
 
     expect(screen.getByText('Thought')).toBeInTheDocument();
     expect(screen.getByText(UNKNOWN_TOOL_LABEL)).toBeInTheDocument();
@@ -402,25 +415,22 @@ describe('AssistantMessageItem rendering', () => {
         <AssistantMessageItem {...baseProps} isStreaming message={message} />,
       );
 
-      expect(screen.queryByRole('button', { name: 'Expand 2 steps' })).toBeNull();
-      expect(screen.getByText('Thought')).toBeInTheDocument();
-      expect(screen.getByText(UNKNOWN_TOOL_LABEL)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: WORKED_BAR })).toBeNull();
+      expect(screen.getByRole('button', { name: /Used 1 tool/ })).toBeInTheDocument();
 
       rerender(<AssistantMessageItem {...baseProps} isStreaming={false} message={message} />);
-      vi.advanceTimersByTime(650);
+      act(() => {
+        vi.advanceTimersByTime(650);
+      });
 
-      expect(
-        screen.getByRole('button', {
-          name: /Expand (2 steps|thinking content)/,
-        }),
-      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
       expect(screen.getByText('Final answer')).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('counts multiple thinking blocks and action tools in collapsed steps', () => {
+  it('keeps every thinking block and action tool reachable in the collapsed steps', () => {
     render(
       <AssistantMessageItem
         {...baseProps}
@@ -433,14 +443,14 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
-    const expandButton = screen.getByRole('button', { name: 'Expand 3 steps' });
-    fireEvent.click(expandButton);
+    fireEvent.click(screen.getByRole('button', { name: WORKED_BAR }));
+    openWorkRuns();
 
     expect(screen.getAllByText('Thought')).toHaveLength(2);
     expect(screen.getByText(UNKNOWN_TOOL_LABEL)).toBeInTheDocument();
   });
 
-  it('keeps tools visible when there is no final text to collapse against', () => {
+  it('keeps tools out of the steps bar when there is no final text to collapse against', () => {
     render(
       <AssistantMessageItem
         {...baseProps}
@@ -451,13 +461,14 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: EXPAND_STEPS_LABEL_REGEX })).toBeNull();
+    expect(screen.queryByRole('button', { name: WORKED_BAR })).toBeNull();
+    openWorkRuns();
     expect(screen.getByText('Thought')).toBeInTheDocument();
     expect(screen.getByText(UNKNOWN_TOOL_LABEL)).toBeInTheDocument();
   });
 
-  it('filters structural parts from visible steps count', () => {
-    render(
+  it('lets no structural or blank part split a run of steps', () => {
+    const { container } = render(
       <AssistantMessageItem
         {...baseProps}
         message={buildAssistantMessage('msg-structural-filter', [
@@ -470,7 +481,8 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Expand 2 steps' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: WORKED_BAR }));
+    expect(container.querySelectorAll('[data-work-run]')).toHaveLength(1);
   });
 
   it('handles provider-style sparse and verbose pre-final timelines', () => {
@@ -484,7 +496,7 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Expand 1 step' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
 
     rerender(
       <AssistantMessageItem
@@ -498,7 +510,7 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Expand 3 steps' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
   });
 
   it('avoids duplicate pre-final tools across incremental rerenders', () => {
@@ -509,6 +521,7 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
+    openWorkRuns();
     expect(screen.getByText(UNKNOWN_TOOL_LABEL)).toBeInTheDocument();
 
     rerender(
@@ -521,10 +534,11 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
-    const expandButton = screen.getByRole('button', { name: 'Expand 1 step' });
+    const expandButton = screen.getByRole('button', { name: WORKED_BAR });
     expect(screen.queryByText(UNKNOWN_TOOL_LABEL)).toBeNull();
 
     fireEvent.click(expandButton);
+    openWorkRuns();
     expect(screen.getAllByText(UNKNOWN_TOOL_LABEL)).toHaveLength(1);
   });
 
@@ -542,7 +556,7 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Expand 2 steps' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
     expect(screen.queryByText('Thought')).toBeNull();
     expect(screen.queryByText(UNKNOWN_TOOL_LABEL)).toBeNull();
   });
@@ -574,8 +588,11 @@ describe('AssistantMessageItem rendering', () => {
       />,
     );
 
-    const expandSteps = screen.getByRole('button', { name: 'Expand 3 steps' });
-    fireEvent.click(expandSteps);
+    fireEvent.click(screen.getByRole('button', { name: WORKED_BAR }));
+    expect(
+      screen.getByRole('button', { name: /Read 1 file, searched code 2 times/ }),
+    ).toBeInTheDocument();
+    openWorkRuns();
 
     expect(screen.getByText('Explored')).toBeInTheDocument();
     expect(screen.getByText('3 files')).toBeInTheDocument();
@@ -604,7 +621,7 @@ describe('AssistantMessageItem rendering', () => {
     );
 
     expect(screen.getByText('Plan ready for review')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Expand 1 step' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
   });
 
   it('keeps a generated image visible after the steps bar collapses', () => {
@@ -628,7 +645,7 @@ describe('AssistantMessageItem rendering', () => {
     );
 
     expect(screen.getByText('Generated image')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Expand 1 step' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
   });
 
   it('dedupes duplicate plan markdown when frink-plan includes planText', () => {
@@ -737,6 +754,8 @@ describe('AssistantMessageItem streaming thinking', () => {
         message={buildAssistantMessage(messageId, [thinkingPartStreaming('First tokens')])}
       />,
     );
+    // The run is keyed by its first step, so it stays open as the thought streams in.
+    openWorkRuns();
 
     expect(screen.getByText('Thinking')).toBeInTheDocument();
     expect(screen.getByText('First tokens')).toBeInTheDocument();
@@ -753,6 +772,143 @@ describe('AssistantMessageItem streaming thinking', () => {
     );
 
     expect(screen.getByText('First tokens and more streamed reasoning')).toBeInTheDocument();
+  });
+});
+
+// While a turn streams its steps fold into run rows; what the user must see or act on stays a card.
+describe('AssistantMessageItem live work log', () => {
+  const live = { ...baseProps, isStreaming: true, status: 'streaming' };
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('folds the steps into one row that names the step in flight', () => {
+    const { container } = render(
+      <AssistantMessageItem
+        {...live}
+        message={buildAssistantMessage('msg-live-run', [
+          toolPart('tool-Read', 'read-1', { file_path: '/repo/src/a.ts' }),
+          {
+            type: 'tool-Bash',
+            toolCallId: 'bash-1',
+            state: 'input-available',
+            input: { command: 'bun test' },
+          },
+        ])}
+      />,
+    );
+
+    expect(container.querySelectorAll('[data-work-run]')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Running command bun test/ })).toBeInTheDocument();
+  });
+
+  it('names a command still running in parallel, not the step that finished after it', () => {
+    render(
+      <AssistantMessageItem
+        {...live}
+        message={buildAssistantMessage('msg-live-parallel', [
+          {
+            type: 'tool-Bash',
+            toolCallId: 'bash-1',
+            state: 'input-available',
+            input: { command: 'bun test' },
+          },
+          toolPart('tool-Read', 'read-1', { file_path: '/repo/src/a.ts' }),
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /Running command bun test/ })).toBeInTheDocument();
+  });
+
+  it('keeps a running command live when a running subagent card splits it from finished steps', () => {
+    render(
+      <AssistantMessageItem
+        {...live}
+        message={buildAssistantMessage('msg-live-split', [
+          {
+            type: 'tool-Bash',
+            toolCallId: 'bash-1',
+            state: 'input-available',
+            input: { command: 'bun test' },
+          },
+          {
+            type: 'tool-Agent',
+            toolCallId: 'agent-1',
+            state: 'input-available',
+            input: { description: 'Survey' },
+          },
+          toolPart('tool-Read', 'read-1', { file_path: '/repo/src/a.ts' }),
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /Running command bun test/ })).toBeInTheDocument();
+  });
+
+  it('names the file an edit in flight is changing, with its verb', () => {
+    render(
+      <AssistantMessageItem
+        {...live}
+        message={buildAssistantMessage('msg-live-edit', [
+          {
+            type: 'tool-Edit',
+            toolCallId: 'edit-1',
+            state: 'input-available',
+            input: { file_path: '/repo/src/date.ts' },
+          },
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /Editing date\.ts/ })).toBeInTheDocument();
+  });
+
+  it('keeps a running subagent as a card while to-do updates fold into the run', () => {
+    const todos = { todos: [{ content: 'Ship it', status: 'in_progress' }] };
+    const { container } = render(
+      <AssistantMessageItem
+        {...live}
+        message={buildAssistantMessage('msg-live-standalone', [
+          toolPart('tool-Read', 'read-1'),
+          toolPart('tool-TodoWrite', 'todo-1', todos),
+          toolPart('tool-TaskUpdate', 'task-1', { taskId: '1', status: 'completed' }),
+          {
+            type: 'tool-Agent',
+            toolCallId: 'agent-1',
+            state: 'input-available',
+            input: { description: 'Survey' },
+          },
+        ])}
+      />,
+    );
+
+    expect(screen.getByText('Running Subagent')).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-work-run]')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Read 1 file, updated to-dos/ })).toBeInTheDocument();
+  });
+
+  it('folds a subagent that has finished into its run while the turn is still live', () => {
+    const { container } = render(
+      <AssistantMessageItem
+        {...live}
+        message={buildAssistantMessage('msg-live-finished-agent', [
+          toolPart('tool-Read', 'read-1'),
+          {
+            type: 'tool-Agent',
+            toolCallId: 'agent-done',
+            state: 'output-available',
+            input: { description: 'Survey' },
+            output: {},
+          },
+          toolPart('tool-Read', 'read-2'),
+        ])}
+      />,
+    );
+
+    expect(container.querySelectorAll('[data-work-run]')).toHaveLength(1);
+    expect(screen.queryByText('Running Subagent')).not.toBeInTheDocument();
   });
 });
 
@@ -797,39 +953,6 @@ describe('AssistantMessageItem memoization', () => {
 
     expect(screen.getByText(full)).toBeInTheDocument();
     expect(screen.queryByText(partial)).not.toBeInTheDocument();
-  });
-});
-
-// The empty-turn loading state is the flavor-phrase planning card alone — the old
-// hardcoded "Thinking…" shimmer was removed (it doubled up with the planning card on
-// turns that stream no thinking, e.g. codex models that emit no reasoning).
-describe('AssistantMessageItem empty-turn placeholder', () => {
-  afterEach(() => {
-    cleanup();
-  });
-
-  it('never renders a bare "Thinking…" placeholder on an empty streaming turn', () => {
-    // (A picked planning phrase may contain the word Thinking — e.g. "Thinking,
-    // allegedly…" — but never the bare "Thinking..." literal.)
-    const { container } = render(
-      <AssistantMessageItem {...baseProps} isStreaming status="streaming" />,
-    );
-    expect(container.textContent).not.toContain('Thinking...');
-  });
-
-  // Compaction stalls the turn with nothing to show; the rotating phrase would read as the model
-  // thinking about the prompt rather than the provider rewriting its context.
-  it('names compaction on the empty-turn card while the sub-chat is compacting', () => {
-    const store = getDefaultStore();
-    store.set(compactingSubChatsAtom, new Set([baseProps.subChatId]));
-    try {
-      const { container } = render(
-        <AssistantMessageItem {...baseProps} isStreaming status="streaming" />,
-      );
-      expect(container.textContent).toContain(COMPACTING_PENDING.title);
-    } finally {
-      store.set(compactingSubChatsAtom, new Set());
-    }
   });
 });
 
@@ -1002,6 +1125,7 @@ describe('AssistantMessageItem subagent card liveness', () => {
         message={buildAssistantMessage('msg-live', [pendingSubagent])}
       />,
     );
+    openWorkRuns();
     expect(screen.getByText('Running Subagent')).toBeInTheDocument();
     expect(screen.queryByText('Subagent interrupted')).toBeNull();
   });
@@ -1014,6 +1138,7 @@ describe('AssistantMessageItem subagent card liveness', () => {
         message={buildAssistantMessage('msg-dead', [pendingSubagent])}
       />,
     );
+    openWorkRuns();
     expect(screen.getByText('Subagent interrupted')).toBeInTheDocument();
     expect(screen.queryByText('Running Subagent')).toBeNull();
   });
@@ -1028,6 +1153,7 @@ describe('AssistantMessageItem subagent card liveness', () => {
     render(
       <AssistantMessageItem {...baseProps} message={buildAssistantMessage('msg-done', [done])} />,
     );
+    openWorkRuns();
     expect(screen.getByText('Completed Subagent')).toBeInTheDocument();
     expect(screen.queryByText('Subagent interrupted')).toBeNull();
   });
@@ -1045,6 +1171,7 @@ describe('AssistantMessageItem subagent card liveness', () => {
         message={buildAssistantMessage('msg-old', [pendingSubagent])}
       />,
     );
+    openWorkRuns();
     expect(screen.getByText('Subagent interrupted')).toBeInTheDocument();
     expect(screen.queryByText('Running Subagent')).toBeNull();
   });
@@ -1073,8 +1200,125 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: EXPAND_STEPS_LABEL_REGEX })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
     expect(screen.getByText('Response')).toBeInTheDocument();
+  });
+
+  it('heads the collapsed steps with how long the turn worked', () => {
+    render(
+      <AssistantMessageItem
+        {...baseProps}
+        message={{
+          ...buildAssistantMessage('msg-timed', workThenText),
+          metadata: { durationMs: 80_000 },
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Worked for 1m 20s' })).toBeInTheDocument();
+  });
+
+  it('keeps a steer visible above the collapsed steps', () => {
+    render(
+      <AssistantMessageItem
+        {...baseProps}
+        message={buildAssistantMessage('msg-steered', [
+          toolPart('tool-Bash', 'bash-1'),
+          toolPart('tool-Steer', 'steer-1', { text: 'Use the staging DB' }),
+          textPart('Switched to staging.'),
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
+    expect(screen.getByText('You steered')).toBeInTheDocument();
+  });
+
+  it('keeps an HTML preview visible above the collapsed steps', () => {
+    const artifact: MessagePart = {
+      type: 'data-html-artifact',
+      data: {
+        version: 1,
+        artifactId: 'digest',
+        title: 'Customer message digest',
+        bodyHtml: '<p>hi</p>',
+      },
+    };
+    render(
+      <HtmlArtifactPaneProvider paneKey="chat-1:single" isPaneActive>
+        <AssistantMessageItem
+          {...baseProps}
+          message={buildAssistantMessage('msg-artifact-hoisted', [
+            toolPart('tool-Bash', 'bash-1'),
+            artifact,
+            textPart('Here is the digest.'),
+          ])}
+        />
+      </HtmlArtifactPaneProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
+    expect(screen.getByText(/Customer message digest/)).toBeInTheDocument();
+  });
+
+  it('keeps a subagent that is still running after the turn settled visible above the steps', () => {
+    const store = getDefaultStore();
+    store.set(runningSubagentToolIdsAtom, new Set(['agent-bg']));
+    try {
+      render(
+        <AssistantMessageItem
+          {...baseProps}
+          message={buildAssistantMessage('msg-background-agent', [
+            toolPart('tool-Read', 'read-1'),
+            {
+              // An async launch resolves its part at once; main's task tracker says it still runs.
+              type: 'tool-Agent',
+              toolCallId: 'agent-bg',
+              state: 'output-available',
+              input: { description: 'Survey' },
+              output: {},
+            },
+            textPart('Started a background survey.'),
+          ])}
+        />,
+      );
+
+      expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
+      expect(screen.getByText(/Running Subagent/)).toBeInTheDocument();
+    } finally {
+      store.set(runningSubagentToolIdsAtom, new Set());
+    }
+  });
+
+  it('keeps a started flow run visible above the collapsed steps', () => {
+    render(
+      <AssistantMessageItem
+        {...baseProps}
+        message={buildAssistantMessage('msg-flow-run-hoisted', [
+          toolPart('tool-Bash', 'bash-1'),
+          {
+            type: 'tool-frink_flows_run',
+            toolCallId: 'flow-run-1',
+            state: 'output-available',
+            input: { flowId: 'flow-1' },
+            output: {
+              success: true,
+              flowId: 'flow-1',
+              flowRunId: 'run-1',
+              status: 'queued',
+              runStatus: 'pending',
+              admissionState: 'queued',
+              queuePosition: 3,
+              message: 'Flow run queued.',
+            },
+          },
+          textPart('Queued the flow.'),
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
+    expect(screen.getByText('Queued flow run #3')).toBeInTheDocument();
   });
 
   it('keeps the steps bar when a new burst appends a tool part after settled text', () => {
@@ -1084,7 +1328,7 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
         message={buildAssistantMessage('msg-latch', workThenText)}
       />,
     );
-    expect(screen.getByRole('button', { name: EXPAND_STEPS_LABEL_REGEX })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
 
     rerender(
       <AssistantMessageItem
@@ -1095,7 +1339,7 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
         ])}
       />,
     );
-    expect(screen.getByRole('button', { name: EXPAND_STEPS_LABEL_REGEX })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
   });
 
   it('renders a main-built thought as finished even while the chat streams', () => {
@@ -1118,7 +1362,8 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
       />,
     );
 
-    expect(screen.getByText('Thought')).toBeInTheDocument();
+    openWorkRuns();
+    expect(screen.getAllByText('Thought').length).toBeGreaterThan(0);
     expect(screen.queryByText('Thinking')).toBeNull();
   });
 
@@ -1131,7 +1376,7 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: EXPAND_STEPS_LABEL_REGEX })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
   });
 
   it('labels only the last assistant message, so a turn has one Response, not one per message', () => {
@@ -1145,7 +1390,7 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
     );
 
     // The earlier message still collapses — it just doesn't claim to be the answer.
-    expect(screen.getByRole('button', { name: EXPAND_STEPS_LABEL_REGEX })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
     expect(screen.queryByText('Response')).toBeNull();
   });
 

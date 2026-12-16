@@ -121,7 +121,7 @@ import {
   useAgentSubChatStore,
 } from '../stores/sub-chat-store';
 import { AgentToolCall } from '../ui/agent-tool-call';
-import { isolatedChatToolRegistry } from '../ui/agent-tool-registry';
+import { AgentToolRegistry } from '../ui/agent-tool-registry';
 import { AgentUserMessageBubble } from '../ui/agent-user-message-bubble';
 import { isStaleSelection } from '../ui/selection-reconcile';
 import {
@@ -1434,7 +1434,7 @@ const ChatViewInner = memo(function ChatViewInner({
                     UserBubbleComponent={AgentUserMessageBubble}
                     ToolCallComponent={AgentToolCall}
                     MessageGroupWrapper={MessageGroup}
-                    toolRegistry={isolatedChatToolRegistry}
+                    toolRegistry={AgentToolRegistry}
                     showChatRetryControl={!taskId && !!pendingChatRetry}
                     retryInFlight={retryInFlight}
                     onRetryChat={handleRetryChat}

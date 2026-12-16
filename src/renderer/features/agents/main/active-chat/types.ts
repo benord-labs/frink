@@ -1,7 +1,6 @@
 import type { Chat } from '@ai-sdk/react';
 import type { UIMessage } from 'ai';
 import type { ComponentType, ReactNode } from 'react';
-import type { TextShimmerVariant } from '../../../../components/ui/text-shimmer';
 import type { SubChatFileChange } from '../../atoms';
 import type { UploadedImage } from '../../hooks/use-agents-file-upload';
 import type { SelectedTextContext } from '../../lib/queue-utils';
@@ -33,7 +32,6 @@ export type IsolatedChatSharedProps = {
     title: string;
     isPending: boolean;
     isError: boolean;
-    titleShimmerVariant?: TextShimmerVariant;
   }>;
   // biome-ignore lint/style/useNamingConvention: Renders as a component
   MessageGroupWrapper: ComponentType<{ children: ReactNode; isLastGroup?: boolean }>;

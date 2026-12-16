@@ -1,6 +1,6 @@
 import DOMPurify from 'isomorphic-dompurify';
 import { memo } from 'react';
-import { TextShimmer, type TextShimmerVariant } from '../../../components/ui/text-shimmer';
+import { TextShimmer } from '../../../components/ui/text-shimmer';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip';
 import { cn } from '../../../lib/utils';
 
@@ -24,8 +24,17 @@ type AgentToolCallProps = {
   isNested?: boolean;
   /** When true, title and subtitle wrap instead of truncating (e.g. inside task card expanded view) */
   allowWrap?: boolean;
-  titleShimmerVariant?: TextShimmerVariant;
 };
+
+const RENDERED_PROPS = [
+  'title',
+  'subtitle',
+  'tooltipContent',
+  'isPending',
+  'isError',
+  'isNested',
+  'allowWrap',
+] as const satisfies readonly (keyof AgentToolCallProps)[];
 
 export const AgentToolCall = memo(
   function AgentToolCall({
@@ -37,7 +46,6 @@ export const AgentToolCall = memo(
     isError: _isError,
     isNested,
     allowWrap = false,
-    titleShimmerVariant = 'default',
   }: AgentToolCallProps) {
     // Ensure title and subtitle are strings (copied from canvas)
     const titleStr = String(title);
@@ -105,7 +113,6 @@ export const AgentToolCall = memo(
                 <TextShimmer
                   as="span"
                   duration={1.2}
-                  variant={titleShimmerVariant}
                   className="inline-flex items-center text-xs leading-none h-4 m-0"
                 >
                   {titleStr}
@@ -120,17 +127,6 @@ export const AgentToolCall = memo(
       </div>
     );
   },
-  (prevProps, nextProps) => {
-    // Custom comparison for memoization (copied from canvas)
-    return (
-      prevProps.title === nextProps.title &&
-      prevProps.subtitle === nextProps.subtitle &&
-      prevProps.tooltipContent === nextProps.tooltipContent &&
-      prevProps.isPending === nextProps.isPending &&
-      prevProps.isError === nextProps.isError &&
-      prevProps.isNested === nextProps.isNested &&
-      prevProps.allowWrap === nextProps.allowWrap &&
-      prevProps.titleShimmerVariant === nextProps.titleShimmerVariant
-    );
-  },
+  // The icon is a stable component reference, so only what the row prints decides a re-render.
+  (prevProps, nextProps) => RENDERED_PROPS.every((key) => prevProps[key] === nextProps[key]),
 );

@@ -50,7 +50,6 @@ describe('MemoizedAssistantMessages', () => {
         subChatId="sub-1"
         chatId="chat-1"
         isMobile={false}
-        sandboxSetupStatus="ready"
       />,
     );
 
@@ -77,7 +76,6 @@ describe('MemoizedAssistantMessages', () => {
         subChatId="sub-1"
         chatId="chat-1"
         isMobile={false}
-        sandboxSetupStatus="ready"
       />
     );
     render(

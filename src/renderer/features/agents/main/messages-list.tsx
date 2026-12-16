@@ -19,7 +19,6 @@ type MessageItemWrapperProps = {
   chatId: string;
   isLastAssistantMessage: boolean;
   isMobile: boolean;
-  sandboxSetupStatus: 'cloning' | 'ready' | 'error';
 };
 
 // For non-last messages - no streaming subscription needed
@@ -30,14 +29,12 @@ const NonStreamingMessageItem = memo(function NonStreamingMessageItem({
   chatId,
   isLastAssistantMessage,
   isMobile,
-  sandboxSetupStatus,
 }: {
   messageId: string;
   subChatId: string;
   chatId: string;
   isLastAssistantMessage: boolean;
   isMobile: boolean;
-  sandboxSetupStatus: 'cloning' | 'ready' | 'error';
 }) {
   // Subscribe to this specific message via Jotai - only re-renders when THIS message changes
   const message = useAtomValue(messageAtomFamily(messageId));
@@ -55,7 +52,6 @@ const NonStreamingMessageItem = memo(function NonStreamingMessageItem({
       chatId={chatId}
       isLastAssistantMessage={isLastAssistantMessage}
       isMobile={isMobile}
-      sandboxSetupStatus={sandboxSetupStatus}
     />
   );
 });
@@ -68,14 +64,12 @@ const StreamingMessageItem = memo(function StreamingMessageItem({
   chatId,
   isLastAssistantMessage,
   isMobile,
-  sandboxSetupStatus,
 }: {
   messageId: string;
   subChatId: string;
   chatId: string;
   isLastAssistantMessage: boolean;
   isMobile: boolean;
-  sandboxSetupStatus: 'cloning' | 'ready' | 'error';
 }) {
   // Subscribe to this specific message via Jotai - only re-renders when THIS message changes
   const message = useAtomValue(messageAtomFamily(messageId));
@@ -97,7 +91,6 @@ const StreamingMessageItem = memo(function StreamingMessageItem({
       chatId={chatId}
       isLastAssistantMessage={isLastAssistantMessage}
       isMobile={isMobile}
-      sandboxSetupStatus={sandboxSetupStatus}
     />
   );
 });
@@ -108,7 +101,6 @@ const MessageItemWrapper = memo(function MessageItemWrapper({
   chatId,
   isLastAssistantMessage,
   isMobile,
-  sandboxSetupStatus,
 }: MessageItemWrapperProps) {
   // Only subscribe to isLast - NOT to message content!
   // StreamingMessageItem and NonStreamingMessageItem will subscribe to message themselves
@@ -124,7 +116,6 @@ const MessageItemWrapper = memo(function MessageItemWrapper({
         chatId={chatId}
         isLastAssistantMessage={isLastAssistantMessage}
         isMobile={isMobile}
-        sandboxSetupStatus={sandboxSetupStatus}
       />
     );
   }
@@ -137,7 +128,6 @@ const MessageItemWrapper = memo(function MessageItemWrapper({
       chatId={chatId}
       isLastAssistantMessage={isLastAssistantMessage}
       isMobile={isMobile}
-      sandboxSetupStatus={sandboxSetupStatus}
     />
   );
 });
@@ -156,7 +146,6 @@ type MemoizedAssistantMessagesProps = {
   subChatId: string;
   chatId: string;
   isMobile: boolean;
-  sandboxSetupStatus: 'cloning' | 'ready' | 'error';
 };
 
 function areMemoizedAssistantMessagesEqual(
@@ -179,7 +168,6 @@ function areMemoizedAssistantMessagesEqual(
   if (prev.subChatId !== next.subChatId) return false;
   if (prev.chatId !== next.chatId) return false;
   if (prev.isMobile !== next.isMobile) return false;
-  if (prev.sandboxSetupStatus !== next.sandboxSetupStatus) return false;
 
   return true;
 }
@@ -189,7 +177,6 @@ export const MemoizedAssistantMessages = memo(function MemoizedAssistantMessages
   subChatId,
   chatId,
   isMobile,
-  sandboxSetupStatus,
 }: MemoizedAssistantMessagesProps) {
   // This component only re-renders when assistantMsgIds changes
   // During streaming, IDs stay the same, so this doesn't re-render
@@ -205,7 +192,6 @@ export const MemoizedAssistantMessages = memo(function MemoizedAssistantMessages
           chatId={chatId}
           isLastAssistantMessage={index === assistantMsgIds.length - 1}
           isMobile={isMobile}
-          sandboxSetupStatus={sandboxSetupStatus}
         />
       ))}
     </>

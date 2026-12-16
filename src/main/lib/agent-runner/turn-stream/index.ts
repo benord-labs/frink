@@ -72,6 +72,7 @@ export async function* frameTurn(
   releaseUnstarted?: () => void,
 ): AsyncGenerator<UIMessageChunk, void, undefined> {
   let entered = false;
+  const startedAt = Date.now();
   try {
     yield { type: 'start' };
     entered = true;
@@ -80,6 +81,8 @@ export async function* frameTurn(
     if (!entered) releaseUnstarted?.();
     yield* stream.close();
     const id = sessionId();
-    yield { type: 'finish', messageMetadata: id ? { sessionId: id } : undefined };
+    // How long the turn worked, which the collapsed transcript shows ("Worked for 1m 20s").
+    const durationMs = Date.now() - startedAt;
+    yield { type: 'finish', messageMetadata: id ? { sessionId: id, durationMs } : { durationMs } };
   }
 }

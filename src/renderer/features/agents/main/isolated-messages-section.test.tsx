@@ -69,12 +69,7 @@ vi.mock('./isolated-message-group', () => ({
 
 import { IsolatedMessagesSection } from './isolated-messages-section';
 
-const isolatedSectionToolRegistry = {
-  'tool-planning': {
-    icon: () => null,
-    title: () => 'Planning...',
-  },
-};
+const isolatedSectionToolRegistry = {};
 
 function triggerIntersection(index = 0, isIntersecting = true) {
   const instance = observerInstances[index];

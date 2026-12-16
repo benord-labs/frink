@@ -143,7 +143,6 @@ export const AgentExploringGroup = memo(function AgentExploringGroup({
                         tooltipContent={meta.tooltipContent?.(part)}
                         isPending={isPending}
                         isError={isError}
-                        titleShimmerVariant={meta.titleShimmerVariant}
                       />
                     );
                   }

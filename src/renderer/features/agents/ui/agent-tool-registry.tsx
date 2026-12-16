@@ -35,7 +35,6 @@ export { isSubagentTaskPart } from './tool-registry-shared';
 
 import { formatMcpToolName, parseMcpToolFullName } from '../../../../shared/lib/mcp-tool-name';
 import { TERMINAL_TOOL_PART_STATES } from '../../../../shared/types/assistant-message';
-import { pickPlanningStatusMessage } from '../../../lib/agent-chat/planning/planning-status-message';
 import { hasActiveTransport } from '../../../lib/stores/active-transport-registry';
 import type { MessagePart } from '../stores/message-store';
 import { SECRET_REQUEST_TOOL_ENTRY } from './secret-request-tool';
@@ -77,15 +76,8 @@ function getArrayValue<T>(input: Record<string, unknown> | undefined, key: strin
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
-/**
- * Slice of {@link ToolMeta} used by isolated chat planning/tool rows.
- * Keeps `title` as `(part: MessagePart) => string` — same as the full registry.
- */
-type IsolatedChatToolRegistryEntry = Pick<ToolMeta, 'icon' | 'title' | 'titleShimmerVariant'>;
-
-export type IsolatedChatToolRegistry = Record<string, IsolatedChatToolRegistryEntry> & {
-  'tool-planning': IsolatedChatToolRegistryEntry;
-};
+/** Slice of {@link ToolMeta} the isolated chat's own status rows (e.g. cloning) read. */
+export type IsolatedChatToolRegistry = Record<string, Pick<ToolMeta, 'icon' | 'title'>>;
 
 export function getToolStatus(part: MessagePart, chatStatus?: string, subChatId?: string) {
   const state = partLifecycleState(part);
@@ -356,14 +348,6 @@ const agentToolRegistryDefinition = {
     icon: GitBranch,
     title: () => 'Cloning repo',
     variant: 'simple',
-  },
-
-  // Planning indicator - shown when streaming starts but no content yet
-  'tool-planning': {
-    icon: Brain,
-    title: (part) => pickPlanningStatusMessage(part),
-    variant: 'simple',
-    titleShimmerVariant: 'spectrum',
   },
 
   'tool-Write': {
@@ -765,17 +749,18 @@ const agentToolRegistryDefinition = {
     },
     variant: 'collapsible',
   },
-} satisfies Record<string, ToolMeta> & { 'tool-planning': ToolMeta };
+} satisfies Record<string, ToolMeta>;
 
-export const AgentToolRegistry: Record<string, ToolMeta> & { 'tool-planning': ToolMeta } = {
-  ...agentToolRegistryDefinition,
-  ...FLOWS_TOOL_ENTRIES,
-  ...STEER_TOOL_ENTRY,
-  ...SECRET_REQUEST_TOOL_ENTRY,
-};
-
-/** Same reference as {@link AgentToolRegistry}, typed for isolated chat (requires `tool-planning`). */
-export const isolatedChatToolRegistry: IsolatedChatToolRegistry = AgentToolRegistry;
+/** Every tool's card metadata by part type, open because MCP and plugin tools arrive at run time;
+ * a later table overrides an earlier one, as spreading them did. */
+export const AgentToolRegistry = Object.fromEntries(
+  [
+    agentToolRegistryDefinition,
+    FLOWS_TOOL_ENTRIES,
+    STEER_TOOL_ENTRY,
+    SECRET_REQUEST_TOOL_ENTRY,
+  ].flatMap((table) => Object.entries<ToolMeta>(table)),
+);
 
 // ============================================================================
 // MCP TOOL PARSING

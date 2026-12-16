@@ -78,7 +78,7 @@ describe('a turn against a real agent process', { timeout: PROCESS_TEST_TIMEOUT_
     expect(pid).toBeGreaterThan(0);
     expect(chunks.at(-1)).toEqual({
       type: 'finish',
-      messageMetadata: { sessionId: 'child-session' },
+      messageMetadata: { sessionId: 'child-session', durationMs: expect.any(Number) },
     });
     await expect.poll(() => isAlive(pid), { timeout: 5000 }).toBe(false);
   });
