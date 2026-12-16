@@ -1,3 +1,4 @@
+import path from 'node:path';
 import log from 'electron-log';
 import { z } from 'zod';
 import { captureMainException } from '../../../sentry/init';
@@ -78,6 +79,38 @@ export class CodexSettingsUncheckedError extends Error {
   }
 }
 
+/** Codex 0.162.1's wording per read (feature list, thread start, config/read) when settings fail to load. */
+const CONFIG_LOAD_FAILURE =
+  /^failed to (?:reload config|load configuration|resolve feature override precedence): (.+)$/s;
+const LEGACY_PROFILE = /legacy `profile = "([^"]*)"`/;
+const BARE_TOML_KEY = /^[A-Za-z0-9_-]+$/;
+
+/** `[profiles.<name>]` as TOML spells it: a dotted or spaced name needs quotes. */
+function profileTable(name: string): string {
+  return `[profiles.${BARE_TOML_KEY.test(name) ? name : JSON.stringify(name)}]`;
+}
+
+/** The user's own Codex settings fail to load: only they can fix it, so it never goes to Sentry. */
+export class CodexConfigInvalidError extends Error {
+  constructor(
+    readonly reason: string,
+    codexHome?: string,
+  ) {
+    const file = codexHome ? `\`${path.join(codexHome, 'config.toml')}\`` : "Codex's config.toml";
+    const profile = LEGACY_PROFILE.exec(reason)?.[1];
+    const said = reason.trim().replace(/\.$/, '');
+    const fix =
+      profile === undefined
+        ? `Codex says: ${said}. Fix it in ${file} (or the file Codex names), then send your message again.`
+        : `The line \`profile = "${profile}"\` in ${file} (or a Codex config file your organisation ` +
+          `manages) uses an old format Codex no longer supports. Delete that line (to keep that ` +
+          `profile's settings, move them from \`${profileTable(profile)}\` to the top of the file), ` +
+          `then send your message again.`;
+    super(`Codex can't read its settings, so Frink didn't run this chat. ${fix}`);
+    this.name = 'CodexConfigInvalidError';
+  }
+}
+
 async function effectiveFeatures(request: Request): Promise<Map<string, boolean>> {
   const enabled = new Map<string, boolean>();
   const seen = new Set<string>();
@@ -136,6 +169,7 @@ export async function verifyLaunchLocks(
   connection: Connection,
   args: readonly string[],
   cwd?: string,
+  codexHome?: string,
 ): Promise<void> {
   const locks = launchLocks(args);
   if (locks.features.length === 0 && locks.config.length === 0) return;
@@ -149,7 +183,10 @@ export async function verifyLaunchLocks(
   try {
     result = await readOverrides(request, locks, cwd);
   } catch (err) {
-    throw new CodexSettingsUncheckedError({ cause: err });
+    const reason = err instanceof Error ? CONFIG_LOAD_FAILURE.exec(err.message)?.[1] : undefined;
+    if (reason === undefined) throw new CodexSettingsUncheckedError({ cause: err });
+    log.warn('[Codex] settings failed to load', { reason });
+    throw new CodexConfigInvalidError(reason, codexHome);
   }
   if (result.overridden.length > 0) {
     log.warn('[Codex] managed settings override launch locks', { settings: result.overridden });

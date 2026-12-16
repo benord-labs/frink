@@ -298,11 +298,14 @@ export class CodexAppServerClient {
     }
     // Codex expects the `initialized` notification before any thread/turn calls.
     await connection.sendNotification('initialized');
-    await verifyLaunchLocks(connection, this.options.args ?? [], this.options.cwd).catch((err) => {
-      reportLaunchLockFailure(err, this.disposed, this.options.captureException);
-      this.dispose();
-      throw err;
-    });
+    const launchArgs = this.options.args ?? [];
+    await verifyLaunchLocks(connection, launchArgs, this.options.cwd, result.codexHome).catch(
+      (err) => {
+        reportLaunchLockFailure(err, this.disposed, this.options.captureException);
+        this.dispose();
+        throw err;
+      },
+    );
     const extraRoots = this.options.extraSkillRoots ?? [];
     if (extraRoots.length > 0) {
       // Replaces the process-global root set (Frink is its sole client), awaited before thread/start.

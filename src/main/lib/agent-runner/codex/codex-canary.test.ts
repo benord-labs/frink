@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as database from '../../db';
 import { projects } from '../../db/schema';
 import { freshDb } from '../../db/test-utils/fresh-db';
@@ -13,9 +13,12 @@ import { deliverProviderConfig } from '../../socket/execution/provider-delivery'
 import { plantCanarySetup, registerCanaryRows } from '../../socket/test-suites/conformance/canary';
 import { startScriptedResponsesModel } from '../../socket/test-suites/conformance/responses-model';
 import * as bundledBinary from '../bundled-binary';
+import { CodexAppServerClient } from './app-server-client';
 import { disposeAllCodexAppServers } from './app-server-registry';
 import { clearCodexBinaryCache, resolveCodexBinary } from './codex-binary';
 import { runCodexAgent } from './codex-runner';
+import { CodexConfigInvalidError } from './launch-locks';
+import { buildSpawnArgs } from './spawn-args';
 
 /** Starts the patched Codex app-server (FRINK_CODEX_CANARY_BIN) as a Frink chat does, against a
  * scripted Responses model on 127.0.0.1. The user's setup must reach the model request, no account. */
@@ -110,5 +113,58 @@ describe.runIf(BIN)('Codex setup canary', () => {
 
   it('offers the model no sub-agent tools x codex', { timeout: TURN_MS }, async () => {
     expect((await turn).join('\n')).not.toContain('spawn_agent');
+  });
+});
+
+/** A `profile = "x"` left from an older Codex, against the real binary's wording. */
+describe.runIf(BIN)('Codex legacy profile key', () => {
+  let root = '';
+  let home = '';
+  let project = '';
+  let client: CodexAppServerClient | undefined;
+
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'codex legacy ')));
+    home = path.join(root, 'home');
+    project = path.join(root, 'project');
+    await mkdir(home);
+    await mkdir(path.join(project, '.codex'), { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: project });
+  });
+
+  afterEach(async () => {
+    client?.dispose();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  /** Starts the app-server as a chat would, with CODEX_HOME pointed at `home`. */
+  function start() {
+    client = new CodexAppServerClient({
+      binary: BIN ?? '',
+      args: buildSpawnArgs(),
+      cwd: project,
+      env: { CODEX_HOME: home },
+      clientInfo: { name: 'frink-canary', version: '0' },
+    });
+    return client.start();
+  }
+
+  it('refuses the chat naming the user config file and the line', async () => {
+    await writeFile(path.join(home, 'config.toml'), 'profile = "x"\n');
+    const refusal = await start().then(
+      () => new Error('started'),
+      (err: Error) => err,
+    );
+    expect(refusal).toBeInstanceOf(CodexConfigInvalidError);
+    expect(refusal.message).toContain(`\`${path.join(home, 'config.toml')}\``);
+    expect(refusal.message).toContain('`profile = "x"`');
+  });
+
+  it('starts when only a project config has the key, which Codex ignores', async () => {
+    // A TOML literal string, so a Windows path's backslashes stay as they are.
+    const trusted = `[projects.'${project}']\ntrust_level = "trusted"\n`;
+    await writeFile(path.join(home, 'config.toml'), trusted);
+    await writeFile(path.join(project, '.codex', 'config.toml'), 'profile = "y"\n');
+    await expect(start()).resolves.toMatchObject({ codexHome: home });
   });
 });

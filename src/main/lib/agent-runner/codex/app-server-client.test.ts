@@ -10,6 +10,7 @@
  */
 
 import { EventEmitter } from 'node:events';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -1214,6 +1215,33 @@ describe('CodexAppServerClient effective-settings check', () => {
       expect.objectContaining({ message: 'config broke' }),
       { surface: 'codex-launch-locks' },
     );
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+  });
+
+  it("names the user's config file, not Sentry, when their settings fail to load", async () => {
+    const legacy = 'legacy `profile = "x"` config is no longer supported';
+    attachMockPeer(child, (msg, peer) => {
+      if (msg.method === 'initialize') {
+        peer.write({ id: msg.id, result: { ...initialized, codexHome: '/home/.codex' } });
+      } else if (msg.id !== undefined) {
+        peer.write({
+          id: msg.id,
+          error: { code: -32603, message: `failed to reload config: ${legacy}` },
+        });
+      }
+    });
+
+    const captureException = vi.fn();
+    const client = new CodexAppServerClient({
+      binary: 'codex',
+      args,
+      clientInfo: CLIENT_INFO,
+      captureException,
+    });
+    await expect(client.start()).rejects.toThrow(
+      `The line \`profile = "x"\` in \`${path.join('/home/.codex', 'config.toml')}\``,
+    );
+    expect(captureException).not.toHaveBeenCalled();
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
   });
 });
