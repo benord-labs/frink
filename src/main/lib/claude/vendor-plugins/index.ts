@@ -434,6 +434,9 @@ export function stageVendorPluginsIntoConfigDir(isolatedConfigDir: string): void
         },
         installLocation: marketplaceCatalogDir(marketplace),
         lastUpdated: staged[0]?.installedAt,
+        // Left on, the CLI re-downloads each plugin into every chat's own config dir and loads that
+        // unprojected copy, hooks included, in place of the projection staged here.
+        autoUpdate: false,
       },
     ]),
   );

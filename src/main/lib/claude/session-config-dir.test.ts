@@ -347,6 +347,8 @@ describe('stageClaudeConfigDir', () => {
       expect(entry.installPath).toContain(path.join('projections', 'claude-code'));
 
       const marketplaces = readJson(path.join(configDir, 'plugins', 'known_marketplaces.json'));
+      // Frink owns plugin versions: the CLI must not swap the projection for its own download.
+      expect(marketplaces['claude-plugins-official'].autoUpdate).toBe(false);
       expect(
         fs.existsSync(
           path.join(
