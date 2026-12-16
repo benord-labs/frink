@@ -140,8 +140,8 @@ describe('scanSkillsDirectory', () => {
 
   it('skips Frink internal debris dirs (staging / backup / rejected) even with SKILL.md + baseline', async () => {
     for (const name of [
-      'my-skill.staging-123-456',
-      'my-skill.old-789',
+      'my-skill.staging-123-1718000000000',
+      'my-skill.old-1718000000000',
       'my-skill-0.0.7-rejected',
     ]) {
       const debris = path.join(tmpDir, name);
@@ -149,8 +149,12 @@ describe('scanSkillsDirectory', () => {
       await fs.writeFile(path.join(debris, 'SKILL.md'), '---\nname: x\ndescription: x\n---\n');
       await fs.writeFile(path.join(debris, '.baseline.json'), '{}');
     }
+    // Only a millisecond stamp marks debris: a user's folder with a short number is listed.
+    const user = path.join(tmpDir, 'release.old-2');
+    await fs.mkdir(user, { recursive: true });
+    await fs.writeFile(path.join(user, 'SKILL.md'), '---\ndescription: mine\n---\n');
 
     const skills = await scanSkillsDirectory(tmpDir, 'user');
-    expect(skills).toHaveLength(0);
+    expect(skills.map((s) => s.name)).toEqual(['release.old-2']);
   });
 });

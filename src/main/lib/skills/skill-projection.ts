@@ -67,8 +67,9 @@ export const PROVENANCE_MARKER = '.frink-projected';
 const BASELINE_MARKER = '.baseline.json';
 export const EXCLUDE_FROM_HASH: ReadonlySet<string> = new Set([PROVENANCE_MARKER]);
 export const projectionMutex = new Mutex();
-/** Crash-debris names: `<name>.staging-<pid>-<ts>` (copyInto) and `<name>.old-<ts>` (replaceDir). */
-export const ORPHAN_NAME = /\.(?:staging-\d+-\d+|old-\d+)$/;
+/** Crash-debris names: `<name>.staging-<pid>-<ms>` (copyInto) and `<name>.old-<ms>` (replaceDir).
+ *  Only a `Date.now()` millisecond stamp counts, so a user's `release.old-2` never matches. */
+export const ORPHAN_NAME = /\.(?:staging-\d+-\d{13,}|old-\d{13,})$/;
 
 /** The machine-local universal skill targets (single definition in frink-skills-dir). */
 const getSkillTargetDirs = getUniversalSkillDirs;
@@ -121,11 +122,8 @@ async function copyInto(sourceDir: string, target: string, srcSig: string): Prom
   if (oldLink) await rm(oldLink, { force: true });
 }
 
-/**
- * Remove crash-orphaned staging/backup dirs (`*.staging-*` / `*.old-*`) left in a
- * target base by a killed projection. Safe to run unconditionally: projections are
- * mutex-serialized AND Frink is single-instance, so no staging is ever in-flight here.
- */
+/** Remove `ORPHAN_NAME` debris a killed projection left in a target base. The mutex means
+ *  no staging is in flight here, within one Frink instance. */
 async function sweepOrphans(baseDir: string): Promise<void> {
   let names: string[];
   try {
@@ -134,9 +132,7 @@ async function sweepOrphans(baseDir: string): Promise<void> {
     return;
   }
   for (const name of names) {
-    // Anchor to the EXACT debris grammar `copyInto`/`replaceDir` produce —
-    // `<name>.staging-<pid>-<ts>` and `<name>.old-<ts>` (all-numeric runs at end of
-    // name) — so a real user skill like `my-prompt.old-draft` is never matched/removed.
+    // Only the exact names `copyInto`/`replaceDir` write, ending in a millisecond stamp.
     if (ORPHAN_NAME.test(name)) {
       await rm(join(baseDir, name), { recursive: true, force: true }).catch(() => {});
     }

@@ -13,6 +13,7 @@ import {
   EXCLUDE_FROM_HASH,
   isFrinkShipped,
   legacyBaseline,
+  ORPHAN_NAME,
   PROVENANCE_MARKER,
   projectionMutex,
 } from './skill-projection';
@@ -25,8 +26,6 @@ import {
 
 type Outcome = 'removed' | 'kept' | 'skipped';
 
-/** Frink's crash-debris suffix (a millisecond stamp), stripped only to find the skill it came from. */
-const DEBRIS_SUFFIX = /\.(?:staging-\d+-\d{13,}|old-\d{13,})$/;
 /** A skill folder or old store link a stopped run moved aside; put back by name, never deleted by it. */
 const STRANDED_ASIDE = /^(.+)\.frink-aside-[0-9a-f-]{36}$/;
 
@@ -51,7 +50,8 @@ async function unedited(dir: string, stored: Provenance): Promise<boolean> {
 
 /** Cursor still reads the skill from a projection target, so this copy is not its last one. */
 async function readableElsewhere(dir: string): Promise<boolean> {
-  const name = basename(dir).replace(DEBRIS_SUFFIX, '');
+  // Crash debris is named after its skill, so strip the suffix to find it.
+  const name = basename(dir).replace(ORPHAN_NAME, '');
   for (const target of getUniversalSkillDirs()) {
     // A folder or unreadable entry named SKILL.md is not a skill Cursor can load.
     if (await isFileWith(join(target, name, 'SKILL.md'), constants.R_OK)) return true;
