@@ -21,7 +21,7 @@ const updateRunMock = vi.fn();
 const deleteRunMock = vi.fn();
 const renameProjectAiAccountsByLabelMock = vi.fn().mockResolvedValue(undefined);
 const deleteProjectAiAccountsByLabelMock = vi.fn().mockResolvedValue(undefined);
-const openExternalMock = vi.fn();
+const openExternalMock = vi.hoisted(() => vi.fn());
 // Mutable so a per-test toggle of codexAccounts works: the Codex connect guards read it at
 // call time. Flags missing here read as off.
 const launchFlagsMock = { codexAccounts: false };
