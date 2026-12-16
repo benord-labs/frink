@@ -4,29 +4,14 @@ import { chats, flowRuns, nodeRuns, subChatMessages, subChats, tasks } from '../
 import { seedFlowRun } from '../../../db/test-utils/flow-fixtures';
 import { freshDb, type TestDb } from '../../../db/test-utils/fresh-db';
 
-const mocks = vi.hoisted(() => ({
-  db: null as unknown,
-  hasActiveFlowAdmission: vi.fn(async () => false),
-}));
-
-vi.mock('electron-log', () => ({ default: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-vi.mock('../../../db', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../db')>()),
-  getDatabase: () => mocks.db,
-}));
-vi.mock('../../../mobile/domain/context', () => ({ executionReady: () => true }));
-vi.mock('../../../flows/admission/runtime', () => ({
-  hasActiveFlowAdmission: mocks.hasActiveFlowAdmission,
-  registerParkedFlowResumeDispatcher: vi.fn(),
-}));
-
+import * as database from '../../../db';
 import { setFlowAdmissionLifecycleHooks } from '../../../flows/admission/activity';
+import * as runtime from '../../../flows/admission/runtime';
 import * as parkedResume from '../../../flows/admission/terminal-resume/parked-resume';
+import * as context from '../../../mobile/domain/context';
 import { handleContinueRun } from './index';
 
-const requestParkedFlowResume = vi
-  .spyOn(parkedResume, 'requestParkedFlowResume')
-  .mockResolvedValue({ state: 'queued', created: true } as never);
+const requestParkedFlowResume = vi.spyOn(parkedResume, 'requestParkedFlowResume');
 
 let db: TestDb;
 let runId: string;
@@ -35,7 +20,11 @@ let runId: string;
 beforeEach(async () => {
   vi.clearAllMocks();
   db = freshDb();
-  mocks.db = db;
+  vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+  vi.spyOn(context, 'executionReady').mockReturnValue(true);
+  // The admission controller memoises its first db, so no test may reach the real one.
+  vi.spyOn(runtime, 'hasActiveFlowAdmission').mockResolvedValue(false);
+  requestParkedFlowResume.mockResolvedValue({ state: 'queued', created: true });
   const graph = { nodes: [{ id: 'agent', blockType: 'agent', config: {} }], edges: [] };
   ({ flowRunId: runId } = await seedFlowRun(db, graph));
   await db.update(flowRuns).set({ status: 'paused' }).where(eq(flowRuns.id, runId));
