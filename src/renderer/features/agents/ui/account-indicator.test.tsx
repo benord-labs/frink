@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createStore, Provider } from 'jotai';
 import { toast } from 'sonner';
@@ -47,10 +47,7 @@ const snap = vi.hoisted(() => {
   return {
     setDefaultMutate: vi.fn(),
     setProjectAccountMutate: vi.fn(),
-    setChatAccountMutate: vi.fn(),
-    setChatAccountOpts: undefined as
-      | { onSuccess: (data: unknown, vars: { chatId: string }) => void }
-      | undefined,
+    setChatAccountMutateAsync: vi.fn(),
     resolvedAccountInvalidate: vi.fn(),
     listAccountsData: [...defaultListAccounts] as ListAccount[],
     defaultListAccounts,
@@ -66,12 +63,9 @@ vi.mock('../../../lib/trpc', () => ({
       claudeCode: { getResolvedAccount: { invalidate: snap.resolvedAccountInvalidate } },
     }),
     chats: {
-      get: { useQuery: (...args: unknown[]) => getChatMock(...args) },
+      get: { useQuery: (...args: unknown[]) => getChatMock(...args) ?? { data: undefined } },
       setChatAccount: {
-        useMutation: (opts: typeof snap.setChatAccountOpts) => {
-          snap.setChatAccountOpts = opts;
-          return { mutate: snap.setChatAccountMutate, isPending: false };
-        },
+        useMutation: () => ({ mutateAsync: snap.setChatAccountMutateAsync, isPending: false }),
       },
     },
     claudeCode: {
@@ -106,6 +100,7 @@ vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
+    info: vi.fn(),
   },
 }));
 
@@ -115,7 +110,7 @@ afterEach(() => {
   getChatMock.mockReset();
   snap.setDefaultMutate.mockReset();
   snap.setProjectAccountMutate.mockReset();
-  snap.setChatAccountMutate.mockReset();
+  snap.setChatAccountMutateAsync.mockReset();
   snap.resolvedAccountInvalidate.mockReset();
   vi.mocked(toast.success).mockReset();
   snap.listAccountsData = [...snap.defaultListAccounts];
@@ -377,6 +372,11 @@ describe('AccountIndicator', () => {
 
     async function openChatMenu(isBlocked = false) {
       snap.listAccountsData = [...snap.defaultListAccounts, codexRow];
+      snap.setChatAccountMutateAsync.mockResolvedValue({
+        providerChanged: false,
+        modesReset: [],
+      });
+      getChatMock.mockReturnValue({ data: { id: 'chat-1', provider: 'claude-code' } });
       getResolvedAccountMock.mockReturnValue({
         data: {
           id: 'acc-1',
@@ -392,28 +392,83 @@ describe('AccountIndicator', () => {
           <AccountIndicator chatId="chat-1" />
         </Provider>,
       );
-      await userEvent
-        .setup()
-        .click(screen.getByRole('button', { name: /AI accounts menu, Slice/ }));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: /AI accounts menu, Slice/ }));
+      return user;
     }
 
-    it('is read-only: the menu only manages accounts and nothing moves the chat', async () => {
+    it("lists every signed-in login by provider, with the chat's own checked", async () => {
       await openChatMenu();
 
       const rows = screen.getAllByRole('menuitem').map((el) => el.textContent);
-      expect(rows).toEqual(['Manage accounts…']);
-      expect(screen.getByText('This chat always uses Slice')).toBeInTheDocument();
-      expect(screen.getByText(/Start a new chat to use a different account\./)).toBeInTheDocument();
-      expect(snap.setChatAccountMutate).not.toHaveBeenCalled();
+      expect(rows).toEqual(['Backup', 'Slice', 'CodexWork', 'Manage accounts…']);
+      expect(screen.getByLabelText('Active').closest('[role="menuitem"]')).toHaveTextContent(
+        'Slice',
+      );
+      expect(screen.getByText('This chat uses Slice')).toBeInTheDocument();
+      expect(
+        screen.getByText(/Pick another account here to switch this chat\./),
+      ).toBeInTheDocument();
+    });
+
+    it('moves the chat to another login of its provider at once, never the project or default', async () => {
+      const user = await openChatMenu();
+      await user.click(screen.getByRole('menuitem', { name: 'Backup' }));
+
+      expect(snap.setChatAccountMutateAsync).toHaveBeenCalledWith({
+        chatId: 'chat-1',
+        accountId: 'acc-2',
+      });
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith(
+          'This chat now uses Backup. Its next reply reads the conversation again without the prompt cache.',
+        ),
+      );
       expect(snap.setProjectAccountMutate).not.toHaveBeenCalled();
       expect(snap.setDefaultMutate).not.toHaveBeenCalled();
+    });
+
+    it("does nothing when the chat's own login is picked again", async () => {
+      const user = await openChatMenu();
+      await user.click(screen.getByRole('menuitem', { name: /^Slice/ }));
+
+      expect(snap.setChatAccountMutateAsync).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    it('asks before another provider takes over, and leaves the chat alone on Cancel', async () => {
+      const user = await openChatMenu();
+      await user.click(screen.getByRole('menuitem', { name: 'CodexWork' }));
+
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByText('Switch this chat to OpenAI?')).toBeInTheDocument();
+      expect(within(dialog).getByText(/shared with OpenAI\./)).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(snap.setChatAccountMutateAsync).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: /AI accounts menu, Slice/ }));
+      await user.click(screen.getByRole('menuitem', { name: 'CodexWork' }));
+      snap.setChatAccountMutateAsync.mockResolvedValue({
+        providerChanged: true,
+        modesReset: ['plan'],
+      });
+      await user.click(await screen.findByRole('button', { name: 'Switch to OpenAI' }));
+      expect(snap.setChatAccountMutateAsync).toHaveBeenCalledWith({
+        chatId: 'chat-1',
+        accountId: 'acc-codex',
+      });
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "Plan mode isn't available for OpenAI yet. Those tabs are back in Agent mode.",
+        ),
+      );
     });
 
     it('says the login was removed instead of naming the stand-in login', async () => {
       await openChatMenu(true);
 
       expect(screen.getByText("This chat's login was removed")).toBeInTheDocument();
-      expect(screen.queryByText(/This chat always uses/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/This chat uses/)).not.toBeInTheDocument();
     });
   });
 
@@ -425,18 +480,39 @@ describe('AccountIndicator', () => {
       accounts: ListAccount[],
       provider: ListAccount['type'] = 'claude-code',
       resolved: unknown = { id: 'acc-1', label: 'Slice', type: provider, isAuthenticated: true },
+      sameProviderOnly = false,
     ) {
       snap.listAccountsData = accounts;
+      snap.setChatAccountMutateAsync.mockResolvedValue({
+        providerChanged: false,
+        modesReset: [],
+      });
       getChatMock.mockReturnValue({ data: { id: 'chat-1', provider } });
       getResolvedAccountMock.mockReturnValue({ data: resolved, isLoading: false });
       const store = createStore();
-      render(
+      const ui = () => (
         <Provider store={store}>
-          <ContinueAfterUsageLimit chatId="chat-1" usageLimited={usageLimited} onRetry={onRetry} />
-        </Provider>,
+          <ContinueAfterUsageLimit
+            chatId="chat-1"
+            usageLimited={usageLimited}
+            onRetry={onRetry}
+            sameProviderOnly={sameProviderOnly}
+          />
+        </Provider>
       );
-      return store;
+      const { rerender } = render(ui());
+      /** The chat's login as read back after a switch, which is when the retry is sent. */
+      const readBack = (account: { id: string; label: string; type: string }) => {
+        getResolvedAccountMock.mockReturnValue({
+          data: { ...account, isAuthenticated: true },
+          isLoading: false,
+        });
+        rerender(ui());
+      };
+      return { store, readBack };
     }
+
+    const buttonLabels = () => screen.getAllByRole('button').map((b) => b.textContent);
 
     const codexRow = (id: string, label: string): ListAccount => ({
       id,
@@ -448,28 +524,64 @@ describe('AccountIndicator', () => {
       type: 'codex',
     });
 
-    it('re-stamps the chat onto another Claude login, then resends the failed turn', async () => {
-      renderAfterError(true, [...snap.defaultListAccounts, codexRow('acc-x', 'Work')]);
+    afterEach(() => onRetry.mockReset());
 
-      const buttons = screen.getAllByRole('button').map((b) => b.textContent);
-      expect(buttons).toEqual(['Retry with Backup']);
+    it('re-stamps the chat onto another Claude login, then resends the failed turn', async () => {
+      const { readBack } = renderAfterError(true, [
+        ...snap.defaultListAccounts,
+        codexRow('acc-x', 'Work'),
+      ]);
+
+      expect(buttonLabels()).toEqual(['Retry with Backup', 'Continue with…']);
       await userEvent.setup().click(screen.getByRole('button', { name: 'Retry with Backup' }));
 
-      expect(snap.setChatAccountMutate).toHaveBeenCalledWith(
-        { chatId: 'chat-1', accountId: 'acc-2' },
-        { onSuccess: onRetry },
+      expect(snap.setChatAccountMutateAsync).toHaveBeenCalledWith({
+        chatId: 'chat-1',
+        accountId: 'acc-2',
+      });
+      // Not before the new login is read back: the retry would still carry the old login's state.
+      expect(onRetry).not.toHaveBeenCalled();
+      readBack({ id: 'acc-2', label: 'Backup', type: 'claude-code' });
+      await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1));
+    });
+
+    it('moves a Codex chat at its limit onto another provider without asking', async () => {
+      const user = userEvent.setup();
+      const { readBack } = renderAfterError(
+        true,
+        [...snap.defaultListAccounts, codexRow('acc-codex', 'OpenAI')],
+        'codex',
+        { id: 'acc-codex', label: 'OpenAI', type: 'codex', isAuthenticated: true },
       );
-      snap.setChatAccountOpts?.onSuccess(undefined, { chatId: 'chat-1' });
-      expect(snap.resolvedAccountInvalidate).toHaveBeenCalledWith({ chatId: 'chat-1' });
+
+      expect(buttonLabels()).toEqual(['Add account…', 'Continue with…']);
+      await user.click(screen.getByRole('button', { name: 'Continue with…' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Backup' }));
+
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(snap.setChatAccountMutateAsync).toHaveBeenCalledWith({
+        chatId: 'chat-1',
+        accountId: 'acc-2',
+      });
+      readBack({ id: 'acc-2', label: 'Backup', type: 'claude-code' });
+      await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1));
+    });
+
+    it('keeps a chat a Flow runs on its own provider', () => {
+      renderAfterError(
+        true,
+        [...snap.defaultListAccounts, codexRow('acc-x', 'Work')],
+        undefined,
+        undefined,
+        true,
+      );
+
+      expect(buttonLabels()).toEqual(['Retry with Backup']);
     });
 
     it('offers Add account, opening Settings, when no other Claude login is signed in', async () => {
       const [active, backup] = snap.defaultListAccounts;
-      const store = renderAfterError(true, [
-        active,
-        { ...backup, isAuthenticated: false },
-        codexRow('acc-x', 'Work'),
-      ]);
+      const { store } = renderAfterError(true, [active, { ...backup, isAuthenticated: false }]);
 
       expect(screen.queryByText(/Retry with/)).not.toBeInTheDocument();
       await userEvent.setup().click(screen.getByRole('button', { name: 'Add account…' }));
@@ -477,13 +589,22 @@ describe('AccountIndicator', () => {
       expect(store.get(agentsSettingsDialogActiveTabAtom)).toBe('models');
     });
 
-    it('offers nothing beside Retry in a Codex chat', () => {
-      renderAfterError(true, [...snap.defaultListAccounts, codexRow('acc-x', 'Work')], 'codex');
+    it('resends on the stand-in login once it is read back as signed in', async () => {
+      const { readBack } = renderAfterError(false, snap.defaultListAccounts, undefined, {
+        id: 'acc-1',
+        label: 'Slice',
+        type: 'claude-code',
+        isAuthenticated: true,
+        isBlocked: true,
+      });
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Retry with Slice' }));
 
-      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      expect(onRetry).not.toHaveBeenCalled();
+      readBack({ id: 'acc-1', label: 'Slice', type: 'claude-code' });
+      await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1));
     });
 
-    it("offers every signed-in login of the chat's provider once its login was removed", () => {
+    it("offers every signed-in login once the chat's own was removed", () => {
       renderAfterError(false, [...snap.defaultListAccounts, codexRow('acc-x', 'Work')], undefined, {
         id: 'acc-1',
         label: 'Slice',
@@ -492,16 +613,14 @@ describe('AccountIndicator', () => {
         isBlocked: true,
       });
 
-      const buttons = screen.getAllByRole('button').map((b) => b.textContent);
-      expect(buttons).toEqual(['Retry with Slice', 'Retry with Backup']);
+      expect(buttonLabels()).toEqual(['Retry with Slice', 'Retry with Backup', 'Continue with…']);
     });
 
-    it('offers to add a login of the same provider when a Codex chat has none left', () => {
+    it('offers to sign in again, or another provider, when a Codex chat has no login left', () => {
       // No OpenAI login is left, so the chat resolves no account at all.
       renderAfterError(false, snap.defaultListAccounts, 'codex', null);
 
-      const buttons = screen.getAllByRole('button').map((b) => b.textContent);
-      expect(buttons).toEqual(['Sign in to OpenAI…']);
+      expect(buttonLabels()).toEqual(['Sign in to OpenAI…', 'Continue with…']);
     });
 
     it('stays hidden for errors other than a usage limit', () => {
@@ -513,8 +632,7 @@ describe('AccountIndicator', () => {
     it('names no provider when the chat is on one Frink does not know', () => {
       renderAfterError(false, snap.defaultListAccounts, 'someday-agent', null);
 
-      const buttons = screen.getAllByRole('button').map((b) => b.textContent);
-      expect(buttons).toEqual(['Add account…']);
+      expect(buttonLabels()).toEqual(['Add account…', 'Continue with…']);
     });
   });
 

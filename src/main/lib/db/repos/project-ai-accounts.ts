@@ -2,7 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import log from 'electron-log';
 import type { getDatabase } from '../index';
 import { AI_PROVIDER_IDS } from '../../../../shared/lib/ai-providers';
-import { type Chat, chats, claudeCodeCredentials, projectAiAccounts } from '../schema';
+import { type Chat, chats, claudeCodeCredentials, projectAiAccounts, subChats } from '../schema';
 import { parkFlowTaskForSubChat } from './task-parking';
 
 type Db = ReturnType<typeof getDatabase>;
@@ -99,7 +99,7 @@ export async function getChatAiAccount(
 
 /**
  * Blocks a turn in a chat whose login was removed, parking its Flow task like a usage limit; the
- * user then retries on another login of the chat's provider.
+ * user then retries on another login.
  */
 export async function assertChatLogin(db: Db, chatId: string, subChatId: string): Promise<void> {
   const [chat] = await db.select().from(chats).where(eq(chats.id, chatId)).limit(1);
@@ -112,18 +112,25 @@ export async function assertChatLogin(db: Db, chatId: string, subChatId: string)
   throw Object.assign(new Error(message), { category: 'LOGIN_REMOVED' });
 }
 
-/** Move a chat in place to another login of its provider; another provider is refused. */
+/** Move a chat in place to another login. The same provider resumes natively; another provider
+ *  cannot open the old sessions, so every tab starts fresh from Frink's own transcript. */
 export async function setChatAiAccount(
   db: Db,
   chatId: string,
   accountId: string,
-): Promise<'ok' | 'not-found' | 'other-provider'> {
+): Promise<'same-provider' | 'other-provider' | 'not-found'> {
   const [chat] = await db.select().from(chats).where(eq(chats.id, chatId)).limit(1);
   const nextType = await getAiAccountType(db, accountId);
   if (!chat || !nextType) return 'not-found';
-  if (nextType !== chat.provider) return 'other-provider';
-  await db.update(chats).set({ accountId }).where(eq(chats.id, chatId));
-  return 'ok';
+  if (nextType === chat.provider) {
+    await db.update(chats).set({ accountId }).where(eq(chats.id, chatId));
+    return 'same-provider';
+  }
+  db.transaction(() => {
+    db.update(chats).set({ accountId, provider: nextType }).where(eq(chats.id, chatId)).run();
+    db.update(subChats).set({ sessionId: null }).where(eq(subChats.chatId, chatId)).run();
+  });
+  return 'other-provider';
 }
 
 /**

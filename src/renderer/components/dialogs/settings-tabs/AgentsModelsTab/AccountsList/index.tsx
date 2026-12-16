@@ -20,7 +20,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { notifyToolSwitch } from '@/utils/tool-switch-message';
+import { notifyToolSwitch } from '@/lib/ai-providers/tool-switch-message';
 import { LAUNCH_FLAGS } from '../../../../../../shared/launch-flags';
 import { agentsSettingsDialogOpenAtom, pendingAccountAuthAtom } from '../../../../../lib/atoms';
 import { trpc } from '../../../../../lib/trpc';

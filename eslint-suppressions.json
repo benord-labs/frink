@@ -186,7 +186,7 @@
   },
   "src/renderer/features/agents/ui/account-indicator.tsx": {
     "frink/no-provider-branch": {
-      "count": 3
+      "count": 2
     }
   },
   "src/renderer/features/flows/FlowEditor/BlockConfig/AgentConfig/index.tsx": {

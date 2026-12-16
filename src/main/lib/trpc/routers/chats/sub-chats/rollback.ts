@@ -11,8 +11,7 @@ import {
 import { applyRollbackStash, type RollbackResult } from '../../../../git/stash';
 import { clearCodexSubChatSession } from '../../../../socket/codex-session';
 import { withAdmissionHeld } from '../../../../socket/execution/send-admission';
-import { hasArmedWakeHold } from '../../../../socket/execution/wake-hold-registry-view';
-import { getActiveExecution } from '../../../../socket/streaming/execution-registry';
+import { isSubChatLive } from '../../../../socket/execution/wake-hold-registry-view';
 import { publicProcedureRaw, router } from '../../../index';
 import {
   findRollbackCheckpoint,
@@ -29,11 +28,6 @@ export function getRollbackFailureMessage(result: RollbackResult): string | null
 }
 
 const rollbacksInFlight = new Set<string>();
-
-/** A turn is running, or the session is parked on background work that will write again. */
-function isSubChatLive(subChatId: string): boolean {
-  return getActiveExecution(subChatId) !== undefined || hasArmedWakeHold(subChatId);
-}
 
 type RollbackInput = RollbackTarget & {
   subChatId: string;

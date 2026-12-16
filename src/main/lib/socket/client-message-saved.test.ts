@@ -75,6 +75,8 @@ describe('sendMessage → socket:message-saved', () => {
     send.mockImplementation((channel: string) => events.push(channel));
     appendUserMessageLocalMock.mockReset();
     appendUserMessageLocalMock.mockResolvedValue(undefined);
+    // A phone send replays the stored transcript; the stubbed database has none.
+    vi.spyOn(transcripts, 'readTranscript').mockClear().mockReturnValue({ rows: [], messages: [] });
     vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([
       { isDestroyed: () => false, webContents: { isCrashed: () => false, id: 1, send } },
     ] as unknown as ReturnType<typeof BrowserWindow.getAllWindows>);

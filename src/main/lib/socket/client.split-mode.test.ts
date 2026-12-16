@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Chat dispatch runs in-process: sendMessage persists locally, then notifies executor listeners.
 vi.mock('electron', () => ({
@@ -52,7 +52,13 @@ vi.mock('../credentials', () => ({
 }));
 
 import { registerPendingDispatchMode } from '../task-executor/dispatch-registry';
+import * as transcripts from '../db/repos/sub-chat-messages';
 import { onExecuteRequest, sendMessage } from './client';
+
+// A send without history replays the stored transcript; the stubbed database has none.
+beforeEach(() => {
+  vi.spyOn(transcripts, 'readTranscript').mockReturnValue({ rows: [], messages: [] });
+});
 
 describe('socket client chat dispatch', () => {
   it('sendMessage notifies local executor listeners', async () => {

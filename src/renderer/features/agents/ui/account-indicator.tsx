@@ -1,10 +1,10 @@
+import { Button } from '@benord-labs/frink-primitives';
 import { aiProviderMark } from '@/components/AiProviderMark';
 import { ProviderPreviewTag } from '@/components/ProviderPreviewTag';
 /* eslint-disable max-lines, max-lines-per-function */
 import { useSetAtom } from 'jotai';
-import { Check, ChevronDown, Plus, RefreshCw, Settings, User } from 'lucide-react';
-import { Fragment, memo, useCallback } from 'react';
-import { toast } from 'sonner';
+import { ArrowRightLeft, Check, ChevronDown, Plus, RefreshCw, Settings, User } from 'lucide-react';
+import { Fragment, memo, useCallback, useEffect, useRef } from 'react';
 import { LAUNCH_FLAGS } from '../../../../shared/launch-flags';
 import {
   AI_PROVIDERS,
@@ -27,6 +27,7 @@ import {
   agentsSettingsDialogOpenAtom,
   pendingAccountAuthAtom,
 } from '../../../lib/atoms';
+import { type SwitchTarget, useSwitchChatAccount } from '../../../lib/hooks/chat-account-switch';
 import { useNewChatAccount } from '../../../lib/hooks/use-new-chat-account';
 import { trpc } from '../../../lib/trpc';
 import { cn } from '../../../lib/utils';
@@ -75,10 +76,8 @@ function useOpenAccountsSettings() {
   }, [setSettingsActiveTab, setSettingsOpen]);
 }
 
-/**
- * The logins a blocked chat can retry on, or null for no recovery rows. A usage limit moves only to
- * another Claude login; a removed login moves to any signed-in login of the chat's provider.
- */
+/** The logins a blocked chat (usage limit, or login removed) can move to, or null when it isn't
+ *  blocked: its provider's other logins, which resume natively, and every other provider's. */
 function recoveryLogins(
   usageLimited: boolean,
   loginRemoved: boolean,
@@ -86,12 +85,12 @@ function recoveryLogins(
   currentId: string | undefined,
   all: PickableAccount[],
 ) {
-  // Codex has one login per device, so a Codex limit has nowhere else to go.
-  const isLimit = usageLimited && provider !== 'codex' && currentId;
-  if (!loginRemoved && !isLimit) return null;
-  return all.filter(
-    (a) => a.isAuthenticated && a.type === provider && (loginRemoved || a.id !== currentId),
-  );
+  if (!loginRemoved && !(usageLimited && currentId)) return null;
+  const others = all.filter((a) => a.isAuthenticated && (loginRemoved || a.id !== currentId));
+  return {
+    sameProvider: others.filter((a) => a.type === provider),
+    otherProviders: others.filter((a) => a.type !== provider),
+  };
 }
 
 /** A chat that resolves no login, or only a stand-in, has had its own login removed. */
@@ -99,63 +98,118 @@ export function isLoginRemoved(account: { isBlocked: boolean } | null | undefine
   return account === null || Boolean(account?.isBlocked);
 }
 
-/** Beside Retry on a blocked chat (usage limit, or login removed): retry on another login, or add one. */
+/** One menu beside Retry for the other providers' logins, so a long list never crowds the error. */
+function ContinueWithMenu({
+  accounts,
+  disabled,
+  onPick,
+}: {
+  accounts: PickableAccount[];
+  disabled: boolean;
+  onPick: (row: PickableAccount) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <Tooltip delayDuration={300}>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              className="h-7 px-2 gap-1 text-xs text-muted-foreground hover:text-foreground rounded-md"
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden />
+              <span>Continue with…</span>
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent>
+          Another provider starts fresh from this chat's recent messages and its plan, and this
+          conversation is shared with it.
+        </TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-64 max-h-72 overflow-y-auto">
+        <AccountRows
+          accounts={accounts}
+          activeId=""
+          onPick={(id) => {
+            const row = accounts.find((a) => a.id === id);
+            if (row) onPick(row);
+          }}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Beside Retry on a blocked chat: retry on another login of its provider, continue on another
+ *  provider (not while a Flow runs it), or add a login. No confirm: the click is the intent. */
 export function ContinueAfterUsageLimit({
   chatId,
   usageLimited,
   onRetry,
+  sameProviderOnly = false,
 }: {
   chatId: string;
   usageLimited: boolean;
   onRetry: () => void;
+  sameProviderOnly?: boolean;
 }) {
-  const utils = trpc.useUtils();
   const openAccountsSettings = useOpenAccountsSettings();
-  const setChatAccount = trpc.chats.setChatAccount.useMutation({
-    onSuccess: () => void utils.claudeCode.getResolvedAccount.invalidate({ chatId }),
-    onError: (err) => toast.error(err.message),
-  });
+  const { switchTo, isSwitching } = useSwitchChatAccount(chatId);
   // The chat's own provider, since a chat whose provider has no login left resolves no account.
   const { data: chat } = trpc.chats.get.useQuery({ id: chatId });
   const { data: account } = trpc.claudeCode.getResolvedAccount.useQuery({ chatId });
   const { data: accounts = [] } = trpc.claudeCode.listAccounts.useQuery();
   const provider = aiProvider(chat?.provider)?.id;
   const loginRemoved = isLoginRemoved(account);
-  const others = chat
+  // The retry waits until this chat's new login is read back, so it sends with that login's state.
+  const pendingRetryFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingRetryFor.current || account?.id !== pendingRetryFor.current || loginRemoved) return;
+    pendingRetryFor.current = null;
+    onRetry();
+  }, [account?.id, loginRemoved, onRetry]);
+  const logins = chat
     ? recoveryLogins(usageLimited, loginRemoved, provider, account?.id, accounts)
     : null;
-  if (!others) return null;
-  if (others.length === 0) {
-    const label =
-      loginRemoved && provider ? `Sign in to ${AI_PROVIDERS[provider].name}…` : 'Add account…';
-    return (
-      <RetryActionButton
-        icon={Plus}
-        onClick={openAccountsSettings}
-        ariaLabel={label}
-        label={label}
-      />
-    );
-  }
+  if (!logins) return null;
+  const retry = (row: SwitchTarget) =>
+    void switchTo(row, { ask: false, onSwitched: () => (pendingRetryFor.current = row.id) });
+  const addLabel =
+    loginRemoved && provider ? `Sign in to ${AI_PROVIDERS[provider].name}…` : 'Add account…';
   return (
     <>
-      {others.map((a) => (
+      {logins.sameProvider.length === 0 ? (
         <RetryActionButton
-          key={a.id}
-          onClick={() => setChatAccount.mutate({ chatId, accountId: a.id }, { onSuccess: onRetry })}
-          disabled={setChatAccount.isPending}
-          ariaLabel={`Retry with ${a.label}`}
-          label={`Retry with ${a.label}`}
-          tooltipText={`The conversation continues on ${a.label}'s organisation, and this chat stays on that login.`}
+          icon={Plus}
+          onClick={openAccountsSettings}
+          ariaLabel={addLabel}
+          label={addLabel}
         />
-      ))}
+      ) : (
+        logins.sameProvider.map((a) => (
+          <RetryActionButton
+            key={a.id}
+            onClick={() => retry(a)}
+            disabled={isSwitching}
+            ariaLabel={`Retry with ${a.label}`}
+            label={`Retry with ${a.label}`}
+            tooltipText={`The conversation continues on ${a.label}, and this chat stays on that login.`}
+          />
+        ))
+      )}
+      {!sameProviderOnly && logins.otherProviders.length > 0 ? (
+        <ContinueWithMenu accounts={logins.otherProviders} disabled={isSwitching} onPick={retry} />
+      ) : null}
     </>
   );
 }
 
 /** A chat tooltip's scope line: the login it always uses, or that its login was removed. */
 function chatScope(label: string, resolved?: { isBlocked?: boolean } | null) {
-  return resolved?.isBlocked ? "This chat's login was removed" : `This chat always uses ${label}`;
+  return resolved?.isBlocked ? "This chat's login was removed" : `This chat uses ${label}`;
 }
 
 /** The new-chat tooltip's scope line: where the shown login comes from. */
@@ -197,7 +251,7 @@ function badgeCopy(
     return {
       providerLabel,
       scope: chatScope(account.label, account),
-      hint: 'Start a new chat to use a different account.',
+      hint: 'Pick another account here to switch this chat.',
       ariaLabel: menuLabel,
     };
   }
@@ -209,8 +263,8 @@ function badgeCopy(
   };
 }
 
-/** The new-chat picker: signed-in logins under their provider headings. */
-function NewChatAccountRows({
+/** Signed-in logins under their provider headings, for picking a chat's login. */
+function AccountRows({
   accounts,
   activeId,
   onPick,
@@ -220,26 +274,20 @@ function NewChatAccountRows({
   onPick: (accountId: string) => void;
 }) {
   const groups = groupSignedIn(accounts);
-  return (
-    <>
-      {groups.length === 0 ? (
-        <div className="px-2 py-1.5 text-xs text-muted-foreground">No signed-in accounts.</div>
-      ) : (
-        groups.map((group) => (
-          <Fragment key={group.type}>
-            <DropdownMenuLabel className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground leading-snug">
-              {AI_PROVIDERS[group.type].name}
-              <ProviderPreviewTag provider={group.type} />
-            </DropdownMenuLabel>
-            {group.rows.map((a) => (
-              <AccountRow key={a.id} row={a} isActive={a.id === activeId} onPick={onPick} />
-            ))}
-          </Fragment>
-        ))
-      )}
-      <DropdownMenuSeparator />
-    </>
-  );
+  if (groups.length === 0) {
+    return <div className="px-2 py-1.5 text-xs text-muted-foreground">No signed-in accounts.</div>;
+  }
+  return groups.map((group) => (
+    <Fragment key={group.type}>
+      <DropdownMenuLabel className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground leading-snug">
+        {AI_PROVIDERS[group.type].name}
+        <ProviderPreviewTag provider={group.type} />
+      </DropdownMenuLabel>
+      {group.rows.map((a) => (
+        <AccountRow key={a.id} row={a} isActive={a.id === activeId} onPick={onPick} />
+      ))}
+    </Fragment>
+  ));
 }
 
 /** The provider row of a passthrough login (one Frink stores no token for), else undefined. */
@@ -321,10 +369,8 @@ type AccountIndicatorProps = {
   projectId?: string;
 };
 
-/**
- * Shows which AI account is active. A chat's badge is read-only: it always uses its own login.
- * Before a chat exists, a row picks the login for that new chat only.
- */
+/** The active AI account. In a chat a row moves the chat to that login in place (another provider
+ *  confirms first); before a chat exists a row picks the login for that new chat only. */
 export const AccountIndicator = memo(function AccountIndicator({
   chatId,
   projectId,
@@ -335,18 +381,29 @@ export const AccountIndicator = memo(function AccountIndicator({
     { staleTime: 30000, enabled: Boolean(chatId) },
   );
   const draft = useNewChatAccount(projectId, undefined, !chatId);
+  const badgeRef = useRef<HTMLButtonElement | HTMLDivElement>(null);
+  const switcher = useSwitchChatAccount(chatId, badgeRef);
   const account = chatId ? chatAccount.data : draft.account;
 
   if (!account) return null;
 
   const copy = badgeCopy(account, chatId, Boolean(draft.pickedAccountId), projectId);
 
+  const pickForChat = (accountId: string) => {
+    // A blocked chat's checked row is a stand-in, so picking it is still a real switch.
+    if (accountId === account.id && !chatAccount.data?.isBlocked) return;
+    const row = draft.accounts.find((a) => a.id === accountId);
+    if (row) void switcher.switchTo(row);
+  };
+
   return (
     <DropdownMenu>
+      {switcher.confirmDialog}
       <Tooltip delayDuration={300}>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
             <HeaderBadge
+              ref={badgeRef}
               variant="menuTrigger"
               aria-label={copy.ariaLabel}
               // Styled like the pane's icon buttons beside it (24px ghost, foreground icon); as a
@@ -391,13 +448,12 @@ export const AccountIndicator = memo(function AccountIndicator({
         sideOffset={6}
         className="w-64 max-h-72 overflow-y-auto"
       >
-        {chatId ? null : (
-          <NewChatAccountRows
-            accounts={draft.accounts}
-            activeId={account.id}
-            onPick={draft.pickAccount}
-          />
-        )}
+        <AccountRows
+          accounts={draft.accounts}
+          activeId={account.id}
+          onPick={chatId ? pickForChat : draft.pickAccount}
+        />
+        <DropdownMenuSeparator />
         <ReconnectItem account={account} />
         <DropdownMenuItem className="text-xs gap-2" onSelect={handleOpenAccountsSettings}>
           <Settings className="h-3.5 w-3.5 shrink-0" aria-hidden />

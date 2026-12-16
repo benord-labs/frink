@@ -19,6 +19,8 @@ type ConfirmDialogProps = {
   description: string;
   /** Label for the destructive action. Defaults to "Delete". */
   confirmLabel?: string;
+  /** False styles the action as an ordinary choice rather than a destructive one. */
+  destructive?: boolean;
   /**
    * Focus target after the dialog closes. Supply this when confirming unmounts the trigger,
    * otherwise Radix falls back to document.body and keyboard users lose their place.
@@ -38,6 +40,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = 'Delete',
+  destructive = true,
   onCloseAutoFocus,
 }: ConfirmDialogProps): ReactElement {
   return (
@@ -50,7 +53,7 @@ export function ConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            className={buttonVariants({ variant: 'destructive' })}
+            className={destructive ? buttonVariants({ variant: 'destructive' }) : undefined}
             onClick={onConfirm}
           >
             {confirmLabel}
