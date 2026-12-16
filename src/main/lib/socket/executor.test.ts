@@ -3328,6 +3328,15 @@ describe('context isolation edge cases', () => {
       expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
     });
 
+    it('never holds the first turn on MCP servers that are still connecting', async () => {
+      await handleRemoteExecute({ ...basePayload, message: 'first turn' });
+
+      // Unset, the CLI waits up to 30 s for every --mcp-config server before the first request.
+      expect(claudeQueryMock.mock.calls[0]?.[0]?.options.env?.CLAUDE_CODE_MCP_STARTUP_WAIT_MS).toBe(
+        '0',
+      );
+    });
+
     it('api-key spawns receive the key through the fd pipe, never the env Bash inherits', async () => {
       vi.mocked(getDefaultClaudeCodeToken).mockResolvedValue(claudeCredential);
 

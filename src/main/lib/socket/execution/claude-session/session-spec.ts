@@ -46,18 +46,11 @@ import { chatSessionNameEnv, dispatchSelfStartedTurn } from './peer-messaging';
 import { buildClaudeSessionCallbacks, type ClaudeSessionScope } from './session-callbacks';
 import { MESSAGE_PROVENANCE_RULE } from '../../../../../shared/lib/message-markers/message-provenance';
 
-/**
- * Stdio MCPs are connected in parallel batches by the bundled Claude CLI
- * (`resources/bin/darwin-arm64/claude`, env var
- * `MCP_SERVER_CONNECTION_BATCH_SIZE`, default 3). The CLI's init race has a
- * hard-coded 5000ms cap — anything not handshaken by then is reported as
- * `pending` in the `system/init` message and its tools never reach the
- * agent's tool list. With ~15+ stdio MCPs configured, late-batch entries
- * (codebase at position 29/29 was the original symptom) miss the cap.
- * Raising to 30 lets every reasonable stdio MCP set fit in a single
- * concurrent batch. See `docs/frink/todos/mcp-stdio-tools-stuck-pending.md`.
- */
+/** Stdio MCPs connect in batches (CLI default 3); one batch of 30 starts every configured server at once. */
 const MCP_STDIO_BATCH_SIZE = '30';
+
+/** The first turn never waits on MCP servers; one still connecting joins mid-turn once it is up. */
+const MCP_FIRST_TURN_WAIT_MS = '0';
 
 /**
  * Sub-chats whose debug session has been registered with the ingest server in this process.
@@ -183,6 +176,8 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     // `customEnv` — keep it here. Why: docs/decisions/claude-credential-ownership-at-spawn.md
     CLAUDE_SECURESTORAGE_CONFIG_DIR: '',
     MCP_SERVER_CONNECTION_BATCH_SIZE: MCP_STDIO_BATCH_SIZE,
+    // Without it the CLI holds turn 1 until every --mcp-config server connects or times out (30 s).
+    CLAUDE_CODE_MCP_STARTUP_WAIT_MS: MCP_FIRST_TURN_WAIT_MS,
     ...chatSessionNameEnv(inputs.chatName),
     // Auto-intent gate signal — for a non-plan auto turn and a plan-auto turn (before its flip).
     ...(nativeAutoReview || planAutoReview ? { CLAUDE_CODE_ENABLE_AUTO_MODE: '1' } : {}),
@@ -239,7 +234,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
   );
 
   // The SDK inlines options.mcpServers in argv; project the same startup config through a protected
-  // file path while retaining first-turn loading and dynamic-config precedence.
+  // file path, keeping its dynamic-config precedence.
   const claudeMcpConfig = createClaudeMcpConfigTransport(mcpServers, isolatedConfigDir, (error) => {
     log.warn('[Socket Executor] Failed to remove staged Claude MCP config:', error);
     captureMainException(error, { surface: 'claude-mcp-config-cleanup' });

@@ -21,14 +21,8 @@ import {
 import { clearSubagentTasks } from './streaming/subagent-task-status';
 import { createStreamingInputQueue, type StreamingInputQueue } from './streaming-input-queue';
 
-/**
- * One persistent Claude `query()` per chat. Holding a single `query({ prompt:
- * queue.stream })` open across turns keeps the `claude` CLI subprocess — and its
- * MCP connections — warm, so slow stdio MCPs no longer re-lose the CLI's 5s
- * handshake race on every message. See
- * `docs/frink/todos/mcp-stdio-tools-stuck-pending.md`. Turn 1 pays the one-time
- * MCP cold start; turns 2..N reuse the warm clients (TUI/Codex-parity).
- */
+/** One persistent Claude `query()` per chat: holding `query({ prompt: queue.stream })` open keeps
+ * the CLI subprocess and its MCP connections warm across turns, so turns 2..N skip its start-up. */
 export interface ClaudeSession {
   readonly subChatId: string;
   readonly query: Query;
