@@ -17,6 +17,9 @@ export type BrowserGrantContext = {
   projectPath?: string;
   mode: ChatMode;
   isFlowDrivenTurn?: boolean;
+  /** Auto consent for this execution, and which provider runs it: only Claude's reviewer sees the calls. */
+  autoReviewTools?: boolean;
+  runtime?: string;
   abortSignal?: AbortSignal;
 };
 
@@ -126,8 +129,8 @@ export function refuseInPlanMode(
   return 'Plan mode can open and look at pages, but not click, type or run code in them. Put this step in your plan; it can run once the plan is approved.';
 }
 
-/** May this turn's agent reach `origin`? Loopback is free; others need a rule or the person's
- * answer on the card, which a Flow run and `rulesOnly` never open. */
+/** May this turn's agent reach `origin`? Loopback is free; others need a rule, Claude's Auto review,
+ * or the person's answer on the card, which a Flow run and `rulesOnly` never open. */
 export async function gateBrowserGrant(
   ctx: BrowserGrantContext | null,
   kind: BrowserGrantKind,
@@ -173,6 +176,11 @@ export async function gateBrowserGrant(
     return refuse(
       `${host} is not allowed for this project yet, and a Flow run cannot ask. Ask the user to allow the agent to ${grantCopy(kind, host)} for this project, then run the Flow again.`,
     );
+  }
+  // Claude's Auto reviewer judged the call that reached this site, so the site is allowed this turn.
+  if (kind === 'site' && ctx.autoReviewTools && ctx.runtime === 'claude') {
+    rememberOnce(ctx, kind, canonical);
+    return { allowed: true, via: 'auto' };
   }
   // Per execution: a card closes with the turn that opened it, so a later turn asks again.
   const askKey = [ctx.executionId, ctx.subChatId, kind, canonical].join('\n');

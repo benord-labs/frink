@@ -146,7 +146,7 @@ export type BrowserBridgeApi = {
 };
 
 /** How a gated browser tool reached an origin. */
-export type BrowserGrantVia = 'loopback' | 'rule' | 'user';
+export type BrowserGrantVia = 'loopback' | 'rule' | 'user' | 'auto';
 
 /** Permission-rule tools for a site (`BrowserOrigin(https://github.com)`) and for running code on it. */
 export const BROWSER_GRANT_TOOLS = { site: 'BrowserOrigin', script: 'BrowserEval' } as const;

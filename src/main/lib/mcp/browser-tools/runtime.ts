@@ -48,6 +48,7 @@ export type BrowserToolContext = {
   mode: ChatMode;
   runtime?: AgentRuntime;
   isFlowDrivenTurn?: boolean;
+  autoReviewTools?: boolean;
   abortSignal?: AbortSignal;
 };
 

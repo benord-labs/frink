@@ -533,3 +533,25 @@ describe('a turn the CLI started on its own, before its execute attaches', () =>
     expect(validate).not.toHaveBeenCalled();
   });
 });
+
+describe('browser calls in a Claude Auto turn', () => {
+  const open = toolCall('mcp__frink__browser_open', { url: 'https://www.youtube.com' });
+
+  it('leaves a call that can reach a site to Claude’s Auto reviewer, without judging it', async () => {
+    const auto = gate(undefined, allowRule);
+    auto.turn.autoReviewTools = true;
+    expect(await auto.run(open)).toEqual({});
+    expect(auto.validate).not.toHaveBeenCalled();
+  });
+
+  it('still allows reads, and every browser call outside Auto', async () => {
+    const auto = gate(undefined, allowRule);
+    auto.turn.autoReviewTools = true;
+    const read = await auto.run(toolCall('mcp__frink__browser_snapshot', {}));
+    expect(read.hookSpecificOutput).toMatchObject({ permissionDecision: 'allow' });
+    const manual = gate(undefined, allowRule);
+    expect((await manual.run(open)).hookSpecificOutput).toMatchObject({
+      permissionDecision: 'allow',
+    });
+  });
+});
