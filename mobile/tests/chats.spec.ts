@@ -67,16 +67,23 @@ test('search asks the computer once typing pauses, and says when nothing matches
   // The search and view picker scroll with the list, which a large title needs to collapse.
   const field = page.getByTestId('chat-list').getByRole('textbox', { name: 'Search chats' });
   await expect(page.getByTestId('chat-list').getByRole('tab', { name: 'Recent' })).toBeVisible();
+  const queries = () =>
+    requestsOf(state, 'chats')
+      .map((input) => input.query)
+      .filter(Boolean);
+  // A paused clock keeps a slow runner's keystroke gaps from reaching the 250 ms pause.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await field.pressSequentially('invoice', { delay: 30 });
+  expect(queries()).toEqual([]);
+  // Well under the 3 s poll, which would ask for the same search again.
+  await page.clock.runFor(300);
+  await expect.poll(queries).toEqual(['invoice']);
   await expect(page.getByTestId('chat-row-chat-4')).toBeVisible();
   await expect(page.getByTestId('chat-row-chat-1')).toHaveCount(0);
-  const queries = requestsOf(state, 'chats')
-    .map((input) => input.query)
-    .filter(Boolean);
-  expect(queries).toEqual(['invoice']);
   await page.screenshot({ path: 'test-results/chats-search-dark.png' });
 
   await field.fill('zebra');
+  await page.clock.runFor(300);
   await expect(page.getByText('No chats match “zebra”')).toBeVisible();
   await page.screenshot({ path: 'test-results/chats-no-results-dark.png' });
 });
