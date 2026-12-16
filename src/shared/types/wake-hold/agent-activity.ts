@@ -62,6 +62,8 @@ export type AgentActivity = {
   backgrounded?: boolean;
   /** When a SendMessage from the main agent last reached it. */
   lastRelayAt?: number;
+  /** A permission card it asked for is open: it can't go on until the user answers. */
+  waitingOnYou?: boolean;
   /** Messages the user sent it that it has not read yet: it reads them after its current step. */
   unread?: { id: string; text: string; at: number }[];
 };

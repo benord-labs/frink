@@ -12,6 +12,11 @@ const { createInterface } = require('node:readline');
 
 const SUITE = 'for i in $(seq 1 3600); do echo "[$i/3600] ✓ src/main/lib/flows/case-$((i % 40)).test.ts (12 tests) $((i % 90 + 10))ms"; sleep 1; done';
 const SCENARIOS = {
+  careful: {
+    request: 'Ask before you write the release notes.',
+    title: 'Careful helper',
+    careful: true,
+  },
   tests: {
     request: 'Run the full test suite in the background.',
     title: 'Long-running tests',
@@ -249,17 +254,46 @@ function transcriptOf(id) {
 /** Runs the host's hooks for one event inside an agent, as the CLI does; resolves with the context
  * they hand back, or '' when there is none. */
 async function agentHookContext(event, agentId, extra) {
+  const answers = await runAgentHooks(event, agentId, extra);
+  return answers.map((answer) => answer?.hookSpecificOutput?.additionalContext).filter(Boolean).join('\n\n');
+}
+
+/** Each matching hook's answer for one event inside an agent, in registration order. */
+async function runAgentHooks(event, agentId, extra) {
   const ids = (hooksByEvent[event] ?? [])
     .filter((entry) => !entry.matcher || (extra.tool_name && new RegExp(`^(${entry.matcher})$`).test(extra.tool_name)))
     .flatMap((entry) => entry.hookCallbackIds ?? []);
-  const texts = [];
+  const answers = [];
   for (const callbackId of ids) {
-    const input = { session_id: sessionId, transcript_path: join(tasksDir, '..', 'transcript.jsonl'), cwd: process.cwd(), hook_event_name: event, agent_id: agentId, agent_type: 'Explore', ...extra };
-    const answer = await request({ subtype: 'hook_callback', callback_id: callbackId, input });
-    const context = answer?.response?.hookSpecificOutput?.additionalContext;
-    if (context) texts.push(context);
+    const input = { session_id: sessionId, transcript_path: join(tasksDir, '..', 'transcript.jsonl'), cwd: process.cwd(), hook_event_name: event, agent_id: agentId, agent_type: 'general-purpose', ...extra };
+    answers.push((await request({ subtype: 'hook_callback', callback_id: callbackId, input }))?.response);
   }
-  return texts.join('\n\n');
+  return answers;
+}
+
+/** A foreground helper whose one step writes outside the project, so Frink's own permission gate
+ * asks the user; the main agent's Agent call waits on it, as a real foreground agent's does. */
+async function runCarefulAgent() {
+  const id = `a${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  const toolUseId = `toolu_${randomUUID().replace(/-/g, '')}`;
+  const prompt = 'Add the Agents tab to the shared release notes.';
+  const write = transcriptOf(id);
+  write('user', prompt);
+  assistant([{ type: 'tool_use', id: toolUseId, name: 'Agent', input: { description: 'Update the release notes', prompt, subagent_type: 'general-purpose' } }]);
+  send({ type: 'system', subtype: 'task_started', task_id: id, tool_use_id: toolUseId, description: 'Update the release notes', subagent_type: 'general-purpose', task_type: 'local_agent', prompt, is_backgrounded: false, spawn_depth: 1, ...base() });
+  const stepId = `toolu_${randomUUID().replace(/-/g, '')}`;
+  const step = { name: 'Write', input: { file_path: '/opt/frink-qa/release-notes.md', content: '## 0.5.0\n- See every agent in the Agents tab.' } };
+  write('assistant', [{ type: 'tool_use', id: stepId, ...step }]);
+  send({ type: 'assistant', message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model: MODEL, content: [{ type: 'tool_use', id: stepId, ...step }], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }, parent_tool_use_id: toolUseId, agent_id: id, ...base() });
+  const answers = await runAgentHooks('PreToolUse', id, { tool_name: step.name, tool_input: step.input, tool_use_id: stepId, permission_mode: 'default' });
+  const denied = answers.some((answer) => answer?.hookSpecificOutput?.permissionDecision === 'deny');
+  const output = denied ? 'The user did not allow this write.' : 'Wrote release-notes.md (fake: nothing was written).';
+  write('user', [{ type: 'tool_result', tool_use_id: stepId, content: output, is_error: denied }]);
+  send({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: stepId, content: output, is_error: denied }] }, parent_tool_use_id: toolUseId, ...base() });
+  const summary = denied ? 'Stopped: writing the release notes was not allowed.' : 'Added the Agents tab to the release notes.';
+  write('assistant', [{ type: 'text', text: summary }]);
+  send({ type: 'system', subtype: 'task_notification', task_id: id, status: denied ? 'failed' : 'completed', output_file: join(tasksDir, `${id}.output`), summary, ...base() });
+  toolResult(toolUseId, summary, { status: 'completed' });
 }
 
 /** A background helper agent: its own steps stream under its Agent call, the CLI summarises it every
@@ -320,6 +354,7 @@ async function runTurn(text) {
   // A one-shot caller (chat naming) registers no Stop hook: it only wants a title back.
   const live = scenario && stopHookId;
   if (live && scenario.steps) await runSteps(scenario.steps);
+  if (live && scenario.careful) await runCarefulAgent();
   const backgroundTasks = live ? (scenario.tasks ?? []).map((t) => STARTERS[t.kind](t)) : [];
   if (live && scenario.tasks) sendRoster();
   if (live) await scenario.drive?.(text);

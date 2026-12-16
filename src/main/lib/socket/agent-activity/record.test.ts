@@ -12,6 +12,9 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentActivityPayload } from '../../../../shared/types/wake-hold/agent-activity';
 import captured from '../streaming/__fixtures__/workflow-task-progress.json';
+import type { PermissionResponse } from '../streaming/pending-permission/request';
+import { createPendingPermissionRequestBroker } from '../streaming/pending-permission/request';
+import { runAsAgent } from './asking';
 import { agentMessageHook, agentMessagesIn, formatAgentMessages } from './messages';
 import { __resetAgentActivityPublishForTest, setAgentActivityPublisher } from './publish';
 import {
@@ -20,6 +23,7 @@ import {
   ignoreAgentActivity,
   listAgentActivity,
   noteAgentActivityFrame,
+  noteAgentRequest,
   queueAgentMessage,
   readAgentActivity,
   setAgentActivityChatResolver,
@@ -430,5 +434,57 @@ describe('messages to an agent', () => {
   it('reads back only Frink’s own messages from an agent’s hook context', () => {
     expect(agentMessagesIn(formatAgentMessages(['one', 'two']))).toEqual(['one', 'two']);
     expect(agentMessagesIn('search-tool-counter: 3 consecutive grep calls')).toEqual([]);
+  });
+});
+
+describe('an agent waiting on the user', () => {
+  it('is marked while a permission card it asked for is open, and only that agent', () => {
+    note(started());
+    note(started({ task_id: 'task-2', tool_use_id: 'call-2' }));
+    noteAgentRequest(CHAT, 'task-1', 'perm-1', true);
+    noteAgentRequest(CHAT, undefined, 'perm-main', true);
+    expect(agent('task-1')?.waitingOnYou).toBe(true);
+    expect(agent('task-2')?.waitingOnYou).toBeUndefined();
+    expect(published.at(-1)?.agents.find((entry) => entry.id === 'task-1')?.waitingOnYou).toBe(
+      true,
+    );
+
+    noteAgentRequest(CHAT, undefined, 'perm-1', false);
+    expect(agent('task-1')?.waitingOnYou).toBeUndefined();
+  });
+
+  it('is marked by a card the broker opens inside that agent’s permission check', async () => {
+    note(started());
+    let answer: (response: PermissionResponse) => void = () => undefined;
+    const broker = createPendingPermissionRequestBroker({
+      getExecutionSignal: () => undefined,
+      onResponse: (callback) => {
+        answer = callback;
+      },
+      sendDismiss: () => undefined,
+      sendRequest: () => undefined,
+    });
+    const card = { chatId: 'chat-1', subChatId: CHAT, requestId: 'perm-9' };
+    const asked = runAsAgent('task-1', () =>
+      broker.request({ ...card, type: 'bash', path: '/repo', operation: 'bash' }, null),
+    );
+    expect(agent('task-1')?.waitingOnYou).toBe(true);
+    answer({ ...card, approved: true });
+    await expect(asked).resolves.toMatchObject({ approved: true });
+    expect(agent('task-1')?.waitingOnYou).toBeUndefined();
+  });
+
+  it('is marked when its card opened before the record saw the agent start', () => {
+    noteAgentRequest(CHAT, 'task-1', 'perm-1', true);
+    note(started());
+    expect(agent('task-1')?.waitingOnYou).toBe(true);
+  });
+
+  it('stops waiting when it finishes', () => {
+    note(started());
+    noteAgentRequest(CHAT, 'task-1', 'perm-1', true);
+    note(notification({ status: 'stopped' }));
+    expect(agent('task-1')).toMatchObject({ status: 'stopped' });
+    expect(agent('task-1')?.waitingOnYou).toBeUndefined();
   });
 });

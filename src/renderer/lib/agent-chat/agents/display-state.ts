@@ -44,16 +44,11 @@ export const QUIET_AFTER_MS = 3 * 60_000;
  * build or test run is real work, and the CLI's heartbeats prove it still runs. */
 export const MAYBE_STUCK_AFTER_MS = 10 * 60_000;
 
-export type DisplayContext = {
-  now: number;
-  /** Agents with a permission request waiting on the user. */
-  needsYou?: ReadonlySet<string>;
-  /** A request is waiting that names no agent; it could be this one's, so don't call it stuck. */
-  unattributedRequest?: boolean;
-};
+export type DisplayContext = { now: number };
 
 export function displayState(entry: AgentActivity, context: DisplayContext): DisplayState {
-  if (context.needsYou?.has(entry.id)) return 'needs-you';
+  // A permission card it asked for is open: whatever it was doing, it waits on the user now.
+  if (entry.waitingOnYou && entry.status === 'running') return 'needs-you';
   switch (entry.status) {
     case 'done':
     case 'failed':
@@ -75,9 +70,9 @@ function runningState(entry: AgentActivity, context: DisplayContext): DisplaySta
   return entry.tool || entry.lastStep || entry.summary || entry.steps ? 'working' : 'starting';
 }
 
-/** Silent this long with no step in flight, and not waiting on a request nobody can place. */
+/** Silent this long with no step in flight. */
 function seemsStuck(entry: AgentActivity, context: DisplayContext): boolean {
-  if (entry.tool || context.unattributedRequest) return false;
+  if (entry.tool) return false;
   return context.now - entry.lastActivityAt >= MAYBE_STUCK_AFTER_MS;
 }
 
