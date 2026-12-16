@@ -140,6 +140,16 @@ export function _resetMcpCredentialsMutexForTests(): void {
   mcpCredentialsMutex = new Mutex();
 }
 
+const credentialWriteListeners = new Set<(file: FrinkMcpCredentialsFile) => void>();
+
+/** Runs after every credentials write with the file as written; returns the unsubscribe. */
+export function onMcpCredentialsWritten(
+  listener: (file: FrinkMcpCredentialsFile) => void,
+): () => void {
+  credentialWriteListeners.add(listener);
+  return () => credentialWriteListeners.delete(listener);
+}
+
 /**
  * Run an updater with exclusive ownership of `~/.frink/mcp/credentials.json`.
  * Reads, hands to updater, writes the return value. All credential RMW
@@ -150,12 +160,14 @@ export async function updateMcpCredentialsAtomic(
     credentials: FrinkMcpCredentialsFile,
   ) => FrinkMcpCredentialsFile | Promise<FrinkMcpCredentialsFile>,
 ): Promise<FrinkMcpCredentialsFile> {
-  return mcpCredentialsMutex.runExclusive(async () => {
+  const updated = await mcpCredentialsMutex.runExclusive(async () => {
     const credentials = await readMcpCredentials();
-    const updated = await updater(credentials);
-    await writeMcpCredentials(updated);
-    return updated;
+    const next = await updater(credentials);
+    await writeMcpCredentials(next);
+    return next;
   });
+  for (const listener of credentialWriteListeners) listener(updated);
+  return updated;
 }
 
 /**

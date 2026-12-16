@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { refreshOAuthThroughSdk } from './oauth-refresh';
+import { OAuthGrantRejectedError, refreshOAuthThroughSdk } from './oauth-refresh';
 
 const MCP_URL = 'https://mcp.vendor.test/mcp';
 const AS = 'https://auth.vendor.test';
@@ -62,13 +62,23 @@ describe('refreshOAuthThroughSdk', () => {
     const calls = mockVendor(() =>
       Response.json({ error: 'invalid_grant', error_description: 'revoked' }, { status: 400 }),
     );
-    await expect(refreshOAuthThroughSdk(input)).rejects.toThrow(/never opens a browser/);
+    await expect(refreshOAuthThroughSdk(input)).rejects.toBeInstanceOf(OAuthGrantRejectedError);
     expect(calls.some((c) => c.url === `${AS}/register`)).toBe(false);
     expect(calls.some((c) => c.url.startsWith(`${AS}/authorize`))).toBe(false);
   });
 
+  it('reads a refused client as a refused grant, without registering a new client', async () => {
+    const calls = mockVendor(() =>
+      Response.json({ error: 'invalid_client', error_description: 'unknown client' }, { status: 401 }),
+    );
+    await expect(refreshOAuthThroughSdk(input)).rejects.toBeInstanceOf(OAuthGrantRejectedError);
+    expect(calls.some((c) => c.url === `${AS}/register`)).toBe(false);
+  });
+
   it('surfaces a vendor outage as a failure, leaving the caller to keep the stored credential', async () => {
     mockVendor(() => new Response('down', { status: 503 }));
-    await expect(refreshOAuthThroughSdk(input)).rejects.toThrow();
+    const outage = await refreshOAuthThroughSdk(input).catch((error: unknown) => error);
+    expect(outage).toBeInstanceOf(Error);
+    expect(outage).not.toBeInstanceOf(OAuthGrantRejectedError);
   });
 });

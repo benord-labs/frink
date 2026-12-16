@@ -31,7 +31,11 @@ import {
   readClaudeToolsCacheEntry,
   writeClaudeToolsCache,
 } from '../../mcp/claude-tools-cache';
-import { probeServerTools, revalidateServerTools } from '../../mcp/tools-probe/resolve';
+import {
+  probeServerTools,
+  revalidateServerTools,
+  type ToolProbe,
+} from '../../mcp/tools-probe/resolve';
 import { retireRetainedSessions } from '../../socket/claude-session-registry';
 import { publicProcedure, router } from '../index';
 
@@ -75,20 +79,33 @@ async function fetchToolsForServer(
   name: string,
   config: FrinkMcpServerConfig,
   credentials?: FrinkMcpCredentials | null,
-): Promise<string[]> {
+): Promise<ToolProbe> {
   const fp = configFingerprint(config, credentials);
   const cacheKey = aggCacheKey(name);
 
   const entry = readClaudeToolsCacheEntry(cacheKey, fp);
   if (entry && (!entry.stale || entry.tools.length > 0)) {
     if (entry.stale) revalidateServerTools(cacheKey, config, credentials, fp, entry.revision);
-    return entry.tools;
+    return { tools: entry.tools, failed: entry.failed };
   }
 
   // Cold (or stale-empty): probe now and cache (negative-cached on failure).
-  const tools = await probeServerTools(config, credentials);
-  writeClaudeToolsCache(cacheKey, tools, fp);
-  return tools;
+  const probe = await probeServerTools(config, credentials);
+  writeClaudeToolsCache(cacheKey, probe.tools, fp, probe.failed);
+  return probe;
+}
+
+/** Missing env or a refused grant needs sign-in even if tools/list works; otherwise the probe decides,
+ * and stored credentials alone never make an unreachable server read as connected. */
+function serverStatus(
+  probe: ToolProbe | undefined,
+  auth: { needsAuth: boolean; hasCredentials: boolean; needsSignIn: boolean },
+): McpServerStatus {
+  if (auth.needsSignIn) return 'needs_auth';
+  if (probe?.failed) return auth.needsAuth ? 'needs_auth' : 'error';
+  if (probe) return 'connected';
+  if (auth.needsAuth) return 'needs_auth';
+  return auth.hasCredentials ? 'connected' : 'disconnected';
 }
 
 // Zod schemas for input validation
@@ -275,13 +292,6 @@ export const mcpRouter = router({
       );
     };
 
-    // Helper to derive MCP status from auth state
-    const deriveMcpStatus = (needsAuth: boolean, hasCredentials: boolean): McpServerStatus => {
-      if (needsAuth) return 'needs_auth';
-      if (hasCredentials) return 'connected';
-      return 'disconnected';
-    };
-
     /**
      * Helper: Build McpServerInfo from common parameters (DRY)
      */
@@ -297,23 +307,21 @@ export const mcpRouter = router({
       const needsAuth = (config.authType !== 'none' || isUrlBased) && !hasCredentials;
       const requiredEnvVars = config.requiredEnvVars || [];
 
-      const toolsResult = skipToolFetch ? [] : await fetchToolsForServer(name, config, credentials);
-      const tools = Array.isArray(toolsResult) ? toolsResult : [];
+      const probe = skipToolFetch
+        ? undefined
+        : await fetchToolsForServer(name, config, credentials);
+      const tools = probe?.tools ?? [];
       const missingRequiredEnvVars =
         config.authType === 'env_var'
           ? requiredEnvVars.filter((envVar) => !credentials?.env?.[envVar])
           : [];
       const hasMissingRequiredEnv = missingRequiredEnvVars.length > 0;
 
-      // Determine status:
-      // - Missing required env credentials means "needs_auth" even if tools/list works.
-      // - Otherwise tools/list success means "connected".
-      // - Else fall back to credential heuristics.
-      const mcpStatus = hasMissingRequiredEnv
-        ? 'needs_auth'
-        : tools && tools.length > 0
-          ? 'connected'
-          : deriveMcpStatus(needsAuth, hasCredentials);
+      const mcpStatus = serverStatus(probe, {
+        needsAuth,
+        hasCredentials,
+        needsSignIn: hasMissingRequiredEnv || !!credentials?.oauth?.reauthRequired,
+      });
 
       return {
         name,

@@ -489,10 +489,10 @@ if (gotTheLock) {
       }
     })();
 
-    // Warm up MCP cache 3 seconds AFTER importer resolves (background,
-    // non-blocking). This populates the cache so all future sessions can
-    // use filtered MCP servers.
+    // After the importer: keep MCP sign-ins fresh, and 3 s later warm the MCP tool cache in the
+    // background so every later session can use filtered MCP servers.
     void importerPromise.then(() => {
+      void import('./lib/mcp/runtime/oauth-keeper').then((keeper) => keeper.startMcpOAuthKeeper());
       setTimeout(async () => {
         try {
           const { getAllMcpConfigHandler } = await import('./lib/trpc/routers/claude-mcp-config');

@@ -31,8 +31,10 @@ import {
   _resetMcpCredentialsMutexForTests,
   FRINK_MCP_CONFIG_PATH,
   FRINK_MCP_CREDENTIALS_PATH,
+  onMcpCredentialsWritten,
   removeGlobalMcpServer,
   setGlobalMcpServer,
+  setMcpCredentials,
 } from './config';
 
 function makeServer(
@@ -275,5 +277,19 @@ describe('setGlobalMcpServer (tombstone interaction)', () => {
     await setGlobalMcpServer('github', makeServer('github'));
     const written = getWrittenConfig();
     expect(written.deletedImports?.slack).toBeDefined();
+  });
+});
+
+describe('onMcpCredentialsWritten', () => {
+  it('hands each listener the credentials file as written, until it unsubscribes', async () => {
+    const listener = vi.fn();
+    const unsubscribe = onMcpCredentialsWritten(listener);
+
+    await setMcpCredentials('remote', { oauth: { accessToken: 'fresh' } });
+    unsubscribe();
+    await setMcpCredentials('remote', { oauth: { accessToken: 'later' } });
+
+    expect(listener).toHaveBeenCalledOnce();
+    expect(listener).toHaveBeenCalledWith({ servers: { remote: { oauth: { accessToken: 'fresh' } } } });
   });
 });

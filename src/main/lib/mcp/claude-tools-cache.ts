@@ -42,6 +42,8 @@ type CacheEntry = {
   fingerprint: string;
   /** Monotonic generation, bumped on every write — see `refreshClaudeToolsCache`. */
   revision: number;
+  /** The probe could not reach the server, as opposed to a server that has no tools. */
+  failed: boolean;
 };
 
 const cache = new Map<string, CacheEntry>();
@@ -107,13 +109,14 @@ export function claudeConfigFingerprint(config: McpServerConfig): string {
 export function readClaudeToolsCacheEntry(
   cacheKey: string,
   fingerprint: string,
-): { tools: string[]; stale: boolean; revision: number } | null {
+): { tools: string[]; stale: boolean; revision: number; failed: boolean } | null {
   const entry = cache.get(cacheKey);
   if (!entry || entry.fingerprint !== fingerprint) return null;
   return {
     tools: entry.tools,
     stale: Date.now() - entry.fetchedAt >= entryTtlMs(entry.tools),
     revision: entry.revision,
+    failed: entry.failed,
   };
 }
 
@@ -133,6 +136,7 @@ export function writeClaudeToolsCache(
   cacheKey: string,
   tools: string[],
   fingerprint: string,
+  failed = false,
 ): void {
   if (tools.length === 0) {
     // A negative (empty/failed) result must not clobber a still-fresh success for
@@ -152,7 +156,7 @@ export function writeClaudeToolsCache(
     }
   }
   cacheRevision += 1;
-  cache.set(cacheKey, { tools, fetchedAt: Date.now(), fingerprint, revision: cacheRevision });
+  cache.set(cacheKey, { tools, fetchedAt: Date.now(), fingerprint, revision: cacheRevision, failed });
 }
 
 /**
@@ -172,10 +176,11 @@ export function refreshClaudeToolsCache(
   tools: string[],
   fingerprint: string,
   revision: number,
+  failed = false,
 ): void {
   const existing = cache.get(cacheKey);
   if (!existing || existing.fingerprint !== fingerprint || existing.revision !== revision) return;
-  writeClaudeToolsCache(cacheKey, tools, fingerprint);
+  writeClaudeToolsCache(cacheKey, tools, fingerprint, failed);
 }
 
 /**
