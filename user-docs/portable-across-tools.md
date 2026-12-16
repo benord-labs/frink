@@ -14,7 +14,7 @@ Frink lets you move between coding tools — Claude, Codex, Cursor and more — 
 
 A new chat uses its project's account (set in **Settings → AI providers**) or your default, Claude, Codex, OpenCode, GitHub Copilot or Cursor, and changing either only affects chats you start afterwards. To use a different signed-in login for just one new chat, pick it from the account menu at the top of the new-chat screen; that never changes either default.
 
-You can also move an open chat to another login or tool from the account menu in its header. Only that chat moves:
+You can also move an open chat to another login or tool from the account menu in its header (or the **Account** section of the phone's composer). Only that chat moves:
 
 - **Another login of the same tool**, say from your Claude plan to a Claude API key when the plan's usage runs out, picks up exactly where the chat was. That login can't use the old one's prompt cache, so its first reply reads the whole conversation again.
 - **Another tool** asks first. The new tool can't open the old one's session, so it starts fresh from the chat's recent messages and its plan; it doesn't see the old tool's thinking or full tool results, and the conversation is shared with the new tool. A tab in Plan or Debug mode goes back to Agent mode if the new tool lacks that mode.

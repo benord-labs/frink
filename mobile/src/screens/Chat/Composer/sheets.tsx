@@ -25,6 +25,7 @@ import {
   CODEX_FAST_SPEED_MULTIPLIER,
   CODEX_ULTRAFAST_SPEED_MULTIPLIER,
 } from '@frink/shared/lib/codex-cli-models';
+import { aiProvider } from '@frink/shared/lib/ai-providers';
 import type { CodexSpeed } from '@frink/shared/types/execution';
 import type {
   MobileChatMode,
@@ -266,11 +267,7 @@ function AccountSection({
   return (
     <SheetSection
       title="Account"
-      footer={
-        composer.projectId
-          ? 'Applies to every chat in this project, on your computer too.'
-          : 'This chat has no project, so this changes your default account.'
-      }
+      footer="Switches this chat only. Another provider picks up from its recent messages."
     >
       {composer.accounts.map((account, index) => (
         <OptionRow
@@ -279,9 +276,7 @@ function AccountSection({
           title={account.label}
           subtitle={
             account.isAuthenticated
-              ? account.type === 'codex'
-                ? 'Codex'
-                : 'Claude'
+              ? (aiProvider(account.type)?.name ?? account.type)
               : 'Sign in again on your computer to use this account'
           }
           dimmed={!account.isAuthenticated}

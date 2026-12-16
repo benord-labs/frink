@@ -27,7 +27,6 @@ import type {
 } from '../../../../shared/types/remote/mobile';
 import { codexCatalogForModel, codexPlanUsage } from '../../agent-runner/codex/usage';
 import {
-  broadcastComposerChange,
   readComposerSettings,
   setThinkingEnabled,
   updateComposerSettings,
@@ -202,21 +201,11 @@ export async function setMobileMode(input: SetModeRequest): Promise<MobileCompos
   return readMobileComposer({ type: 'composer', chatId: chat.id, subChatId: subChat.id });
 }
 
+/** Moves the open chat to another login, as the desktop header does; refusals keep their reason. */
 export async function setMobileAccount(input: SetAccountRequest): Promise<MobileComposer> {
   const { chat, subChat } = await requireChat(input.chatId, input.subChatId);
-  if (chat.projectId) {
-    await mobileCallers.claudeCode.setProjectAccount({
-      projectId: chat.projectId,
-      accountId: input.accountId,
-    });
-  } else if (input.accountId) {
-    // A chat without a project runs on the default account, as on desktop.
-    await mobileCallers.claudeCode.setDefault({ id: input.accountId });
-  } else {
-    throw new MobileApiError(400, 'Choose an account.');
-  }
-  // Desktop windows cache the resolved account; refetch now rather than when the cache expires.
-  broadcastComposerChange({ kind: 'accounts', projectId: chat.projectId ?? null });
+  if (!input.accountId) throw new MobileApiError(400, 'Choose an account.');
+  await mobileCallers.chats.setChatAccount({ chatId: chat.id, accountId: input.accountId });
   return readMobileComposer({ type: 'composer', chatId: chat.id, subChatId: subChat.id });
 }
 
