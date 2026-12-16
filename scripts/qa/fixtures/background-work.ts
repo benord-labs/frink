@@ -1,6 +1,6 @@
 /**
- * Chats that hold live background work once the QA app is up: a long test run, a Workflow, and three
- * parallel commands. Seeded empty like the others; `wake-background-chats.ts` then sends each its
+ * Chats that hold live background work once the QA app is up: a long test run, a Workflow, three
+ * parallel commands, and helper agents. Seeded empty like the others; `wake-background-chats.ts` then sends each its
  * `request`, which the scripted fake CLI (`fake-bin/`) answers by starting that work, with no model call.
  */
 import type { seedFixtures } from '.';
@@ -28,6 +28,12 @@ export const BACKGROUND_WORK_CHATS = [
     subChatId: 'qa-fixture-subchat-bg-commands',
     name: 'Tests, build watch and dev server',
     request: 'Start the tests, build watch and dev server in the background.',
+  },
+  {
+    chatId: 'qa-fixture-chat-bg-agents',
+    subChatId: 'qa-fixture-subchat-bg-agents',
+    name: 'Helper agents',
+    request: 'Start the helper agents in the background.',
   },
 ] as const;
 

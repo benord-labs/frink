@@ -52,6 +52,38 @@ const SCENARIOS = {
     drive: browseAndScreenshot,
     answer: 'Clicked Add and took a screenshot.',
   },
+  agents: {
+    request: 'Start the helper agents in the background.',
+    title: 'Helper agents',
+    tasks: [
+      {
+        kind: 'agent',
+        name: 'explorer',
+        description: 'Explore the auth module',
+        subagentType: 'Explore',
+        prompt: 'Find where the session token is refreshed and check it for races between two open tabs.',
+        steps: [
+          { name: 'Read', input: { file_path: 'src/auth/refresh.ts' } },
+          { name: 'Grep', input: { pattern: 'refreshToken', path: 'src' } },
+          { name: 'Bash', input: { command: 'cd /work/app && bun test src/auth', description: 'Run the auth tests' } },
+          { name: 'Read', input: { file_path: 'src/auth/lock.ts' } },
+        ],
+        summaries: ['Reading the token refresh code', 'Checking the session refresh logic', 'Running the auth tests'],
+      },
+      {
+        kind: 'agent',
+        description: 'Research auth libraries',
+        subagentType: 'general-purpose',
+        prompt: 'Compare three auth libraries for token rotation.',
+        steps: [{ name: 'WebSearch', input: { query: 'token rotation auth library' } }],
+        summaries: ['Comparing token rotation support'],
+        finishAfterMs: 6000,
+        result: 'Found three libraries; recommends the first because it rotates tokens for you.',
+      },
+      { kind: 'workflow', name: 'provider-switch-critique' },
+      { kind: 'shell', description: 'Start the dev server', command: 'echo "Local: http://localhost:5173"; for i in $(seq 1 3600); do echo "[vite] hmr update /src/App.tsx ($i)"; sleep 5; done' },
+    ],
+  },
 };
 const STEP_MS = 1500;
 const MODEL = 'claude-sonnet-4-6';
@@ -112,6 +144,7 @@ function startShell(task) {
   children.set(id, spawn('sh', ['-c', task.command], { stdio: ['ignore', out, out] }));
   assistant([{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: task.command, description: task.description, run_in_background: true } }]);
   send({ type: 'system', subtype: 'task_started', task_id: id, tool_use_id: toolUseId, description: task.description, task_type: 'local_bash', ...base() });
+  liveTasks.set(id, { task_id: id, task_type: 'local_bash', description: task.description });
   toolResult(toolUseId, `Command running in background with ID: ${id}. Output is being written to: ${outputFile}`, {
     stdout: '', stderr: '', interrupted: false, isImage: false, backgroundTaskId: id,
   });
@@ -123,13 +156,15 @@ function startWorkflow(task) {
   const toolUseId = `toolu_${randomUUID().replace(/-/g, '')}`;
   const now = Date.now();
   assistant([{ type: 'tool_use', id: toolUseId, name: 'Workflow', input: { name: task.name } }]);
-  send({ type: 'system', subtype: 'task_started', task_id: id, tool_use_id: toolUseId, description: task.name, task_type: 'local_workflow', ...base() });
+  send({ type: 'system', subtype: 'task_started', task_id: id, tool_use_id: toolUseId, description: task.name, task_type: 'local_workflow', workflow_name: task.name, ...base() });
+  liveTasks.set(id, { task_id: id, task_type: 'local_workflow', description: task.name });
   send({
     type: 'system',
     subtype: 'task_progress',
     task_id: id,
     tool_use_id: toolUseId,
     description: task.name,
+    usage: { total_tokens: 0, tool_uses: 0, duration_ms: 0 },
     workflow_progress: [
       { type: 'workflow_phase', index: 0, title: 'Scan' },
       { type: 'workflow_phase', index: 1, title: 'Report' },
@@ -183,13 +218,60 @@ async function browseAndScreenshot(text) {
   await useFrinkTool('browser_screenshot', {});
 }
 
+const agentTimers = new Map();
+const liveTasks = new Map();
+
+/** The CLI's level signal: every live background task, sent whenever the set changes. */
+function sendRoster() {
+  send({ type: 'system', subtype: 'background_tasks_changed', tasks: [...liveTasks.values()], ...base() });
+}
+
+/** A background helper agent: its own steps stream under its Agent call, the CLI summarises it every
+ * few seconds, and it may finish with a result. */
+function startAgent(task) {
+  const id = `a${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  const toolUseId = `toolu_${randomUUID().replace(/-/g, '')}`;
+  const input = { description: task.description, prompt: task.prompt, subagent_type: task.subagentType, run_in_background: true, ...(task.name && { name: task.name }) };
+  assistant([{ type: 'tool_use', id: toolUseId, name: 'Agent', input }]);
+  send({ type: 'system', subtype: 'task_started', task_id: id, tool_use_id: toolUseId, description: task.description, subagent_type: task.subagentType, task_type: 'local_agent', prompt: task.prompt, is_backgrounded: true, spawn_depth: 1, ...base() });
+  toolResult(toolUseId, `Async agent launched successfully. agentId: ${id}`, { status: 'async_launched', agentId: id });
+  liveTasks.set(id, { task_id: id, task_type: 'local_agent', subagent_type: task.subagentType, description: task.description });
+  let tick = 0;
+  const timers = [
+    setInterval(() => {
+      const step = task.steps[tick % task.steps.length];
+      const stepId = `toolu_${randomUUID().replace(/-/g, '')}`;
+      tick += 1;
+      send({ type: 'assistant', message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model: MODEL, content: [{ type: 'tool_use', id: stepId, ...step }], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }, parent_tool_use_id: toolUseId, agent_id: id, ...base() });
+      setTimeout(() => send({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: stepId, content: 'ok' }] }, parent_tool_use_id: toolUseId, ...base() }), 1200);
+      send({ type: 'system', subtype: 'task_progress', task_id: id, tool_use_id: toolUseId, description: task.description, usage: { total_tokens: tick * 900, tool_uses: tick, duration_ms: tick * 2500 }, last_tool_name: step.name, summary: task.summaries[Math.floor(tick / 2) % task.summaries.length], ...base() });
+    }, 2500),
+  ];
+  if (task.finishAfterMs) {
+    timers.push(setTimeout(() => finishAgent(id, 'completed', task.result), task.finishAfterMs));
+  }
+  agentTimers.set(id, timers);
+  return { id, type: 'subagent', status: 'running', description: task.description };
+}
+
+function finishAgent(id, status, summary) {
+  for (const timer of agentTimers.get(id) ?? []) clearInterval(timer);
+  agentTimers.delete(id);
+  liveTasks.delete(id);
+  send({ type: 'system', subtype: 'task_notification', task_id: id, status, output_file: join(tasksDir, `${id}.output`), summary, ...base() });
+  sendRoster();
+}
+
+const STARTERS = { shell: startShell, workflow: startWorkflow, agent: startAgent };
+
 async function runTurn(text) {
   send({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Workflow'], mcp_servers: [], model: MODEL, permissionMode: 'default', slash_commands: [], apiKeySource: 'none', output_style: 'default', ...base() });
   const scenario = Object.values(SCENARIOS).find((s) => text.includes(s.request));
   // A one-shot caller (chat naming) registers no Stop hook: it only wants a title back.
   const live = scenario && stopHookId;
   if (live && scenario.steps) await runSteps(scenario.steps);
-  const backgroundTasks = live ? (scenario.tasks ?? []).map((t) => (t.kind === 'shell' ? startShell(t) : startWorkflow(t))) : [];
+  const backgroundTasks = live ? (scenario.tasks ?? []).map((t) => STARTERS[t.kind](t)) : [];
+  if (live && scenario.tasks) sendRoster();
   if (live) await scenario.drive?.(text);
   // A live scenario with no answer replies with its tool calls alone, so the chat never reads as a model reply.
   const reply = live ? (scenario.answer ?? '') : (scenario?.title ?? 'QA fixture chat');
@@ -210,9 +292,12 @@ async function runTurn(text) {
 
 function onControlRequest({ request_id: requestId, request: body }) {
   if (body?.subtype === 'initialize') stopHookId = body.hooks?.Stop?.[0]?.hookCallbackIds?.[0];
-  if (body?.subtype === 'stop_task') {
+  if (body?.subtype === 'stop_task' && agentTimers.has(body.task_id)) {
+    finishAgent(body.task_id, 'stopped', 'Stopped');
+  } else if (body?.subtype === 'stop_task') {
     children.get(body.task_id)?.kill();
     children.delete(body.task_id);
+    liveTasks.delete(body.task_id);
     send({ type: 'system', subtype: 'task_notification', task_id: body.task_id, status: 'stopped', output_file: join(tasksDir, `${body.task_id}.output`), summary: 'Stopped', ...base() });
   }
   respond(requestId, body?.subtype === 'initialize' ? { commands: [], models: [], account: {}, output_style: 'default', available_output_styles: ['default'] } : {});
@@ -233,5 +318,6 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 }).on('close', () => {
   // Like the real CLI, end of input ends every background task this session started.
   for (const child of children.values()) child.kill();
+  for (const timers of agentTimers.values()) for (const timer of timers) clearInterval(timer);
   process.exit(0);
 });

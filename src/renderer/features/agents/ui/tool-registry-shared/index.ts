@@ -39,6 +39,25 @@ export function getNumberValue(input: Record<string, unknown> | undefined, key: 
   return typeof value === 'number' ? value : 0;
 }
 
+const LINE_CONTINUATION = /\\\s*\n\s*/g;
+const LEADING_CD = /^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*/;
+const LEADING_ENV = /^[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+/;
+
+/** A Bash call in plain words: its own description, else its command without a leading `cd …&&`
+ * or env assignments; '' when it has neither. */
+export function bashCommandLabel(input: Parameters<typeof getStringValue>[0], max = 50): string {
+  const description = getStringValue(input, 'description').trim();
+  if (description) return description;
+  let command = getStringValue(input, 'command').replace(LINE_CONTINUATION, ' ').trim();
+  for (let previous = ''; previous !== command;) {
+    previous = command;
+    command = command.replace(LEADING_CD, '').replace(LEADING_ENV, '').trim();
+  }
+  const firstLine = command.split('\n')[0] ?? '';
+  const line = firstLine === command ? command : `${firstLine} …`;
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
 const FLOW_ID_SUBTITLE_MAX = 8;
 
 export function formatFlowIdForSubtitle(flowId: string): string {

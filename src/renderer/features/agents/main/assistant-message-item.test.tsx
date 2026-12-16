@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDefaultStore } from 'jotai';
 import { LAUNCH_FLAGS } from '../../../../shared/launch-flags';
-import { runningSubagentToolIdsAtom } from '../../../lib/stores/active-transport-registry';
+import { agentActivityAtomFamily } from '../../../lib/stores/active-transport-registry';
 import { HtmlArtifactPaneProvider } from '../HtmlArtifactPane';
 import type { AssistantMessageMetadata } from '../../../../shared/types/assistant-message';
 import type { Message, MessagePart } from '../stores/message-store';
@@ -247,7 +247,7 @@ describe('AssistantMessageItem rendering', () => {
     openWorkRuns();
 
     // AgentTaskTool's title, and its subtitle drawn from getSubagentLabel(input.description).
-    expect(screen.getByText('Running Subagent')).toBeInTheDocument();
+    expect(screen.getByText('Agent working')).toBeInTheDocument();
     expect(screen.getByText('Waiting on agents (2)')).toBeInTheDocument();
     // The generic card would have humanised the tool name instead.
     expect(screen.queryByText('Codex subagent')).toBeNull();
@@ -274,8 +274,8 @@ describe('AssistantMessageItem rendering', () => {
     openWorkRuns();
 
     // Rendered twice by design: the visible title plus an aria-live announcement.
-    expect(screen.getAllByText('Task failed').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Completed Subagent')).toBeNull();
+    expect(screen.getAllByText('Agent failed').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Agent finished')).toBeNull();
   });
 
   it('still names an unknown tool while it is in flight', () => {
@@ -914,7 +914,7 @@ describe('AssistantMessageItem live work log', () => {
       />,
     );
 
-    expect(screen.getByText('Running Subagent')).toBeInTheDocument();
+    expect(screen.getByText('Agent working')).toBeInTheDocument();
     expect(container.querySelectorAll('[data-work-run]')).toHaveLength(1);
     expect(screen.getByRole('button', { name: /Read 1 file, updated to-dos/ })).toBeInTheDocument();
   });
@@ -938,7 +938,7 @@ describe('AssistantMessageItem live work log', () => {
     );
 
     expect(container.querySelectorAll('[data-work-run]')).toHaveLength(1);
-    expect(screen.queryByText('Running Subagent')).not.toBeInTheDocument();
+    expect(screen.queryByText('Agent working')).not.toBeInTheDocument();
   });
 });
 
@@ -1156,8 +1156,8 @@ describe('AssistantMessageItem subagent card liveness', () => {
       />,
     );
     openWorkRuns();
-    expect(screen.getByText('Running Subagent')).toBeInTheDocument();
-    expect(screen.queryByText('Subagent interrupted')).toBeNull();
+    expect(screen.getByText('Agent working')).toBeInTheDocument();
+    expect(screen.queryByText('Agent interrupted')).toBeNull();
   });
 
   it('reads "Subagent interrupted" once the run is dead (restart) — no infinite spinner', () => {
@@ -1169,8 +1169,8 @@ describe('AssistantMessageItem subagent card liveness', () => {
       />,
     );
     openWorkRuns();
-    expect(screen.getByText('Subagent interrupted')).toBeInTheDocument();
-    expect(screen.queryByText('Running Subagent')).toBeNull();
+    expect(screen.getByText('Agent interrupted')).toBeInTheDocument();
+    expect(screen.queryByText('Agent working')).toBeNull();
   });
 
   it('shows "Completed Subagent" for a finished card regardless of transport', () => {
@@ -1184,8 +1184,8 @@ describe('AssistantMessageItem subagent card liveness', () => {
       <AssistantMessageItem {...baseProps} message={buildAssistantMessage('msg-done', [done])} />,
     );
     openWorkRuns();
-    expect(screen.getByText('Completed Subagent')).toBeInTheDocument();
-    expect(screen.queryByText('Subagent interrupted')).toBeNull();
+    expect(screen.getByText('Agent finished')).toBeInTheDocument();
+    expect(screen.queryByText('Agent interrupted')).toBeNull();
   });
 
   // A frozen pending card in an OLDER turn must NOT re-animate when a new run later re-registers
@@ -1202,8 +1202,8 @@ describe('AssistantMessageItem subagent card liveness', () => {
       />,
     );
     openWorkRuns();
-    expect(screen.getByText('Subagent interrupted')).toBeInTheDocument();
-    expect(screen.queryByText('Running Subagent')).toBeNull();
+    expect(screen.getByText('Agent interrupted')).toBeInTheDocument();
+    expect(screen.queryByText('Agent working')).toBeNull();
   });
 });
 
@@ -1293,7 +1293,19 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
 
   it('keeps a subagent that is still running after the turn settled visible above the steps', () => {
     const store = getDefaultStore();
-    store.set(runningSubagentToolIdsAtom, new Set(['agent-bg']));
+    store.set(agentActivityAtomFamily('sub-1'), [
+      {
+        id: 'task-bg',
+        toolCallId: 'agent-bg',
+        depth: 0,
+        kind: 'agent',
+        status: 'running',
+        title: 'Survey',
+        startedAt: 1,
+        lastActivityAt: 1,
+        tool: null,
+      },
+    ]);
     try {
       render(
         <AssistantMessageItem
@@ -1301,7 +1313,7 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
           message={buildAssistantMessage('msg-background-agent', [
             toolPart('tool-Read', 'read-1'),
             {
-              // An async launch resolves its part at once; main's task tracker says it still runs.
+              // An async launch resolves its part at once; main's agent record says it still runs.
               type: 'tool-Agent',
               toolCallId: 'agent-bg',
               state: 'output-available',
@@ -1314,9 +1326,9 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
       );
 
       expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
-      expect(screen.getByText(/Running Subagent/)).toBeInTheDocument();
+      expect(screen.getByText(/Agent working/)).toBeInTheDocument();
     } finally {
-      store.set(runningSubagentToolIdsAtom, new Set());
+      store.set(agentActivityAtomFamily('sub-1'), null);
     }
   });
 

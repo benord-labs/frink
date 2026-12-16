@@ -12,10 +12,7 @@ import {
   releaseLeftoverSession,
   retainSession,
 } from '../claude-session-registry';
-import {
-  __resetSubagentTaskStatusForTest,
-  setSubagentTaskPublisher,
-} from '../streaming/subagent-task-status';
+import { __resetAgentActivityForTest, readAgentActivity } from '../agent-activity/record';
 import { armIdle, runTurn } from './claude-session-loop';
 import { adoptSelfStartedTurn } from './claude-session/self-started-turn';
 import type { WakePumpCallbacks } from './wake-pump-types';
@@ -114,7 +111,7 @@ const ambient = (): SDKMessage => msg('system', { subtype: 'task_progress' });
 describe('the session-lifetime reader', () => {
   beforeEach(() => {
     __resetSessionsForTest();
-    __resetSubagentTaskStatusForTest();
+    __resetAgentActivityForTest();
     captureMainMessage.mockClear();
   });
 
@@ -372,7 +369,7 @@ const backgroundSubagentFrames = (): SDKMessage[] => [
 describe('a background subagent working while the main agent idles', () => {
   beforeEach(() => {
     __resetSessionsForTest();
-    __resetSubagentTaskStatusForTest();
+    __resetAgentActivityForTest();
   });
 
   it('opens no wake burst until the main agent itself starts a turn', async () => {
@@ -457,7 +454,7 @@ describe('a background subagent working while the main agent idles', () => {
 describe('a wait that is over', () => {
   beforeEach(() => {
     __resetSessionsForTest();
-    __resetSubagentTaskStatusForTest();
+    __resetAgentActivityForTest();
     captureMainMessage.mockClear();
   });
 
@@ -610,9 +607,7 @@ describe('a wait that is over', () => {
     ch.end();
   });
 
-  it('retracts the subagent roster with the wait, not with the session', async () => {
-    const publish = vi.fn();
-    setSubagentTaskPublisher(publish);
+  it('ends the agent record with the wait, not with the session', async () => {
     const ch = channelQuery();
     const session = createSession('roster', () => ch.query);
     const log = newLog();
@@ -620,40 +615,28 @@ describe('a wait that is over', () => {
       session,
       wakeCallbacks(log, () => true),
     );
-
-    ch.emit(
+    const started = (taskId: string, toolUseId: string) =>
       msg('system', {
         subtype: 'task_started',
-        task_id: 'a1',
-        tool_use_id: 'tool-1',
+        task_id: taskId,
+        tool_use_id: toolUseId,
         subagent_type: 'general-purpose',
-      }),
-    );
+      });
+
+    ch.emit(started('a1', 'tool-1'));
     ch.emit(resultMsg());
 
-    // Left running, the roster spins over a chat the renderer already draws as finished.
+    // Left running, the row would spin over a chat the renderer already draws as finished.
     await vi.waitFor(() =>
-      expect(publish).toHaveBeenCalledWith({
-        subChatId: 'roster',
-        toolCallId: 'tool-1',
-        running: false,
-      }),
+      expect(readAgentActivity('roster').agents.map((entry) => entry.status)).toEqual(['ended']),
     );
     expect(arming.isEnded()).toBe(false);
 
-    // A drain frame must not repopulate the roster: a fresh session for this chat may own it now.
-    publish.mockClear();
-    ch.emit(
-      msg('system', {
-        subtype: 'task_started',
-        task_id: 'a2',
-        tool_use_id: 'tool-2',
-        subagent_type: 'general-purpose',
-      }),
-    );
+    // A drain frame must not repopulate the record: a fresh session for this chat may own it now.
+    ch.emit(started('a2', 'tool-2'));
     ch.emit(resultMsg());
     await vi.waitFor(() => expect(log.ends).toBe(2));
-    expect(publish).not.toHaveBeenCalledWith(expect.objectContaining({ running: true }));
+    expect(readAgentActivity('roster').agents.map((entry) => entry.id)).toEqual(['a1']);
     ch.end();
   });
 

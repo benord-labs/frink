@@ -31,10 +31,10 @@ import { disposeClaudeSessionAndWait } from './execution/claude-provider-cleanup
 import { armIdle, runTurn } from './execution/claude-session-loop';
 import type { WakePumpCallbacks } from './execution/wake-pump-types';
 import {
-  __resetSubagentTaskStatusForTest,
-  noteSubagentTaskFrame,
-  setSubagentTaskPublisher,
-} from './streaming/subagent-task-status';
+  __resetAgentActivityForTest,
+  noteAgentActivityFrame,
+  readAgentActivity,
+} from './agent-activity/record';
 
 const captureMainException = vi.hoisted(() => vi.fn());
 const captureMainMessage = vi.hoisted(() => vi.fn());
@@ -1380,14 +1380,10 @@ describe('harness turns do not end ours', () => {
   });
 });
 
-describe('subagent task tracking at the frame chokepoint', () => {
-  const publish = vi.fn();
-
+describe('agent record at the frame chokepoint', () => {
   beforeEach(() => {
     __resetSessionsForTest();
-    __resetSubagentTaskStatusForTest();
-    publish.mockClear();
-    setSubagentTaskPublisher(publish);
+    __resetAgentActivityForTest();
   });
 
   const taskStarted = (): SDKMessage =>
@@ -1397,8 +1393,10 @@ describe('subagent task tracking at the frame chokepoint', () => {
       tool_use_id: 'tool-1',
       subagent_type: 'general-purpose',
     });
+  const statuses = (subChatId: string) =>
+    readAgentActivity(subChatId).agents.map((entry) => entry.status);
 
-  it('an ambient task_started at idle feeds the tracker and opens NO burst', async () => {
+  it('an ambient task_started at idle feeds the record and opens NO burst', async () => {
     const ch = channelQuery();
     const session = createSession('t1', () => ch.query);
     const log = { starts: 0 };
@@ -1415,32 +1413,30 @@ describe('subagent task tracking at the frame chokepoint', () => {
     ch.emit(taskStarted());
     await new Promise((r) => setTimeout(r, 0));
 
-    // The burst-state invariant: ambient frames never open a burst, but the tracker saw the frame.
+    // The burst-state invariant: ambient frames never open a burst, but the record saw the frame.
     expect(log.starts).toBe(0);
     expect(session.busy).toBe(true);
-    expect(publish).toHaveBeenCalledWith({ subChatId: 't1', toolCallId: 'tool-1', running: true });
+    expect(statuses('t1')).toEqual(['running']);
 
     ch.end();
     await pump.done;
   });
 
-  it('endSession retracts tracked tasks', () => {
+  it('endSession ends the agents it was running', () => {
     const ch = channelQuery();
     createSession('t2', () => ch.query);
-    noteSubagentTaskFrame('t2', taskStarted());
-    publish.mockClear();
+    noteAgentActivityFrame('t2', taskStarted());
 
     endSession('t2');
-    expect(publish).toHaveBeenCalledWith({ subChatId: 't2', toolCallId: 'tool-1', running: false });
+    expect(statuses('t2')).toEqual(['ended']);
   });
 
-  it('unregisterSessionIfOwned retracts tracked tasks (the flow-disposal detach)', () => {
+  it('unregisterSessionIfOwned ends them too (the flow-disposal detach)', () => {
     const ch = channelQuery();
     const session = createSession('t3', () => ch.query);
-    noteSubagentTaskFrame('t3', taskStarted());
-    publish.mockClear();
+    noteAgentActivityFrame('t3', taskStarted());
 
     expect(unregisterSessionIfOwned(session)).toBe(true);
-    expect(publish).toHaveBeenCalledWith({ subChatId: 't3', toolCallId: 'tool-1', running: false });
+    expect(statuses('t3')).toEqual(['ended']);
   });
 });

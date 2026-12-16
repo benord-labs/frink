@@ -12,7 +12,6 @@ import {
 import { captureMainException } from '../../../sentry/init';
 import type { ClaudeSession } from '../../claude-session-registry';
 import { noteAgentActivityFrame } from '../../agent-activity';
-import { noteSubagentTaskFrame } from '../../streaming';
 
 // Not compared: hooks (init lists none), output style (Frink stages none), project files Claude reads.
 // Hooks join `plugins` once they ship as a per-launch Frink plugin.
@@ -135,7 +134,6 @@ async function withoutUserChoices(snapshot: Snapshot, loaded: LoadSet): Promise<
 /** The session reader's frame chokepoint: the agent record, then the first-init load check.
  * Total: a throw here would read as the stream dying. */
 export function noteSessionFrame(session: ClaudeSession, frame: SDKMessage): void {
-  noteSubagentTaskFrame(session.subChatId, frame);
   noteAgentActivityFrame(session.subChatId, frame);
   if (frame.type !== 'system' || frame.subtype !== 'init') return;
   const snapshot = pending.get(session);

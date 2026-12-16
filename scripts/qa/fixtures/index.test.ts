@@ -84,10 +84,10 @@ describe('qa seed fixtures', () => {
     expect(project?.path).toBe('/tmp/qa-fixture-checkout');
 
     // Empty chat + seeded chat + long transcript + the parked-flow, paused-flow, running-flow,
-    // interrupted-flow, two batch-member, three background-work and three Continue all chats under the
+    // interrupted-flow, two batch-member, four background-work and three Continue all chats under the
     // fixture project, plus the Codex chat and the Codex project's Continue all chat.
     const chatRows = db.select().from(chats).all();
-    expect(chatRows.filter((c) => c.projectId === FIXTURE_PROJECT_ID)).toHaveLength(15);
+    expect(chatRows.filter((c) => c.projectId === FIXTURE_PROJECT_ID)).toHaveLength(16);
     expect(chatRows.filter((c) => c.projectId === CODEX_FIXTURE.projectId)).toHaveLength(2);
 
     const [subChat] = db.select().from(subChats).all();
@@ -353,7 +353,7 @@ describe('qa seed fixtures', () => {
     const db = freshDb();
     seedFixtures(db, '/tmp/qa-fixture-checkout', CLAUDE_SOURCE);
     expect(db.select().from(tasks).all()).toHaveLength(12);
-    expect(db.select().from(chats).all()).toHaveLength(17);
+    expect(db.select().from(chats).all()).toHaveLength(18);
   });
 
   // The interrupted fixture is the only way any QA run can reach InterruptedRunControls, and each of

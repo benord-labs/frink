@@ -383,6 +383,14 @@ function lookUpChatId(subChatId: string): string | null {
   }
 }
 
+/** Whether `taskId` is a background command (or watcher) of this sub-chat that is still running. */
+export function isLiveCommand(subChatId: string, taskId: string): boolean {
+  const entry = chats.get(subChatId)?.agents.get(taskId);
+  return Boolean(
+    entry && (entry.kind === 'command' || entry.kind === 'watcher') && isLive(entry.status),
+  );
+}
+
 /** Boot pull for a renderer that reloaded: the list is otherwise only pushed on a change. */
 export function listAgentActivity(): AgentActivityPayload[] {
   return [...chats.keys()].map(readAgentActivity).filter((payload) => payload.agents.length > 0);

@@ -6,18 +6,9 @@ import { getDatabase } from '../db';
 import { readSubChatRow } from '../db/repos/sub-chats';
 import { setAgentActivityChatResolver, setAgentActivityPublisher } from './agent-activity';
 import { broadcastToRenderer } from './client';
-import {
-  setBackgroundRosterPublisher,
-  setSubagentTaskPublisher,
-} from './streaming/subagent-task-status';
 
-// Wire the display-only subagent-status lane at boot. This module is evaluated via
-// src/main/index.ts's `./lib/socket` import — if a refactor ever imports './client' directly
-// instead, the publisher stays unset and the lane silently goes dark.
-setSubagentTaskPublisher((payload) => broadcastToRenderer('socket:subagent-task-changed', payload));
-setBackgroundRosterPublisher((payload) =>
-  broadcastToRenderer('socket:background-tasks-changed', payload),
-);
+// Wire the display-only agent record at boot. This module is evaluated via src/main/index.ts's
+// `./lib/socket` import; if a refactor imports './client' directly, the record silently goes dark.
 setAgentActivityPublisher((payload) =>
   broadcastToRenderer('socket:agent-activity-changed', payload),
 );

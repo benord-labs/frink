@@ -14,10 +14,7 @@ import {
 import { type ClaudeTurnContext, createClaudeTurnContext } from '../claude-turn-context';
 import * as socketClient from '../client';
 import { drainPendingPermissions } from '../streaming/pending-permission/validate-tool-permission';
-import {
-  noteSubagentTaskFrame,
-  setBackgroundRosterPublisher,
-} from '../streaming/subagent-task-status';
+import { noteAgentActivityFrame, readAgentActivity } from '../agent-activity/record';
 import { getPreToolUseHook, type PreToolUseHook } from '../test-utils';
 import {
   expireQuestion,
@@ -286,12 +283,10 @@ export function registerClaudeSessionCallbackTests(harness: ClaudeSessionCallbac
 }
 
 /** A late Stop from a draining or ended session shares its successor's sub-chat key, so its
- * dead-follower verdict must not reach the roster. */
+ * dead-follower verdict must not reach the agent record. */
 function itGatesRosterVerdictOnLiveSession(harness: ClaudeSessionCallbackHarness): void {
   const { claudeQueryMock, handleRemoteExecute } = harness;
   it('applies a Stop’s dead-follower verdict only while its session is live, not draining or ended', async () => {
-    const publishRoster = vi.fn();
-    setBackgroundRosterPublisher(publishRoster);
     const follower = {
       id: 'tail1',
       type: 'shell',
@@ -307,27 +302,26 @@ function itGatesRosterVerdictOnLiveSession(harness: ClaudeSessionCallbackHarness
       uuid: randomUUID(),
       session_id: 'sess1',
     };
-    const published: unknown[] = [];
+    const shown = () => readAgentActivity(payload.subChatId).agents.map((entry) => entry.id);
+    const seen: string[][] = [];
     claudeQueryMock.mockImplementationOnce(async function* (input: { options: SessionOptions }) {
       const session = getSession(payload.subChatId);
       const stop = input.options.hooks.Stop[0].hooks[0];
-      noteSubagentTaskFrame(payload.subChatId, changed);
-      publishRoster.mockClear();
+      noteAgentActivityFrame(payload.subChatId, changed);
       if (session) session.loop.closeExpected = true;
       await stop(stopWith);
       if (session) Object.assign(session.loop, { closeExpected: false, stopped: true });
       await stop(stopWith);
-      published.push(publishRoster.mock.calls.length);
+      seen.push(shown());
       if (session) session.loop.stopped = false;
       await stop(stopWith);
-      published.push(publishRoster.mock.lastCall?.[0]);
+      seen.push(shown());
       yield* UNKEPT_TURN_END;
     });
 
     await handleRemoteExecute({ ...payload, message: 'watch the ship' });
-    setBackgroundRosterPublisher(null);
 
-    expect(published).toEqual([0, { subChatId: payload.subChatId, tasks: [] }]);
+    expect(seen).toEqual([['tail1'], []]);
   });
 }
 

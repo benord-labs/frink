@@ -23,6 +23,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  bashCommandLabel,
   getNumberValue,
   getStringValue,
   isSubagentTaskPart,
@@ -399,15 +400,7 @@ const agentToolRegistryDefinition = {
       if (part.state === 'input-streaming') return 'Generating command';
       return isPending ? 'Running command' : 'Ran command';
     },
-    subtitle: (part) => {
-      // Don't show subtitle while input is still streaming
-      if (part.state === 'input-streaming') return '';
-      const command = getStringValue(part.input, 'command');
-      if (!command) return '';
-      // Normalize line continuations and show truncated command
-      const normalized = command.replace(LINE_CONTINUATION_REGEX, ' ').trim();
-      return normalized.length > 50 ? `${normalized.slice(0, 47)}...` : normalized;
-    },
+    subtitle: (part) => (part.state === 'input-streaming' ? '' : bashCommandLabel(part.input)),
     subtitleLong: (part) => {
       if (part.state === 'input-streaming') return '';
       const command = getStringValue(part.input, 'command');

@@ -12,9 +12,8 @@ vi.hoisted(() =>
   }),
 );
 
-const { agentActivityAtomFamily } = await import('./active-transport-registry');
-const { agentChatIndexAtom, forgetChatAgents, syncAgentActivity } =
-  await import('./use-agent-activity-sync');
+const { agentActivityAtomFamily, agentChatIndexAtom } = await import('./active-transport-registry');
+const { forgetChatAgents, syncAgentActivity } = await import('./use-agent-activity-sync');
 
 const row = (id: string): AgentActivity => ({
   id,

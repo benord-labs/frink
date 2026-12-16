@@ -4,6 +4,7 @@
  * itself finished, and how the wait it is blocked on is named to the renderer.
  */
 
+import { Cron } from 'croner';
 import log from 'electron-log';
 import { isInvoluntaryAbortReason } from '../../../../shared/lib/user-abort-error';
 import type { TaskSignalPayload, TaskSignalState } from '../../../../shared/types/task-signal';
@@ -57,9 +58,20 @@ export function summarizePendingWork(work: StopPendingWork): WakeHoldState {
         label: 'Scheduled wake',
         description: cron.prompt,
         stoppable: false,
+        recurring: cron.recurring,
+        nextRunAt: nextRunAt(cron.schedule),
       })),
     ],
   };
+}
+
+/** When a check-in fires next, read from its cron schedule (local time, as the CLI schedules it). */
+function nextRunAt(schedule: string): number | undefined {
+  try {
+    return new Cron(schedule).nextRun()?.getTime();
+  } catch {
+    return undefined;
+  }
 }
 
 /** Causes that ALERT — an allow-list for the reason `INVOLUNTARY_ABORT_REASONS` is one

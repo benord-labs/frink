@@ -9,8 +9,10 @@ import { TextShimmer } from '../../../components/ui/text-shimmer';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip';
 import { formatElapsedTime } from '../../../lib/agent-chat/elapsed-time/format-elapsed-time';
 import { isFlowPatchToolType } from '../../../lib/flows/flow-change-tool';
-import { runningSubagentToolIdsAtom } from '../../../lib/stores/active-transport-registry';
+import { toolCallAgentAtomFamily } from '../../../lib/agent-chat/agents/agents-atoms';
 import { cn } from '../../../lib/utils';
+import { describeStep } from '../AgentRow';
+import { OpenInAgents } from '../OpenInAgents';
 import type { MessagePart } from '../stores/message-store';
 import { AgentFlowTool } from './AgentFlowTool';
 import { AgentMcpToolCall } from './agent-mcp-tool-call';
@@ -91,9 +93,11 @@ export function AgentTaskTool({
     isLastAssistantMessage ? subChatId : undefined,
   );
   // An ASYNC launch resolves the tool part at launch, so part state reads completed while the
-  // task runs — the live truth comes from main's task-frame tracker. Read via the atom so the
-  // card follows task liveness independently from the root chat status.
-  const taskRunning = useAtomValue(runningSubagentToolIdsAtom).has(part.toolCallId ?? '');
+  // task runs: the live truth comes from main's agent record, which also has its current step.
+  const recorded = useAtomValue(
+    toolCallAgentAtomFamily({ subChatId, toolCallId: part.toolCallId ?? '' }),
+  );
+  const taskRunning = recorded?.running ?? false;
   const isPending = statusPending || taskRunning;
   // Nested tools belong to the subagent transport, which can remain live after the root chat
   // returns to ready. Preserve that liveness so an in-flight nested mutation is not mislabeled
@@ -152,10 +156,12 @@ export function AgentTaskTool({
   const hasExpandableContent = hasNestedTools || hasExpandableOutput;
 
   // Current action for collapsed card: last pending step, else last completed (two-pass per critique)
+  // A background agent's saved steps stop with its launching turn; the record keeps going.
   const currentAction = useMemo(() => {
+    if (recorded?.running && recorded.step) return describeStep(recorded.step);
     const activePart = findCurrentActionPart(nestedTools, isPending, nestedChatStatus);
     return activePart ? actionLabel(activePart) : null;
-  }, [nestedTools, isPending, nestedChatStatus]);
+  }, [recorded, nestedTools, isPending, nestedChatStatus]);
 
   // Build subtitle - always show description
   const getSubtitle = (): string => {
@@ -170,9 +176,9 @@ export function AgentTaskTool({
 
   // Get title text based on status (include interrupted/failed so card always stays)
   const getTitle = () => {
-    if (isInterrupted && !part.output) return 'Subagent interrupted';
-    if (part.errorText) return 'Task failed';
-    return isPending ? 'Running Subagent' : 'Completed Subagent';
+    if (isInterrupted && !part.output) return 'Agent interrupted';
+    if (part.errorText) return 'Agent failed';
+    return isPending ? 'Agent working' : 'Agent finished';
   };
 
   return (
@@ -180,61 +186,64 @@ export function AgentTaskTool({
       {/* Screen reader announcement for status transitions */}
       <div aria-live="polite" aria-atomic="true" className="sr-only">
         {isPending
-          ? 'Task running'
+          ? 'Agent is working'
           : isInterrupted && !part.output
-            ? 'Task interrupted'
+            ? 'Agent was interrupted'
             : part.output
-              ? 'Task completed'
+              ? 'Agent has finished'
               : part.errorText
-                ? 'Task failed'
+                ? 'Agent has failed'
                 : ''}
       </div>
       {/* Header - clickable to toggle, same style as AgentExploringGroup */}
-      <Button
-        variant="ghost"
-        size="auto"
-        onClick={() => setIsExpanded(!isExpanded)}
-        aria-expanded={isExpanded}
-        aria-label={`${isExpanded ? 'Collapse' : 'Expand'} task details`}
-        className="w-full justify-start text-left font-normal group flex gap-1.5 w-full min-h-0 py-1 -mx-2 px-2 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card rounded-md"
-      >
-        <div className="flex-1 min-w-0 flex items-center gap-1">
-          <div className="text-xs flex items-center gap-1.5 min-w-0">
-            {/* Title with shimmer when running; muted when completed/interrupted/failed */}
-            {isPending && !isInterrupted ? (
-              <TextShimmer
-                as="span"
-                duration={1.2}
-                className="font-medium whitespace-nowrap shrink-0"
-              >
-                {getTitle()}
-              </TextShimmer>
-            ) : (
-              <span className="font-medium whitespace-nowrap shrink-0 text-muted-foreground">
-                {getTitle()}
-              </span>
-            )}
-            {subtitle && <span className="text-muted-foreground/60 truncate">{subtitle}</span>}
-            {/* Show elapsed time while running or final time when done */}
-            {elapsedTimeDisplay && (
-              <span className="text-muted-foreground/50 tabular-nums shrink-0">
-                {elapsedTimeDisplay}
-              </span>
-            )}
-            {/* Chevron - only show when there's content to expand */}
-            {hasExpandableContent && (
-              <ChevronRight
-                aria-hidden
-                className={cn(
-                  'w-3.5 h-3.5 text-muted-foreground/60 transition-transform duration-200 ease-out shrink-0',
-                  isExpanded && 'rotate-90',
-                  !isExpanded && 'opacity-0 group-hover:opacity-100',
-                )}
-              />
-            )}
+      <div className="flex items-start gap-1">
+        <Button
+          variant="ghost"
+          size="auto"
+          onClick={() => setIsExpanded(!isExpanded)}
+          aria-expanded={isExpanded}
+          aria-label={`${isExpanded ? 'Hide' : 'Show'} steps`}
+          className="min-w-0 flex-1 justify-start text-left font-normal group flex gap-1.5 min-h-0 py-1 -ml-2 px-2 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card rounded-md"
+        >
+          <div className="flex-1 min-w-0 flex items-center gap-1">
+            <div className="text-xs flex items-center gap-1.5 min-w-0">
+              {/* Title with shimmer when running; muted when completed/interrupted/failed */}
+              {isPending && !isInterrupted ? (
+                <TextShimmer
+                  as="span"
+                  duration={1.2}
+                  className="font-medium whitespace-nowrap shrink-0"
+                >
+                  {getTitle()}
+                </TextShimmer>
+              ) : (
+                <span className="font-medium whitespace-nowrap shrink-0 text-muted-foreground">
+                  {getTitle()}
+                </span>
+              )}
+              {subtitle && <span className="text-muted-foreground/60 truncate">{subtitle}</span>}
+              {/* Show elapsed time while running or final time when done */}
+              {elapsedTimeDisplay && (
+                <span className="text-muted-foreground/50 tabular-nums shrink-0">
+                  {elapsedTimeDisplay}
+                </span>
+              )}
+              {/* Chevron - only show when there's content to expand */}
+              {hasExpandableContent && (
+                <ChevronRight
+                  aria-hidden
+                  className={cn(
+                    'w-3.5 h-3.5 text-muted-foreground/60 transition-transform duration-200 ease-out shrink-0',
+                    isExpanded && 'rotate-90',
+                    !isExpanded && 'opacity-0 group-hover:opacity-100',
+                  )}
+                />
+              )}
+            </div>
           </div>
-        </div>
-      </Button>
+        </Button>
+        {recorded ? <OpenInAgents subChatId={subChatId} label={subtitle || 'this agent'} /> : null}
+      </div>
 
       {/* Current action line - collapsed card only, no gap from title */}
       {!isExpanded && hasNestedTools && currentAction && (

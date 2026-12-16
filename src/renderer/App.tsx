@@ -31,7 +31,6 @@ import { pendingAccountAuthAtom } from './lib/atoms';
 import { useLeaveGuard } from './lib/code-editor/leave-guard/use-leave-guard';
 import { appStore } from './lib/jotai-store';
 import { useAgentActivitySync } from './lib/stores/use-agent-activity-sync';
-import { useSubagentTaskSync } from './lib/stores/use-subagent-task-sync';
 import { useWakeHoldSync } from './lib/stores/use-wake-hold-sync';
 import { ThemeEffects } from './lib/themes/theme-effects';
 
@@ -210,7 +209,6 @@ function GlobalEventListeners() {
   useComposerSettingsSync();
   useLinkedProjectsSync();
   useWakeHoldSync(announceTurnEnd);
-  useSubagentTaskSync();
   useAgentActivitySync();
   useMcpBackgroundPrefetch();
   useMcpImportInvalidation();

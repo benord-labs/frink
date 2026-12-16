@@ -20,7 +20,9 @@ import {
 } from '../../../hooks/use-chat-markdown-toggle';
 import { useReadImageFile } from '../../../lib/code-editor/files/use-read-image-file';
 import { useCollapseBoundary } from '../../../lib/agent-chat/collapse/use-collapse-boundary';
-import { runningSubagentToolIdsAtom } from '../../../lib/stores/active-transport-registry';
+import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
+import { isLiveStatus } from '../../../lib/agent-chat/agents/agents-atoms';
+import { agentActivityAtomFamily } from '../../../lib/stores/active-transport-registry';
 import { formatWorkedLabel } from '../../../lib/agent-chat/elapsed-time/format-elapsed-time';
 import { segmentWorkLog } from '../../../lib/agent-chat/work-log/segment-work-log';
 import { useStableStreaming } from '../../../lib/agent-chat/work-log/use-stable-streaming';
@@ -65,6 +67,12 @@ import { WorkLog } from '../ui/WorkLog';
 import { buildNestedToolsMap } from './active-chat/utils';
 import { toAgentPlanToolPartFromFrinkPlan } from './assistant-message-item-plan-part';
 import { MemoizedTextPart } from './memoized-text-part';
+
+/** Whether the agent this tool call started is still running, by main's agent record. */
+function isRunningAgentCall(agents: readonly AgentActivity[] | null, toolCallId: string): boolean {
+  const entry = agents?.find((agent) => agent.toolCallId === toolCallId);
+  return entry !== undefined && isLiveStatus(entry.status);
+}
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
@@ -211,11 +219,11 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
     useMemo(
       () =>
         selectAtom(
-          runningSubagentToolIdsAtom,
-          (running) => subagentIds.filter((id) => running.has(id)),
+          agentActivityAtomFamily(subChatId),
+          (agents) => subagentIds.filter((id) => isRunningAgentCall(agents, id)),
           sameIds,
         ),
-      [subagentIds],
+      [subChatId, subagentIds],
     ),
   );
   const isAlwaysShown = useCallback(

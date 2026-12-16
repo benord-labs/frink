@@ -43,6 +43,7 @@ function renderPanel({ panels, withChanges = false, cwd = null, mode = 'side-pee
           chatId={CHAT}
           changes={withChanges ? <div data-testid="changes-view" /> : null}
           changesCount={4}
+          agents={<div data-testid="agents-view" />}
           cwd={cwd}
         />
       </TooltipProvider>
@@ -56,15 +57,15 @@ function tabNames(): string[] {
 }
 
 describe('SidePanel tabs', () => {
-  it('shows only Browser in a chat with no worktree or folder', async () => {
+  it('shows only Browser and Agents in a chat with no worktree or folder', async () => {
     renderPanel({ panels: { open: true, tab: 'changes' } });
-    expect(tabNames()).toEqual(['Browser']);
+    expect(tabNames()).toEqual(['Browser', 'Agents']);
     expect(await screen.findByText('Open a page')).toBeInTheDocument();
   });
 
   it('drops the Terminal tab while the terminal sits in the bottom drawer', () => {
     renderPanel({ panels: { open: true, tab: 'changes' }, withChanges: true, cwd: '/repo' });
-    expect(tabNames()).toEqual(['Browser', 'Changes4', 'Terminal']);
+    expect(tabNames()).toEqual(['Browser', 'Changes4', 'Terminal', 'Agents']);
 
     cleanup();
     renderPanel({
@@ -73,7 +74,7 @@ describe('SidePanel tabs', () => {
       cwd: '/repo',
       mode: 'bottom',
     });
-    expect(tabNames()).toEqual(['Browser', 'Changes4']);
+    expect(tabNames()).toEqual(['Browser', 'Changes4', 'Agents']);
   });
 
   it('mounts only the shown tab and remembers the one picked', () => {

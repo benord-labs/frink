@@ -2,6 +2,7 @@ import { useAtomValue } from 'jotai';
 import { memo, type ReactNode } from 'react';
 import { SidePanelDockPortal } from '../../../../../components/SidePanelDock';
 import { SidePanel } from '../../../../../features/side-panel';
+import { AgentsPanel } from '../../../AgentsPanel';
 import { splitViewChatIdsAtom } from '../../../atoms';
 
 type Props = {
@@ -34,6 +35,7 @@ export const SidebarsSection = memo(function SidebarsSection({
         chatId={chatId}
         changes={diffPanel}
         changesCount={changesCount}
+        agents={<AgentsPanel chatId={chatId} />}
         cwd={gitContextPath}
         isPaneActive={isActive}
       />

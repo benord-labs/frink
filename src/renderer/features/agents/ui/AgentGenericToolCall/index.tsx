@@ -1,7 +1,11 @@
 import { useAtomValue } from 'jotai';
 import { Wrench } from 'lucide-react';
 import { memo } from 'react';
-import { runningSubagentToolIdsAtom } from '../../../../lib/stores/active-transport-registry';
+import {
+  type LaunchedTask,
+  launchedTaskAtomFamily,
+} from '../../../../lib/agent-chat/agents/agents-atoms';
+import { OpenInAgents } from '../../OpenInAgents';
 import type { MessagePart } from '../../stores/message-store';
 import { AgentToolCall } from '../agent-tool-call';
 import { getToolStatus } from '../agent-tool-registry';
@@ -48,6 +52,14 @@ export function firstSubtitle(input: Record<string, unknown> | undefined): strin
   return undefined;
 }
 
+/** AgentToolCall never renders `isError`, so a failure reaches the reader through the subtitle:
+ * the error first, else what the input says, else the launched task's title. */
+function cardLabels(part: MessagePart, launched: LaunchedTask | null) {
+  const toolName = part.toolName ?? part.type?.replace('tool-', '') ?? 'Tool';
+  const subtitle = part.errorText ?? firstSubtitle(part.input) ?? launched?.title;
+  return { title: humanizeToolName(toolName), subtitle };
+}
+
 /**
  * Fallback card for a tool part that no registry entry and no MCP parser claims.
  *
@@ -64,20 +76,25 @@ export const AgentGenericToolCall = memo(function AgentGenericToolCall({
   chatStatus?: string;
 }) {
   const { isPending: statusPending, isError } = getToolStatus(part, chatStatus);
-  // A background launch (e.g. Workflow) settles its part at launch; main's task tracker is the truth.
-  const taskRunning = useAtomValue(runningSubagentToolIdsAtom).has(part.toolCallId ?? '');
+  // A background launch (e.g. Workflow) settles its part at launch; main's agent record is the truth.
+  const launched = useAtomValue(launchedTaskAtomFamily(part.toolCallId ?? ''));
+  const taskRunning = launched?.running ?? false;
   const isPending = statusPending || taskRunning;
-  const toolName = part.toolName ?? part.type?.replace('tool-', '') ?? 'Tool';
-  // AgentToolCall does not render its isError prop, so a failure has to reach the reader through the
-  // subtitle or it is invisible — the same "written but never read" trap this card exists to close.
-  const subtitle = part.errorText ?? firstSubtitle(part.input);
-  return (
+  const { title, subtitle } = cardLabels(part, launched);
+  const card = (
     <AgentToolCall
       icon={Wrench}
-      title={humanizeToolName(toolName)}
+      title={title}
       subtitle={subtitle}
       isPending={isPending}
       isError={isError}
     />
+  );
+  if (!launched) return card;
+  return (
+    <div className="flex items-start gap-1">
+      <div className="min-w-0 flex-1">{card}</div>
+      <OpenInAgents subChatId={launched.subChatId} label={subtitle || title} />
+    </div>
   );
 });

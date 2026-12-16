@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import type { CommandOutputTail } from '../../../../shared/types/wake-hold/command-output';
 import { getCodexLiveTurn } from '../../agent-runner/codex/codex-live-turn';
+import { isLiveCommand } from '../agent-activity';
 import { readWakeHolds } from '../claude-wake-hold';
-import type { ClaudeSession } from '../claude-session-registry';
+import { type ClaudeSession, getSession } from '../claude-session-registry';
 
 /** Roughly the last hundred lines of ordinary output, bounded however much the command wrote. */
 const TAIL_BYTES = 8192;
@@ -22,8 +23,8 @@ const missesBySession = new WeakMap<ClaudeSession, Map<string, number>>();
 const MISS_RETRY_MS = 10_000;
 
 /**
- * Null unless `commandId` is still running: a shell a Claude chat's wait is on (its harness task id),
- * or a command of a Codex chat's live turn (its item id). Nothing else has output to watch.
+ * Null unless `commandId` is still running: a shell a Claude chat's wait is on or its live session
+ * still runs (its harness task id), or a command of a Codex chat's live turn (its item id).
  */
 export async function readCommandOutput(
   subChatId: string,
@@ -37,19 +38,22 @@ export async function readCommandOutput(
       text: cleanOutputTail(codex.text, codex.cut),
     };
   }
-  const session = sessionWaitingOnShell(subChatId, commandId);
+  const session = sessionRunningShell(subChatId, commandId);
   if (!session) return null;
   const tail = await readClaudeTaskOutput(session, commandId);
   // The shell may have ended during the read; a finished command is never reported as running.
-  if (sessionWaitingOnShell(subChatId, commandId) !== session) return null;
+  if (sessionRunningShell(subChatId, commandId) !== session) return null;
   return tail ?? { runningForMs: null, text: null };
 }
 
-/** The Claude session whose wait is still on the shell `taskId`, if there is one. */
-function sessionWaitingOnShell(subChatId: string, taskId: string): ClaudeSession | null {
-  const session = readWakeHolds().get(subChatId)?.session;
-  const task = session?.stopHook?.lastPendingWork?.backgroundTasks.find((t) => t.id === taskId);
-  return session && task?.type === 'shell' ? session : null;
+/** The Claude session still running the shell `taskId`: the one a wait is on, else the live one
+ * whose agent record lists it as a running command. */
+function sessionRunningShell(subChatId: string, taskId: string): ClaudeSession | null {
+  const held = readWakeHolds().get(subChatId)?.session;
+  const task = held?.stopHook?.lastPendingWork?.backgroundTasks.find((t) => t.id === taskId);
+  if (held && task?.type === 'shell') return held;
+  const live = getSession(subChatId);
+  return live && isLiveCommand(subChatId, taskId) ? live : null;
 }
 
 /** The CLI's own output file, `<tmp>/claude-<uid>/<project>/<session>/tasks/<task>.output` (decision

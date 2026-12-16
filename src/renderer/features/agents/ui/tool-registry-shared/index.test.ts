@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bashCommandLabel,
   formatFlowIdForSubtitle,
   getNumberValue,
   getStringValue,
@@ -123,5 +124,25 @@ describe('partLifecycleState', () => {
   it('reports nothing when neither carries one', () => {
     expect(partLifecycleState({ type: 'text' })).toBeUndefined();
     expect(partLifecycleState({ type: 'data-compact', data: {} })).toBeUndefined();
+  });
+});
+
+describe('bashCommandLabel', () => {
+  it('prefers the call’s own description over its command', () => {
+    expect(
+      bashCommandLabel({ command: 'bun test src/auth', description: 'Run the auth tests' }),
+    ).toBe('Run the auth tests');
+  });
+
+  it('drops leading cd and env prefixes, keeps one line, and cuts long commands', () => {
+    expect(
+      bashCommandLabel({
+        command: 'cd /Users/x/.frink/ship-worktrees/a && NODE_ENV=test bun run check',
+      }),
+    ).toBe('bun run check');
+    expect(bashCommandLabel({ command: "cd '/a b' && cd sub && git status" })).toBe('git status');
+    expect(bashCommandLabel({ command: 'echo one\necho two' })).toBe('echo one …');
+    expect(bashCommandLabel({ command: 'x'.repeat(80) })).toHaveLength(50);
+    expect(bashCommandLabel({})).toBe('');
   });
 });
