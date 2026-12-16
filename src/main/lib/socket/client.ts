@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { BrowserWindow } from 'electron';
 import log from 'electron-log';
+import type { TriggerSummary } from '../../../shared/lib/trigger-summary';
 import type {
   AssistantMessageMetadata,
   TranscriptTerminalDurability,
@@ -54,6 +55,8 @@ type Message = {
   parts: MessagePart[];
   metadata?: AssistantMessageMetadata & {
     answeredQuestions?: Array<{ label: string; answer: string }>;
+    /** A card the transcript shows for a message Frink wrote, e.g. a pull request update. */
+    triggerSummary?: TriggerSummary;
   };
 };
 

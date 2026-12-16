@@ -13,9 +13,7 @@ import { worktreeStatusRouter } from './git/worktree-status';
 import { linkedProjectsRouter } from './linked-projects';
 import { listRouter } from './list';
 import { pinRouter } from './pin';
-import { prContextRouter } from './pr/context';
-import { prMergeRouter } from './pr/merge';
-import { prStatusRouter } from './pr/status';
+import { prContextRouter, prMergeRouter, prStatusRouter, prWatchRouter } from './pr';
 import { planApprovalRouter } from './stats/plan-approval';
 import { subChatGetRouter, subChatRollbackRouter, subChatUpdateRouter } from './sub-chats';
 import { updateRouter } from './update';
@@ -64,6 +62,7 @@ export const chatsRouter = router({
   ...prContextRouter._def.procedures,
   ...prStatusRouter._def.procedures,
   ...prMergeRouter._def.procedures,
+  ...prWatchRouter._def.procedures,
 
   // AI generation
   ...commitMessageRouter._def.procedures,

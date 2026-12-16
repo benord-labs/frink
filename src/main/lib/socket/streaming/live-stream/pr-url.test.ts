@@ -50,12 +50,13 @@ describe('findLatestPrUrl', () => {
 });
 
 describe('recordPrUrl', () => {
-  it('persists once and tracks once when the same link is finalized again', async () => {
-    await recordPrUrl(db, 'chat-1', [text(NEW_PR)], track);
+  it('persists, tracks and reports a link once when the same link is finalized again', async () => {
+    const linked = await recordPrUrl(db, 'chat-1', [text(NEW_PR)], track);
     const stale = new Date('2020-01-01T00:00:00Z');
     await db.update(schema.chats).set({ updatedAt: stale }).where(eq(schema.chats.id, 'chat-1'));
 
-    await recordPrUrl(db, 'chat-1', [text(`Still ${NEW_PR}`)], track);
+    expect(linked).toEqual({ prUrl: NEW_PR, prNumber: 75 });
+    expect(await recordPrUrl(db, 'chat-1', [text(`Still ${NEW_PR}`)], track)).toBeNull();
 
     expect(await readChat()).toEqual({ prUrl: NEW_PR, prNumber: 75, updatedAt: stale });
     expect(track).toHaveBeenCalledTimes(1);
@@ -80,7 +81,7 @@ describe('recordPrUrl', () => {
   it('swallows persistence failures so finalize durability is unaffected', async () => {
     db.run(sql`DROP TABLE chats`);
 
-    await expect(recordPrUrl(db, 'chat-1', [text(NEW_PR)], track)).resolves.toBeUndefined();
+    await expect(recordPrUrl(db, 'chat-1', [text(NEW_PR)], track)).resolves.toBeNull();
     expect(track).not.toHaveBeenCalled();
   });
 });

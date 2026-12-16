@@ -9,6 +9,7 @@ import {
   recordStreamChunk,
 } from '../assistant-chunk-checkpoint';
 import { withDeclaredRunIdentity } from '../run-identity';
+import { publishPrLinked } from './completion-events';
 import { recordPrUrl } from './pr-url';
 import {
   beginLiveStreamCompletion,
@@ -113,7 +114,14 @@ export function createLiveStreamTransport(input: { broadcast: Broadcast }) {
       }
       // Reads the parts finalize actually stored (a contentless finalize keeps checkpointed parts)
       // and runs before stream-settled is broadcast, so the renderer's settle refetch sees the PR.
-      await recordPrUrl(getDatabase(), payload.chatId, finalized.message.parts);
+      const linked = await recordPrUrl(getDatabase(), payload.chatId, finalized.message.parts);
+      if (linked) {
+        publishPrLinked({
+          chatId: payload.chatId,
+          subChatId: payload.subChatId,
+          prUrl: linked.prUrl,
+        });
+      }
       return { durability: 'committed' };
     } catch (err) {
       log.error('[Socket] Local finalize failed:', err);

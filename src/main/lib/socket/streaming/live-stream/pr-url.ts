@@ -16,18 +16,20 @@ export function findLatestPrUrl(parts: unknown[]): { prUrl: string; prNumber: nu
 /**
  * Single writer of the chat's PR link (see decision multi-view-surface-strategy): newest finalized
  * turn wins, unchanged links are skipped, and failures never downgrade transcript durability.
+ * Returns the newly linked PR, or null when there is none or it is unchanged.
  */
 export async function recordPrUrl(
   db: Parameters<typeof setChatPrIfChanged>[0],
   chatId: string,
   parts: unknown[],
   track: typeof trackPRCreated = trackPRCreated,
-): Promise<void> {
+): Promise<{ prUrl: string; prNumber: number } | null> {
   const pr = findLatestPrUrl(parts);
-  if (!pr) return;
+  if (!pr) return null;
   try {
     if (await setChatPrIfChanged(db, chatId, pr)) {
       track({ workspaceId: chatId, prNumber: pr.prNumber });
+      return pr;
     }
   } catch (err) {
     log.error('[Socket] Recording PR URL failed:', err);
@@ -36,4 +38,5 @@ export async function recordPrUrl(
       .then(({ captureMainException }) => captureMainException(err, { surface: 'pr-url-record' }))
       .catch(() => undefined);
   }
+  return null;
 }

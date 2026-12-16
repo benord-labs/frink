@@ -12,6 +12,7 @@ import {
   readAnsweredQuestions,
 } from '../../../../shared/lib/agent-questions/answered-questions';
 import { TRIGGER_BUBBLE_MARKER } from '../../../../shared/lib/trigger-bubble-marker';
+import { coerceTriggerSummary, type TriggerSummary } from '../../../../shared/lib/trigger-summary';
 import { isPlanApprovalTriggerText } from '../../../../shared/types/plan';
 import {
   DropdownMenu,
@@ -97,6 +98,7 @@ type IsolatedMessageGroupProps = IsolatedChatSharedProps & {
     messageId: string;
     textContent: string;
     answeredQuestions?: AnsweredQuestion[];
+    triggerSummary?: TriggerSummary | null;
     imageParts: Array<{ type: string; data?: { url?: string; [key: string]: unknown } }>;
     skipTextMentionBlocks?: boolean;
     endGutter?: boolean;
@@ -229,11 +231,13 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
 
   const imageParts = userMsg?.parts?.filter((p: { type: string }) => p.type === 'data-image') || [];
 
-  // Display-only provenance: this message answered these questions, so it renders as a card rather
-  // than a bare bubble. Read off metadata, never parsed out of the text — the model never sees it.
-  const answeredQuestions = readAnsweredQuestions(
-    (userMsg?.metadata as { answeredQuestions?: unknown } | undefined)?.answeredQuestions,
-  );
+  // Display-only cards (answered questions, a Frink update) come off metadata, never the text.
+  // SAFETY: persisted message JSON; each field is parsed by its reader below.
+  const metadata = userMsg?.metadata as
+    | { answeredQuestions?: unknown; triggerSummary?: unknown }
+    | undefined;
+  const answeredQuestions = readAnsweredQuestions(metadata?.answeredQuestions);
+  const triggerSummary = useMemo(() => coerceTriggerSummary(metadata?.triggerSummary), [metadata]);
 
   // Trigger-spawned chats carry the trigger card as their first user message. It is an immutable
   // origin (an external event that happened) — suppress rollback so it can't be rewritten/emptied.
@@ -382,6 +386,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
               messageId={userMsgId}
               textContent={textContent}
               answeredQuestions={answeredQuestions ?? undefined}
+              triggerSummary={triggerSummary}
               imageParts={isImageOnlyMessage ? imageParts : []}
               skipTextMentionBlocks={!isImageOnlyMessage}
               endGutter={showRollback}

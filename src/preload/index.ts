@@ -33,6 +33,7 @@ type DesktopBroadcastChannel =
   | 'git:status-changed'
   | 'chats:name-updated'
   | 'chats:linked-projects-changed'
+  | 'pr-watch:changed'
   | 'projects:name-updated'
   | 'socket:wake-hold-changed'
   | 'socket:stream-settled'

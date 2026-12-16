@@ -36,6 +36,8 @@ worktree, because they share its `out-qa` build, and don't re-seed an instance w
   that page out of screenshots you share.
 - `use-fake-claude.sh` / `fake-bin/` — swaps the QA build's `claude` for a scripted fake that speaks the
   SDK protocol and answers fixed requests with no model call. `boot.sh` applies it on every boot.
+- `fake-bin/gh` — a scripted GitHub CLI for the pull request watch. `boot.sh` points the app at it
+  (`FRINK_GH_PATH`, 4 s sweeps); it serves the PR a recording writes to `out-qa/fake-gh.json`.
 - `use-real-claude.sh` — the reverse: links the checkout's real bundled CLIs back in. `boot.sh` runs it
   under `QA_REAL_CLAUDE=1`, and it refuses when the checkout has no bundled `claude`.
 - `fixtures/background-work.ts` / `wake-background-chats.ts` — three seeded QA Fixture chats (long tests,

@@ -155,4 +155,10 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
     const { startPostTaskTriggerLoop } = await import('../post-task-trigger');
     startPostTaskTriggerLoop();
   });
+
+  // Resumes watching the pull requests chats opened; wakes a chat when its PR needs it.
+  await step('pr watcher start', async () => {
+    const { startPrWatcher } = await import('../../git/github/pr-watch');
+    startPrWatcher();
+  });
 }
