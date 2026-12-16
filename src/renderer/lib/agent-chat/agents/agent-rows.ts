@@ -90,6 +90,25 @@ function fileRow(sections: AgentSections, row: AgentRow): void {
   else sections.running.push(row);
 }
 
+/** Which agent of which sub-chat, as the Agents tab remembers the one it has open. */
+export type RowKey = { subChatId: string; id: string };
+
+/** The open agent's row wherever it sits: a section, or beneath the agent or workflow that started
+ * it. Null once it has left the list. */
+export function findRow(sections: AgentSections, key: RowKey): AgentRow | null {
+  const { needsYou, running, commands, finished } = sections;
+  return findIn([...needsYou, ...running, ...commands, ...finished], key);
+}
+
+function findIn(rows: readonly AgentRow[], key: RowKey): AgentRow | null {
+  for (const row of rows) {
+    if (row.subChatId === key.subChatId && row.entry.id === key.id) return row;
+    const nested = findIn(row.children, key);
+    if (nested) return nested;
+  }
+  return null;
+}
+
 /** "2 agents and 1 command", for the tab's header line; null when nothing is live. */
 export function liveSummary(sections: AgentSections): string | null {
   const parts: string[] = [];

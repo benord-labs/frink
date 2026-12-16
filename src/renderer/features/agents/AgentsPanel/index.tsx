@@ -1,27 +1,40 @@
 /** A chat's Agents tab: every agent, workflow and command its main agent started, in three calm
- * sections, each row saying in plain words what it is doing now. */
+ * sections, each row saying in plain words what it is doing now. A row opens that agent. */
 
-import { useAtomValue } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { memo, useState } from 'react';
-import { type AgentRow as Row, liveSummary } from '../../../lib/agent-chat/agents/agent-rows';
+import {
+  findRow,
+  liveSummary,
+  type AgentRow as Row,
+} from '../../../lib/agent-chat/agents/agent-rows';
 import {
   agentClockAtom,
   chatAgentSectionsAtomFamily,
   chatAgentsHeldAtomFamily,
 } from '../../../lib/agent-chat/agents/agents-atoms';
+import { chatPanelsAtomFamily, openAgentAtom } from '../../../lib/atoms/side-panel-dock';
 import { AgentRow } from '../AgentRow';
+import { AgentView } from '../AgentView';
 
 /** Finished rows past this many fold behind "Show N more". */
 const FINISHED_SHOWN = 5;
 
-function Section({ title, rows, now }: { title: string; rows: readonly Row[]; now: number }) {
+type SectionProps = {
+  title: string;
+  rows: readonly Row[];
+  now: number;
+  onOpen: (row: Row) => void;
+};
+
+function Section({ title, rows, now, onOpen }: SectionProps) {
   if (rows.length === 0) return null;
   return (
     <section aria-label={title} className="pb-2">
       <h3 className="px-2 pb-0.5 text-xs font-medium text-muted-foreground">{title}</h3>
       <ul>
         {rows.map((row) => (
-          <AgentRow key={`${row.subChatId}:${row.entry.id}`} row={row} now={now} />
+          <AgentRow key={`${row.subChatId}:${row.entry.id}`} row={row} now={now} onOpen={onOpen} />
         ))}
       </ul>
     </section>
@@ -44,7 +57,18 @@ export const AgentsPanel = memo(function AgentsPanel({ chatId }: { chatId: strin
   const sections = useAtomValue(chatAgentSectionsAtomFamily(chatId));
   const held = useAtomValue(chatAgentsHeldAtomFamily(chatId));
   const now = useAtomValue(agentClockAtom);
+  const opened = useAtomValue(chatPanelsAtomFamily(chatId)).agent;
+  const openAgent = useSetAtom(openAgentAtom);
   const [showAllFinished, setShowAllFinished] = useState(false);
+  const onOpen = (row: Row) =>
+    openAgent({ chatId, agent: { subChatId: row.subChatId, id: row.entry.id } });
+  const openRow = opened ? findRow(sections, opened) : null;
+  if (openRow) {
+    const onBack = () => openAgent({ chatId, agent: null });
+    // Keyed, so opening another agent from inside one starts fresh and takes focus again.
+    const key = `${openRow.subChatId}:${openRow.entry.id}`;
+    return <AgentView key={key} row={openRow} now={now} onBack={onBack} onOpen={onOpen} />;
+  }
   const live = liveSummary(sections);
   const { needsYou, running, commands, finished } = sections;
   if (needsYou.length + running.length + commands.length + finished.length === 0) {
@@ -59,10 +83,10 @@ export const AgentsPanel = memo(function AgentsPanel({ chatId }: { chatId: strin
           {held ? `The main agent is waiting on ${live}.` : `${capitalise(live)} still running.`}
         </p>
       ) : null}
-      <Section title="Needs you" rows={needsYou} now={now} />
-      <Section title="Running" rows={running} now={now} />
-      <Section title="Commands" rows={commands} now={now} />
-      <Section title="Finished" rows={shownFinished} now={now} />
+      <Section title="Needs you" rows={needsYou} now={now} onOpen={onOpen} />
+      <Section title="Running" rows={running} now={now} onOpen={onOpen} />
+      <Section title="Commands" rows={commands} now={now} onOpen={onOpen} />
+      <Section title="Finished" rows={shownFinished} now={now} onOpen={onOpen} />
       {hidden > 0 ? (
         <button
           type="button"

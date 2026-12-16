@@ -7,3 +7,4 @@ export {
   setAgentActivityChatResolver,
 } from './record';
 export { setAgentActivityPublisher } from './publish';
+export { readAgentTranscript } from './transcript';

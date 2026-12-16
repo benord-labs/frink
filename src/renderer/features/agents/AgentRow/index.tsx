@@ -1,5 +1,5 @@
-/** One agent, workflow or command in the Agents tab: a calm two-line row, with the agents it
- * started beneath it. */
+/** One agent, workflow or command in the Agents tab: a calm two-line row that opens it, with the
+ * agents it started beneath it. */
 
 import {
   Circle,
@@ -14,7 +14,7 @@ import {
   Square,
   SquareTerminal,
 } from 'lucide-react';
-import { lazy, memo, Suspense, useState } from 'react';
+import { memo, useState } from 'react';
 import type { AgentActivityStep } from '../../../../shared/types/wake-hold/agent-activity';
 import {
   openPhase,
@@ -35,11 +35,6 @@ import { cn } from '../../../lib/utils';
 import type { MessagePart } from '../stores/message-store';
 import { AgentToolRegistry, resolveRegistryKey } from '../ui/agent-tool-registry';
 import { bashCommandLabel } from '../ui/tool-registry-shared';
-
-// Loaded on first use, so chat cards that only borrow describeStep don't pull in tRPC.
-const CommandOutput = lazy(() =>
-  import('../CommandOutput').then((module) => ({ default: module.CommandOutput })),
-);
 
 /** Rows nest under the agent that started them, but never deeper than this. */
 const MAX_INDENT = 3;
@@ -75,7 +70,7 @@ export function describeStep(step: AgentActivityStep): string {
   return subtitle ? `${meta.title(part)} ${subtitle}` : meta.title(part);
 }
 
-function StateGlyph({ row }: { row: Row }) {
+export function StateGlyph({ row }: { row: Row }) {
   const look = STATE_LOOK[row.state];
   const kindIcon =
     row.entry.kind === 'command' ? SquareTerminal : row.entry.kind === 'watcher' ? Eye : null;
@@ -101,7 +96,8 @@ function elapsedLabel(row: Row, now: number): string | null {
   return row.entry.endedAt === undefined ? span : `took ${span}`;
 }
 
-type AgentRowProps = { row: Row; now: number; depth?: number };
+type OpenRow = (row: Row) => void;
+type AgentRowProps = { row: Row; now: number; depth?: number; onOpen: OpenRow };
 
 function RowBody({ row, now }: { row: Row; now: number }) {
   const role = roleLabel(row.entry);
@@ -139,50 +135,33 @@ function RowBody({ row, now }: { row: Row; now: number }) {
   );
 }
 
-const ROW_CLASS =
-  'flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-foreground/5';
+const indentOf = (depth: number, extra = 0) => ({
+  paddingLeft: `${0.5 + Math.min(depth, MAX_INDENT) * 0.875 + extra}rem`,
+});
 
-export const AgentRow = memo(function AgentRow({ row, now, depth = 0 }: AgentRowProps) {
-  const [showOutput, setShowOutput] = useState(false);
-  const indent = { paddingLeft: `${0.5 + Math.min(depth, MAX_INDENT) * 0.875}rem` };
-  // A running command's output can be read in place.
-  const hasOutput = row.entry.kind === 'command' && row.state === 'working';
+export const AgentRow = memo(function AgentRow({ row, now, depth = 0, onOpen }: AgentRowProps) {
   return (
     <li>
-      {hasOutput ? (
-        <button
-          type="button"
-          className={cn(
-            ROW_CLASS,
-            'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-          )}
-          style={indent}
-          aria-expanded={showOutput}
-          onClick={() => setShowOutput((open) => !open)}
-        >
-          <RowBody row={row} now={now} />
-        </button>
-      ) : (
-        <div className={ROW_CLASS} style={indent}>
-          <RowBody row={row} now={now} />
-        </div>
-      )}
-      {hasOutput && showOutput ? (
-        <div
-          className="pr-2 pb-1"
-          style={{ paddingLeft: `${1.75 + Math.min(depth, MAX_INDENT) * 0.875}rem` }}
-        >
-          <Suspense fallback={null}>
-            <CommandOutput subChatId={row.subChatId} commandId={row.entry.id} />
-          </Suspense>
-        </div>
-      ) : null}
+      <button
+        type="button"
+        className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-foreground/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        style={indentOf(depth)}
+        onClick={() => onOpen(row)}
+      >
+        <RowBody row={row} now={now} />
+      </button>
       {row.entry.kind === 'workflow' ? (
-        <WorkflowPhases row={row} now={now} depth={depth + 1} />
+        <WorkflowPhases row={row} now={now} depth={depth + 1} onOpen={onOpen} />
       ) : row.children.length > 0 ? (
         <ul>
           {row.children.map((child) => (
-            <AgentRow key={child.entry.id} row={child} now={now} depth={depth + 1} />
+            <AgentRow
+              key={child.entry.id}
+              row={child}
+              now={now}
+              depth={depth + 1}
+              onOpen={onOpen}
+            />
           ))}
         </ul>
       ) : null}
@@ -190,14 +169,15 @@ export const AgentRow = memo(function AgentRow({ row, now, depth = 0 }: AgentRow
   );
 });
 
+type PhasesProps = { row: Row; now: number; depth: number; onOpen: OpenRow };
+
 /** A workflow's agents under their phase, with only one phase open at first: the one working,
  * else the first that failed, else the last. */
-function WorkflowPhases({ row, now, depth }: { row: Row; now: number; depth: number }) {
+export function WorkflowPhases({ row, now, depth, onOpen }: PhasesProps) {
   const phases = workflowPhases(row);
   const [picked, setPicked] = useState<number | null>(null);
   if (phases.length === 0) return null;
   const open = picked ?? openPhase(phases);
-  const indent = { paddingLeft: `${0.5 + Math.min(depth, MAX_INDENT) * 0.875 + 1.5}rem` };
   return (
     <ul>
       {phases.map((phase) => (
@@ -205,7 +185,7 @@ function WorkflowPhases({ row, now, depth }: { row: Row; now: number; depth: num
           <button
             type="button"
             className="w-full rounded-sm py-0.5 pr-2 text-left text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            style={indent}
+            style={indentOf(depth, 1.5)}
             aria-expanded={open === phase.index}
             onClick={() => setPicked(open === phase.index ? -1 : phase.index)}
           >
@@ -214,7 +194,13 @@ function WorkflowPhases({ row, now, depth }: { row: Row; now: number; depth: num
           {open === phase.index ? (
             <ul>
               {phase.members.map((member) => (
-                <AgentRow key={member.entry.id} row={member} now={now} depth={depth + 1} />
+                <AgentRow
+                  key={member.entry.id}
+                  row={member}
+                  now={now}
+                  depth={depth + 1}
+                  onOpen={onOpen}
+                />
               ))}
             </ul>
           ) : null}

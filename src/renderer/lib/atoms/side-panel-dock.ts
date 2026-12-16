@@ -1,5 +1,6 @@
 import { atom } from 'jotai';
 import { atomFamily, atomWithStorage } from 'jotai/utils';
+import type { RowKey } from '@/lib/agent-chat/agents/agent-rows';
 import { isNewChatSentinelId } from '@/lib/agent-chat/sentinel-ids';
 import type { ShortcutActionId } from '@/lib/hotkeys';
 import { atomWithWindowStorage } from '@/lib/window-storage';
@@ -25,7 +26,13 @@ export const SIDE_PANEL_TAB_SHORTCUTS: Record<SidePanelTab, ShortcutActionId> = 
 };
 
 /** One chat's dock: the side panel and its tab, plus the bottom terminal drawer. */
-export type ChatPanels = { open: boolean; tab: SidePanelTab; drawer: boolean };
+export type ChatPanels = {
+  open: boolean;
+  tab: SidePanelTab;
+  drawer: boolean;
+  /** The agent the Agents tab has open; null or absent shows the list. */
+  agent?: RowKey | null;
+};
 /** Which tabs can work in a chat at all, before the terminal's side/bottom mode is applied. */
 export type SidePanelAvailability = Record<SidePanelTab, boolean>;
 type TabTarget = { chatId: string; tab: SidePanelTab };
@@ -101,6 +108,14 @@ export const openSidePanelTabAtom = atom(null, (_get, set, { chatId, tab }: TabT
   if (tab === 'terminal') set(terminalOpenAtomFamily(chatId), true);
   else set(chatPanelsAtomFamily(chatId), { open: true, tab });
 });
+
+/** Opens the Agents tab on one agent, or on the list when `agent` is null. */
+export const openAgentAtom = atom(
+  null,
+  (_get, set, { chatId, agent }: { chatId: string; agent: RowKey | null }) => {
+    set(chatPanelsAtomFamily(chatId), { open: true, tab: 'agents', agent });
+  },
+);
 
 /** Opens the panel on `tab`, or closes it when `tab` is already showing. */
 export const toggleSidePanelTabAtom = atom(null, (get, set, { chatId, tab }: TabTarget) => {

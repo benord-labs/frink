@@ -107,7 +107,7 @@ export type ToolUse = Extract<
   { type: 'tool_use' }
 >;
 
-export function toolInput(use: Pick<ToolUse, 'input'>): ToolInput {
+export function toolInput(use: Partial<Pick<ToolUse, 'input'>>): ToolInput {
   return ToolInputSchema.safeParse(use.input).data ?? {};
 }
 

@@ -6,7 +6,7 @@
 // CommonJS on purpose: an extensionless file is only ESM under a "type": "module" package.
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
-const { mkdirSync, openSync, readFileSync } = require('node:fs');
+const { appendFileSync, mkdirSync, openSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { createInterface } = require('node:readline');
 
@@ -63,10 +63,14 @@ const SCENARIOS = {
         subagentType: 'Explore',
         prompt: 'Find where the session token is refreshed and check it for races between two open tabs.',
         steps: [
-          { name: 'Read', input: { file_path: 'src/auth/refresh.ts' } },
-          { name: 'Grep', input: { pattern: 'refreshToken', path: 'src' } },
-          { name: 'Bash', input: { command: 'cd /work/app && bun test src/auth', description: 'Run the auth tests' } },
-          { name: 'Read', input: { file_path: 'src/auth/lock.ts' } },
+          { name: 'Read', input: { file_path: 'src/auth/refresh.ts' }, output: 'export async function refreshToken(session) {\n  const next = await api.refresh(session.token);\n  session.token = next;\n}' },
+          { name: 'Grep', input: { pattern: 'refreshToken', path: 'src' }, output: 'src/auth/refresh.ts:1\nsrc/auth/tab-sync.ts:14' },
+          { name: 'Bash', input: { command: 'cd /work/app && bun test src/auth', description: 'Run the auth tests' }, output: '12 pass\n0 fail' },
+          { name: 'Read', input: { file_path: 'src/auth/lock.ts' }, output: 'export const refreshLock = new Mutex();' },
+        ],
+        notes: [
+          'Starting with the refresh code, then every caller.',
+          'Two tabs can both call `refreshToken` before either saves the new token. Checking whether `lock.ts` guards it.',
         ],
         summaries: ['Reading the token refresh code', 'Checking the session refresh logic', 'Running the auth tests'],
       },
@@ -219,6 +223,7 @@ async function browseAndScreenshot(text) {
 }
 
 const agentTimers = new Map();
+const agentTranscripts = new Map();
 const liveTasks = new Map();
 
 /** The CLI's level signal: every live background task, sent whenever the set changes. */
@@ -228,8 +233,23 @@ function sendRoster() {
 
 /** A background helper agent: its own steps stream under its Agent call, the CLI summarises it every
  * few seconds, and it may finish with a result. */
+/** Appends to the transcript the CLI keeps for each agent, under the chat's own config dir. */
+function transcriptOf(id) {
+  if (!process.env.CLAUDE_CONFIG_DIR) return () => {};
+  const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', '-qa', sessionId, 'subagents');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `agent-${id}.jsonl`);
+  return (type, content) => {
+    const line = { type, uuid: randomUUID(), isSidechain: true, agentId: id, sessionId, message: { role: type, content } };
+    appendFileSync(file, `${JSON.stringify(line)}\n`);
+  };
+}
+
 function startAgent(task) {
   const id = `a${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  const write = transcriptOf(id);
+  agentTranscripts.set(id, write);
+  write('user', task.prompt);
   const toolUseId = `toolu_${randomUUID().replace(/-/g, '')}`;
   const input = { description: task.description, prompt: task.prompt, subagent_type: task.subagentType, run_in_background: true, ...(task.name && { name: task.name }) };
   assistant([{ type: 'tool_use', id: toolUseId, name: 'Agent', input }]);
@@ -239,8 +259,12 @@ function startAgent(task) {
   let tick = 0;
   const timers = [
     setInterval(() => {
-      const step = task.steps[tick % task.steps.length];
+      const { output = 'ok', ...step } = task.steps[tick % task.steps.length];
       const stepId = `toolu_${randomUUID().replace(/-/g, '')}`;
+      const note = tick % 2 === 0 ? task.notes?.[tick / 2] : undefined;
+      if (note) write('assistant', [{ type: 'text', text: note }]);
+      write('assistant', [{ type: 'tool_use', id: stepId, ...step }]);
+      setTimeout(() => write('user', [{ type: 'tool_result', tool_use_id: stepId, content: output }]), 1200);
       tick += 1;
       send({ type: 'assistant', message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model: MODEL, content: [{ type: 'tool_use', id: stepId, ...step }], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }, parent_tool_use_id: toolUseId, agent_id: id, ...base() });
       setTimeout(() => send({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: stepId, content: 'ok' }] }, parent_tool_use_id: toolUseId, ...base() }), 1200);
@@ -255,6 +279,7 @@ function startAgent(task) {
 }
 
 function finishAgent(id, status, summary) {
+  agentTranscripts.get(id)?.('assistant', [{ type: 'text', text: summary }]);
   for (const timer of agentTimers.get(id) ?? []) clearInterval(timer);
   agentTimers.delete(id);
   liveTasks.delete(id);

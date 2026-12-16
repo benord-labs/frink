@@ -1,3 +1,4 @@
+import type { SDKTaskProgressMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingToolApprovals } from '../../claude/ask-user-question-approval';
 import { createPendingPermissionRequestBroker } from '../../socket/streaming/pending-permission/request';
@@ -7,6 +8,11 @@ import {
 } from '../../socket/agent-activity/record';
 import type { Context } from '../index';
 import { socketRouter } from './socket';
+
+/** A workflow's progress frame: the CLI adds its agents to the SDK's typed fields. */
+type WorkflowProgressFrame = SDKTaskProgressMessage & {
+  workflow_progress: Record<string, string | number>[];
+};
 
 const { sendMessageMock, listPendingMoveChatRequestsMock } = vi.hoisted(() => ({
   sendMessageMock: vi.fn(),
@@ -125,6 +131,48 @@ describe('socketRouter renderer recovery projections', () => {
       subChatId: 'sub-1',
       agents: [{ id: 'b1', kind: 'command', status: 'running', title: 'npm test' }],
     });
+  });
+
+  it('keeps a step’s input keys as the tool names them', async () => {
+    __resetAgentActivityForTest();
+    const caller = socketRouter.createCaller({ getWindow: () => null } satisfies Context);
+    const frame: Pick<SDKTaskProgressMessage, 'uuid' | 'session_id'> = {
+      uuid: '00000000-0000-4000-8000-000000000000',
+      session_id: 'sess-1',
+    };
+    noteAgentActivityFrame('sub-1', {
+      ...frame,
+      type: 'system',
+      subtype: 'task_started',
+      task_id: 'wf',
+      description: 'review',
+      task_type: 'local_workflow',
+    });
+    const progress: WorkflowProgressFrame = {
+      ...frame,
+      type: 'system',
+      subtype: 'task_progress',
+      task_id: 'wf',
+      description: 'review',
+      usage: { total_tokens: 0, tool_uses: 0, duration_ms: 0 },
+      workflow_progress: [
+        {
+          type: 'workflow_agent',
+          index: 0,
+          label: 'scan',
+          state: 'progress',
+          startedAt: 1,
+          lastToolName: 'Read',
+          lastToolSummary: 'src/a.ts',
+        },
+      ],
+    };
+    noteAgentActivityFrame('sub-1', progress);
+
+    const [list] = await caller.listAgentActivity();
+    expect(list?.agents).toContainEqual(
+      expect.objectContaining({ lastStep: { name: 'Read', input: { file_path: 'src/a.ts' } } }),
+    );
   });
 
   it('augments the live seed with only this sub-chat pending questions', async () => {

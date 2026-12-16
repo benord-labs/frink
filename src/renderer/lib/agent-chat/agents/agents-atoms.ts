@@ -90,7 +90,7 @@ export const toolCallAgentAtomFamily = atomFamily(
   (a, b) => a.subChatId === b.subChatId && a.toolCallId === b.toolCallId,
 );
 
-export type LaunchedTask = { subChatId: string; running: boolean; title: string };
+export type LaunchedTask = { subChatId: string; id: string; running: boolean; title: string };
 
 /** Which chat's record holds the task a tool call launched, for cards that don't know their
  * sub-chat (tool call ids are unique across chats). */
@@ -101,7 +101,14 @@ export const launchedTaskAtomFamily = atomFamily((toolCallId: string) =>
         const entry = get(agentActivityAtomFamily(subChatId))?.find(
           (candidate) => candidate.toolCallId === toolCallId,
         );
-        if (entry) return { subChatId, running: isLiveStatus(entry.status), title: entry.title };
+        if (entry) {
+          return {
+            subChatId,
+            id: entry.id,
+            running: isLiveStatus(entry.status),
+            title: entry.title,
+          };
+        }
       }
       return null;
     }),

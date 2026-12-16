@@ -12,7 +12,7 @@ import {
 } from '../../claude/ask-user-question-approval';
 import { captureMainException } from '../../sentry/init';
 import { sendMessage, sendStop } from '../../socket';
-import { listAgentActivity } from '../../socket/agent-activity';
+import { listAgentActivity, readAgentTranscript } from '../../socket/agent-activity';
 import { readCommandOutput } from '../../socket/command-output';
 import { prewarmClaudeSession } from '../../socket/execution/claude-session/prewarm';
 import { stopBackgroundTask } from '../../socket/execution/claude-session/stop-background-task';
@@ -23,7 +23,7 @@ import {
   listPendingMoveChatRequests,
   listPendingPermissionRequests,
 } from '../../socket/streaming/pending-permission';
-import { publicProcedure, router } from '../index';
+import { publicProcedure, publicProcedureRaw, router } from '../index';
 
 // Zod schema for message parts
 const messagePartSchema = z
@@ -88,8 +88,14 @@ export const socketRouter = router({
    */
   listWakeHolds: publicProcedure.query(() => listWakeHolds()),
 
-  /** Same pull-on-boot seam for each chat's agent list, which is pushed only on a change. */
-  listAgentActivity: publicProcedure.query(() => listAgentActivity()),
+  /** Same pull-on-boot seam for each chat's agent list, which is pushed only on a change. Raw, so a
+   * step's input keeps the tool's own key names (`file_path`), which the renderer reads. */
+  listAgentActivity: publicProcedureRaw.query(() => listAgentActivity()),
+
+  /** One agent's own steps, from the transcript the CLI writes, pulled while its view is open. */
+  getAgentTranscript: publicProcedureRaw
+    .input(z.object({ subChatId: z.string().min(1), agentId: z.string().min(1) }))
+    .query(({ input }) => readAgentTranscript(input.subChatId, input.agentId)),
 
   /** Listener-first renderer boot uses these bounded projections to reattach to main-owned runs. */
   listLiveStreamHeaders: publicProcedure.query(() => listLiveStreamHeaders()),
