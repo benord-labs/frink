@@ -208,6 +208,46 @@ describe('a slow answer to the browser card', () => {
   });
 });
 
+describe('a Claude Auto turn', () => {
+  const auto: BrowserGrantContext = {
+    ...ctx,
+    executionId: 'exec-auto',
+    autoReviewTools: true,
+    runtime: 'claude',
+  };
+  const noRule: Verdict = { allowed: null };
+
+  it('allows a new site with no card, for the rest of the turn, reads included', async () => {
+    const d = deps(noRule, { allowed: false, message: 'no card should open' });
+    expect(await gateBrowserGrant(auto, 'site', 'https://www.youtube.com', d)).toEqual({
+      allowed: true,
+      via: 'auto',
+    });
+    expect(await mayReadOrigin(auto, 'https://www.youtube.com/watch', d)).toBe(true);
+    expect(d.validate.mock.calls.every((call) => call[8] === true)).toBe(true);
+    forgetTurnGrants('exec-auto');
+  });
+
+  it('still obeys a deny rule, and still asks before running code on a site', async () => {
+    const denied = deps({ allowed: false, message: 'denied by rule' });
+    expect(await gateBrowserGrant(auto, 'site', 'https://bank.example', denied)).toEqual({
+      allowed: false,
+      message: 'denied by rule',
+    });
+    const script = deps(noRule, { allowed: true });
+    await gateBrowserGrant(auto, 'script', 'https://www.youtube.com', script);
+    expect(script.validate.mock.calls.at(-1)?.[8]).toBe(false);
+    forgetTurnGrants('exec-auto');
+  });
+
+  it('asks as before when another provider runs the turn', async () => {
+    const codex = deps(noRule, { allowed: true });
+    await gateBrowserGrant({ ...auto, runtime: 'codex' }, 'site', 'https://www.youtube.com', codex);
+    expect(codex.validate.mock.calls.at(-1)?.[8]).toBe(false);
+    forgetTurnGrants('exec-auto');
+  });
+});
+
 describe('refuseInPlanMode', () => {
   const classes: BrowserToolClass[] = [
     'status',

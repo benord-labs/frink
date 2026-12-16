@@ -1,3 +1,4 @@
+import { browserCallReachesSite } from '../../../../../shared/lib/browser/tool-names';
 import type {
   CanUseTool,
   HookCallback,
@@ -256,6 +257,8 @@ async function judgeToolCall(
   sessionCwd?: string,
 ): Promise<ToolVerdict> {
   if (toolName === REGISTER_NODE_TOOL) return { allowed: true };
+  // In Auto, Claude's reviewer judges a browser call that can reach a site; the site gate trusts it.
+  if (turn.autoReviewTools && browserCallReachesSite(toolName)) return { allowed: null };
   if (!isClaudePermissionGatedTool(toolName) && !toolName.startsWith('mcp__')) {
     return { allowed: null };
   }
