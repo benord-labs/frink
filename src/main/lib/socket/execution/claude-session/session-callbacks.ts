@@ -48,7 +48,7 @@ import {
   submitPlanForReview,
 } from '../../streaming/plan-auto-approve';
 import { holdOrParkQuestion } from '../../streaming/question-hold-park';
-import { ignoreAgentActivity } from '../../agent-activity';
+import { agentMessageHook, ignoreAgentActivity } from '../../agent-activity';
 
 /** What a session's callbacks read that holds for the session's whole life. The last two are
  * injected because the executor owns the permission prompt and the abort-reason map. */
@@ -146,6 +146,7 @@ export function buildClaudeSessionCallbacks(
     ];
     return texts.length ? buildUserPromptSubmitReminderHook(texts)() : {};
   };
+  const messageHook = agentMessageHook(scope.subChatId);
   return {
     stopHook,
     canUseTool: createCanUseTool(scope, session),
@@ -157,7 +158,13 @@ export function buildClaudeSessionCallbacks(
         { hooks: [allowlistOnlyHook as any] },
         { matcher: TASK_STOP_TOOLS, hooks: [taskStop.before] },
       ],
-      PostToolUse: [{ matcher: TASK_STOP_TOOLS, hooks: [taskStop.after] }],
+      // After every step, worked or failed, and every stop: hands a sub-agent the user's messages.
+      PostToolUse: [
+        { matcher: TASK_STOP_TOOLS, hooks: [taskStop.after] },
+        { hooks: [messageHook] },
+      ],
+      PostToolUseFailure: [{ hooks: [messageHook] }],
+      SubagentStop: [{ hooks: [messageHook] }],
       // Enforces frink_task_signal on a turn that owes one, and records pending harness work.
       Stop: [{ hooks: [stopHook as any] }],
       // Delivers the active turn's operator reminders as an in-conversation system message.

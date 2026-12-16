@@ -11,6 +11,7 @@ import type {
 import { claudeSessionConfigDir } from '../../claude/session-plan-paths';
 import { z } from 'zod';
 import { stepOf, text, toolInput } from './frames';
+import { agentMessagesIn } from './messages';
 
 /** The CLI's id alphabet; anything else could step out of the folder it names. */
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
@@ -112,9 +113,16 @@ const BlockSchema = z.object({
 });
 type Block = z.infer<typeof BlockSchema>;
 
+/** Context a hook handed the agent; Frink's messages from the user arrive this way. */
+const AttachmentSchema = z.object({
+  type: z.string(),
+  content: z.array(z.string().catch('')).catch([]),
+});
+
 const LineSchema = z.object({
   type: z.string(),
   uuid: optionalText,
+  attachment: AttachmentSchema.optional().catch(undefined),
   /** The CLI's own injections (reminders, skill bodies) are meta; a relayed message also has an origin. */
   isMeta: z.boolean().optional().catch(undefined),
   isCompactSummary: z.boolean().optional().catch(undefined),
@@ -131,7 +139,9 @@ export function parseTranscript(content: string): AgentTranscriptEntry[] {
   const entries: AgentTranscriptEntry[] = [];
   for (const line of content.split('\n')) {
     const record = line.trim() ? parseLine(line) : undefined;
-    if (record) entries.push(...messageEntries(record, record.uuid ?? String(entries.length)));
+    if (!record) continue;
+    const id = record.uuid ?? String(entries.length);
+    entries.push(...contextEntries(record, id), ...messageEntries(record, id));
   }
   return entries;
 }
@@ -139,6 +149,14 @@ export function parseTranscript(content: string): AgentTranscriptEntry[] {
 type Line = z.infer<typeof LineSchema>;
 
 const SPEAKERS: ReadonlySet<string> = new Set(['assistant', 'user']);
+
+/** The user's messages Frink handed the agent through a hook, read back as messages it was sent. */
+function contextEntries(record: Line, id: string): AgentTranscriptEntry[] {
+  if (record.attachment?.type !== 'hook_additional_context') return [];
+  return record.attachment.content
+    .flatMap(agentMessagesIn)
+    .map((words, index) => ({ kind: 'user', id: `${id}:${index}`, text: words }));
+}
 
 /** One message's blocks, minus the text the CLI injects itself (reminders, skill bodies, summaries). */
 function messageEntries(record: Line, id: string): AgentTranscriptEntry[] {

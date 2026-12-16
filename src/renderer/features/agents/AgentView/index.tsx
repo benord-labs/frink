@@ -22,6 +22,7 @@ import {
 } from '../../../lib/agent-chat/agents/now-line';
 import { trpc } from '../../../lib/trpc';
 import { cn } from '../../../lib/utils';
+import { AgentComposer } from '../AgentComposer';
 import { describeStep, StateGlyph, WorkflowPhases } from '../AgentRow';
 import { CollapsibleSteps } from '../CollapsibleSteps';
 import { AgentUserMessageBubble } from '../ui/agent-user-message-bubble';
@@ -61,9 +62,45 @@ export function AgentView({ row, now, onBack, onOpen }: AgentViewProps) {
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         <div ref={contentRef} className="space-y-3 px-3 py-3">
           <AgentBody row={row} now={now} onOpen={onOpen} />
+          <Unread row={row} />
         </div>
       </div>
+      {acceptsMessages(row) ? (
+        <AgentComposer
+          subChatId={row.subChatId}
+          agentId={row.entry.id}
+          title={agentTitle(row.entry)}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** Agents that run inside the chat's own session read the user's messages; a workflow's script,
+ * a command and a finished agent can't. */
+function acceptsMessages(row: Row): boolean {
+  const { kind } = row.entry;
+  return (kind === 'agent' || kind === 'workflow-agent') && LIVE_STATES.has(row.state);
+}
+
+/** Messages the agent has not read yet: it reads them after its current step. */
+function Unread({ row }: { row: Row }) {
+  const unread = row.entry.unread ?? [];
+  if (unread.length === 0) return null;
+  const live = LIVE_STATES.has(row.state);
+  return (
+    <section aria-label="Not read yet" className="space-y-1.5">
+      {unread.map((message) => (
+        <AgentUserMessageBubble
+          key={message.id}
+          messageId={`agent:${row.entry.id}:unread:${message.id}`}
+          textContent={message.text}
+        />
+      ))}
+      <p className="text-right text-xs text-muted-foreground">
+        {live ? 'It reads this after its current step.' : 'It finished before reading this.'}
+      </p>
+    </section>
   );
 }
 

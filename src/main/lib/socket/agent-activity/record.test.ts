@@ -1,4 +1,7 @@
 import type {
+  HookCallback,
+  PostToolUseFailureHookInput,
+  PostToolUseHookInput,
   SDKBackgroundTasksChangedMessage,
   SDKMessage,
   SDKTaskNotificationMessage,
@@ -9,6 +12,7 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentActivityPayload } from '../../../../shared/types/wake-hold/agent-activity';
 import captured from '../streaming/__fixtures__/workflow-task-progress.json';
+import { agentMessageHook, agentMessagesIn, formatAgentMessages } from './messages';
 import { __resetAgentActivityPublishForTest, setAgentActivityPublisher } from './publish';
 import {
   __resetAgentActivityForTest,
@@ -16,6 +20,7 @@ import {
   ignoreAgentActivity,
   listAgentActivity,
   noteAgentActivityFrame,
+  queueAgentMessage,
   readAgentActivity,
   setAgentActivityChatResolver,
 } from './record';
@@ -341,5 +346,89 @@ describe('agent record', () => {
     );
     for (const frame of junk) expect(() => note(frame)).not.toThrow();
     expect(agent('task-1')?.status).toBe('running');
+  });
+
+  it('queues the user’s message only for a running agent of its own session', () => {
+    note(started());
+    note(roster({ task_id: 'sh-1', task_type: 'local_bash' }));
+    expect(queueAgentMessage(CHAT, 'task-1', 'Skip the mobile tests', 2_000)).toBe(true);
+    expect(agent('task-1')?.unread).toEqual([
+      { id: expect.any(String), text: 'Skip the mobile tests', at: 2_000 },
+    ]);
+    expect(published.at(-1)?.agents[0]?.unread).toHaveLength(1);
+
+    expect(queueAgentMessage(CHAT, 'sh-1', 'stop')).toBe(false);
+    expect(queueAgentMessage(CHAT, 'missing', 'hi')).toBe(false);
+    note(notification());
+    expect(queueAgentMessage(CHAT, 'task-1', 'too late')).toBe(false);
+  });
+});
+
+describe('messages to an agent', () => {
+  const postToolUse = (agentId?: string): PostToolUseHookInput => ({
+    session_id: 'sess-1',
+    transcript_path: '/tmp/t.jsonl',
+    cwd: '/repo',
+    hook_event_name: 'PostToolUse',
+    tool_name: 'Read',
+    tool_input: { file_path: 'a.ts' },
+    tool_response: 'ok',
+    tool_use_id: 't1',
+    agent_id: agentId,
+  });
+  const signal = new AbortController().signal;
+
+  /** The messages a hook's answer hands the agent; none when it hands nothing. */
+  function handed(output: Awaited<ReturnType<HookCallback>>): string[] {
+    if (!('hookSpecificOutput' in output)) return [];
+    const specific = output.hookSpecificOutput;
+    const context = specific && 'additionalContext' in specific ? specific.additionalContext : '';
+    return agentMessagesIn(context ?? '');
+  }
+
+  it('hands a running agent its messages once, after its next step, and never the main agent', async () => {
+    note(started());
+    queueAgentMessage(CHAT, 'task-1', 'Skip the mobile tests');
+    queueAgentMessage(CHAT, 'task-1', 'And use the staging API');
+    const hook = agentMessageHook(CHAT);
+
+    expect(await hook(postToolUse(), 't1', { signal })).toEqual({});
+    const output = await hook(postToolUse('task-1'), 't1', { signal });
+    expect(handed(output)).toEqual(['Skip the mobile tests', 'And use the staging API']);
+    expect(agent('task-1')?.unread).toBeUndefined();
+    expect(await hook(postToolUse('task-1'), 't2', { signal })).toEqual({});
+  });
+
+  it('hands nothing over once the agent’s last call ends its turn, so its message stays unread', async () => {
+    note(started());
+    queueAgentMessage(CHAT, 'task-1', 'One more thing');
+    note(subagentTools({ id: 'h1', name: 'SubagentHandback', input: { report: 'done' } }));
+    const output = await agentMessageHook(CHAT)(postToolUse('task-1'), 'h1', { signal });
+    expect(output).toEqual({});
+    expect(agent('task-1')?.unread).toHaveLength(1);
+  });
+
+  it('hands messages over after a failed step too, keeping each hand-over under the size cap', async () => {
+    note(started());
+    const long = 'x'.repeat(3_000);
+    for (let index = 0; index < 4; index += 1) queueAgentMessage(CHAT, 'task-1', long);
+    const failed: PostToolUseFailureHookInput = {
+      session_id: 'sess-1',
+      transcript_path: '/tmp/t.jsonl',
+      cwd: '/repo',
+      hook_event_name: 'PostToolUseFailure',
+      tool_name: 'Bash',
+      tool_input: { command: 'bun test' },
+      tool_use_id: 't1',
+      error: 'exit 1',
+      agent_id: 'task-1',
+    };
+    expect(handed(await agentMessageHook(CHAT)(failed, 't1', { signal }))).toHaveLength(2);
+    expect(agent('task-1')?.unread).toHaveLength(2);
+  });
+
+  it('reads back only Frink’s own messages from an agent’s hook context', () => {
+    expect(agentMessagesIn(formatAgentMessages(['one', 'two']))).toEqual(['one', 'two']);
+    expect(agentMessagesIn('search-tool-counter: 3 consecutive grep calls')).toEqual([]);
   });
 });

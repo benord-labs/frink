@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { formatAgentMessages } from './messages';
 import { __resetAgentTranscriptsForTest, parseTranscript, readAgentTranscript } from './transcript';
 
 let root: string;
@@ -171,5 +172,21 @@ describe('agent transcripts', () => {
       kind: 'tool-result',
       id: 't2',
     });
+  });
+
+  it('shows a message Frink handed the agent as a message it was sent, and no other hook context', () => {
+    const context = (text: string) =>
+      JSON.stringify({
+        type: 'attachment',
+        uuid: 'h1',
+        attachment: { type: 'hook_additional_context', hookEvent: 'PostToolUse', content: [text] },
+      });
+    expect(
+      parseTranscript(
+        [context(formatAgentMessages(['Skip the mobile tests'])), context('lint: 3 warnings')].join(
+          '\n',
+        ),
+      ),
+    ).toEqual([{ kind: 'user', id: 'h1:0', text: 'Skip the mobile tests' }]);
   });
 });

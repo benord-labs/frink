@@ -12,7 +12,11 @@ import {
 } from '../../claude/ask-user-question-approval';
 import { captureMainException } from '../../sentry/init';
 import { sendMessage, sendStop } from '../../socket';
-import { listAgentActivity, readAgentTranscript } from '../../socket/agent-activity';
+import {
+  listAgentActivity,
+  queueAgentMessage,
+  readAgentTranscript,
+} from '../../socket/agent-activity';
 import { readCommandOutput } from '../../socket/command-output';
 import { prewarmClaudeSession } from '../../socket/execution/claude-session/prewarm';
 import { stopBackgroundTask } from '../../socket/execution/claude-session/stop-background-task';
@@ -96,6 +100,19 @@ export const socketRouter = router({
   getAgentTranscript: publicProcedureRaw
     .input(z.object({ subChatId: z.string().min(1), agentId: z.string().min(1) }))
     .query(({ input }) => readAgentTranscript(input.subChatId, input.agentId)),
+
+  /** The user's message to one running agent; it reads it after its current step. */
+  sendAgentMessage: publicProcedure
+    .input(
+      z.object({
+        subChatId: z.string().min(1),
+        agentId: z.string().min(1),
+        text: z.string().trim().min(1).max(4_000),
+      }),
+    )
+    .mutation(({ input }) => ({
+      queued: queueAgentMessage(input.subChatId, input.agentId, input.text),
+    })),
 
   /** Listener-first renderer boot uses these bounded projections to reattach to main-owned runs. */
   listLiveStreamHeaders: publicProcedure.query(() => listLiveStreamHeaders()),

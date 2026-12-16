@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Operation } from '@trpc/client';
 import { createStore, Provider } from 'jotai';
 import { describe, expect, it, vi } from 'vitest';
@@ -122,8 +122,11 @@ describe('AgentsPanel', () => {
 
     expect(await screen.findByText('Looking at the retry logic first.')).toBeInTheDocument();
     expect(screen.getByText('Find why the login test flakes')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '2 steps' })).toBeInTheDocument();
     expect(screen.getByText('The retry races the token refresh.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '2 steps' }));
+    fireEvent.click(screen.getByRole('button', { name: /login\.ts/ }));
+    expect(screen.getByText('export function login() {}')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Run the login tests/ })).toBeDisabled();
 
     fireEvent.keyDown(screen.getByRole('button', { name: 'Back to all agents' }), {
       key: 'Escape',
@@ -178,5 +181,52 @@ describe('AgentsPanel', () => {
     expect(screen.getByRole('region', { name: 'Result' })).toHaveTextContent(
       'Recommends the first: it rotates tokens for you.',
     );
+  });
+
+  it('sends a running agent a message from its view, which waits until it reads it', async () => {
+    const sent: string[] = [];
+    const answer = async (op: Operation) => {
+      if (op.path === 'socket.getAgentTranscript')
+        return { ok: true, truncatedHead: false, entries: [] };
+      if (op.path !== 'socket.sendAgentMessage') throw new Error(`Unexpected: ${op.path}`);
+      sent.push(JSON.stringify(op.input));
+      return { queued: true };
+    };
+    const store = storeWith([
+      entry({
+        id: 'a1',
+        title: 'Fix the flaky login test',
+        unread: [{ id: 'm1', text: 'Use the staging API', at: Date.now() }],
+      }),
+    ]);
+    renderWithTrpc(
+      <Provider store={store}>
+        <AgentsPanel chatId="chat-1" />
+      </Provider>,
+      answer,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Fix the flaky login test/ }));
+
+    expect(await screen.findByText('Use the staging API')).toBeInTheDocument();
+    expect(screen.getByText('It reads this after its current step.')).toBeInTheDocument();
+    const box = screen.getByRole('textbox', { name: 'Message Fix the flaky login test' });
+    fireEvent.change(box, { target: { value: 'Skip the mobile tests' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() =>
+      expect(sent).toEqual([
+        JSON.stringify({ subChatId: 'sub-1', agentId: 'a1', text: 'Skip the mobile tests' }),
+      ]),
+    );
+    await waitFor(() => expect(box).toHaveValue(''));
+  });
+
+  it('offers no message box for a finished agent', async () => {
+    renderWithTranscript(
+      [entry({ id: 'a2', title: 'Research auth libraries', status: 'done', endedAt: Date.now() })],
+      { ok: true, truncatedHead: false, entries: [] },
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Research auth libraries/ }));
+    await screen.findByRole('button', { name: 'Back to all agents' });
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 });

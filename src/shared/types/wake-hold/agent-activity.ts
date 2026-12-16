@@ -62,6 +62,8 @@ export type AgentActivity = {
   backgrounded?: boolean;
   /** When a SendMessage from the main agent last reached it. */
   lastRelayAt?: number;
+  /** Messages the user sent it that it has not read yet: it reads them after its current step. */
+  unread?: { id: string; text: string; at: number }[];
 };
 
 /** 'socket:agent-activity-changed': a sub-chat's whole list, replacing the last one unless an
