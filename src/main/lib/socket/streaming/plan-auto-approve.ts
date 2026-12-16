@@ -130,6 +130,8 @@ type AdoptableSession = {
   query: Pick<Query, 'setPermissionMode' | 'setModel' | 'applyFlagSettings'>;
   /** The spawn key; only its `max`-effort part matters here. */
   keyParts?: Record<string, string>;
+  /** What the CLI last took, from its spawn options on. Absent or null: unknown, so all is sent. */
+  liveSettings?: LiveTurnSettings | null;
 };
 
 /** The turn's live-settable options; model and effort are outside the spawn key. */
@@ -139,31 +141,74 @@ export type LiveTurnSettings = {
   ultracode: boolean;
 };
 
-/**
- * Set the turn's model and effort on a session it did not spawn. `max` has no live tier and stays
- * in the spawn key, so it is never set here. False when the CLI refuses: the turn reruns fresh.
- */
-async function reconcileLiveModelAndEffort(
+type FlagPatch = Parameters<Query['applyFlagSettings']>[0];
+
+/** The live-settable options a session spawns with, or a turn asks for. */
+export function liveTurnSettings(options: {
+  model?: string;
+  effort?: string;
+  settings?: { ultracode?: boolean };
+}): LiveTurnSettings {
+  return {
+    model: options.model,
+    effort: options.effort,
+    ultracode: Boolean(options.settings?.ultracode),
+  };
+}
+
+/** Set the turn's model, effort and Ultra on a CLI it did not spawn, skipping what it already has.
+ * False when model or effort is refused; Ultra follows too, else a held Workflow keeps going. */
+async function reconcileLiveSettings(
   session: AdoptableSession,
   live: LiveTurnSettings,
 ): Promise<boolean> {
   // `max` cannot be set or unset live, so a held session spawned on the other side of it is refused.
   const spawnedEffort = session.keyParts?.effort;
   if (spawnedEffort !== undefined && spawnedEffort !== effortKeyPart(live.effort)) return false;
+  const held = session.liveSettings;
+  const differs = (key: keyof LiveTurnSettings) => !held || held[key] !== live[key];
+  const patch: FlagPatch = {};
+  if (live.effort !== 'max' && differs('effort')) {
+    // SAFETY: `effort` is the turn's SDK `effort` option, the same effort-level union.
+    patch.effortLevel = (live.effort ?? null) as FlagPatch['effortLevel'];
+  }
+  // An effort level sent without `ultracode` turns Ultra off, so a kept Ultra travels with it.
+  if (differs('ultracode') || (live.ultracode && 'effortLevel' in patch)) {
+    patch.ultracode = live.ultracode || null;
+  }
+  session.liveSettings = null;
   try {
-    await session.query.setModel(live.model);
-    if (live.effort !== 'max') {
-      const effortLevel = (live.effort ?? null) as Parameters<
-        Query['applyFlagSettings']
-      >[0]['effortLevel'];
-      await session.query.applyFlagSettings({ effortLevel });
-    }
+    if (differs('model')) await session.query.setModel(live.model);
+    const ultraApplied = Object.keys(patch).length === 0 || (await applyFlagPatch(session, patch));
+    if (ultraApplied) session.liveSettings = { ...live };
     return true;
   } catch (err) {
     log.warn(
       '[Socket Executor] Could not set model/effort on a live session — starting fresh:',
       claudeErrorText(err),
     );
+    return false;
+  }
+}
+
+/**
+ * The effort and Ultra in one call. Ultra is best-effort (`ultracode_unavailable`) and the effort is
+ * not, so a refusal retries the effort alone. False when only Ultra was refused.
+ */
+async function applyFlagPatch(session: AdoptableSession, patch: FlagPatch): Promise<boolean> {
+  try {
+    await session.query.applyFlagSettings(patch);
+    return true;
+  } catch (err) {
+    if (!('ultracode' in patch)) throw err;
+    if ('effortLevel' in patch) {
+      await session.query.applyFlagSettings({ effortLevel: patch.effortLevel });
+    }
+    log.warn(
+      '[Socket Executor] Could not reconcile adopted session ultracode:',
+      claudeErrorText(err),
+    );
+    captureContained(err, { surface: 'socket-executor', stage: 'adopted-ultracode-reconcile' });
     return false;
   }
 }
@@ -198,27 +243,6 @@ export async function reconcileAdoptedPermissionMode(
 type AdoptedSession = AdoptableSession & Parameters<typeof attachTurn>[0];
 
 /**
- * Align an adopted session's Ultra orchestration (`ultracode`, a flag-tier setting) with the adopting
- * turn. A held session keeps its spawn options, and an Ultra turn's running Workflow is exactly what
- * holds it, so without this a follow-up on a lower tier would keep orchestrating. `null` clears the
- * key. Best-effort: a refusal (e.g. `ultracode_unavailable`) is reported, never fails the turn.
- */
-async function reconcileAdoptedUltracode(
-  session: AdoptableSession,
-  ultracode: boolean,
-): Promise<void> {
-  try {
-    await session.query.applyFlagSettings({ ultracode: ultracode || null });
-  } catch (err) {
-    log.warn(
-      '[Socket Executor] Could not reconcile adopted session ultracode:',
-      claudeErrorText(err),
-    );
-    captureContained(err, { surface: 'socket-executor', stage: 'adopted-ultracode-reconcile' });
-  }
-}
-
-/**
  * The `beforePush` of a turn taking over a live session: a held one's `startTurn`, or a claimed
  * idle one's `runTurn`. It runs after any in-flight wake burst's result, right before the push.
  *
@@ -245,11 +269,15 @@ export function adoptedTurnBeforePush(params: {
   return async () => {
     if (signal.aborted) return false;
     attachTurn(session, turn, params.onTakeover);
-    if (await reconcileAdoptedPermissionMode(session, mode, nativeAutoReview)) {
+    // The mode is sent every time: the CLI changes it on its own (plan-mode transitions).
+    const [modeSet, liveSet] = await Promise.all([
+      reconcileAdoptedPermissionMode(session, mode, nativeAutoReview),
+      reconcileLiveSettings(session, params.live),
+    ]);
+    if (modeSet && liveSet) {
       // A live switch out of plan gets the CLI's own exit reminder; ours would repeat it.
       turn.pendingReminders = turn.pendingReminders.filter((r) => r !== PLAN_MODE_EXIT_REMINDER);
-      await reconcileAdoptedUltracode(session, params.live.ultracode);
-      if (await reconcileLiveModelAndEffort(session, params.live)) return !signal.aborted;
+      return !signal.aborted;
     }
     if (!signal.aborted) params.onSetterRejected?.();
     return false;

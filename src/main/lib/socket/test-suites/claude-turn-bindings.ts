@@ -201,7 +201,7 @@ function registerAdoptedCallbackTests(harness: ClaudeTurnBindingHarness): void {
     await harness.handleRemoteExecute({ ...payload, message: 'follow-up on High' });
 
     expect(claudeQueryMock).toHaveBeenCalledOnce();
-    expect(heldFlagSettings.mock.calls).toEqual([[{ ultracode: null }], [{ effortLevel: null }]]);
+    expect(heldFlagSettings.mock.calls).toEqual([[{ effortLevel: null, ultracode: null }]]);
   });
 
   it('an adopted turn records frink_task_signal on its own task', async () => {

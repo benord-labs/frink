@@ -82,6 +82,7 @@ export function registerClaudeWarmSessionGuardTests(harness: WarmSessionGuardHar
     registerAutoModeRulesSpawnTest(claudeQueryMock, send);
     registerBriefingRecreateTests(claudeQueryMock, send);
     registerLinkChangeTest(claudeQueryMock, send);
+    registerLiveSettingsTests(claudeQueryMock, send);
 
     it('Ultra spawns with the ultracode setting at any effort, and toggling it applies live', async () => {
       const first = mockQuery(claudeQueryMock, answeringCli());
@@ -95,21 +96,8 @@ export function registerClaudeWarmSessionGuardTests(harness: WarmSessionGuardHar
       expect(sessionLines('claim')).toEqual(['miss:none', 'hit']);
       expect(claudeQueryMock).toHaveBeenCalledTimes(1);
       expect(first.applyFlagSettings.mock.calls).toEqual([
-        [{ ultracode: null }],
-        [{ effortLevel: 'xhigh' }],
+        [{ effortLevel: 'xhigh', ultracode: null }],
       ]);
-    });
-
-    it('a changed model and effort run on the same CLI, set live before the push', async () => {
-      const warm = mockQuery(claudeQueryMock, answeringCli());
-
-      await send('first');
-      await send('second', { sessionId: 'sess-held', settings: { model: 'opus', effort: 'low' } });
-
-      expect(sessionLines('claim')).toEqual(['miss:none', 'hit']);
-      expect(claudeQueryMock).toHaveBeenCalledTimes(1);
-      expect(warm.setModel).toHaveBeenLastCalledWith(expect.stringContaining('opus'));
-      expect(warm.applyFlagSettings).toHaveBeenLastCalledWith({ effortLevel: 'low' });
     });
 
     it('a flow-driven turn never spawns Ultra', async () => {
@@ -261,6 +249,36 @@ export function registerClaudeWarmSessionGuardTests(harness: WarmSessionGuardHar
       expect(sessionLines('retire')).toEqual(['reason=credential-change']);
       expect(held.close).toHaveBeenCalledOnce();
     });
+  });
+}
+
+/** A claimed CLI is set to the turn's model and effort live, and re-set after a typed command. */
+function registerLiveSettingsTests(
+  claudeQueryMock: WarmSessionGuardHarness['claudeQueryMock'],
+  send: (message: string, overrides?: Partial<Payload>) => Promise<void>,
+): void {
+  it('a changed model and effort run on the same CLI, set live before the push', async () => {
+    const warm = mockQuery(claudeQueryMock, answeringCli());
+
+    await send('first');
+    await send('second', { sessionId: 'sess-held', settings: { model: 'opus', effort: 'low' } });
+
+    expect(sessionLines('claim')).toEqual(['miss:none', 'hit']);
+    expect(claudeQueryMock).toHaveBeenCalledTimes(1);
+    expect(warm.setModel).toHaveBeenLastCalledWith(expect.stringContaining('opus'));
+    expect(warm.applyFlagSettings).toHaveBeenLastCalledWith({ effortLevel: 'low' });
+  });
+
+  it('a typed command can change the model, so the send after it sets the model again', async () => {
+    const warm = mockQuery(claudeQueryMock, answeringCli());
+    const settings = { model: 'opus' };
+
+    await send('first', { settings });
+    await send('/model sonnet', { sessionId: 'sess-held', settings });
+    await send('third', { sessionId: 'sess-held', settings });
+
+    expect(sessionLines('claim')).toEqual(['miss:none', 'hit', 'hit']);
+    expect(warm.setModel).toHaveBeenCalledOnce();
   });
 }
 

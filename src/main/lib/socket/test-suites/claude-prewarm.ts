@@ -4,6 +4,7 @@ import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import log from 'electron-log';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
+import type { ExecutionSettings } from '../../../../shared/types/execution';
 import { getClaudeCodeTokenById, getDefaultClaudeCodeToken } from '../../credentials';
 import { getChatWithProjectAccount } from '../../db/repos/chats';
 import { getSubChatById } from '../../db/repos/sub-chats';
@@ -176,6 +177,18 @@ function registerHitAndMissTests(
 
     expect(claudeQueryMock).toHaveBeenCalledOnce();
     expect(sessionLines('claim')).toEqual(['hit prewarm']);
+  });
+
+  it('a send with the pre-warm’s own model, effort and Ultra sends only the permission mode', async () => {
+    const warm = mockQuery(claudeQueryMock, answeringCli());
+    const settings: ExecutionSettings = { model: 'opus', effort: 'low', ultra: true };
+
+    await prewarmClaudeSession({ chatId: payload.chatId, subChatId: payload.subChatId, settings });
+    await send('first', { settings });
+
+    expect(sessionLines('claim')).toEqual(['hit prewarm']);
+    expect(warm.setPermissionMode).toHaveBeenCalledOnce();
+    expect([...warm.setModel.mock.calls, ...warm.applyFlagSettings.mock.calls]).toEqual([]);
   });
 
   it('a send whose model changed since the pre-warm claims it and sets the model live', async () => {

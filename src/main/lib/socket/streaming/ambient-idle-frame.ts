@@ -46,8 +46,12 @@ export function startsIdleTurn(m: SDKMessage): boolean {
   return m.type === 'system' && m.subtype === 'init';
 }
 
-export function isRunningState(m: SDKMessage): boolean {
-  return m.type === 'system' && m.subtype === 'session_state_changed' && m.state === 'running';
+/** A frame before the `init` of a turn the CLI starts while idle: the state turning to running, or a
+ * task notification to a pre-warm, whose CLI is still in the mode its chat was opened in. */
+export function announcesIdleTurn(m: SDKMessage, prewarm: boolean): boolean {
+  if (m.type !== 'system') return false;
+  if (m.subtype === 'session_state_changed') return m.state === 'running';
+  return prewarm && m.subtype === 'task_notification';
 }
 
 const TURN_FRAME_TYPES = new Set(['assistant', 'user', 'stream_event', 'result']);
