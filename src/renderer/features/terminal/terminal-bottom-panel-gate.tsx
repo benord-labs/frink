@@ -1,6 +1,6 @@
 import { useAtomValue } from 'jotai';
 import { memo } from 'react';
-import { terminalDisplayModeAtom } from './atoms';
+import { terminalDisplayModeAtom } from '@/lib/atoms/side-panel-dock';
 import { TerminalBottomPanel } from './terminal-bottom-panel';
 
 type TerminalBottomPanelGateProps = {
@@ -9,7 +9,6 @@ type TerminalBottomPanelGateProps = {
   workspaceId: string;
   tabId?: string;
   initialCommands?: string[];
-  autoCreate?: boolean;
   hideModeSwitcher?: boolean;
   /** Split-chat: false when this chat column is inactive. Defaults to true. */
   isPaneActive?: boolean;

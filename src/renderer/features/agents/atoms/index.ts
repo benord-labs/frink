@@ -10,6 +10,7 @@ import {
   createRuntimeAtomFamily,
 } from '../../../lib/atoms/atom-family-factory';
 import { paneHistoryAtom, pruneUnshownPaneHistory } from '../../../lib/atoms/pane-history';
+import { openSidePanelTabAtom } from '../../../lib/atoms/side-panel-dock';
 import { atomWithWindowStorage } from '../../../lib/window-storage';
 import { splitPaneFileTreesAtom, UNSEEDED_SPLIT_PANE_FILE_TREES } from '../../files-sidebar/atoms';
 
@@ -160,36 +161,12 @@ export const agentsSidebarWidthAtom = atomWithStorage<number>(
   { getOnInit: true },
 );
 
-// Diff sidebar (right) width (global - same width for all chats)
-export const agentsDiffSidebarWidthAtom = atomWithStorage<number>(
-  'agents-diff-sidebar-width',
-  800,
-  undefined,
-  { getOnInit: true },
-);
-
 // Diff panel layout: unified (one column) or split (old and new side by side)
 export const diffPanelLayoutAtom = atomWithStorage<'unified' | 'split'>(
   'agents-diff:view-mode',
   'unified',
   undefined,
   { getOnInit: true },
-);
-
-// Diff panel open state per chatId (persisted, window-scoped)
-const diffSidebarOpenStorageAtom = atomWithWindowStorage<Record<string, boolean>>(
-  'agents:diffSidebarOpen',
-  {},
-  { getOnInit: true },
-);
-
-export const diffSidebarOpenAtomFamily = atomFamily((chatId: string) =>
-  atom(
-    (get) => get(diffSidebarOpenStorageAtom)[chatId] ?? false,
-    (get, set, isOpen: boolean) => {
-      set(diffSidebarOpenStorageAtom, { ...get(diffSidebarOpenStorageAtom), [chatId]: isOpen });
-    },
-  ),
 );
 
 // File the chat's diff panel should scroll to. Set by the Edit tool card and the sub-chat status
@@ -303,7 +280,7 @@ export const openDiffAtFileAtom = atom(
   (_get, set, { chatId, path }: { chatId: string; path: string }) => {
     set(filteredDiffFilesAtomFamily(chatId), null);
     set(filteredSubChatIdAtomFamily(chatId), null);
-    set(diffSidebarOpenAtomFamily(chatId), true);
+    set(openSidePanelTabAtom, { chatId, tab: 'changes' });
     set(focusedDiffFileAtomFamily(chatId), path);
   },
 );

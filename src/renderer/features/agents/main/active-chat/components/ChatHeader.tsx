@@ -26,9 +26,6 @@ type ChatHeaderProps = {
   /** When in split view, the 0-based pane index. undefined = not in split view. */
   splitPaneIndex?: number;
   hasAnyUnseenChanges: boolean;
-  isTerminalSidebarOpen: boolean;
-  setIsTerminalSidebarOpen: (open: boolean) => void;
-  setIsDiffSidebarOpen: (open: boolean) => void;
 
   // Chat info
   chatId: string;
@@ -52,9 +49,6 @@ export const ChatHeader = memo(function ChatHeader({
   onToggleSidebar,
   splitPaneIndex,
   hasAnyUnseenChanges,
-  isTerminalSidebarOpen,
-  setIsTerminalSidebarOpen,
-  setIsDiffSidebarOpen,
   chatId,
   gitContextPath,
   canOpenDiff,
@@ -69,9 +63,8 @@ export const ChatHeader = memo(function ChatHeader({
 }: ChatHeaderProps) {
   const isInSplitView = splitPaneIndex !== undefined;
   const activePaneIndex = useAtomValue(splitViewActivePaneIndexAtom);
-  const canOpenTerminal = !!gitContextPath;
   const hasProject = !!gitContextPath;
-  const { fileTreeOpen, modifiedFiles, toggleFileTree } = useFileTreeToggle({
+  const { fileTreeOpen, toggleFileTree } = useFileTreeToggle({
     splitPaneIndex,
     projectPath: gitContextPath ?? undefined,
   });
@@ -142,17 +135,13 @@ export const ChatHeader = memo(function ChatHeader({
           {/* Pane utilities: fixed column so they stay visible in narrow multi-pane. */}
           {!isMobileFullscreen && (
             <PaneUtilityButtons
+              panelKey={chatId}
               showFileTree={isInSplitView && hasProject}
               fileTreeOpen={fileTreeOpen}
-              hasModifiedFiles={modifiedFiles}
               onToggleFileTree={toggleFileTree}
-              showDiff={canOpenDiff}
-              diffStats={diffStats}
-              onOpenDiff={() => setIsDiffSidebarOpen(true)}
-              showTerminal={canOpenTerminal}
-              devServersPath={gitContextPath}
-              terminalOpen={isTerminalSidebarOpen}
-              onToggleTerminal={() => setIsTerminalSidebarOpen(!isTerminalSidebarOpen)}
+              canOpenChanges={canOpenDiff}
+              canOpenTerminal={hasProject}
+              hasChanges={diffStats.hasChanges}
             />
           )}
           {/* Restore Button - shows when viewing archived workspace (desktop only) */}

@@ -1,71 +1,42 @@
 import { useAtomValue } from 'jotai';
-import { memo, type ReactElement, type ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { SidePanelDockPortal } from '../../../../../components/SidePanelDock';
-import { ResizableSidebar } from '../../../../../components/ui/resizable-sidebar';
-import { TerminalSidebar } from '../../../../../features/terminal/terminal-sidebar';
-import { agentsDiffSidebarWidthAtom, splitViewChatIdsAtom } from '../../../atoms';
+import { SidePanel } from '../../../../../features/side-panel';
+import { splitViewChatIdsAtom } from '../../../atoms';
 
 type Props = {
   /** Whether this pane is the active one */
   isActive?: boolean;
-  // Mobile & display
   isMobileFullscreen: boolean;
-
-  // Diff panel
-  canOpenDiff: boolean;
-  isDiffSidebarOpen: boolean;
-  setIsDiffSidebarOpen: (open: boolean) => void;
   /** The chat's diff panel; null when the chat has no worktree to diff */
   diffPanel: ReactNode;
+  changesCount: number;
   gitContextPath: string | null;
   chatId: string;
 };
 
-/**
- * SidebarsSection - All right-side sidebars (Diff, Terminal)
- * Extracted to reduce complexity in ChatView. Wrapped in memo to avoid re-renders when parent re-renders.
- */
+/** The chat's right-hand dock. Narrow fullscreen opens its panels as whole screens instead. */
 export const SidebarsSection = memo(function SidebarsSection({
   isActive,
   isMobileFullscreen,
-  canOpenDiff,
-  isDiffSidebarOpen,
-  setIsDiffSidebarOpen,
   diffPanel,
+  changesCount,
   gitContextPath,
   chatId,
-}: Props): ReactElement {
+}: Props): ReactNode {
   // A single chat docks its panels right of the main pane. Only split view (2+ chats) mounts
   // SplitPane's @container/pane, so its panels stay inside and keep the pane size classes
   const isSplitView = useAtomValue(splitViewChatIdsAtom).length >= 2;
+  if (isMobileFullscreen) return null;
   return (
-    <SidePanelDockPortal docked={!isSplitView && !isMobileFullscreen}>
-      {canOpenDiff && diffPanel && !isMobileFullscreen && (
-        <ResizableSidebar
-          isOpen={isDiffSidebarOpen}
-          onClose={() => setIsDiffSidebarOpen(false)}
-          widthAtom={agentsDiffSidebarWidthAtom}
-          minWidth={320}
-          side="right"
-          animationDuration={0}
-          initialWidth={0}
-          exitWidth={0}
-          showResizeTooltip={true}
-          className="bg-transparent"
-        >
-          {diffPanel}
-        </ResizableSidebar>
-      )}
-
-      {/* Terminal Sidebar - shows when worktree exists (desktop only) */}
-      {gitContextPath && (
-        <TerminalSidebar
-          chatId={chatId}
-          cwd={gitContextPath}
-          workspaceId={chatId}
-          isPaneActive={isActive}
-        />
-      )}
+    <SidePanelDockPortal docked={!isSplitView}>
+      <SidePanel
+        chatId={chatId}
+        changes={diffPanel}
+        changesCount={changesCount}
+        cwd={gitContextPath}
+        isPaneActive={isActive}
+      />
     </SidePanelDockPortal>
   );
 });

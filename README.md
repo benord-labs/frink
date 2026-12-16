@@ -103,6 +103,7 @@ Every file the agent changes shows as a diff. Open it in the built-in editor, ch
 **Also in the box:**
 
 - **[Custom steps](user-docs/flows.md#custom-nodes-flow-editor)** — need a step Frink doesn't have? Ask the agent to write one in JavaScript, or write it yourself, and reuse it in any Flow. For another language, use a command step.
+- **[A browser in every chat](user-docs/browser.md)** — open your app beside the chat. The agent can click through it, fill in forms, read errors and show you screenshots, and you can take over at any time.
 - **[Plugins & MCP](user-docs/mcp-servers.md)** — connect Linear, Shortcut, ClickUp, GitHub, Notion, Slack, Sentry, PostHog and more, as chat tools and Flow steps.
 - **[Your own AI sign-in](user-docs/ai-accounts.md)** — uses your existing Claude Code or Codex login, the OpenCode or GitHub Copilot you installed, or your Cursor sign-in. Frink only checks that you are signed in and leaves the login with the tool. If you paste an Anthropic API key instead, it is stored encrypted on your computer.
 - **Local-first** — chats, Flows and tasks live in SQLite on your machine. No account needed. Official builds send anonymous usage counts and crash reports: [everything Frink sends](user-docs/telemetry.md).

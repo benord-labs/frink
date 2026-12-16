@@ -27,7 +27,7 @@ Frink supports both.
 
 ## Frink's own tools
 
-Frink also has a server of its own. It gives agents Frink's chat tools: the in-app browser, project search, moving a chat to another project, and building and running Flows. You don't add or configure it, and it doesn't show in Settings.
+Frink also has a server of its own. It gives agents Frink's chat tools: the [in-app browser](./browser.md), project search, moving a chat to another project, and building and running Flows. You don't add or configure it, and it doesn't show in Settings.
 
 | AI tool | Frink's own tools |
 |---|---|

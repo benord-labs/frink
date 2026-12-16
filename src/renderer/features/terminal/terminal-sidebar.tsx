@@ -1,19 +1,12 @@
 import { Button } from '@benord-labs/frink-primitives';
-import { useAtomValue } from 'jotai';
 import { AlignJustify } from 'lucide-react';
 import { useCallback } from 'react';
-import { ResizableSidebar } from '@/components/ui/resizable-sidebar';
 import { cn } from '@/lib/utils';
-import { InsetGlassSidebarShell } from '../sidebar/inset-glass-sidebar-shell';
-import { terminalDisplayModeAtom, terminalSidebarWidthAtom } from './atoms';
 import { SendToChatButton } from './SendToChatButton';
 import { TerminalContent } from './terminal-content';
 import { TerminalPanelHeader } from './terminal-panel-header';
 import { TerminalTabs } from './terminal-tabs';
 import { useTerminalManager } from './use-terminal-manager';
-
-// Animation constants - keep in sync with ResizableSidebar animationDuration
-const SIDEBAR_ANIMATION_DURATION_SECONDS = 0; // Disabled for performance
 
 type TerminalSidebarProps = {
   /** Chat ID - used to scope terminals to this chat */
@@ -22,7 +15,7 @@ type TerminalSidebarProps = {
   workspaceId: string;
   tabId?: string;
   initialCommands?: string[];
-  /** Mobile fullscreen mode - skip ResizableSidebar wrapper */
+  /** Mobile fullscreen mode: its own header with a back button */
   isMobileFullscreen?: boolean;
   /** Callback when closing in mobile mode */
   onClose?: () => void;
@@ -40,10 +33,7 @@ export function TerminalSidebar({
   onClose,
   isPaneActive = true,
 }: TerminalSidebarProps) {
-  const displayMode = useAtomValue(terminalDisplayModeAtom);
-
   const {
-    isOpen,
     setIsOpen,
     terminals,
     activeTerminalId,
@@ -74,11 +64,6 @@ export function TerminalSidebar({
     setIsOpen(false);
     onClose?.();
   }, [setIsOpen, onClose]);
-
-  // When in bottom mode, don't render the sidebar — bottom panel handles it
-  if (!isMobileFullscreen && displayMode === 'bottom') {
-    return null;
-  }
 
   // Shared terminal content props
   const contentProps = {
@@ -192,27 +177,11 @@ export function TerminalSidebar({
     );
   }
 
-  // Desktop sidebar layout — inset glass shell
+  // Desktop: the Terminal tab of the chat's side panel, which owns the shell and close button
   return (
-    <ResizableSidebar
-      isOpen={isOpen}
-      onClose={closePanel}
-      widthAtom={terminalSidebarWidthAtom}
-      side="right"
-      minWidth={350}
-      maxWidth={700}
-      animationDuration={SIDEBAR_ANIMATION_DURATION_SECONDS}
-      initialWidth={0}
-      exitWidth={0}
-      showResizeTooltip={true}
-      className="bg-transparent"
-    >
-      <InsetGlassSidebarShell edge="right" glassClassName="rounded-xl">
-        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <TerminalPanelHeader orientation="side" {...headerProps} />
-          <TerminalContent {...contentProps} />
-        </div>
-      </InsetGlassSidebarShell>
-    </ResizableSidebar>
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <TerminalPanelHeader orientation="side" {...headerProps} />
+      <TerminalContent {...contentProps} />
+    </div>
   );
 }

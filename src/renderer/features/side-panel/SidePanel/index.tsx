@@ -1,0 +1,110 @@
+import { useAtom, useAtomValue } from 'jotai';
+import { lazy, memo, type ReactNode, Suspense, useCallback } from 'react';
+import { ResizableSidebar } from '@/components/ui/resizable-sidebar';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { InsetGlassSidebarShell } from '@/features/sidebar';
+import { TerminalSidebar } from '@/features/terminal';
+import {
+  chatPanelsAtomFamily,
+  resolveSidePanelTab,
+  type SidePanelTab,
+  sidePanelAvailability,
+  sidePanelWidthAtom,
+  terminalInDrawerAtomFamily,
+  visibleSidePanelTabs,
+} from '@/lib/atoms/side-panel-dock';
+import { useAgentDrivingBrowser } from '@/lib/browser/agent-driving';
+import { useChatPanelShortcuts } from '@/lib/hotkeys/use-chat-panel-shortcuts';
+import { SidePanelTabs } from '../SidePanelTabs';
+
+const BrowserPanel = lazy(() =>
+  import('@/features/browser').then((m) => ({ default: m.BrowserPanel })),
+);
+
+type SidePanelProps = {
+  chatId: string;
+  /** The chat's Changes view; null when the chat has no worktree to diff. */
+  changes: ReactNode;
+  changesCount: number;
+  /** The terminal's working folder; null when the chat has none. */
+  cwd: string | null;
+  isPaneActive?: boolean;
+};
+
+type TabContentProps = Omit<SidePanelProps, 'changesCount'> & { tab: SidePanelTab };
+
+function SidePanelTabContent({ tab, chatId, changes, cwd, isPaneActive }: TabContentProps) {
+  if (tab === 'changes') return changes;
+  if (tab === 'terminal' && cwd) {
+    return (
+      <TerminalSidebar chatId={chatId} cwd={cwd} workspaceId={chatId} isPaneActive={isPaneActive} />
+    );
+  }
+  return (
+    <Suspense fallback={null}>
+      <BrowserPanel chatId={chatId} cwd={cwd} isPaneActive={isPaneActive} />
+    </Suspense>
+  );
+}
+
+/** A chat's right-hand dock: one resizable panel with Browser, Changes and Terminal tabs. */
+export const SidePanel = memo(function SidePanel({
+  chatId,
+  changes,
+  changesCount,
+  cwd,
+  isPaneActive = true,
+}: SidePanelProps) {
+  const [panels, setPanels] = useAtom(chatPanelsAtomFamily(chatId));
+  const terminalInDrawer = useAtomValue(terminalInDrawerAtomFamily(chatId));
+  const agentDriving = useAgentDrivingBrowser(chatId);
+  const available = sidePanelAvailability(chatId, changes != null, cwd !== null);
+  useChatPanelShortcuts(chatId, isPaneActive, available);
+
+  const tabs = visibleSidePanelTabs(available, terminalInDrawer);
+  const tab = resolveSidePanelTab(panels.tab, tabs);
+  const close = useCallback(() => setPanels({ open: false }), [setPanels]);
+  const select = (value: string) => {
+    const next = tabs.find((candidate) => candidate === value);
+    if (next) setPanels({ tab: next });
+  };
+
+  return (
+    <ResizableSidebar
+      isOpen={panels.open && tab !== null}
+      onClose={close}
+      widthAtom={sidePanelWidthAtom}
+      minWidth={350}
+      side="right"
+      animationDuration={0}
+      initialWidth={0}
+      exitWidth={0}
+      showResizeTooltip
+      className="bg-transparent"
+    >
+      {tab && (
+        <InsetGlassSidebarShell edge="right" glassClassName="rounded-xl @container/side-panel">
+          <Tabs value={tab} onValueChange={select} className="flex min-h-0 flex-1 flex-col">
+            <SidePanelTabs
+              tabs={tabs}
+              activeTab={tab}
+              changesCount={changesCount}
+              agentDriving={agentDriving}
+              onClose={close}
+            />
+            {/* Only the shown tab is mounted; the others cost nothing while hidden. */}
+            <TabsContent value={tab} className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col">
+              <SidePanelTabContent
+                tab={tab}
+                chatId={chatId}
+                changes={changes}
+                cwd={cwd}
+                isPaneActive={isPaneActive}
+              />
+            </TabsContent>
+          </Tabs>
+        </InsetGlassSidebarShell>
+      )}
+    </ResizableSidebar>
+  );
+});

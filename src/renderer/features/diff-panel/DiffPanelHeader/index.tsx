@@ -38,7 +38,7 @@ type DiffPanelHeaderProps = {
   hasChanges: boolean;
   allCollapsed: boolean;
   onToggleAllCollapsed: () => void;
-  onClose: () => void;
+  onClose?: () => void;
   handoffs?: DiffHandoffs;
 };
 
@@ -141,9 +141,11 @@ export function DiffPanelHeader({
 
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/30 px-2">
-      <IconButton label="Close changes" onClick={onClose}>
-        <ChevronsRight className="size-4" />
-      </IconButton>
+      {onClose && (
+        <IconButton label="Close changes" onClick={onClose}>
+          <ChevronsRight className="size-4" />
+        </IconButton>
+      )}
       <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
         <GitBranch className="size-3.5 shrink-0" />
         <span className="truncate text-foreground">{gitStatus?.branch || 'No branch'}</span>

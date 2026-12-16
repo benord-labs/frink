@@ -1,21 +1,8 @@
 import { atom } from 'jotai';
 import { atomFamily, atomWithStorage, selectAtom } from 'jotai/utils';
-import { atomWithWindowStorage } from '@/lib/window-storage';
 import type { TerminalInstance } from './types';
 
-// ============================================================================
-// Terminal Display Mode
-// ============================================================================
-
-/** Terminal can render as a right sidebar or a bottom panel */
-export type TerminalDisplayMode = 'side-peek' | 'bottom';
-
-/** Per-window display mode — each Electron window picks its own layout */
-export const terminalDisplayModeAtom = atomWithWindowStorage<TerminalDisplayMode>(
-  'terminal-display-mode',
-  'side-peek',
-  { getOnInit: true },
-);
+// Where the terminal shows (side tab or bottom drawer) lives with the dock: lib/atoms/side-panel-dock.
 
 /** Bottom panel height — shared across windows for consistent sizing */
 export const terminalBottomHeightAtom = atomWithStorage<number>(
@@ -23,33 +10,6 @@ export const terminalBottomHeightAtom = atomWithStorage<number>(
   300,
   undefined,
   { getOnInit: true },
-);
-
-/** Right-sidebar width — shared across windows for consistent sizing */
-export const terminalSidebarWidthAtom = atomWithStorage<number>(
-  'terminal-sidebar-width',
-  500,
-  undefined,
-  { getOnInit: true },
-);
-
-// Storage atom for persisting per-chat terminal sidebar state
-const terminalSidebarOpenStorageAtom = atomWithStorage<Record<string, boolean>>(
-  'terminal-sidebar-open-by-chat',
-  {},
-  undefined,
-  { getOnInit: true },
-);
-
-// Per-chat terminal sidebar open state (like diffSidebarOpenAtomFamily)
-export const terminalSidebarOpenAtomFamily = atomFamily((chatId: string) =>
-  atom(
-    (get) => get(terminalSidebarOpenStorageAtom)[chatId] ?? false,
-    (get, set, isOpen: boolean) => {
-      const current = get(terminalSidebarOpenStorageAtom);
-      set(terminalSidebarOpenStorageAtom, { ...current, [chatId]: isOpen });
-    },
-  ),
 );
 
 // Terminal cwd tracking - maps paneId to current working directory

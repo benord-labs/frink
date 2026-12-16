@@ -72,7 +72,7 @@ Frink tells you what changed when you switch tools. The agent itself (its name a
 
 **Hooks** (like _"block dangerous commands"_) you set up for Claude in your own settings, or in a project's `.claude/settings.local.json`, also run in Codex chats. Frink keeps its own copy in `~/.frink/hooks` and picks up any change you make to those files. Codex runs only command hooks, and only on the events it shares with Claude, so a hook for a Claude-only event (such as a notification) stays with Claude. A hook written for Claude's tool names may not act on Codex's (Codex calls file edits `apply_patch`). Hooks committed in a project stay with the project and are not copied.
 
-**OpenCode** chats don't take your setup yet. Your MCP servers, commands, custom agents and hooks don't reach them (Frink's own tools, such as the in-app browser, do), and Frink ignores your own OpenCode config files while it runs OpenCode, for safety. OpenCode still reads your instructions files (`AGENTS.md`, `CLAUDE.md`) and the skills in `~/.claude/skills`.
+**OpenCode** chats don't take your setup yet. Your MCP servers, commands, custom agents and hooks don't reach them (Frink's own tools, such as the [in-app browser](browser.md), do), and Frink ignores your own OpenCode config files while it runs OpenCode, for safety. OpenCode still reads your instructions files (`AGENTS.md`, `CLAUDE.md`) and the skills in `~/.claude/skills`.
 
 **GitHub Copilot** chats don't take your setup yet either. Your MCP servers, commands, custom agents, skills and hooks don't reach them (Frink's own tools, such as the in-app browser, do), and your own Copilot hooks, MCP servers and saved approvals don't apply inside Frink, for safety. Copilot in your terminal keeps all of them.
 

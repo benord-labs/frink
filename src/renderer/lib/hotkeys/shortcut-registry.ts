@@ -6,6 +6,7 @@ import type {
   ShortcutCategory,
   ShortcutConflict,
 } from './types';
+import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
 import { toPlatformHotkey } from './platform-hotkey';
 
 const TRAILING_PLUS_RE = /\w\+\+$/;
@@ -186,6 +187,12 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
     label: 'Open diff',
     category: 'agents',
     defaultKeys: ['cmd', 'D'],
+  },
+  {
+    id: 'toggle-browser',
+    label: 'Toggle browser',
+    category: 'agents',
+    defaultKeys: ['cmd', 'alt', 'B'],
   },
   {
     id: 'create-pr',
@@ -594,19 +601,20 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
   },
 ];
 
+/** A shortcut whose feature is switched off in this build stays out of the settings list. */
+const isListed = (a: ShortcutAction) => LAUNCH_FLAGS.inAppBrowser || a.id !== 'toggle-browser';
+
 /** Get shortcuts grouped by category */
 export function getShortcutsByCategory(): Record<ShortcutCategory, ShortcutAction[]> {
   return {
-    general: ALL_SHORTCUT_ACTIONS.filter((a) => a.category === 'general'),
-    workspaces: ALL_SHORTCUT_ACTIONS.filter((a) => a.category === 'workspaces'),
-    agents: ALL_SHORTCUT_ACTIONS.filter((a) => a.category === 'agents'),
-    files: ALL_SHORTCUT_ACTIONS.filter((a) => a.category === 'files'),
+    general: ALL_SHORTCUT_ACTIONS.filter((a) => a.category === 'general' && isListed(a)),
+    workspaces: ALL_SHORTCUT_ACTIONS.filter((a) => a.category === 'workspaces' && isListed(a)),
+    agents: ALL_SHORTCUT_ACTIONS.filter((a) => a.category === 'agents' && isListed(a)),
+    files: ALL_SHORTCUT_ACTIONS.filter((a) => a.category === 'files' && isListed(a)),
   };
 }
 
-/**
- * Get a shortcut action by ID
- */
+/** Get a shortcut action by ID. */
 export function getShortcutAction(id: ShortcutActionId): ShortcutAction | undefined {
   return ALL_SHORTCUT_ACTIONS.find((a) => a.id === id);
 }
@@ -634,9 +642,7 @@ export function hotkeyStringToKeys(hotkey: string): string[] {
   });
 }
 
-/**
- * Get the resolved hotkey for an action considering custom overrides
- */
+/** Get the resolved hotkey for an action considering custom overrides. */
 export function getResolvedHotkey(
   actionId: ShortcutActionId,
   config: CustomHotkeysConfig,
@@ -655,9 +661,7 @@ export function getResolvedHotkey(
   return keysToHotkeyString(action.defaultKeys);
 }
 
-/**
- * Get the resolved keys array for an action
- */
+/** Get the resolved keys array for an action. */
 export function getResolvedKeys(
   actionId: ShortcutActionId,
   config: CustomHotkeysConfig,
@@ -667,9 +671,7 @@ export function getResolvedKeys(
   return hotkeyStringToKeys(hotkey);
 }
 
-/**
- * Check if an action has a custom (non-default) hotkey
- */
+/** Check if an action has a custom (non-default) hotkey. */
 export function isCustomHotkey(actionId: ShortcutActionId, config: CustomHotkeysConfig): boolean {
   return config.bindings[actionId] !== undefined;
 }
@@ -845,9 +847,7 @@ export function hotkeyMatchesQuery(hotkey: string, query: string): boolean {
   return queryParts.every((qp) => hotkeyParts.some((hp) => hp.startsWith(qp)));
 }
 
-/**
- * Convert a key to its display format
- */
+/** Convert a key to its display format. */
 export function keyToDisplay(key: string): string {
   const lower = key.toLowerCase();
   return KEY_DISPLAY_MAP[lower] || key.toUpperCase();
@@ -899,9 +899,7 @@ export function keysToAriaLabel(keys: string[], isMac: boolean): string {
   return keys.map((k) => KEY_ARIA_MAP_MAC[k.toLowerCase()] || k.toUpperCase()).join('+');
 }
 
-/**
- * Category labels for UI
- */
+/** Category labels for UI. */
 export const CATEGORY_LABELS: Record<ShortcutCategory, string> = {
   general: 'General',
   workspaces: 'Workspaces',

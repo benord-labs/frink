@@ -11,6 +11,7 @@ import {
   useQuickOpenRoots,
 } from '@/lib/workspace-context/use-quick-open-roots';
 import { ResizableSidebar } from '../../components/ui/resizable-sidebar';
+import { MAIN_PANE_BEHIND_DOCK_CLASS } from '../../components/ui/resizable-sidebar/constants';
 import { TooltipProvider } from '../../components/ui/tooltip';
 import { UpdateBanner } from '../../components/update-banner';
 import { WindowsTitleBar } from '../../components/windows-title-bar';
@@ -428,6 +429,7 @@ export function AgentsLayout() {
             </>
           }
           inset={viewPolicy.isMainPaneInset && editorYield.inset}
+          mainClassName={MAIN_PANE_BEHIND_DOCK_CLASS}
           dock={
             <>
               <SidePanelDockHost

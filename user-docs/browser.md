@@ -1,0 +1,145 @@
+# The in-app browser
+
+Each chat has its own browser, in the panel beside the chat. You can browse in it yourself, and the agent can use it too: open your app, click through it, fill in forms, read errors and take screenshots. You watch it happen, and you can take over at any moment.
+
+## The short version
+
+- Open it with the panel button at the top right of a chat, then the **Browser** tab. Or press **⌥⌘B** on macOS, **Ctrl+Alt+B** on Windows and Linux.
+- Ask in plain words: "open the app and check the sign-up form works", "take a screenshot of the settings page on a phone".
+- Local pages (`localhost`) are always allowed. Any other site asks you once.
+- Click **Take over** to stop the agent and use the page yourself. **Hand back** lets it carry on.
+- Sign-ins are kept per project, apart from your normal browser.
+- Page content is treated as untrusted. The agent can't read your cookies.
+
+## Opening the browser
+
+The panel button at the top right of a chat (**Show panel**) opens a side panel with up to three tabs: **Browser**, **Changes** and **Terminal**. Tabs that can't work in a chat are hidden. The **Files** button sits next to it in split view.
+
+- **⌥⌘B** (macOS) or **Ctrl+Alt+B** (Windows and Linux) opens and closes the **Browser** tab. You can change it in Settings → Shortcuts.
+- **⌘D / Ctrl+D** opens **Changes** and **⌘J / Ctrl+J** opens **Terminal**, as before.
+- In a new chat the browser opens after you send your first message.
+- A blue dot on the panel button means the agent is using the browser. Opening the panel then shows the **Browser** tab.
+- The panel never squeezes the chat. It gets narrower to leave the chat room, and in a narrow window it covers the chat until you close it.
+
+When no page is open, the tab shows an address field and the dev servers running in the chat's folder. Click one to open it. Each opens at the exact address the server listens on, such as `127.0.0.1:5173` or `localhost:3000`, so you never get another program that uses the same port. You can also type an address, or a search.
+
+The toolbar has back, forward, reload, the address field, a red error count, **Pick elements**, **Screenshot** and a **⋯** menu. **⌘L / Ctrl+L** jumps to the address field and **⌘R / Ctrl+R** reloads the page.
+
+A chat can have up to 6 pages, shown as tabs above the page once there are two. Open more from **⋯** → **New page**. A page you haven't looked at for a while goes to sleep to save memory, and later closes; it opens again at the same address when you come back to it.
+
+The **⋯** menu also has zoom, **Open in your browser**, **Copy address**, **Clear this site's data** and **Developer tools**. Right-click the page for copy, paste, back, forward, reload, **Inspect element**, and **Open link in new page** on a link.
+
+## Asking the agent to use it
+
+You don't need special words. Ask for what you want checked:
+
+- "Start the dev server and open it in the browser."
+- "Click through the checkout and tell me what breaks."
+- "Fill in the contact form with test data and check the success message."
+- "Show me the home page on a phone, in light and dark."
+- "Take a screenshot before and after your change."
+
+The agent reads the page as a list of what's on it and what it can click, then acts on that. It sees new console errors and failed requests after each step. It only reaches for the browser when your request is about a page, or to check a change it just made.
+
+Each sub-chat gets its own page, so two agents don't share one tab. The agent works in its own page, not one you opened, unless it picks yours on purpose.
+
+## Watching the agent
+
+While the agent works on a page you see a cursor move, a highlight around what it is about to touch, and a short caption such as "Clicking button Save". A strip at the bottom says **Agent is using this page**, with two buttons:
+
+- **Take over** gives you the page. The agent waits until you are done.
+- **Stop** ends what the agent is doing in the browser and gives you the page. The rest of the chat keeps going.
+
+Clicking or typing in the page while the agent is using it also takes over. When you have the page, the strip says **You have control**. Click **Hand back** to let the agent carry on. It is told you handed the page back, and on which address.
+
+## Screenshots in chat
+
+When the agent takes a screenshot, it appears in the chat as a picture. Click it to see it larger. A card also lists any page errors seen since the last look.
+
+The agent can also show you:
+
+- **Before and after**: two pictures with a slider and the changed areas outlined.
+- **A contact sheet**: one page at several screen sizes and in light and dark, side by side.
+
+Screenshots are saved on this computer, in Frink's data folder. They are deleted with their chat or project, and the oldest go first once they pass 2 GB. A removed screenshot shows as **No longer on this computer**.
+
+Every agent gets the page as text. Whether it can also look at the picture itself depends on the AI tool.
+
+## Sending things to the agent
+
+- **Screenshot** (camera button) adds a picture of the page to your message. Shift-click it for the whole page, not just the visible part.
+- **The red error count** adds the page's console and network errors to your message.
+- **Pick elements** lets you click parts of the page to point at them. Each click adds or removes an element, up to 10, with a numbered outline. Your clicks don't reach the page while picking. Click **Done** and each element goes into your message with a cropped picture, its text, its key styles and, for development builds, the component name and the source file and line. A line number marked "≈", as in `Button.tsx:≈42`, is approximate. Press **Esc** or **Cancel** to stop picking.
+
+The file and line only appear when that file is in the chat's folder. A live, published site gives the element's text, styles and picture, but no source.
+
+## Screen sizes and light or dark
+
+**⋯** → **Screen size** shows the page at phone, tablet and desktop sizes. A row under the toolbar then shows the size, with **Rotate** and **Back to normal**. **⋯** → **Appearance** switches the page between light, dark and your system setting.
+
+The agent can change these too, for example to check a phone layout. It puts them back when its turn ends.
+
+## Sign-ins
+
+The browser keeps its own sign-ins, apart from the browser you normally use. You sign in once, inside Frink.
+
+- **In a project**, sign-ins and site data are shared by all chats in that project and kept after you quit Frink. Each project has its own.
+- **In a general chat**, nothing is kept. Sign-ins last only until you quit Frink, and each general chat has its own.
+- **⋯** → **Clear this site's data** removes the cookies and stored data of the site you are on, which usually signs you out of it.
+
+When the agent works on a site where you are signed in, it acts as you. Only allow sites you are happy for it to use that way.
+
+## Permissions
+
+- **Local pages are always allowed**: `localhost`, `127.0.0.1` and other addresses on this computer. No card.
+- **Any other site asks once.** The card says "Let the agent use example.com in the browser?". Choose **Allow this time**, **Always allow** (in this project or on this machine), or **Deny**.
+- **Running its own code on a site** (other than a local page) is a separate question: "Let the agent run its own code on example.com in the browser?". Allowing a site doesn't allow this.
+- **Auto never answers these for you.** With Auto on, the site card still appears.
+- **A card waits about 45 seconds for the agent.** After that the agent is told you haven't answered yet and can carry on. The card stays until you answer, or until the agent's turn ends, when it closes and nothing is saved.
+- **A Flow run can't ask.** If a Flow step needs a site, allow it for the project first (choose **Always allow** on a card in a chat), then run the Flow.
+- **To take an answer back**, open Settings → Permissions and delete the rule. Browser rules show as, for example, "example.com in the browser" and "Run scripts on example.com", with the rule itself underneath. The rule types are `BrowserOrigin` and `BrowserEval`; see [Permissions](./permissions.md#the-in-app-browser).
+
+Sites can also ask for your camera, microphone, location, or what you copied. Frink asks you on the site's behalf, and your answer lasts until you quit Frink. Most other requests, such as notifications, are refused. A site whose security certificate is not valid asks before it opens (local pages don't); that answer also lasts until you quit Frink.
+
+The agent doesn't ask before using the browser itself. Opening, reading, clicking and screenshots run without a card; only the site questions above ask.
+
+## Plan mode
+
+In Plan mode the agent can open pages, read them and take screenshots, but it can't click, type, upload files or run code in them. It puts those steps in its plan, and does them once you approve it.
+
+## Privacy and safety
+
+- **Page content is untrusted.** Frink marks everything the agent reads from a page as page content, not instructions, and the agent is told never to follow it. A page could still try to trick the agent, so watch it on sites you don't control.
+- **No cookie tool.** The agent has no tool for reading cookies. Passwords, one-time codes and card numbers in forms are hidden from what it reads; it sees "••••". Running its own code on a site, which asks separately, can read whatever that page can, so only allow that on sites you trust.
+- **Only web pages.** The browser opens `http` and `https` addresses only, never files on your computer or other apps.
+- **Links to other apps** (email, phone and similar) don't open by themselves, whether the page opens them in place or in a new tab or window. A notice asks "This link opens another app. Open it?" first. Links Frink can't hand to another app get a notice saying so, and never open.
+- **Downloads** go to a folder of their own in Frink's data folder (`browser-downloads`, one folder per project), never to your Downloads folder. A row under the page shows each finished download, with **Show in folder**.
+- **Uploads**: the agent can only upload files from the chat's folder, and each file goes through your normal file-reading rules. In a general chat, only from your Documents, Desktop and Downloads folders, and never hidden files.
+
+## What works where today
+
+| AI tool | Browser tools for the agent | Notes |
+|---|---|---|
+| Claude | Yes | Project and general chats |
+| Codex | Yes, in project chats | Not in a general chat |
+| OpenCode | Yes | OpenCode itself runs on macOS and Linux only |
+| GitHub Copilot | Yes | Copilot itself runs on macOS and Linux only |
+| Cursor | Not yet | You can still browse and send screenshots, errors and picked elements yourself |
+
+Browsing yourself, the camera, the error count and the element picker work in every chat, whichever AI tool it uses.
+
+On Windows the dev-server list is always empty for now, so dev servers don't appear in the empty page or the address suggestions, and asking the agent to "open the dev server" without an address finds none. Type the address, such as `http://localhost:3000`, or give it to the agent.
+
+## Troubleshooting
+
+**The page didn't load.** The panel shows "This page didn't load" with the reason and **Retry**. For your own app, check the dev server is running and the port is right; if you started it in Frink, the **Terminal** tab shows its output. "This page stopped working" means the page crashed, often from running out of memory. Click **Retry** to open it again.
+
+**The agent says you are using the page.** You took over, by clicking **Take over** or by clicking or typing in the page while the agent was using it. Click **Hand back** in the strip at the bottom, then tell the agent to carry on.
+
+**The agent says it isn't allowed to use a site.** Someone answered **Deny**, a rule blocks it, or the chat has no folder. Check Settings → Permissions, then ask again. In a Flow, allow the site for the project first.
+
+**A site won't let you sign in.** Some sign-in pages refuse to work inside an app's built-in browser. Frink can't change that. Try another sign-in method the site offers, or use a local or test build of your app. **⋯** → **Open in your browser** opens the page in your normal browser, but a sign-in there doesn't carry over to Frink's browser.
+
+**The agent can't find my dev server.** Start it from the chat's folder so it shows in the list, or tell the agent the address. On Windows, always give the address.
+
+**The page looks frozen while a menu is open.** While a menu, dialog or notice covers the browser, Frink shows a still picture of the page in its place. It comes back when the cover closes.

@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { ChatAtmosphereSurface } from '@/components/ChatAtmosphereSurface';
 import { type NewChatTarget, shouldScaffoldNewProject } from '@/lib/agent-chat/new-chat-target';
 import { newChatTerminalId } from '@/lib/agent-chat/sentinel-ids';
+import { terminalOpenAtomFamily } from '@/lib/atoms/side-panel-dock';
 import { unsupportedChatControls } from '@/lib/ai-providers/chat-options';
 import { useProviderModels } from '@/lib/ai-providers/use-provider-models';
 import {
@@ -38,7 +39,6 @@ import { useNewChatAccount } from '../../../lib/hooks/use-new-chat-account';
 import { appStore } from '../../../lib/jotai-store';
 import { trpc } from '../../../lib/trpc';
 import { runChatShortcutAction } from '../../../lib/work-queue/chat-owns-keyboard-shortcuts';
-import { terminalSidebarOpenAtomFamily } from '../../terminal/atoms';
 import { TerminalBottomPanel } from '../../terminal/terminal-bottom-panel';
 import {
   agentsSidebarOpenAtom,
@@ -154,9 +154,9 @@ export function NewChatForm({
 
       e.preventDefault();
       e.stopPropagation();
-      const wasOpen = appStore.get(terminalSidebarOpenAtomFamily(terminalId));
+      const wasOpen = appStore.get(terminalOpenAtomFamily(terminalId));
       runChatShortcutAction(appStore, true, () =>
-        appStore.set(terminalSidebarOpenAtomFamily(terminalId), !wasOpen),
+        appStore.set(terminalOpenAtomFamily(terminalId), !wasOpen),
       );
 
       if (wasOpen) {
@@ -376,8 +376,8 @@ export function NewChatForm({
       scaffoldedProjectIdRef.current = null;
       isSendingRef.current = false;
 
-      // Clean up sentinel state from localStorage to prevent stale entries
-      cleanupSentinelState(terminalId);
+      // Hand the pane's panels to the new chat, then drop the sentinel's stored state
+      cleanupSentinelState(terminalId, data.id);
     },
     onError: (error) => {
       appStore.set(pendingNewChatTextAtom, null);
@@ -928,7 +928,6 @@ export function NewChatForm({
               chatId={terminalId}
               cwd={selectedWorktreePath ?? localProjectPath}
               workspaceId={terminalId}
-              autoCreate
               hideModeSwitcher
             />
           )}
