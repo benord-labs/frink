@@ -10,7 +10,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('electron-log', () => ({ default: mocks.log }));
-vi.mock('./oauth-refresh', () => ({ refreshOAuthThroughSdk: mocks.refreshAccessToken }));
+vi.mock('./oauth-refresh', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./oauth-refresh')>()),
+  refreshOAuthThroughSdk: mocks.refreshAccessToken,
+}));
 vi.mock('../../sentry/init', () => ({ captureMainMessage: vi.fn() }));
 vi.mock('../config', () => ({
   getGlobalMcpServers: mocks.getGlobalMcpServers,
@@ -18,6 +21,7 @@ vi.mock('../config', () => ({
   updateMcpCredentialsAtomic: mocks.updateMcpCredentialsAtomic,
 }));
 
+import { OAuthGrantRejectedError } from './oauth-refresh';
 import {
   hasUsableOAuth,
   refreshNearExpiryOAuth,
@@ -424,6 +428,12 @@ describe('OAuth expiry predicates', () => {
     expect(hasUsableOAuth({ oauth: { accessToken: 'token' } })).toBe(true);
   });
 
+  it('reads a refused grant as neither usable nor renewable', () => {
+    const refused = { oauth: { accessToken: 'token', reauthRequired: true, ...renewable } };
+    expect(hasUsableOAuth(refused)).toBe(false);
+    expect(usableOrRefreshableOAuth(refused)).toBe(false);
+  });
+
   it('counts a zero-deadline credential as connected only when it can be renewed', () => {
     expect(
       usableOrRefreshableOAuth({ oauth: { accessToken: 'token', expiresAt: 0, ...renewable } }),
@@ -519,6 +529,56 @@ describe('refreshNearExpiryOAuth deadline handling', () => {
 
     expect(result).toBe(reconnected);
     expect(mocks.log.warn).not.toHaveBeenCalled();
+  });
+
+  it('flags a grant the server refused, and never refreshes it again', async () => {
+    const stored = credential(0);
+    mocks.getMcpCredentials.mockResolvedValue(stored);
+    mocks.refreshAccessToken.mockRejectedValue(new OAuthGrantRejectedError());
+
+    const flagged = await refreshNearExpiryOAuth('remote', remote, stored);
+    const again = await refreshNearExpiryOAuth('remote', remote, flagged);
+
+    expect(flagged?.oauth).toMatchObject({ accessToken: 'stale-token', reauthRequired: true });
+    expect(again).toBe(flagged);
+    expect(mocks.refreshAccessToken).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a sign-in made while a refused refresh was in flight', async () => {
+    const stored = credential(0);
+    const reconnected = credential(NOW + 3_600_000);
+    mocks.getMcpCredentials.mockResolvedValue(reconnected);
+    mocks.refreshAccessToken.mockRejectedValue(new OAuthGrantRejectedError());
+
+    const result = await refreshNearExpiryOAuth('remote', remote, stored);
+
+    expect(result).toBe(reconnected);
+    expect(result?.oauth?.reauthRequired).toBeUndefined();
+  });
+
+  it('refreshes ahead of the usual window when asked for a wider one', async () => {
+    const stored = credential(NOW + 8 * 60_000);
+    mocks.getMcpCredentials.mockResolvedValue(stored);
+
+    expect(await refreshNearExpiryOAuth('remote', remote, stored)).toBe(stored);
+    const early = await refreshNearExpiryOAuth('remote', remote, stored, 11 * 60_000);
+
+    expect(mocks.refreshAccessToken).toHaveBeenCalledOnce();
+    expect(early?.oauth?.accessToken).toBe('fresh-token');
+  });
+
+  it('refreshes early even when a narrower call that found the token not yet due is in flight', async () => {
+    const stored = credential(NOW + 8 * 60_000);
+    mocks.getMcpCredentials.mockResolvedValue(stored);
+
+    const [usual, early] = await Promise.all([
+      refreshNearExpiryOAuth('remote', remote, stored),
+      refreshNearExpiryOAuth('remote', remote, stored, 11 * 60_000),
+    ]);
+
+    expect(usual).toBe(stored);
+    expect(early?.oauth?.accessToken).toBe('fresh-token');
+    expect(mocks.refreshAccessToken).toHaveBeenCalledOnce();
   });
 
   it('retries a zero-deadline refresh on the next call after a rejection', async () => {

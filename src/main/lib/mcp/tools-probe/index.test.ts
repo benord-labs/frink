@@ -366,7 +366,7 @@ describe('stdio spawn shape normalization', () => {
 
   it('splits a Cursor whole-line command for the Settings tool probe', async () => {
     listToolsMock.mockResolvedValue({ tools: [sampleTool] });
-    expect(await probeServerTools(cursorShortcut)).toEqual(['create_story']);
+    expect(await probeServerTools(cursorShortcut)).toEqual({ tools: ['create_story'], failed: false });
     const spawn = stdioTransportMock.mock.calls[0][0];
     expect({ command: spawn.command, args: spawn.args }).toEqual({
       command: 'npx',

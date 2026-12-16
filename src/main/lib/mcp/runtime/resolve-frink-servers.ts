@@ -3,7 +3,7 @@ import path from 'node:path';
 import log from 'electron-log';
 import { FRINK_MCP_KEY } from '../../../../shared/lib/mcp-tool-name';
 import { captureMainMessage } from '../../sentry/init';
-import { refreshOAuthThroughSdk } from './oauth-refresh';
+import { OAuthGrantRejectedError, refreshOAuthThroughSdk } from './oauth-refresh';
 import { buildSafeEnv } from '../../terminal/env';
 import { getGlobalMcpServers, getMcpCredentials, updateMcpCredentialsAtomic } from '../config';
 import { normalizeSpawnShape, withNpxRegistryDefault } from '../spawn-shape';
@@ -132,15 +132,16 @@ function createHttpServer(
 function hasRefreshMaterial(
   oauth: OAuthCredentials | undefined,
 ): oauth is OAuthCredentials & { refreshToken: string; clientId: string } {
-  return !!oauth?.refreshToken && !!oauth.clientId;
+  return !!oauth?.refreshToken && !!oauth.clientId && !oauth.reauthRequired;
 }
 
 function oauthRefreshInput(
   config: FrinkMcpServerConfig,
   credentials: FrinkMcpCredentials | undefined,
+  windowMs: number,
 ): OAuthRefreshInput | undefined {
   const oauth = credentials?.oauth;
-  const needsRefresh = !!oauth?.accessToken && !hasUsableOAuth(credentials);
+  const needsRefresh = !!oauth?.accessToken && !hasUsableOAuth(credentials, windowMs);
   if (!needsRefresh || !config.url || !hasRefreshMaterial(oauth)) return undefined;
   return {
     url: config.url,
@@ -169,13 +170,17 @@ function refreshedCredentials(
   };
 }
 
-export function hasUsableOAuth(credentials: FrinkMcpCredentials | undefined): boolean {
+export function hasUsableOAuth(
+  credentials: FrinkMcpCredentials | undefined,
+  windowMs = OAUTH_REFRESH_WINDOW_MS,
+): boolean {
   const oauth = credentials?.oauth;
   // expiresAt === undefined means the server granted no expiry; 0 (or any
   // number) is a real epoch timestamp — a falsy check would read 0 as eternal.
   return (
     !!oauth?.accessToken &&
-    (oauth.expiresAt === undefined || Date.now() < oauth.expiresAt - OAUTH_REFRESH_WINDOW_MS)
+    !oauth.reauthRequired &&
+    (oauth.expiresAt === undefined || Date.now() < oauth.expiresAt - windowMs)
   );
 }
 
@@ -212,18 +217,39 @@ async function storeRefreshedCredentials(
   return result;
 }
 
+/** Flag a refused grant so nothing retries it; a sign-in since the refresh began wins (CAS). */
+async function storeReauthRequired(
+  name: string,
+  expected: FrinkMcpCredentials | undefined,
+): Promise<FrinkMcpCredentials | undefined> {
+  let result: FrinkMcpCredentials | undefined;
+  await updateMcpCredentialsAtomic((file) => {
+    result = file.servers[name];
+    if (!result?.oauth || !sameOAuth(result, expected)) return file;
+    result = { ...result, oauth: { ...result.oauth, reauthRequired: true } };
+    file.servers[name] = result;
+    return file;
+  });
+  return result;
+}
+
 async function refreshNearExpiryOAuthOnce(
   name: string,
   config: FrinkMcpServerConfig,
   credentials: FrinkMcpCredentials | undefined,
+  windowMs: number,
 ): Promise<FrinkMcpCredentials | undefined> {
-  const input = oauthRefreshInput(config, credentials);
+  const input = oauthRefreshInput(config, credentials, windowMs);
   if (!input) return credentials;
 
   try {
     const tokens = await refreshOAuthThroughSdk(input);
     return await storeRefreshedCredentials(name, credentials, input.oauth, tokens);
   } catch (error) {
+    if (error instanceof OAuthGrantRejectedError) {
+      log.warn(`[Socket Executor] MCP "${name}" sign-in was refused at refresh; reconnect is required`);
+      return storeReauthRequired(name, credentials);
+    }
     const latest = await getMcpCredentials(name);
     if (hasUsableOAuth(latest)) return latest;
     log.warn(`[Socket Executor] MCP "${name}" OAuth refresh failed; reconnect is required`);
@@ -235,10 +261,12 @@ async function refreshNearExpiryOAuthOnce(
   }
 }
 
+/** `windowMs` widens how early a token counts as due; the background keeper refreshes ahead of chats. */
 export function refreshNearExpiryOAuth(
   name: string,
   config: FrinkMcpServerConfig,
   credentials: FrinkMcpCredentials | undefined,
+  windowMs = OAUTH_REFRESH_WINDOW_MS,
 ): Promise<FrinkMcpCredentials | undefined> {
   // Coalesce on name AND url: a vendor-plugin reinstall can move the endpoint
   // under the same server name, and a name-only key would hand the caller a
@@ -246,8 +274,16 @@ export function refreshNearExpiryOAuth(
   // url, so their coalescing is unchanged.
   const key = `${name}\u0000${config.url ?? ''}`;
   const existing = oauthRefreshes.get(key);
+  // An early refresh never joins a narrower one that may have found the token not yet due.
+  if (existing && windowMs > OAUTH_REFRESH_WINDOW_MS) {
+    return existing.then((settled) =>
+      oauthRefreshInput(config, settled, windowMs)
+        ? refreshNearExpiryOAuth(name, config, settled, windowMs)
+        : settled,
+    );
+  }
   if (existing) return existing;
-  const pending = refreshNearExpiryOAuthOnce(name, config, credentials).finally(() => {
+  const pending = refreshNearExpiryOAuthOnce(name, config, credentials, windowMs).finally(() => {
     if (oauthRefreshes.get(key) === pending) oauthRefreshes.delete(key);
   });
   oauthRefreshes.set(key, pending);

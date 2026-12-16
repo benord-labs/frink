@@ -131,6 +131,11 @@ export class FrinkMcpAuthProvider implements OAuthClientProvider {
     return new URL(validateOAuthResourceIndicator(String(serverUrl)));
   }
 
+  /** True once the server refused the stored grant or client, which is when the SDK invalidates them. */
+  get grantRejected(): boolean {
+    return !this.storedTokensUsable;
+  }
+
   /** The SDK retries once after invalid_client / invalid_grant; stored material must not be replayed into that retry. */
   invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery'): void {
     if (scope === 'all' || scope === 'client') {

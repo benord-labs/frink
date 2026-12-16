@@ -276,9 +276,10 @@ describe('mcpRouter local config', () => {
     const result = await caller.getAggregatedMcpInfo();
 
     expect(result).toHaveLength(1);
+    // The server still answered its probe, so it reads as connected without stored credentials.
     expect(result[0]).toMatchObject({
       name: 'github',
-      status: 'disconnected',
+      status: 'connected',
     });
   });
 

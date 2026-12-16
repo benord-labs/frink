@@ -228,23 +228,23 @@ describe('mcpRouter getAggregatedMcpInfo — stale-while-revalidate', () => {
     expect(fetchMcpToolsStdioMock).toHaveBeenCalledTimes(3);
   });
 
-  it('caches empty and reports disconnected when the cold probe throws', async () => {
+  it('caches empty and reports an error when the cold probe throws', async () => {
     fetchMcpToolsStdioMock.mockReset().mockRejectedValue(new Error('spawn ENOENT'));
     const caller = mcpRouter.createCaller({ getWindow: () => null });
 
     const gh = (await caller.getAggregatedMcpInfo()).find((m) => m.name === 'gh');
     expect(gh?.tools).toEqual([]); // probeServerTools swallows the throw → []
-    expect(gh?.status).toBe('disconnected');
+    expect(gh?.status).toBe('error');
     expect(fetchMcpToolsStdioMock).toHaveBeenCalledTimes(1);
   });
 
-  it('demotes to disconnected on the next open when a background revalidate finds the server down', async () => {
+  it('demotes to error on the next open when a background revalidate finds the server down', async () => {
     const caller = mcpRouter.createCaller({ getWindow: () => null });
     await caller.getAggregatedMcpInfo(); // cold → caches ['tool_a']
     expect(fetchMcpToolsStdioMock).toHaveBeenCalledTimes(1);
 
     vi.advanceTimersByTime(CLAUDE_TOOLS_CACHE_TTL_MS);
-    fetchMcpToolsStdioMock.mockResolvedValue({ ok: true, tools: [] }); // server went down since it was cached
+    fetchMcpToolsStdioMock.mockResolvedValue({ ok: false, reason: 'transport', message: 'down' });
 
     // The one open still serves the last-known tools; the revalidate discovers the outage.
     expect(toolsOf(await caller.getAggregatedMcpInfo())).toEqual(['tool_a']);
@@ -253,8 +253,23 @@ describe('mcpRouter getAggregatedMcpInfo — stale-while-revalidate', () => {
 
     const gh = (await caller.getAggregatedMcpInfo()).find((m) => m.name === 'gh');
     expect(gh?.tools).toEqual([]);
-    expect(gh?.status).toBe('disconnected');
+    expect(gh?.status).toBe('error');
     expect(fetchMcpToolsStdioMock).toHaveBeenCalledTimes(2); // fresh negative served, no new probe
+  });
+
+  it('reads a server that answers with no tools as connected, and a refused grant as needing sign-in', async () => {
+    fetchMcpToolsStdioMock.mockReset().mockResolvedValue({ ok: true, tools: [] });
+    const caller = mcpRouter.createCaller({ getWindow: () => null });
+    expect((await caller.getAggregatedMcpInfo()).find((m) => m.name === 'gh')?.status).toBe(
+      'connected',
+    );
+
+    readMcpCredentialsMock.mockResolvedValue({
+      servers: { gh: { oauth: { accessToken: 't', reauthRequired: true } } },
+    });
+    expect((await caller.getAggregatedMcpInfo()).find((m) => m.name === 'gh')?.status).toBe(
+      'needs_auth',
+    );
   });
 
   it('resolves multiple servers independently — per-key cache, per-key revalidation, no cross-leak', async () => {

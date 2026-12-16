@@ -99,6 +99,8 @@ export type FrinkMcpCredentials = {
     clientId?: string;
     expiresAt?: number;
     scope?: string;
+    /** The server refused this grant at refresh: never retried, cleared by the next sign-in. */
+    reauthRequired?: boolean;
   };
   /** HTTP headers for API key / Bearer token auth */
   headers?: Record<string, string>;

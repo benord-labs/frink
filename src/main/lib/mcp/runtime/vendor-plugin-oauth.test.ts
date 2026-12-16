@@ -1377,3 +1377,17 @@ describe('connectVendorPluginMcp — Frink as the client (catalog rows)', () => 
     }
   });
 });
+
+it('lists a plugin whose grant the server refused as awaiting sign-in, not connected', async () => {
+  listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
+  getGlobalMcpServersMock.mockResolvedValue({ plugin_clickup_clickup: { url: CLICKUP_URL } });
+  const renewable = { accessToken: 't', refreshToken: 'r', clientId: 'c', expiresAt: 1 };
+  const clickup = expect.objectContaining({ serverName: 'plugin_clickup_clickup' });
+  credentialsFile.servers = { plugin_clickup_clickup: { oauth: renewable } };
+  expect((await vendorPluginMcpStatus()).connected).toContainEqual(clickup);
+
+  credentialsFile.servers = { plugin_clickup_clickup: { oauth: { ...renewable, reauthRequired: true } } };
+  const status = await vendorPluginMcpStatus();
+  expect(status.connected).toEqual([]);
+  expect(status.awaitingAuth).toContainEqual(clickup);
+});

@@ -247,14 +247,16 @@ type ImportSourceFilter = (
 ) => Record<string, McpServerConfig> | undefined;
 type ClaudeConfigSnapshot = Awaited<ReturnType<typeof readClaudeConfig>>;
 
-/** Global group (user-scope mcpServers in ~/.claude.json). Always present, even when empty. */
-async function buildGlobalGroup(
-  config: ClaudeConfigSnapshot,
+/** Global group (user-scope mcpServers in ~/.claude.json). Always present, even when empty.
+ * Frink-owned imports are dropped before the token refresh: Frink alone refreshes their grant. */
+export async function buildGlobalGroup(
+  config: Pick<ClaudeConfigSnapshot, 'mcpServers'>,
   filter: ImportSourceFilter,
+  refreshTokens: typeof ensureMcpTokensFresh = ensureMcpTokensFresh,
 ): Promise<McpGroup> {
-  // Ensure tokens are fresh before fetching tools
-  const globalMcpServersRaw = config.mcpServers
-    ? await ensureMcpTokensFresh(config.mcpServers, GLOBAL_MCP_PATH)
+  const notOwnedByFrink = filter(config.mcpServers, 'claude-global');
+  const globalMcpServersRaw = notOwnedByFrink
+    ? await refreshTokens(notOwnedByFrink, GLOBAL_MCP_PATH)
     : undefined;
   // Type guard: ensure it's Record<string, McpServerConfig>
   const globalMcpServers: Record<string, McpServerConfig> | undefined =
@@ -264,7 +266,7 @@ async function buildGlobalGroup(
   return {
     groupName: 'Global',
     projectPath: null,
-    mcpServers: await convertServers(filter(globalMcpServers, 'claude-global'), null),
+    mcpServers: await convertServers(globalMcpServers, null),
   };
 }
 

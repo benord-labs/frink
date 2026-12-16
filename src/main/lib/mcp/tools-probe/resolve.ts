@@ -8,37 +8,32 @@ import type { FrinkMcpCredentials, FrinkMcpServerConfig } from '../types';
 import { fetchMcpToolDescriptors, fetchMcpToolDescriptorsStdio, toolNames } from '.';
 import { callMcpTool, callMcpToolStdio, type McpToolCallResult } from './call';
 
+/** A probe's tool list, and whether the server failed to answer: an empty list alone can be healthy. */
+export type ToolProbe = { tools: string[]; failed: boolean };
+
 /**
- * Cold probe of a server's tool list (spawn stdio / HTTP fetch). Returns [] on any
- * failure — the caller's negative cache absorbs a dead server. Shared by the cold
+ * Cold probe of a server's tool list (spawn stdio / HTTP fetch). A failure reads as no tools,
+ * marked failed — the caller's negative cache absorbs a dead server. Shared by the cold
  * path and the stale-while-revalidate refresh so both use one probe.
  */
 export async function probeServerTools(
   config: FrinkMcpServerConfig,
   credentials?: FrinkMcpCredentials | null,
-): Promise<string[]> {
+): Promise<ToolProbe> {
   try {
-    if (config.url) {
-      return toolNames(
-        await fetchMcpToolDescriptors(config.url, credentials?.headers, config.name),
-      );
-    }
-    if (config.command) {
-      return toolNames(
-        await fetchMcpToolDescriptorsStdio(
-          {
-            command: config.command,
-            args: config.args,
-            env: credentials?.env,
-          },
-          config.name,
-        ),
-      );
-    }
+    const result = config.url
+      ? await fetchMcpToolDescriptors(config.url, credentials?.headers, config.name)
+      : config.command
+        ? await fetchMcpToolDescriptorsStdio(
+            { command: config.command, args: config.args, env: credentials?.env },
+            config.name,
+          )
+        : undefined;
+    if (result?.ok) return { tools: toolNames(result), failed: false };
   } catch {
-    // Probe failed — treat as no tools; the negative cache keeps it cheap.
+    // Probe failed — the negative cache keeps a dead server cheap.
   }
-  return [];
+  return { tools: [], failed: true };
 }
 
 /**
@@ -91,8 +86,8 @@ export function revalidateServerTools(
 ): void {
   if (revalidatingTools.has(cacheKey)) return;
   const task = probeServerTools(config, credentials)
-    .then((tools) => {
-      refreshClaudeToolsCache(cacheKey, tools, fingerprint, revision);
+    .then(({ tools, failed }) => {
+      refreshClaudeToolsCache(cacheKey, tools, fingerprint, revision, failed);
     })
     .catch(() => {
       // Leave the stale entry in place; the next real miss re-probes.
