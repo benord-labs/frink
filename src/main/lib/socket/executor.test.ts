@@ -3328,6 +3328,15 @@ describe('context isolation edge cases', () => {
       expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
     });
 
+    it('never holds the first turn on MCP servers that are still connecting', async () => {
+      await handleRemoteExecute({ ...basePayload, message: 'first turn' });
+
+      // Unset, the CLI waits up to 30 s for every --mcp-config server before the first request.
+      expect(claudeQueryMock.mock.calls[0]?.[0]?.options.env?.CLAUDE_CODE_MCP_STARTUP_WAIT_MS).toBe(
+        '0',
+      );
+    });
+
     it('api-key spawns receive the key through the fd pipe, never the env Bash inherits', async () => {
       vi.mocked(getDefaultClaudeCodeToken).mockResolvedValue(claudeCredential);
 
@@ -4062,7 +4071,12 @@ describe('execute-complete payload', () => {
   });
 });
 
-type StagedMcpServer = { env?: Record<string, string>; url?: string; command?: string };
+type StagedMcpServer = {
+  env?: Record<string, string>;
+  url?: string;
+  command?: string;
+  alwaysLoad?: boolean;
+};
 const stagedMcpServers = (): Record<string, StagedMcpServer> => {
   const configWrite = vi
     .mocked(fs.promises.writeFile)
@@ -4127,6 +4141,50 @@ describe('execution-scoped MCP URL wiring', () => {
     expect(parsed.searchParams.get('executionId')).toBeNull();
     expect(channelOwner(parsed.searchParams.get('channel') ?? '')?.runtime).toBe('claude');
     expect(parsed.searchParams.get('toolset')).toBe('nosignal');
+    // An ordinary chat waits for no server, Frink's own included.
+    expect(stagedMcpServers().frink?.alwaysLoad).toBeUndefined();
+  });
+
+  it('loads Frink first for a turn that owes a task signal, so the signal tool is there to call', async () => {
+    vi.mocked(getDefaultClaudeCodeToken).mockResolvedValue({
+      token: 'claude-token',
+      isApiKey: true,
+      type: 'claude-code',
+      label: 'claude-test',
+    });
+    // SAFETY: the executor reads only chat.taskId and account from this row.
+    vi.mocked(getChatWithProjectAccount).mockResolvedValueOnce({
+      chat: { taskId: 'task-signal-owed' },
+      account: null,
+    } as Awaited<ReturnType<typeof getChatWithProjectAccount>>);
+    // SAFETY: a running task needs only id, status and result for the signal check.
+    vi.mocked(getTaskById).mockResolvedValueOnce({
+      id: 'task-signal-owed',
+      status: 'running',
+      result: {},
+    } as Awaited<ReturnType<typeof getTaskById>>);
+    vi.mocked(getMultiProjectContext).mockResolvedValue({
+      promptPrefix: '',
+      dynamicChatMcpUrl: 'http://127.0.0.1:7100',
+    });
+    vi.mocked(getBundledClaudeBinaryPath).mockReturnValue('/mock/bin/claude');
+    claudeQueryMock.mockImplementationOnce(async function* () {
+      yield { type: 'result' };
+    });
+
+    await handleRemoteExecute({
+      chatId: 'chat-signal-owed',
+      subChatId: '22222222-2222-4222-8222-222222222222',
+      projectId: project.id,
+      message: 'run the task',
+      mode: 'agent',
+      assistantMessageId: 'assistant-signal-owed',
+      history: [],
+    });
+
+    const frink = stagedMcpServers().frink;
+    expect(new URL(frink?.url ?? '').searchParams.get('toolset')).not.toBe('nosignal');
+    expect(frink?.alwaysLoad).toBe(true);
   });
 });
 

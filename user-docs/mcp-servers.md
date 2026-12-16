@@ -102,6 +102,10 @@ That covers stdio servers. For HTTP / SSE servers, click **Edit config file** in
 
 Every MCP row has an enabled toggle. Switching it off keeps the definition and credentials intact but stops Frink from connecting, useful when you want to silence a noisy server temporarily without losing its setup.
 
+### What happens when a chat starts
+
+A Claude chat or Flow step no longer waits for MCP servers to connect before it starts working. Servers keep connecting in the background, and their tools reach Claude as soon as each one is up, even partway through its first reply. Two waits remain: a Flow step that must report its result waits up to 5 seconds for Frink's own server, and a server whose sign-in token has expired or is about to expire is refreshed before the chat starts (up to 15 seconds per request).
+
 ### Config shape reference
 
 Frink stores MCPs in roughly the same shape Claude and Cursor use, with a few extra fields. Examples for the three common cases:

@@ -6,8 +6,7 @@ import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
  * subprocess — and its MCP connections — open for the whole chat; each user turn
  * is delivered by {@link StreamingInputQueue.push}, and {@link StreamingInputQueue.close}
  * ends the session. This is the mechanism that keeps MCP servers warm across
- * turns instead of re-connecting (and re-losing the CLI's 5s handshake race) on
- * every message. See `docs/frink/todos/mcp-stdio-tools-stuck-pending.md`.
+ * turns instead of re-connecting them on every message.
  *
  * Contract: exactly one consumer (the SDK iterates `stream`). Push before close;
  * pushing after close throws so a lifecycle bug surfaces loudly rather than
