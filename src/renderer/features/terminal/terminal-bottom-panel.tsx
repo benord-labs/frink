@@ -26,8 +26,6 @@ type TerminalBottomPanelProps = {
   workspaceId: string;
   tabId?: string;
   initialCommands?: string[];
-  /** When true, auto-creates the first terminal on open. Default false (sidebar handles it). */
-  autoCreate?: boolean;
   /** When true, hides the sidebar/bottom mode switcher (e.g. new-chat has no sidebar). */
   hideModeSwitcher?: boolean;
   /** Split-chat: false when this chat column is inactive. Defaults to true. */
@@ -44,7 +42,6 @@ export function TerminalBottomPanel({
   workspaceId,
   tabId,
   initialCommands,
-  autoCreate = false,
   hideModeSwitcher = false,
   isPaneActive = true,
 }: TerminalBottomPanelProps) {
@@ -58,31 +55,7 @@ export function TerminalBottomPanel({
     setVisualHeight(clampHeight(persistedHeight));
   }, [persistedHeight]);
 
-  const {
-    isOpen,
-    terminals,
-    activeTerminalId,
-    activeTerminal,
-    terminalCwds,
-    terminalBg,
-    canRenderTerminal,
-    createTerminal,
-    selectTerminal,
-    closeTerminal,
-    closeSplitGroup,
-    renameTerminal,
-    closeOtherTerminals,
-    closeTerminalsToRight,
-    closePanel,
-    terminalSplitEnabled,
-    addSplitPane,
-    splitPaneTerminals,
-    splitPaneTerminalIds,
-    keyboardFocusTerminalId,
-    terminalKeyboardTargetId,
-    keyboardTargetTerminal,
-    setTerminalKeyboardFocus,
-  } = useTerminalManager({ chatId, skipKeyboardShortcut: true, skipAutoCreate: !autoCreate });
+  const manager = useTerminalManager({ chatId });
 
   // ---- Vertical resize logic ----
   const isResizingRef = useRef(false);
@@ -185,7 +158,7 @@ export function TerminalBottomPanel({
   }, [setPersistedHeight]);
 
   // Parent already guards displayMode === 'bottom'; only check open state here
-  if (!isOpen) {
+  if (!manager.isOpen) {
     return null;
   }
 
@@ -217,35 +190,35 @@ export function TerminalBottomPanel({
       <TerminalPanelHeader
         orientation="bottom"
         chatId={chatId}
-        targetTerminal={keyboardTargetTerminal}
-        closePanel={closePanel}
-        terminals={terminals}
-        activeTerminalId={activeTerminalId}
-        terminalCwds={terminalCwds}
+        targetTerminal={manager.keyboardTargetTerminal}
+        closePanel={manager.closePanel}
+        terminals={manager.terminals}
+        activeTerminalId={manager.activeTerminalId}
+        terminalCwds={manager.terminalCwds}
         initialCwd={cwd}
-        onSelectTerminal={selectTerminal}
-        onCloseTerminal={closeTerminal}
-        onCloseOtherTerminals={closeOtherTerminals}
-        onCloseTerminalsToRight={closeTerminalsToRight}
-        onCreateTerminal={createTerminal}
-        onRenameTerminal={renameTerminal}
+        onSelectTerminal={manager.selectTerminal}
+        onCloseTerminal={manager.closeTerminal}
+        onCloseOtherTerminals={manager.closeOtherTerminals}
+        onCloseTerminalsToRight={manager.closeTerminalsToRight}
+        onCreateTerminal={manager.createTerminal}
+        onRenameTerminal={manager.renameTerminal}
         hideModeSwitcher={hideModeSwitcher}
-        terminalSplitEnabled={terminalSplitEnabled}
-        onAddSplitPane={addSplitPane}
-        splitPaneTerminalIds={splitPaneTerminalIds}
-        keyboardFocusTerminalId={keyboardFocusTerminalId}
-        onCloseSplitGroup={closeSplitGroup}
+        terminalSplitEnabled={manager.terminalSplitEnabled}
+        onAddSplitPane={manager.addSplitPane}
+        splitPaneTerminalIds={manager.splitPaneTerminalIds}
+        keyboardFocusTerminalId={manager.keyboardFocusTerminalId}
+        onCloseSplitGroup={manager.closeSplitGroup}
       />
 
       {/* Terminal Content */}
       <TerminalContent
-        activeTerminal={activeTerminal}
-        splitPaneTerminals={splitPaneTerminals}
-        terminalKeyboardTargetId={terminalKeyboardTargetId}
-        onTerminalPaneFocused={setTerminalKeyboardFocus}
-        onCloseSplitPane={closeTerminal}
-        canRenderTerminal={canRenderTerminal}
-        terminalBg={terminalBg}
+        activeTerminal={manager.activeTerminal}
+        splitPaneTerminals={manager.splitPaneTerminals}
+        terminalKeyboardTargetId={manager.terminalKeyboardTargetId}
+        onTerminalPaneFocused={manager.setTerminalKeyboardFocus}
+        onCloseSplitPane={manager.closeTerminal}
+        canRenderTerminal={manager.canRenderTerminal}
+        terminalBg={manager.terminalBg}
         cwd={cwd}
         workspaceId={workspaceId}
         tabId={tabId}

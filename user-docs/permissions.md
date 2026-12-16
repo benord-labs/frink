@@ -247,7 +247,7 @@ Two things worth knowing. First, if the provider's reviewer cannot run for a pla
 
 ## The in-app browser
 
-The agent can use the in-app browser without a card. What asks is the site:
+The agent can use the [in-app browser](./browser.md) without a card. What asks is the site:
 
 - **Local pages are always allowed**: `localhost`, any `127.` address, `::1` and names ending in `.localhost`. No rule can block them.
 - **Any other site needs a `BrowserOrigin` rule.** With none, the card asks "Let the agent use example.com in the browser?". **Always allow** saves `BrowserOrigin(https://example.com)` for the project or the machine; the dropdown and Settings → Permissions show it as "example.com in the browser".

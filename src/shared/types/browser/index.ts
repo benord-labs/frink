@@ -119,7 +119,7 @@ export const BROWSER_CHANNELS = {
 } as const;
 
 /** Platform hotkey strings as the shortcut registry writes them, e.g. 'cmd+alt+b' or 'ctrl+k'. */
-type BrowserShortcutsRequest = { hotkeys: string[] };
+export type BrowserShortcutsRequest = { hotkeys: string[] };
 
 /** `epoch` grows with every slot change; main ignores a hide older than the latest show. */
 export type BrowserPresentRequest = { chatId: string; bounds: ViewRect | null; epoch: number };

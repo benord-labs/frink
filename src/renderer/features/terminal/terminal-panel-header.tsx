@@ -39,8 +39,7 @@ type TerminalPanelHeaderProps = {
 
 /**
  * Shared header for terminal sidebar and bottom panel.
- * Renders close button + mode switcher + Send to chat + tabs. Orientation controls:
- * - icon rotation (bottom: 90deg, side: 0)
+ * Renders close button (bottom only) + mode switcher + Send to chat + tabs. Orientation controls:
  * - tooltip side (bottom: top, side: bottom)
  * - padding (bottom: py-1, side: py-1.5)
  */
@@ -80,8 +79,8 @@ export const TerminalPanelHeader = memo(function TerminalPanelHeader({
             'h-10 gap-1 rounded-none border-0 border-b border-border/30 bg-transparent px-3',
       )}
     >
-      {/* Close button */}
-      <div className="flex items-center shrink-0">
+      {/* The side panel's tab strip owns closing in side mode */}
+      {isBottom && (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -92,18 +91,17 @@ export const TerminalPanelHeader = memo(function TerminalPanelHeader({
               aria-label="Close terminal"
               iconOnly
             >
-              <ChevronsRight className={`h-4 w-4 ${isBottom ? 'rotate-90' : ''}`} />
+              <ChevronsRight className="h-4 w-4 rotate-90" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side={tooltipSide}>
+          <TooltipContent side="top">
             Close terminal
             <Kbd shortcutId="toggle-terminal" />
           </TooltipContent>
         </Tooltip>
-      </div>
+      )}
 
-      {/* Display mode switcher */}
-      {!hideModeSwitcher && <TerminalModeSwitcher />}
+      {!hideModeSwitcher && <TerminalModeSwitcher chatId={chatId} />}
 
       <SendToChatButton chatId={chatId} terminal={targetTerminal} tooltipSide={tooltipSide} />
 

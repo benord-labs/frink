@@ -28,12 +28,14 @@ import { useFlowSurfaceQuery } from '../../../lib/agent-chat/use-flow-surface-qu
 import { trackMessageSent } from '../../../lib/analytics';
 import { isDesktopAtom, pendingAccountAuthAtom } from '../../../lib/atoms';
 import { useFileChangeListener, useGitWatcher } from '../../../lib/hooks/use-file-change-listener';
+import { changesTabOpenAtomFamily } from '../../../lib/atoms/side-panel-dock';
+import { useBrowserInbox } from '../../../lib/browser/composer-handoff';
 import { appStore } from '../../../lib/jotai-store';
 import { api } from '../../../lib/mock-api';
 import { hasActiveTransport, runLiveAtomFamily } from '@/lib/stores/active-transport-registry';
 import { askAgent, createPr, startReview } from '../../../lib/agent-chat/git-context';
 import { liveGitContextIo } from '../../../lib/agent-chat/git-context/live-io';
-import { hasModifiedFiles } from '../../../lib/utils/git-status';
+import { hasModifiedFiles, modifiedFileCount } from '../../../lib/utils/git-status';
 import {
   generateCommitMessage,
   generateCommitToPrMessage,
@@ -50,7 +52,6 @@ import {
   codeSelectionContextAtomFamily,
 } from '../../code-editor';
 import { notifySidebarChatActivity } from '../../sidebar/unified/sidebar-chat-activity';
-import { terminalSidebarOpenAtomFamily } from '../../terminal/atoms';
 import { TerminalBottomPanelGate } from '../../terminal/terminal-bottom-panel-gate';
 import type { AgentUserQuestionHandle } from '../AgentUserQuestion';
 import {
@@ -59,7 +60,6 @@ import {
   chatModeAtomFamily,
   clearLoading,
   compactingForSubChatAtomFamily,
-  diffSidebarOpenAtomFamily,
   expiredUserQuestionsAtom,
   filteredDiffFilesAtomFamily,
   filteredSubChatIdAtomFamily,
@@ -320,14 +320,12 @@ const ChatViewInner = memo(function ChatViewInner({
   /** The scroll viewport; MessagesScrollContainer populates this when the element attaches. */
   const chatContainerRef = useRef<HTMLElement | null>(null);
 
-  // Sub-chat rename hook
   const { subChatName: storeSubChatName, handleRenameSubChat } = useSubChatRename(subChatId);
   const subChatName = storeSubChatName || initialSubChatName || '';
 
   // Chat mode hook (agent/plan/debug)
   const { chatMode, setChatMode } = useChatMode(subChatId, parentChatId);
 
-  // Cache cleanup hook
   useCacheCleanup(subChatId);
 
   // Pasted text files (large pastes and attached non-image files, saved to the chat's folder)
@@ -375,6 +373,12 @@ const ChatViewInner = memo(function ChatViewInner({
     addTextContextOriginal,
     addDiffTextContext,
   });
+  useBrowserInbox(
+    parentChatId,
+    isActive && isPaneActive,
+    handleAddAttachments,
+    addTextContextOriginal,
+  );
 
   // Message queue for sending messages while streaming
   const queue = useMessageQueueStore((s) => s.getVisibleQueue(subChatId));
@@ -1577,9 +1581,7 @@ export const ChatView = memo(function ChatView({
   const setShowNewChatForm = useSetAtom(showNewChatFormAtom);
   const { notifyAgentComplete } = useDesktopNotifications();
 
-  // Per-chat diff sidebar state - each chat remembers its own open/close state
-  const diffSidebarAtom = useMemo(() => diffSidebarOpenAtomFamily(chatId), [chatId]);
-  const [isDiffSidebarOpen, setIsDiffSidebarOpen] = useAtom(diffSidebarAtom);
+  const isDiffSidebarOpen = useAtomValue(changesTabOpenAtomFamily(chatId));
   // Single reactive subscription for the active sub-chat and plan sidebar (avoids a duplicate subscription).
   const { activeSubChatId, subChatsById } = useAgentSubChatStore(
     useShallow((state) => ({
@@ -1618,9 +1620,6 @@ export const ChatView = memo(function ChatView({
   // Paginated messages for the active sub-chat (initial page only; loadOlder used by sentinel in messages list)
   const subChatMessages = useSubChatMessages(effectiveActiveSubChatId ?? null);
 
-  // Per-chat terminal sidebar state - each chat remembers its own open/close state
-  const terminalSidebarAtom = useMemo(() => terminalSidebarOpenAtomFamily(chatId), [chatId]);
-  const [isTerminalSidebarOpen, setIsTerminalSidebarOpen] = useAtom(terminalSidebarAtom);
   // Track changed files across all sub-chats for throttled diff refresh
   const totalSubChatFileCount = useAtomValue(totalSubChatFileCountAtom);
 
@@ -1779,10 +1778,6 @@ export const ChatView = memo(function ChatView({
   // The diff sidebar reads the worktree; getParsedDiff has no other source.
   const canOpenDiff = !!worktreePath;
 
-  // Note: We no longer forcibly close diff sidebar when canOpenDiff is false.
-  // The sidebar render is guarded by canOpenDiff, so it naturally hides.
-  // Per-chat state (diffSidebarOpenAtomFamily) preserves each chat's preference.
-
   // The header needs only "uncommitted changes exist". useFileChangeListener and useGitWatcher in
   // this component invalidate this query on agent writes and git changes.
   const { data: worktreeStatus, isLoading: isStatusLoading } = trpc.changes.getStatus.useQuery(
@@ -1790,7 +1785,11 @@ export const ChatView = memo(function ChatView({
     { enabled: !!worktreePath },
   );
   const diffStats = useMemo(
-    () => ({ isLoading: isStatusLoading, hasChanges: hasModifiedFiles(worktreeStatus) }),
+    () => ({
+      isLoading: isStatusLoading,
+      hasChanges: hasModifiedFiles(worktreeStatus),
+      fileCount: modifiedFileCount(worktreeStatus),
+    }),
     [isStatusLoading, worktreeStatus],
   );
   // The triggers below mark the diff stale; only an open DiffPanel observes it and refetches
@@ -1933,14 +1932,9 @@ export const ChatView = memo(function ChatView({
   const diffPanel = useMemo(
     () =>
       worktreePath ? (
-        <DiffPanel
-          chatId={chatId}
-          worktreePath={worktreePath}
-          onClose={() => setIsDiffSidebarOpen(false)}
-          handoffs={diffHandoffs}
-        />
+        <DiffPanel chatId={chatId} worktreePath={worktreePath} handoffs={diffHandoffs} />
       ) : null,
-    [chatId, worktreePath, setIsDiffSidebarOpen, diffHandoffs],
+    [chatId, worktreePath, diffHandoffs],
   );
 
   /** Debounce focus refetch so rapid focus events do not spam main-process git work. */
@@ -2170,27 +2164,6 @@ export const ChatView = memo(function ChatView({
   // in websocket-chat-transport.ts when the ask-user-question chunk arrives.
   // This prevents duplicate notifications from multiple ChatView instances.
 
-  // Keyboard shortcut: Cmd + D to toggle diff sidebar
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Check for Cmd (Meta) + D (without Alt/Shift)
-      if (isPrimaryChord(e) && !e.altKey && !e.shiftKey && e.code === 'KeyD') {
-        e.preventDefault();
-        e.stopPropagation();
-
-        runChatShortcutAction(appStore, true, () => {
-          setIsDiffSidebarOpen(!isDiffSidebarOpen);
-        });
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [
-    isDiffSidebarOpen, // Toggle diff sidebar
-    setIsDiffSidebarOpen,
-  ]);
-
   // Keyboard shortcut: Create PR (preview)
   // Web: Opt+Cmd+P (browser uses Cmd+P for print)
   // Desktop: Cmd+P
@@ -2240,9 +2213,6 @@ export const ChatView = memo(function ChatView({
                 onToggleSidebar={onToggleSidebar}
                 splitPaneIndex={splitPaneIndex}
                 hasAnyUnseenChanges={hasAnyUnseenChanges}
-                isTerminalSidebarOpen={isTerminalSidebarOpen}
-                setIsTerminalSidebarOpen={setIsTerminalSidebarOpen}
-                setIsDiffSidebarOpen={setIsDiffSidebarOpen}
                 chatId={chatId}
                 gitContextPath={gitContextPath}
                 canOpenDiff={canOpenDiff}
@@ -2307,10 +2277,8 @@ export const ChatView = memo(function ChatView({
           <SidebarsSection
             isActive={isActive}
             isMobileFullscreen={isMobileFullscreen}
-            canOpenDiff={canOpenDiff}
-            isDiffSidebarOpen={isDiffSidebarOpen}
-            setIsDiffSidebarOpen={setIsDiffSidebarOpen}
             diffPanel={diffPanel}
+            changesCount={diffStats.fileCount}
             gitContextPath={gitContextPath}
             chatId={chatId}
           />

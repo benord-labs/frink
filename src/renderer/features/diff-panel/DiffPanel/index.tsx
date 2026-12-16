@@ -6,7 +6,6 @@ import {
   toggleKey,
   withoutKey,
 } from '@/lib/utils/diff/diff-code-view-items';
-import { InsetGlassSidebarShell } from '@/features/sidebar';
 import { DiffFileList } from '../DiffFileList';
 import { type DiffHandoffs, DiffPanelHeader } from '../DiffPanelHeader';
 import { DiffSummaryBar } from '../DiffSummaryBar';
@@ -14,14 +13,15 @@ import { DiffSummaryBar } from '../DiffSummaryBar';
 type DiffPanelProps = {
   chatId: string;
   worktreePath: string;
-  onClose: () => void;
+  /** Absent in the side panel, whose tab strip owns closing. */
+  onClose?: () => void;
   /** Absent where the agent cannot be asked (the narrow-window full-screen view). */
   handoffs?: DiffHandoffs;
   /** Watch the repo itself; set where no chat view is mounted to refresh the diff. */
   watchRepo?: boolean;
 };
 
-/** Read-only view of the chat's uncommitted changes. */
+/** Read-only view of the chat's uncommitted changes; the caller provides the glass shell. */
 export function DiffPanel({
   chatId,
   worktreePath,
@@ -41,7 +41,7 @@ export function DiffPanel({
   );
 
   return (
-    <InsetGlassSidebarShell edge="right" glassClassName="rounded-xl">
+    <>
       <DiffPanelHeader
         worktreePath={worktreePath}
         hasChanges={files.hasChanges}
@@ -77,6 +77,6 @@ export function DiffPanel({
           onExpand={expand}
         />
       )}
-    </InsetGlassSidebarShell>
+    </>
   );
 }

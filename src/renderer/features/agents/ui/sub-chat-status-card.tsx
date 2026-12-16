@@ -1,11 +1,12 @@
 /* eslint-disable max-lines, max-lines-per-function */
 
 import { Button } from '@benord-labs/frink-primitives';
-import { useAtom, useSetAtom } from 'jotai';
+import { useSetAtom } from 'jotai';
 import { ChevronDown } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Kbd } from '../../../components/ui/kbd';
+import { openSidePanelTabAtom } from '../../../lib/atoms/side-panel-dock';
 import { keysToDisplayPlatform } from '../../../lib/hotkeys';
 import { cn } from '../../../lib/utils';
 import { isMacOS } from '../../../lib/utils/platform';
@@ -13,7 +14,6 @@ import { isMacOS } from '../../../lib/utils/platform';
 const CTRL_C_KEYS: string[] = ['ctrl', 'C'];
 
 import {
-  diffSidebarOpenAtomFamily,
   filteredDiffFilesAtomFamily,
   filteredSubChatIdAtomFamily,
   focusedDiffFileAtomFamily,
@@ -57,9 +57,7 @@ export const SubChatStatusCard = memo(function SubChatStatusCard({
   hasQueueCardAbove = false,
 }: SubChatStatusCardProps) {
   const [isExpanded, setIsExpanded] = useState(false);
-  // Use per-chat atom family instead of legacy global atom
-  const diffSidebarAtom = useMemo(() => diffSidebarOpenAtomFamily(chatId), [chatId]);
-  const [, setDiffSidebarOpen] = useAtom(diffSidebarAtom);
+  const openSidePanelTab = useSetAtom(openSidePanelTabAtom);
   const setFilteredDiffFiles = useSetAtom(filteredDiffFilesAtomFamily(chatId));
   const setFilteredSubChatId = useSetAtom(filteredSubChatIdAtomFamily(chatId));
   const setFocusedDiffFile = useSetAtom(focusedDiffFileAtomFamily(chatId));
@@ -90,7 +88,7 @@ export const SubChatStatusCard = memo(function SubChatStatusCard({
     setFilteredDiffFiles(filePaths.length > 0 ? filePaths : null);
     // Also record the sub-chat - use the prop, not activeSubChatId from store
     setFilteredSubChatId(subChatId);
-    setDiffSidebarOpen(true);
+    openSidePanelTab({ chatId, tab: 'changes' });
   };
 
   return (
@@ -207,8 +205,7 @@ export const SubChatStatusCard = memo(function SubChatStatusCard({
                   setFilteredDiffFiles(filePaths.length > 0 ? filePaths : null);
                   // Set focus on this specific file
                   setFocusedDiffFile(file.displayPath);
-                  // Open diff sidebar
-                  setDiffSidebarOpen(true);
+                  openSidePanelTab({ chatId, tab: 'changes' });
                 };
 
                 const handleKeyDown = (e: React.KeyboardEvent) => {

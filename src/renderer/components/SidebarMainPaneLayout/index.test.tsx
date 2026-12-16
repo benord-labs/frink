@@ -34,7 +34,11 @@ describe('SidebarMainPaneLayout', () => {
       'custom-layout',
     );
     expect(screen.getByTestId('sidebar')).toBe(layout.firstElementChild);
-    expect(screen.getByTestId('dock')).toBe(layout.lastElementChild);
+    // The dock is measured with the main pane, not the sidebars, so it can leave the chat its room.
+    const mainAndDock = mainPane?.parentElement;
+    expect(mainAndDock).toBe(layout.lastElementChild);
+    expect(mainAndDock).toHaveClass('@container/main-dock', 'gap-1');
+    expect(screen.getByTestId('dock')).toBe(mainAndDock?.lastElementChild);
     expect(mainPane).toHaveClass(
       'flex',
       'min-h-0',

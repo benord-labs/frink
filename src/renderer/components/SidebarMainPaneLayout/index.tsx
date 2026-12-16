@@ -32,6 +32,17 @@ export function SidebarMainPaneLayout({
   mainClassName,
   ...props
 }: Props): ReactElement {
+  const main = (
+    <div
+      className={cn(
+        'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+        inset && 'ml-1 rounded-xl',
+        mainClassName,
+      )}
+    >
+      {children}
+    </div>
+  );
   return (
     <div
       className={cn('flex min-h-0 min-w-0 flex-1 overflow-hidden', inset && 'gap-1', className)}
@@ -39,16 +50,20 @@ export function SidebarMainPaneLayout({
     >
       {sidebar}
       <MainPaneInsetContext.Provider value={inset}>
-        <div
-          className={cn(
-            'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
-            inset && 'ml-1 rounded-xl',
-            mainClassName,
-          )}
-        >
-          {children}
-        </div>
-        {dock}
+        {dock ? (
+          // Measured together, so a docked panel can size itself against the main pane it sits by.
+          <div
+            className={cn(
+              '@container/main-dock relative flex min-h-0 min-w-0 flex-1',
+              inset && 'gap-1',
+            )}
+          >
+            {main}
+            {dock}
+          </div>
+        ) : (
+          main
+        )}
       </MainPaneInsetContext.Provider>
     </div>
   );

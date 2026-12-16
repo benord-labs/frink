@@ -23,3 +23,23 @@ export function hasModifiedFiles(
     0
   );
 }
+
+/** How many distinct files a git status result lists; a file both staged and unstaged counts once. */
+export function modifiedFileCount(
+  gitStatus:
+    | {
+        staged?: { path: string }[];
+        unstaged?: { path: string }[];
+        untracked?: { path: string }[];
+      }
+    | null
+    | undefined,
+): number {
+  if (!gitStatus) return 0;
+  const files = [
+    ...(gitStatus.staged ?? []),
+    ...(gitStatus.unstaged ?? []),
+    ...(gitStatus.untracked ?? []),
+  ];
+  return new Set(files.map((file) => file.path)).size;
+}

@@ -2,6 +2,7 @@ import { useAtomValue, useSetAtom } from 'jotai';
 import type { ReactElement, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { sidePanelDockAtom } from '@/lib/atoms/side-panel-dock';
+import { SIDE_PANEL_DOCK_CLASS } from '../ui/resizable-sidebar/constants';
 
 /** Right of the main pane, mirroring the left sidebar. `hidden` follows the chat while Work Queue
  * or Settings covers it, since portalled panels leave the chat's hidden section. */
@@ -14,7 +15,8 @@ export function SidePanelDockHost({ hidden }: { hidden: boolean }): ReactElement
       hidden={hidden}
       inert={hidden}
       aria-hidden={hidden || undefined}
-      className="flex shrink-0 pl-1 empty:hidden"
+      data-side-panel-dock
+      className={SIDE_PANEL_DOCK_CLASS}
     />
   );
 }

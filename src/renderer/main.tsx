@@ -8,10 +8,22 @@ import { paintStoredTheme } from './lib/themes/paint-theme';
 import './styles/globals.css';
 import '@/lib/code-editor/monaco/monaco-loader-config';
 
-// Remove deprecated storage keys from retired Custom Model Override/Profile system.
-localStorage.removeItem('agents:claude-custom-config');
-localStorage.removeItem('agents:model-profiles');
-localStorage.removeItem('agents:active-profile-id');
+// Retired storage keys: the custom model profiles, and the panel state the side-panel dock replaced.
+// Window-scoped keys carry a `<windowId>:` prefix.
+const RETIRED_STORAGE_KEYS = [
+  'agents:claude-custom-config',
+  'agents:model-profiles',
+  'agents:active-profile-id',
+  'agents:diffSidebarOpen',
+  'terminal-sidebar-open-by-chat',
+  'agents-diff-sidebar-width',
+  'terminal-sidebar-width',
+];
+for (const key of Object.keys(localStorage)) {
+  if (RETIRED_STORAGE_KEYS.some((retired) => key === retired || key.endsWith(`:${retired}`))) {
+    localStorage.removeItem(key);
+  }
+}
 
 // Suppress ResizeObserver loop error - this is a non-fatal browser warning
 // that can occur when layout changes trigger observation callbacks

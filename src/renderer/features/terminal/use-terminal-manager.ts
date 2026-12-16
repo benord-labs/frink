@@ -1,20 +1,15 @@
 /* eslint-disable max-lines, max-lines-per-function */
-import { isPrimaryChord } from '@/lib/hotkeys';
-import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
+import { useAtom, useAtomValue } from 'jotai';
 import { useTheme } from 'next-themes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { splitViewAtom } from '@/features/agents/atoms';
-import { focusChatInput } from '@/lib/focus-chat-input';
+import { terminalOpenAtomFamily } from '@/lib/atoms/side-panel-dock';
 import { activePaletteAtom } from '@/lib/themes/palette/theme-atoms';
 import { getTerminalTheme } from '@/lib/themes/terminal-theme';
 import { trpc } from '@/lib/trpc';
-import { runChatShortcutAction } from '@/lib/work-queue/chat-owns-keyboard-shortcuts';
 import {
   activeTerminalIdAtom,
   terminalCwdsForChatAtomFamily,
-  terminalDisplayModeAtom,
-  terminalSidebarOpenAtomFamily,
   terminalSplitKeyboardFocusIdAtomFamily,
   terminalSplitPaneIdsAtomFamily,
   terminalsAtom,
@@ -38,22 +33,13 @@ function toastKillFailures(errors: string[], label: string) {
 
 type UseTerminalManagerOptions = {
   chatId: string;
-  /** Skip registering the Cmd+J keyboard shortcut (avoid duplicate handlers) */
-  skipKeyboardShortcut?: boolean;
-  /** Skip auto-creating the first terminal on open (avoid duplicate creation race) */
-  skipAutoCreate?: boolean;
 };
 
 /**
  * Shared terminal management logic for both sidebar and bottom panel modes.
  * Handles terminal CRUD, selection, background colour, and open state.
  */
-export function useTerminalManager({
-  chatId,
-  skipKeyboardShortcut = false,
-  skipAutoCreate = false,
-}: UseTerminalManagerOptions) {
-  const terminalSidebarAtom = useMemo(() => terminalSidebarOpenAtomFamily(chatId), [chatId]);
+export function useTerminalManager({ chatId }: UseTerminalManagerOptions) {
   const splitPaneIdsAtom = useMemo(() => terminalSplitPaneIdsAtomFamily(chatId), [chatId]);
   const splitKeyboardFocusAtom = useMemo(
     () => terminalSplitKeyboardFocusIdAtomFamily(chatId),
@@ -61,13 +47,12 @@ export function useTerminalManager({
   );
   const terminalCwdsAtomForChat = useMemo(() => terminalCwdsForChatAtomFamily(chatId), [chatId]);
 
-  const [isOpen, setIsOpen] = useAtom(terminalSidebarAtom);
+  const [isOpen, setIsOpen] = useAtom(terminalOpenAtomFamily(chatId));
   const [allTerminals, setAllTerminals] = useAtom(terminalsAtom);
   const [allActiveIds, setAllActiveIds] = useAtom(activeTerminalIdAtom);
   const [splitPaneIds, setSplitPaneIds] = useAtom(splitPaneIdsAtom);
   const [keyboardFocusTerminalId, setKeyboardFocusTerminalId] = useAtom(splitKeyboardFocusAtom);
   const terminalCwds = useAtomValue(terminalCwdsAtomForChat);
-  const setDisplayMode = useSetAtom(terminalDisplayModeAtom);
 
   // Theme detection for terminal background
   const { resolvedTheme } = useTheme();
@@ -441,14 +426,12 @@ export function useTerminalManager({
     }
   }, [isOpen]);
 
-  // Auto-create first terminal when opened and none exist.
-  // Only one panel should run this to avoid a race where both create a terminal.
+  // Side tab and bottom drawer never mount together, so only one of them creates the first terminal.
   useEffect(() => {
-    if (skipAutoCreate) return;
     if (isOpen && terminals.length === 0) {
       createTerminal();
     }
-  }, [isOpen, terminals.length, createTerminal, skipAutoCreate]);
+  }, [isOpen, terminals.length, createTerminal]);
 
   // Drop stale split ids (killed sessions) or collapse invalid strip state.
   useEffect(() => {
@@ -463,70 +446,6 @@ export function useTerminalManager({
     if (splitLayoutVisible) return;
     setKeyboardFocusTerminalId(activeTerminalId);
   }, [splitLayoutVisible, activeTerminalId, setKeyboardFocusTerminalId]);
-
-  const isOpenRef = useRef(isOpen);
-  isOpenRef.current = isOpen;
-
-  // Screen reader announcement cleanup
-  const srAnnouncementTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => {
-    return () => clearTimeout(srAnnouncementTimerRef.current);
-  }, []);
-
-  // Read split view on-demand (avoid subscribing to avoid re-renders on resize/reorder)
-  const store = useStore();
-
-  // Terminal keyboard shortcuts — in split view, only the active pane responds
-  useEffect(() => {
-    if (skipKeyboardShortcut) return;
-
-    const isActivePane = () => {
-      const sv = store.get(splitViewAtom);
-      return sv.chatIds.length < 2 || sv.chatIds[sv.activePaneIndex] === chatId;
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isPrimaryChord(e) || e.altKey || e.code !== 'KeyJ') return;
-      if (!isActivePane()) return;
-
-      // Cmd+Shift+J — toggle terminal position (sidebar ↔ bottom)
-      if (e.shiftKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        const current = store.get(terminalDisplayModeAtom);
-        const next = current === 'side-peek' ? 'bottom' : 'side-peek';
-        runChatShortcutAction(store, true, () => setDisplayMode(next));
-
-        // Announce to screen readers
-        const announcement = document.createElement('div');
-        announcement.setAttribute('role', 'status');
-        announcement.setAttribute('aria-live', 'polite');
-        announcement.className = 'sr-only';
-        announcement.textContent = `Terminal moved to ${next === 'side-peek' ? 'sidebar' : 'bottom panel'}`;
-        document.body.appendChild(announcement);
-        srAnnouncementTimerRef.current = setTimeout(() => announcement.remove(), 1000);
-        return;
-      }
-
-      // Cmd+J — toggle terminal open/close
-      e.preventDefault();
-      e.stopPropagation();
-      const wasOpen = isOpenRef.current;
-      runChatShortcutAction(store, true, () => setIsOpen(!wasOpen));
-
-      // When closing the terminal, auto-focus the chat input
-      if (wasOpen) {
-        requestAnimationFrame(() => {
-          const sv = store.get(splitViewAtom);
-          const pane = document.querySelector(`[data-pane-index="${sv.activePaneIndex}"]`);
-          focusChatInput(sv.chatIds.length >= 2 ? pane : document);
-        });
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [setIsOpen, setDisplayMode, skipKeyboardShortcut, chatId, store]);
 
   const setTerminalKeyboardFocus = useCallback(
     (terminalId: string | null) => {

@@ -33,6 +33,20 @@ export const PANE_CHAT_BEHIND_PANEL_CLASS = [
   '@max-[34.5rem]/pane:group-data-[pane-panel-open=wide]/pane-body:invisible',
 ].join(' ');
 
+// The chat keeps 22.5rem (a 350px floor plus the gap) beside the docked panel. Below 44.625rem,
+// where the chat and a 350px panel no longer both fit, the panel covers the chat instead.
+export const SIDE_PANEL_DOCK_CLASS = [
+  'flex shrink-0 pl-1 empty:hidden max-w-[calc(100cqw-22.5rem)]',
+  '@max-[44.625rem]/main-dock:absolute @max-[44.625rem]/main-dock:inset-0',
+  '@max-[44.625rem]/main-dock:z-10 @max-[44.625rem]/main-dock:max-w-none',
+  '@max-[44.625rem]/main-dock:pl-0 @max-[44.625rem]/main-dock:[&>*]:w-full!',
+  '@max-[44.625rem]/main-dock:[&>*]:min-w-0!',
+  '@max-[44.625rem]/main-dock:[&>*>[data-resize-chrome]]:hidden',
+].join(' ');
+/** On the main pane: hidden (so unfocusable) while a collapsed panel covers it. */
+export const MAIN_PANE_BEHIND_DOCK_CLASS =
+  '@max-[44.625rem]/main-dock:[&:has(+[data-side-panel-dock]:not(:empty):not([hidden]))]:invisible';
+
 export const UI_TEXT = {
   CLOSE: 'Close',
   RESIZE: 'Resize',

@@ -1,11 +1,9 @@
 import { Button } from '@benord-labs/frink-primitives';
-import { useAtom } from 'jotai';
 import { AlignJustify } from 'lucide-react';
-import { memo, useCallback, useMemo } from 'react';
+import { memo } from 'react';
 import { newChatTerminalId } from '@/lib/agent-chat/sentinel-ids';
 import { cn } from '@/lib/utils';
 import { isMacOS } from '@/lib/utils/platform';
-import { terminalSidebarOpenAtomFamily } from '../../terminal/atoms';
 import { useFileTreeToggle } from '../hooks/use-file-tree-toggle';
 import { STRINGS } from '../main/new-chat-form-constants';
 import { AccountIndicator } from '../ui/account-indicator';
@@ -41,20 +39,10 @@ export const NewChatFormHeader = memo(function NewChatFormHeader({
   projectPath,
 }: NewChatFormHeaderProps) {
   // File tree toggle — shared hook with ChatHeader
-  const { isInSplitView, hasProject, fileTreeOpen, modifiedFiles, toggleFileTree } =
-    useFileTreeToggle({ splitPaneIndex, projectPath });
-
-  // Terminal sidebar state — uses per-pane sentinel key, paired with TerminalBottomPanel in new-chat-form
-  const terminalId = useMemo(() => newChatTerminalId(splitPaneIndex), [splitPaneIndex]);
-  const terminalSidebarAtom = useMemo(
-    () => terminalSidebarOpenAtomFamily(terminalId),
-    [terminalId],
-  );
-  const [isTerminalOpen, setIsTerminalSidebarOpen] = useAtom(terminalSidebarAtom);
-  const toggleTerminal = useCallback(
-    () => setIsTerminalSidebarOpen(!isTerminalOpen),
-    [setIsTerminalSidebarOpen, isTerminalOpen],
-  );
+  const { isInSplitView, hasProject, fileTreeOpen, toggleFileTree } = useFileTreeToggle({
+    splitPaneIndex,
+    projectPath,
+  });
 
   return (
     <div
@@ -92,14 +80,13 @@ export const NewChatFormHeader = memo(function NewChatFormHeader({
             {/* Spacer to push utility buttons to the right */}
             <div className="flex-1" />
 
+            {/* Keyed by the pane's sentinel id until a chat exists */}
             <PaneUtilityButtons
+              panelKey={newChatTerminalId(splitPaneIndex)}
               showFileTree={isInSplitView && hasProject}
               fileTreeOpen={fileTreeOpen}
-              hasModifiedFiles={modifiedFiles}
               onToggleFileTree={toggleFileTree}
-              showTerminal={hasProject}
-              terminalOpen={isTerminalOpen}
-              onToggleTerminal={toggleTerminal}
+              canOpenTerminal={hasProject}
             />
           </>
         )}

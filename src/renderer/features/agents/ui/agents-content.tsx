@@ -22,14 +22,16 @@ import { atom } from 'jotai';
 const selectedTeamIdAtom = atom<string | null>(null);
 
 import { focusChatInput } from '../../../lib/focus-chat-input';
+import { terminalOpenAtomFamily } from '../../../lib/atoms/side-panel-dock';
 import { useIsMobile } from '../../../lib/hooks/use-mobile';
 import { api } from '../../../lib/mock-api';
 import { trpc } from '../../../lib/trpc';
 import { cn } from '../../../lib/utils';
 import { getUrlParam } from '../../../lib/utils/url-params';
 import { DiffPanel } from '../../diff-panel';
+import { InsetGlassSidebarShell } from '../../sidebar';
 import { UnifiedSidebar } from '../../sidebar/unified';
-import { TerminalSidebar, terminalSidebarOpenAtomFamily } from '../../terminal';
+import { TerminalSidebar } from '../../terminal';
 
 // Style objects - hoisted to module level for performance
 const MIN_WIDTH_350_STYLE = { minWidth: '350px' } as const;
@@ -126,11 +128,7 @@ export function AgentsContent() {
   const [selectedTeamId] = useAtom(selectedTeamIdAtom);
   const [sidebarOpen, setSidebarOpen] = useAtom(agentsSidebarOpenAtom);
   const [mobileViewMode, setMobileViewMode] = useAtom(agentsMobileViewModeAtom);
-  // Per-chat terminal sidebar state
-  const terminalSidebarAtom = useMemo(
-    () => terminalSidebarOpenAtomFamily(selectedChatId || ''),
-    [selectedChatId],
-  );
+  const terminalSidebarAtom = terminalOpenAtomFamily(selectedChatId || '');
   const setTerminalSidebarOpen = useSetAtom(terminalSidebarAtom);
   const [selectedProject, setSelectedProject] = useAtom(selectedProjectAtom);
   const [paneProjectMap, setPaneProjectMap] = useAtom(newChatPaneProjectMapAtom);
@@ -751,12 +749,14 @@ export function AgentsContent() {
           />
         ) : mobileViewMode === 'diff' && selectedChatId && worktreePath ? (
           // Diff Mode - fullscreen diff view
-          <DiffPanel
-            chatId={selectedChatId}
-            worktreePath={worktreePath}
-            onClose={() => setMobileViewMode('chat')}
-            watchRepo
-          />
+          <InsetGlassSidebarShell edge="right" glassClassName="rounded-xl">
+            <DiffPanel
+              chatId={selectedChatId}
+              worktreePath={worktreePath}
+              onClose={() => setMobileViewMode('chat')}
+              watchRepo
+            />
+          </InsetGlassSidebarShell>
         ) : mobileViewMode === 'terminal' && selectedChatId && canShowTerminal ? (
           // Terminal Mode - fullscreen terminal
           <TerminalSidebar

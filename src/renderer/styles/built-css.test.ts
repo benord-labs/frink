@@ -6,6 +6,10 @@ import tailwindcss from '@tailwindcss/postcss';
 import { Window } from 'happy-dom';
 import postcss, { type Rule } from 'postcss';
 import { describe, expect, it } from 'vitest';
+import {
+  MAIN_PANE_BEHIND_DOCK_CLASS,
+  SIDE_PANEL_DOCK_CLASS,
+} from '../components/ui/resizable-sidebar/constants';
 
 const ENTRY = resolve(__dirname, 'globals.css');
 
@@ -253,5 +257,28 @@ describe('production CSS', () => {
     expect(shadow['.glass-lit']).toBe(shadow['.shadow-lg']);
     // The rim's glint reads the root token from plain CSS, so it must still be emitted.
     expect(await built).toMatch(/--color-primary:/);
+  });
+
+  it('caps a docked side panel so the chat keeps 22.5rem, and covers the chat once both no longer fit', async () => {
+    const rules = new Map<string, Rule>();
+    postcss.parse(await built).walkRules((rule) => {
+      rules.set(rule.selector.replaceAll('\\', ''), rule);
+    });
+    const ruleFor = (token: string) =>
+      [...rules].find(
+        ([selector]) =>
+          selector.startsWith(`.${token}`) && /^($|[: ,>])/.test(selector.slice(token.length + 1)),
+      )?.[1];
+    const tokens = `${SIDE_PANEL_DOCK_CLASS} ${MAIN_PANE_BEHIND_DOCK_CLASS}`.split(' ');
+    expect(tokens.filter((token) => !ruleFor(token))).toEqual([]);
+    expect(valueOf(ruleFor('max-w-[calc(100cqw-22.5rem)]'), 'max-width')).toBe(
+      'calc(100cqw - 22.5rem)',
+    );
+    const collapsed = tokens.filter((token) => token.startsWith('@max-'));
+    const queries = collapsed.map((token) => {
+      const parent = ruleFor(token)?.parent;
+      return parent?.type === 'atrule' && 'params' in parent ? String(parent.params) : '';
+    });
+    expect(new Set(queries)).toEqual(new Set(['main-dock not (min-width:44.625rem)']));
   });
 });
