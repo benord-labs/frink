@@ -9,6 +9,7 @@ import { captureMainMessage } from '../sentry/init';
 import type { TaskStopHook } from '../task-stop-hook';
 import type { registerClaudeDelivery } from './execution/message-provenance/claude';
 import type { ClaudeTurnContext } from './claude-turn-context';
+import type { LiveTurnSettings } from './streaming/plan-auto-approve';
 import { type HealableSession, healIdleMcpServers } from './execution/claude-session/mcp-heal';
 import { diffKeyParts } from './execution/claude-session/session-key';
 import type { SelfStartedAdoption } from './execution/claude-session/self-started-turn';
@@ -34,6 +35,8 @@ export interface ClaudeSession {
   readonly channel?: string;
   /** One digest per option this CLI was spawned with. */
   readonly keyParts: Record<string, string>;
+  /** The model, effort and Ultra this CLI last took, so a claim skips the unchanged ones. */
+  liveSettings: LiveTurnSettings | null;
   /** The SDK conversation this CLI continues: its `resume` id until its stream announces one. */
   sdkSessionId: string;
   /** When its spawn's inputs (credential, MCP servers) were read, or earlier. */
@@ -82,6 +85,7 @@ type SessionSpec = {
   stopHook?: TaskStopHook | null;
   channel?: string;
   keyParts?: Record<string, string>;
+  liveSettings?: LiveTurnSettings;
   sdkSessionId?: string;
   inputsReadAt?: number;
   /** The ref this session's callbacks were built with, bound to it as it is built: they resolve
@@ -151,6 +155,7 @@ export function createSession(
     stopHook,
     channel,
     keyParts,
+    liveSettings: spec.liveSettings ?? null,
     sdkSessionId,
     inputsReadAt,
     retained: null,

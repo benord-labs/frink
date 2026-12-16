@@ -9,6 +9,7 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { eq } from 'drizzle-orm';
 import { app } from 'electron';
 import log from 'electron-log';
+import { startsWithCommand } from '../../../shared/commands/expand-slash-command';
 import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
 import { aiProvider, runtimeFor } from '../../../shared/lib/ai-providers';
 import { resolveCodexCliModel } from '../../../shared/lib/codex-cli-models';
@@ -175,6 +176,7 @@ import {
 } from './streaming/pending-permission/validate-tool-permission';
 import {
   adoptedTurnBeforePush,
+  liveTurnSettings,
   armAutoDuringPlan,
   armAutoReview,
   createModeFlip,
@@ -1421,13 +1423,7 @@ export async function handleRemoteExecute(
         signal: abortController.signal,
         mode,
         nativeAutoReview,
-        live: {
-          model: sdkOptions.model,
-          effort: (sdkOptions as { effort?: string }).effort,
-          ultracode: Boolean(
-            (sdkOptions as { settings?: { ultracode?: boolean } }).settings?.ultracode,
-          ),
-        },
+        live: liveTurnSettings(sdkOptions),
         onTakeover: () => chatServer.bindChannelExecution(subChatId, executionContextId),
         onSetterRejected: claimed ? () => session.retire('setter-rejected') : undefined,
       });
@@ -1440,6 +1436,8 @@ export async function handleRemoteExecute(
           : runClaudeTurn(session, initialMessage, onSdkMessage, warmPush, onPushed);
       const unbindTurnAbort = bindTurnAbort(session, abortController.signal);
       await turnDone.finally(unbindTurnAbort);
+      // A command the CLI ran, such as a typed `/model` or `/effort`, can change what it last took.
+      if (startsWithCommand(fullPrompt)) session.liveSettings = null;
 
       // Emit synthetic tool-output-error for any tool we denied (SDK does not send tool_result for denials)
       const outputToolIds = new Set(

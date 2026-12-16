@@ -413,6 +413,7 @@ describe('adoptedTurnBeforePush', () => {
 
   it('aligns the session ultracode with the turn, clearing it with null', async () => {
     const { session: s, applyFlagSettings } = session();
+    Object.assign(s, { liveSettings: { ...LIVE, ultracode: true } });
     const base = { session: asAdopted(s), turn: turnCtx(), signal: new AbortController().signal };
     const push = (ultracode: boolean) =>
       adoptedTurnBeforePush({
@@ -428,7 +429,7 @@ describe('adoptedTurnBeforePush', () => {
     expect(ultra).toEqual([[{ ultracode: null }], [{ ultracode: true }]]);
   });
 
-  it('an unavailable ultracode never refuses the takeover', async () => {
+  it('an unavailable ultracode never refuses the takeover, and the effort still lands', async () => {
     const { session: s, applyFlagSettings } = session();
     applyFlagSettings.mockImplementation(async (arg: Record<string, unknown>) => {
       if ('ultracode' in arg) throw new Error('ultracode_unavailable');
@@ -442,10 +443,33 @@ describe('adoptedTurnBeforePush', () => {
       live: { ...LIVE, ultracode: true },
     });
     expect(await push()).toBe(true);
+    expect(applyFlagSettings).toHaveBeenLastCalledWith({ effortLevel: null });
+  });
+
+  it('a refused effort reruns the turn fresh, even sent with Ultra', async () => {
+    const { session: s, applyFlagSettings } = session();
+    applyFlagSettings.mockRejectedValue(new Error('invalid effort'));
+    const onSetterRejected = vi.fn();
+    const push = adoptedTurnBeforePush({
+      session: asAdopted(s),
+      turn: turnCtx(),
+      signal: new AbortController().signal,
+      mode: 'agent',
+      nativeAutoReview: false,
+      live: { ...LIVE, effort: 'low', ultracode: true },
+      onSetterRejected,
+    });
+    expect(await push()).toBe(false);
+    expect(applyFlagSettings.mock.calls).toEqual([
+      [{ effortLevel: 'low', ultracode: true }],
+      [{ effortLevel: 'low' }],
+    ]);
+    expect(onSetterRejected).toHaveBeenCalledOnce();
   });
 
   it('sets the turn model and effort on the session before the push', async () => {
     const { session: s, setModel, applyFlagSettings } = session();
+    Object.assign(s, { liveSettings: LIVE });
     const push = adoptedTurnBeforePush({
       session: asAdopted(s),
       turn: turnCtx(),
@@ -461,6 +485,7 @@ describe('adoptedTurnBeforePush', () => {
 
   it('clears the effort to the default and never sets max live', async () => {
     const { session: s, applyFlagSettings } = session();
+    Object.assign(s, { liveSettings: { ...LIVE, effort: 'low' } });
     const base = { session: asAdopted(s), turn: turnCtx(), signal: new AbortController().signal };
     const push = (effort?: string) =>
       adoptedTurnBeforePush({
@@ -475,21 +500,79 @@ describe('adoptedTurnBeforePush', () => {
     expect(effort).toEqual([[{ effortLevel: null }]]);
   });
 
-  it('reconciles Ultra and the effort as separate settings', async () => {
+  it('sends a new effort with Ultra in one call, so Ultra stays on', async () => {
     const { session: s, applyFlagSettings } = session();
+    Object.assign(s, { liveSettings: { model: undefined, effort: 'high', ultracode: true } });
     const push = adoptedTurnBeforePush({
       session: asAdopted(s),
       turn: turnCtx(),
       signal: new AbortController().signal,
       mode: 'agent',
       nativeAutoReview: false,
-      live: { model: undefined, effort: 'high', ultracode: false },
+      live: { model: undefined, effort: 'low', ultracode: true },
     });
     expect(await push()).toBe(true);
-    expect(applyFlagSettings.mock.calls).toEqual([
-      [{ ultracode: null }],
-      [{ effortLevel: 'high' }],
-    ]);
+    expect(applyFlagSettings.mock.calls).toEqual([[{ effortLevel: 'low', ultracode: true }]]);
+  });
+
+  it('sends only the permission mode when the session already has the rest', async () => {
+    const { session: s, setPermissionMode, setModel, applyFlagSettings } = session();
+    const live = { model: 'claude-opus-5-5', effort: 'xhigh', ultracode: true };
+    Object.assign(s, { liveSettings: live });
+    const push = adoptedTurnBeforePush({
+      session: asAdopted(s),
+      turn: turnCtx(),
+      signal: new AbortController().signal,
+      mode: 'agent',
+      nativeAutoReview: true,
+      live: { ...live },
+    });
+    expect(await push()).toBe(true);
+    expect(setPermissionMode).toHaveBeenCalledWith('auto');
+    expect(setModel).not.toHaveBeenCalled();
+    expect(applyFlagSettings).not.toHaveBeenCalled();
+  });
+
+  it('remembers what it set, so the next send skips it, until a refusal', async () => {
+    const { session: s, setModel, applyFlagSettings } = session();
+    const push = (live: Params['live']) =>
+      adoptedTurnBeforePush({
+        session: asAdopted(s),
+        turn: turnCtx(),
+        signal: new AbortController().signal,
+        mode: 'agent',
+        nativeAutoReview: false,
+        live,
+      })();
+    const live = { model: 'claude-opus-5-5', effort: 'low', ultracode: false };
+
+    expect(await push(live)).toBe(true);
+    expect(await push(live)).toBe(true);
+    expect(setModel).toHaveBeenCalledOnce();
+    expect(applyFlagSettings).toHaveBeenCalledOnce();
+
+    setModel.mockRejectedValueOnce(new Error('set_model failed'));
+    expect(await push({ ...live, model: 'claude-sonnet-4-6' })).toBe(false);
+    expect(await push(live)).toBe(true);
+    expect(setModel).toHaveBeenLastCalledWith('claude-opus-5-5');
+    expect(applyFlagSettings).toHaveBeenLastCalledWith({ effortLevel: 'low', ultracode: null });
+  });
+
+  it('sends the permission mode alongside the model, not before it', async () => {
+    const { session: s, setPermissionMode, setModel, release } = session({ defer: true });
+    const push = adoptedTurnBeforePush({
+      session: asAdopted(s),
+      turn: turnCtx(),
+      signal: new AbortController().signal,
+      mode: 'plan',
+      nativeAutoReview: false,
+      live: { ...LIVE, model: 'claude-opus-5-5' },
+    })();
+    await Promise.resolve();
+    expect(setPermissionMode).toHaveBeenCalledWith('plan');
+    expect(setModel).toHaveBeenCalledWith('claude-opus-5-5');
+    release();
+    expect(await push).toBe(true);
   });
 
   it('refuses a session spawned on the other side of max effort, which has no live setting', async () => {

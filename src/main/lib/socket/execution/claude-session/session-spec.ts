@@ -38,7 +38,7 @@ import { ensureLoginShellEnv } from '../../../platform/login-shell-env';
 import { captureMainException } from '../../../sentry/init';
 import { getAllAgentsForSdk } from '../../../trpc/routers/agent-utils';
 import { type ClaudeSession, createSession } from '../../claude-session-registry';
-import { resolvePermissionMode } from '../../streaming/plan-auto-approve';
+import { liveTurnSettings, resolvePermissionMode } from '../../streaming/plan-auto-approve';
 import { renderFlowBriefingSection } from '../prompt-prefix/flow-briefing-section';
 import { deliverProviderConfig } from '../provider-delivery';
 import { expectLoaded } from './loaded-check';
@@ -463,6 +463,7 @@ export function spawnClaudeSession(
     (stream) => query({ prompt: stream, options: { ...options, ...callbacks } }),
     {
       keyParts,
+      liveSettings: liveTurnSettings(options),
       stopHook,
       channel: spec.channel,
       sdkSessionId: options.resume,

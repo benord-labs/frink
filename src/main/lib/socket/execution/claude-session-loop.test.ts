@@ -945,13 +945,13 @@ describe('a turn the CLI starts on its own while kept idle', () => {
     msg('result', { subtype: 'success', session_id: 's', origin: { kind: 'peer', from: 'x' } });
   let n = 0;
   /** A kept-idle session whose spawn wired the hand-over, as every chat CLI's does. */
-  const handingOver = () => {
+  const handingOver = (prewarm = false) => {
     const ch = channelQuery();
     const dispatched: string[] = [];
     const session = createSession(`self-${(n += 1)}`, () => ch.query, {
       onSelfStartedTurn: (s) => dispatched.push(s.subChatId),
     });
-    retainSession(session);
+    retainSession(session, { prewarm });
     return { ch, session, dispatched };
   };
   const startTurn = async (h: ReturnType<typeof handingOver>) => {
@@ -1011,7 +1011,6 @@ describe('a turn the CLI starts on its own while kept idle', () => {
   // Only `init` opens a turn: a model frame, a result or a local-command echo with no turn behind it
   // would otherwise leave the chat busy waiting for a result that never comes.
   it.each([
-    ['task_notification', msg('system', { subtype: 'task_notification' })],
     ['a root assistant frame', msg('assistant')],
     ['a bare result', resultMsg()],
     ['a local-command echo', msg('user', { message: { content: '<local-command-stderr>x' } })],
@@ -1031,6 +1030,25 @@ describe('a turn the CLI starts on its own while kept idle', () => {
 
     await startTurn(h);
     expect(h.session.busy).toBe(true);
+  });
+
+  it('waits through a task notification to a pre-warm for the init of the turn answering it', async () => {
+    const h = handingOver(true);
+    h.ch.emit(msg('system', { subtype: 'task_notification' }));
+    await vi.waitFor(() => expect(h.ch.reads()).toBe(2));
+    expect(h.session.retained).not.toBeNull();
+    expect(h.dispatched).toEqual([]);
+
+    await startTurn(h);
+    expect(h.session.busy).toBe(true);
+  });
+
+  it('retires on a task notification once it has run a turn, whose mode may not be the chat’s', async () => {
+    const h = handingOver();
+    h.ch.emit(msg('system', { subtype: 'task_notification' }));
+
+    await vi.waitFor(() => expect(getSession(h.session.subChatId)).toBeUndefined());
+    expect(h.dispatched).toEqual([]);
   });
 });
 

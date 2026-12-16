@@ -5,7 +5,7 @@ export {
   isAnyResult,
   isIdleActivity,
   isMainTurnStart,
-  isRunningState,
+  announcesIdleTurn,
   startsIdleTurn,
   turnBoundaryFor,
   isSetterEcho,

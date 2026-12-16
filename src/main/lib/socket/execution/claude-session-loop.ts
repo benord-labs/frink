@@ -6,7 +6,7 @@ import {
   isAnyResult,
   isIdleActivity,
   isMainTurnStart,
-  isRunningState,
+  announcesIdleTurn,
   startsIdleTurn,
   turnBoundaryFor,
   isSetterEcho,
@@ -457,8 +457,8 @@ async function readIdleFrame(
 ): Promise<void> {
   const handOver = session.onSelfStartedTurn;
   if (!handOver || !startsIdleTurn(frame)) {
-    // Where a hand-over exists, the state turning to running only announces the `init` to come.
-    if (isIdleActivity(frame) && !(handOver && isRunningState(frame)))
+    // Where a hand-over exists, a frame announcing the turn waits for its `init`.
+    if (isIdleActivity(frame) && !(handOver && announcesIdleTurn(frame, retained.prewarm)))
       session.retire('idle-activity');
     return;
   }
