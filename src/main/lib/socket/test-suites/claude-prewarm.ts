@@ -24,12 +24,15 @@ import {
   _clearActiveExecutionsForTests,
   _registerExecutionForTests,
 } from '../streaming/execution-registry';
+import { registerComposerPrewarmTests } from './composer-prewarm';
 import { answeringCli, replies } from './claude-warm-session';
 import { mockQuery, never } from './claude-query-fake';
 import type { ExecutorPermissionHarness } from './executor-codex-permissions';
 
 type PrewarmHarness = Pick<ExecutorPermissionHarness, 'basePayload' | 'handleRemoteExecute'> & {
   claudeQueryMock: ReturnType<typeof vi.fn>;
+  /** The folder of the project `basePayload.projectId` names. */
+  projectPath: string;
 };
 type Payload = Parameters<PrewarmHarness['handleRemoteExecute']>[0];
 
@@ -120,6 +123,15 @@ export function registerClaudePrewarmTests(harness: PrewarmHarness): void {
     registerHitAndMissTests(claudeQueryMock, send, spawnedResume);
     registerLifecycleTests(claudeQueryMock, send);
     registerSkipTests(claudeQueryMock, send);
+    registerComposerPrewarmTests(claudeQueryMock, send, {
+      payload: () => payload,
+      createdByComposer: () => {
+        // The row `chats.create` inserts in the local work mode, before its first send.
+        Object.assign(chatRow, { worktreePath: harness.projectPath, branch: null });
+        subChatSessionId = null;
+      },
+      sessionLines,
+    });
   });
 }
 

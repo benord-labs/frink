@@ -10,6 +10,7 @@ import { getDatabase } from '../../../db';
 import {
   createChat as createChatLocal,
   findChatByWorktree as findChatByWorktreeLocal,
+  getChatById,
   updateChat as updateChatLocal,
 } from '../../../db/repos/chats';
 import { getAiAccountType } from '../../../db/repos/project-ai-accounts';
@@ -61,6 +62,12 @@ async function claimSubChatId(db: ReturnType<typeof getDatabase>, subChatId?: st
   }
   log.warn('[chats.create] composer sub-chat id is unsafe or taken; minting a fresh one');
   return createId();
+}
+
+/** The composer's chat id when usable: the chat a CLI it pre-warmed was spawned for. */
+async function claimChatId(db: ReturnType<typeof getDatabase>, chatId?: string) {
+  const usable = chatId && isValidSubChatIdForSessionPaths(chatId);
+  return usable && !(await getChatById(db, chatId)) ? chatId : undefined;
 }
 
 type TextPart = { type: string; text?: string };
@@ -162,6 +169,8 @@ export const createRouter = router({
         accountId: z.string().optional(),
         /** Id for the first sub-chat, minted by the composer so its pastes land in its folder. */
         subChatId: z.string().optional(),
+        /** Id for the chat, minted by the composer so the CLI it pre-warmed can serve. */
+        chatId: z.string().optional(),
       }),
     )
     .mutation(async ({ input }) => {
@@ -179,6 +188,7 @@ export const createRouter = router({
 
         const db = getDatabase();
         const subChatId = await claimSubChatId(db, input.subChatId);
+        const chatId = await claimChatId(db, input.chatId);
 
         // Phase 1 ship-blocker fix (commit a09131): the renderer holds CLOUD project IDs.
         // Local `projects.id` is `createId()`-generated and DOES NOT match cloud ids. A
@@ -227,6 +237,7 @@ export const createRouter = router({
           await assertWorktreeFree(db, input.existingWorktreePath);
         }
         const chat = await createChatLocal(db, {
+          ...(chatId && { id: chatId }),
           projectId: project?.id ?? null,
           name: seededName,
           mode: input.mode,

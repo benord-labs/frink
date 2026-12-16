@@ -105,8 +105,9 @@ let lastSweep = { at: 0, reason: '' };
 let quitting = false;
 /** Per chat, its latest teardown: like `lastSweep`, it fences that chat's sessions not idle yet. */
 const chatFences = new Map<string, { at: number; reason: string }>();
-/** The app's one pre-warm in flight: a send for its chat awaits its spawn, then claims its CLI. */
-let prewarming: { subChatId: string; spawned: Promise<void> } | null = null;
+/** The app's one pre-warm in flight: a send for its chat awaits its spawn, then claims its CLI. One
+ * that `yields` (a new chat's composer) gives way to the next other chat that asks. */
+let prewarming: { subChatId: string; spawned: Promise<void>; yields: boolean } | null = null;
 /** Latest wins: the last pre-warm the one in flight turned away, run once that one lands. A
  * teardown of its chat drops it. */
 let queuedPrewarm: { subChatId: string; run: () => Promise<unknown> } | null = null;
@@ -241,6 +242,20 @@ export function retireRetainedSession(subChatId: string, reason: string): void {
   if (session?.retained) retireSession(session, reason);
 }
 
+/** Retire the chat's pre-warmed CLI that never ran a turn, if it has one. */
+export function retireUnusedPrewarm(subChatId: string, reason: string): void {
+  const session = sessions.get(subChatId);
+  if (session?.retained?.prewarm) retireSession(session, reason);
+}
+
+/** Retire the unused CLI of a pre-warm in flight that yields to this other chat, so its MCP servers
+ * still connecting stop holding the app's one pre-warm. */
+export function yieldPrewarmInFlight(subChatId: string, reason: string): void {
+  if (prewarming?.yields && prewarming.subChatId !== subChatId) {
+    retireUnusedPrewarm(prewarming.subChatId, reason);
+  }
+}
+
 /** Retire every session idling between turns (credential or MCP config change, app quit). */
 export function retireRetainedSessions(reason: string): void {
   lastSweep = { at: Date.now(), reason };
@@ -335,12 +350,13 @@ export function takeQueuedPrewarm(): (() => Promise<unknown>) | undefined {
 export function runPrewarm(
   subChatId: string,
   spawn: (spawned: () => void) => Promise<string>,
+  yields = false,
 ): Promise<string> {
   let markSpawned = () => {};
   const spawned = new Promise<void>((resolve) => {
     markSpawned = resolve;
   });
-  prewarming = { subChatId, spawned };
+  prewarming = { subChatId, spawned, yields };
   return spawn(markSpawned).finally(() => {
     markSpawned();
     prewarming = null;

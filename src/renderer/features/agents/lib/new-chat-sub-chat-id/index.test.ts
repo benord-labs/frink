@@ -28,13 +28,27 @@ describe('useNewChatSubChatId', () => {
     expect(result.current.subChatId).toBe('stored-sub-chat-id');
   });
 
-  it('starts a fresh id once a chat has been created from the draft', () => {
+  it('keeps one chat id per sub-chat id, across remounts, so a pre-warm and the create agree', () => {
+    const key = newChatDraftKey(1);
+    writeDraft(key, { text: 'restored', subChatId: 'stored-sub-chat-id' });
+
+    const first = renderHook(() => useNewChatSubChatId(key));
+    const remounted = renderHook(() => useNewChatSubChatId(key));
+    const other = renderHook(() => useNewChatSubChatId(newChatDraftKey(0)));
+
+    expect(first.result.current.newChatId).toMatch(SUB_CHAT_ID_PATTERN);
+    expect(remounted.result.current.newChatId).toBe(first.result.current.newChatId);
+    expect(other.result.current.newChatId).not.toBe(first.result.current.newChatId);
+  });
+
+  it('starts a fresh pair of ids once a chat has been created from the draft', () => {
     const { result } = renderHook(() => useNewChatSubChatId(newChatDraftKey(0)));
-    const sent = result.current.subChatId;
+    const { subChatId: sent, newChatId: sentChat } = result.current;
 
     act(() => result.current.rotate());
 
     expect(result.current.subChatId).not.toBe(sent);
     expect(result.current.subChatId).toMatch(SUB_CHAT_ID_PATTERN);
+    expect(result.current.newChatId).not.toBe(sentChat);
   });
 });

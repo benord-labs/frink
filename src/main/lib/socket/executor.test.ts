@@ -216,6 +216,7 @@ vi.mock('../tasks', async (importOriginal) => ({
 }));
 
 vi.mock('../db/repos/chats', () => ({
+  getChatById: vi.fn(async () => null),
   getChatWithProjectAccount: vi.fn(),
 }));
 
@@ -1038,7 +1039,12 @@ describe('socket file permission edge cases', () => {
   registerClaudeWarmSessionTests({ basePayload, claudeQueryMock, handleRemoteExecute });
   registerClaudeWarmSessionGuardTests({ basePayload, claudeQueryMock, handleRemoteExecute });
   registerSelfStartedTurnTests({ basePayload, claudeQueryMock, handleRemoteExecute });
-  registerClaudePrewarmTests({ basePayload, claudeQueryMock, handleRemoteExecute });
+  registerClaudePrewarmTests({
+    basePayload,
+    claudeQueryMock,
+    handleRemoteExecute,
+    projectPath: project.path,
+  });
 
   it('pauseActiveExecutionForSubChat releases a wake hold (Stop works while nothing is executing)', async () => {
     vi.mocked(getMultiProjectContext).mockResolvedValue({

@@ -25,6 +25,7 @@ export {
   agentsSidebarOpenAtom,
   agentsSidebarWidthAtom,
   diffPanelLayoutAtom,
+  enableTasksAtom,
   filteredDiffFilesAtomFamily,
   filteredSubChatIdAtomFamily,
   focusedDiffFileAtomFamily,

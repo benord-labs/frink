@@ -221,6 +221,9 @@ export const socketRouter = router({
         subChatId: z.string().min(1),
         mode: chatModeSchema.optional(),
         settings: executionSettingsSchema.optional(),
+        newChat: z
+          .object({ projectId: z.string().min(1).nullable(), accountId: z.string().optional() })
+          .optional(),
       }),
     )
     .mutation(async ({ input }) => ({ outcome: await prewarmClaudeSession(input) })),

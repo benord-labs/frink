@@ -1604,7 +1604,12 @@ export async function handleRemoteExecute(
       // adoption, so its callbacks and signal context must be this execute's own again.
       logAdoptedTurnEnd(turn, subChatId, 'retried without the hold after an error');
       turn.execution = ownExecution;
-      const keyParts = computeClaudeSessionKey(options, claudeSpec.mcpServers, claudeSpec.login);
+      const keyParts = computeClaudeSessionKey(
+        options,
+        claudeSpec.mcpServers,
+        claudeSpec.login,
+        claudeSpec.scope.chatId,
+      );
       // The claim, busy and attach share this span (runTurn); the push follows the mode reconcile.
       const claim = claimRetainedSession(subChatId, {
         keyParts,

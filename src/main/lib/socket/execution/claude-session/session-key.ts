@@ -41,12 +41,13 @@ export function effortKeyPart(effort: unknown): string {
   return digest(effort === 'max' ? 'max' : null);
 }
 
-/** One digest per spawn option, MCP servers, login and piped-credential fingerprint, so a mismatch
- * names its parts. The per-execute staged config path is left out of `extraArgs`. */
+/** One digest per spawn option, MCP servers, login, piped-credential fingerprint and the chat its
+ * callbacks serve, so a mismatch names its parts; `extraArgs` drops the staged config path. */
 export function computeClaudeSessionKey(
   options: object,
   mcpServers: Record<string, unknown> | undefined,
   login?: string,
+  chatId?: string,
 ): Record<string, string> {
   const pipe = (options as { spawnClaudeCodeProcess?: unknown }).spawnClaudeCodeProcess;
   const keyParts: Record<string, string> = {
@@ -54,6 +55,7 @@ export function computeClaudeSessionKey(
     login: digest(login),
     credential: digest(spawnCredentialFingerprint(pipe)),
     effort: effortKeyPart((options as { effort?: unknown }).effort),
+    chat: digest(chatId),
   };
   for (const [name, value] of Object.entries(options)) {
     if (NON_KEY_OPTIONS.has(name) || name === 'effort') continue;

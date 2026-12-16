@@ -25,6 +25,7 @@ import {
 } from '@/lib/mentions/queued-message-text';
 import type { TaskData } from '@/lib/tasks/format-task-message';
 import { usePendingInputIntake } from '@/lib/agent-chat/composer-input/use-pending-input-intake';
+import { useNewChatPrewarm } from '@/lib/agent-chat/prewarm/use-new-chat-prewarm';
 import { normalizeModelIdForExecutionAccount } from '../../../../shared/lib/models';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
 import { usePersistedToggle } from '../../../hooks/use-persisted-toggle';
@@ -121,7 +122,7 @@ export function NewChatForm({
   /** Per-pane sentinel for terminal state — keyed so split-view panes don't collide */
   const terminalId = useMemo(() => newChatTerminalId(splitPaneIndex), [splitPaneIndex]);
   const draftKey = useMemo(() => newChatDraftKey(splitPaneIndex), [splitPaneIndex]);
-  const { subChatId, rotate: rotateSubChatId } = useNewChatSubChatId(draftKey);
+  const { subChatId, newChatId, rotate: rotateSubChatId } = useNewChatSubChatId(draftKey);
 
   // Code selection and active file from editor (keyed by NEW_CHAT_PANE so selection is written when this pane is active)
   const codeSelectionContext = useAtomValue(codeSelectionContextAtomFamily(NEW_CHAT_PANE));
@@ -275,6 +276,18 @@ export function NewChatForm({
     hasAttachments,
   } = useDraftManagement({ editorRef, setHasContent, draftKey, subChatId });
   usePendingInputIntake({ chatId: terminalId, addPastedText, editorRef });
+  const handlePrewarmFocus = useNewChatPrewarm({
+    chatId: newChatId,
+    subChatId,
+    account: newChatAccount,
+    projectId: selectedProject?.id ?? null,
+    target: newChatTarget,
+    worktree: Boolean(selectedProject) && (workMode === 'worktree' || !!selectedWorktreePath),
+    taskAttached: taskAttachment.attachedTask !== null,
+    mode: chatMode,
+    modelId: lastSelectedModelId,
+    autoMode: staging.autoMode,
+  });
 
   // Editor handlers (mentions, slash, paste, drag & drop)
   const editorHandlers = useEditorHandlers({
@@ -531,11 +544,13 @@ export function NewChatForm({
       mode: chatMode,
       accountId: pickedAccountId,
       subChatId,
+      chatId: newChatId,
     });
     // Editor, images, pasted texts, and attached task are cleared in onSuccess callback
   }, [
     isUploading,
     subChatId,
+    newChatId,
     taskAttachment,
     selectedProject,
     localProjectPath,
@@ -662,7 +677,7 @@ export function NewChatForm({
   };
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full" onFocus={handlePrewarmFocus}>
       {/* Main column */}
       <ChatAtmosphereSurface className="h-full">
         <div className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col">

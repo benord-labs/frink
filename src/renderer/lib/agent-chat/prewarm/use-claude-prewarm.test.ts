@@ -57,6 +57,20 @@ describe('useClaudePrewarm', () => {
     expect(prewarm).toHaveBeenCalledTimes(2);
   });
 
+  it('asks again the dwell after what the send carries changes, and only then', () => {
+    const { rerender } = renderHook(({ key }) => useClaudePrewarm(true, prewarm, key), {
+      initialProps: { key: 'project-a' },
+    });
+    vi.advanceTimersByTime(PREWARM_DWELL_MS);
+    rerender({ key: 'project-a' });
+    rerender({ key: 'project-b' });
+    vi.advanceTimersByTime(PREWARM_DWELL_MS - 1);
+    expect(prewarm).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1);
+
+    expect(prewarm).toHaveBeenCalledTimes(2);
+  });
+
   it('asks on editor focus after the dwell, at most every 30s, and on no other focus', () => {
     const { result } = render(true);
     result.current(focus(editor));
