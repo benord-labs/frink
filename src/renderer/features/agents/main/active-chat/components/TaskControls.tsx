@@ -160,12 +160,13 @@ export const TaskControls = memo(function TaskControls({
 
   return (
     <RunStatusRow dotClassName="bg-destructive" label={failed ? 'Task failed' : pausedLabel}>
-      {/* A parked run may move its chat to another login, then recovers there. */}
+      {/* A parked run may move its chat to another login of its provider, then recovers there. */}
       {parkedChatId && canAct ? (
         <ContinueAfterUsageLimit
           chatId={parkedChatId}
           usageLimited={Boolean(resultRecord?.usageLimit)}
           onRetry={() => recoverRef.current()}
+          sameProviderOnly
         />
       ) : null}
       <Tooltip delayDuration={300}>

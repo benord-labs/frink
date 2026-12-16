@@ -4,6 +4,7 @@ import log from 'electron-log';
 import type { WakeHoldState } from '../../../../shared/types/wake-hold';
 import { getSession as getClaudeSession } from '../claude-session-registry';
 import { readWakeHolds } from '../claude-wake-hold';
+import { getActiveExecution } from '../streaming/execution-registry';
 import { summarizePendingWork } from './wake-hold-signal';
 
 /**
@@ -52,9 +53,14 @@ export function listWakeHoldSubChatIdsForChat(chatId: string): string[] {
 }
 
 /** A hold the user has not stopped: its session will wake and write to the transcript again. */
-export function hasArmedWakeHold(subChatId: string): boolean {
+function hasArmedWakeHold(subChatId: string): boolean {
   const hold = readWakeHolds().get(subChatId);
   return hold !== undefined && !hold.retracted;
+}
+
+/** A turn is running, or the session is parked on background work that will write again. */
+export function isSubChatLive(subChatId: string): boolean {
+  return getActiveExecution(subChatId) !== undefined || hasArmedWakeHold(subChatId);
 }
 
 /**

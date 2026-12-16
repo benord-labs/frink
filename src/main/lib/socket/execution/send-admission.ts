@@ -29,6 +29,13 @@ export async function withAdmissionHeld<T>(subChatId: string, work: () => Promis
   }
 }
 
+/** Holds admission on every sub-chat at once, in a fixed order so two callers never deadlock. */
+export function withAdmissionsHeld<T>(subChatIds: string[], work: () => Promise<T>): Promise<T> {
+  const [first, ...rest] = [...subChatIds].sort();
+  if (first === undefined) return work();
+  return withAdmissionHeld(first, () => withAdmissionsHeld(rest, work));
+}
+
 /** Serializes persistence through executor registration, without taking the transcript mutex. */
 export function withMessageAdmission(
   subChatId: string,

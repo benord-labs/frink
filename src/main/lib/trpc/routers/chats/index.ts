@@ -1,4 +1,5 @@
 import { router } from '../../index';
+import { accountSwitchRouter } from './account-switch';
 import { commitMessageRouter } from './ai';
 import { archiveRouter } from './archive';
 import { composerRouter } from './composer';
@@ -38,6 +39,7 @@ export const chatsRouter = router({
   ...getRouter._def.procedures,
   ...createRouter._def.procedures,
   ...updateRouter._def.procedures,
+  ...accountSwitchRouter._def.procedures,
   ...archiveRouter._def.procedures,
   ...deleteRouter._def.procedures,
   ...forkRouter._def.procedures,

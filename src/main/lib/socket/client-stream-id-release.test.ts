@@ -46,6 +46,7 @@ vi.mock('../sentry/init', () => ({
 
 vi.mock('../tasks/dispatch-cancel-fence', () => ({ abortIfTaskNoLongerRunning: vi.fn() }));
 
+import * as transcripts from '../db/repos/sub-chat-messages';
 import { onExecuteRequest, sendMessage } from './client';
 
 const payload = () =>
@@ -62,6 +63,11 @@ function writtenStreamId(): string {
   if (!call) throw new Error('stream_id was never written');
   return call[2];
 }
+
+// A send without history replays the stored transcript; the stubbed database has none.
+beforeEach(() => {
+  vi.spyOn(transcripts, 'readTranscript').mockReturnValue({ rows: [], messages: [] });
+});
 
 describe('sendMessage → stream_id release when no turn starts', () => {
   beforeEach(() => {

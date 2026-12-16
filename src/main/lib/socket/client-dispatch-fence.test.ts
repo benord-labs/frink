@@ -52,6 +52,7 @@ vi.mock('../credentials', () => ({
 
 vi.mock('../tasks/dispatch-cancel-fence', () => ({ abortIfTaskNoLongerRunning: fenceMock }));
 
+import * as transcripts from '../db/repos/sub-chat-messages';
 import { onExecuteRequest, sendMessage } from './client';
 import type { MessageDelivery } from './execution/message-provenance/origin';
 
@@ -75,6 +76,11 @@ async function send(over: Record<string, unknown>, startError?: Error): Promise<
     off();
   }
 }
+
+// A send without history replays the stored transcript; the stubbed database has none.
+beforeEach(() => {
+  vi.spyOn(transcripts, 'readTranscript').mockReturnValue({ rows: [], messages: [] });
+});
 
 describe('dispatched turn → dispatch-cancel fence', () => {
   beforeEach(() => fenceMock.mockClear());

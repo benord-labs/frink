@@ -35,6 +35,7 @@ import { consumeDispatchMode, matchDispatchModeForSend } from '../task-executor/
 import { abortIfTaskNoLongerRunning } from '../tasks/dispatch-cancel-fence';
 import { runSendSideNaming } from './naming';
 import { describeDelivery, type MessageDelivery } from './execution/message-provenance/origin';
+import { historyForSend } from './execution/prompt-prefix/stored-history';
 import { withMessageAdmission } from './execution/send-admission';
 import { emitLiveChatEvent } from './streaming/live-stream/events';
 import { createLiveStreamTransport } from './streaming/live-stream/transport';
@@ -363,7 +364,7 @@ async function persistAndDispatchMessage(
     message: messageText,
     userMessageParts: payload.userMessage.parts,
     mode,
-    history: payload.history,
+    history: historyForSend(payload),
     settings: payload.settings,
     assistantMessageId,
     streamId,

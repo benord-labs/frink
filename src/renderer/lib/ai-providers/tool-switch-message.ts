@@ -10,7 +10,7 @@
  */
 
 import { toast } from 'sonner';
-import { AI_PROVIDERS, type AiProviderId } from '../../shared/lib/ai-providers';
+import { AI_PROVIDERS, type AiProviderId } from '../../../shared/lib/ai-providers';
 
 // A provider without a checked sentence here (null) gets the caller's plain toast instead.
 const SWITCH_DESCRIPTION = {

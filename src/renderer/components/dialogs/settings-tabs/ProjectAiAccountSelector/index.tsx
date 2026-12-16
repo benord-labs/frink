@@ -2,7 +2,7 @@ import { AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { SettingsCard } from '@/components/settings/SettingsCard';
 import { SettingsSection } from '@/components/settings/SettingsSection';
-import { notifyToolSwitch } from '@/utils/tool-switch-message';
+import { notifyToolSwitch } from '@/lib/ai-providers/tool-switch-message';
 import { ProviderPreviewTag } from '../../../ProviderPreviewTag';
 import { AI_PROVIDERS } from '../../../../../shared/lib/ai-providers';
 import { trpc } from '../../../../lib/trpc';

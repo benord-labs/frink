@@ -159,30 +159,41 @@ describe('chat login binding', () => {
     await seedAccount('codex', 'Codex', 'codex');
   });
 
-  it('swaps the chat to another login of the same provider, leaving the project alone', async () => {
+  const seedSubChat = (id: string, sessionId: string | null) =>
+    db.insert(schema.subChats).values({ id, chatId: 'c1', sessionId });
+  const sessionIds = async () =>
+    (await db.select().from(schema.subChats).orderBy(schema.subChats.id)).map((s) => s.sessionId);
+
+  it("swaps to another login of the same provider, keeping each tab's session and the project", async () => {
     await setProjectAiAccount(db, 'p1', 'claude-a');
     await seedChat('claude-a');
+    await seedSubChat('s1', 'claude-session');
 
-    expect(await setChatAiAccount(db, 'c1', 'claude-b')).toBe('ok');
+    expect(await setChatAiAccount(db, 'c1', 'claude-b')).toBe('same-provider');
 
     expect((await chatRow()).accountId).toBe('claude-b');
+    expect(await sessionIds()).toEqual(['claude-session']);
     expect(await getProjectAiAccount(db, 'p1')).toEqual({ id: 'claude-a', label: 'Personal' });
   });
 
-  it('refuses another provider and keeps the chat on its account', async () => {
+  it("moves to another provider and drops every tab's session, which that provider cannot open", async () => {
     await seedChat('claude-a');
+    await seedSubChat('s1', 'claude-session');
+    await seedSubChat('s2', '');
 
     expect(await setChatAiAccount(db, 'c1', 'codex')).toBe('other-provider');
 
-    expect((await chatRow()).accountId).toBe('claude-a');
+    expect(await chatRow()).toMatchObject({ accountId: 'codex', provider: 'codex' });
+    expect(await sessionIds()).toEqual([null, null]);
+    expect(await getChatAiAccount(db, await chatRow())).toEqual({ id: 'codex', label: 'Codex' });
   });
 
-  it("checks a blocked chat against its stamped provider, not the project's", async () => {
+  it("compares a blocked chat with its stamped provider, not the project's", async () => {
     await setProjectAiAccount(db, 'p1', 'claude-a');
     await seedChat(null, 'codex');
 
+    expect(await setChatAiAccount(db, 'c1', 'codex')).toBe('same-provider');
     expect(await setChatAiAccount(db, 'c1', 'claude-b')).toBe('other-provider');
-    expect(await setChatAiAccount(db, 'c1', 'codex')).toBe('ok');
   });
 
   it('reports an unknown chat or account', async () => {

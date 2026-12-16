@@ -77,6 +77,8 @@ export function useComposerSettingsSync(): void {
       else if (change?.kind === 'accounts') {
         void utils.claudeCode.getResolvedAccount.invalidate();
         void utils.claudeCode.listAccounts.invalidate();
+        // A chat switched to another provider in any window carries it on its row.
+        void utils.chats.get.invalidate();
       }
     });
 

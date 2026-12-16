@@ -6,6 +6,8 @@ export type ConfirmOptions = {
   description: string;
   /** Label for the destructive action. Defaults to "Delete". */
   confirmLabel?: string;
+  /** False styles the action as an ordinary choice; see ConfirmDialog. */
+  destructive?: boolean;
   /** Focus target after the dialog closes; see ConfirmDialog. */
   onCloseAutoFocus?: (event: Event) => void;
 };
@@ -64,6 +66,7 @@ export function useConfirm(): ConfirmApi {
       title={options?.title ?? ''}
       description={options?.description ?? ''}
       confirmLabel={options?.confirmLabel}
+      destructive={options?.destructive}
     />
   );
 
