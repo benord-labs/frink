@@ -33,7 +33,7 @@ import {
   summarizeRestyles,
 } from './restyles.mjs';
 
-const TRACE_CATEGORIES = [
+export const TRACE_CATEGORIES = [
   '-*',
   'devtools.timeline',
   'disabled-by-default-devtools.timeline',
@@ -42,7 +42,7 @@ const TRACE_CATEGORIES = [
   'toplevel',
 ].join(',');
 
-const INVALIDATION_CATEGORY = 'disabled-by-default-devtools.timeline.invalidationTracking';
+export const INVALIDATION_CATEGORY = 'disabled-by-default-devtools.timeline.invalidationTracking';
 
 const PROBE_SCRIPT = `(() => {
   if (window.__perfTraceProbe) return;

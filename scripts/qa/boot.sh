@@ -107,6 +107,11 @@ echo "[boot.sh] FRINK_HOME=$QA_FRINK_HOME FRINK_LOG_DIR=$QA_LOG_DIR" >&2
 # FRINK_QA_BUNDLE marks this as the prebuilt rig bundle: main refuses to boot it with an
 # ELECTRON_RENDERER_URL, so a launch that skipped the scrub above fails loud instead of silently
 # rendering someone else's dev server.
+# Perf runs (scripts/perf/interactions.mjs): QA_FOREGROUND=1 keeps a covered window drawing frames,
+# and QA_INSPECT_PORT opens the main process to a CPU profiler.
+EXTRA_ARGS=()
+[ "${QA_FOREGROUND:-}" != "1" ] || EXTRA_ARGS+=(--disable-backgrounding-occluded-windows --disable-renderer-backgrounding)
+[ -z "${QA_INSPECT_PORT:-}" ] || EXTRA_ARGS+=("--inspect=$QA_INSPECT_PORT")
 env -u ELECTRON_RUN_AS_NODE \
   FRINK_QA_BUNDLE=1 \
   FRINK_CDP_PORT="$QA_CDP_PORT" \
@@ -119,7 +124,7 @@ env -u ELECTRON_RUN_AS_NODE \
   FRINK_DISABLE_WORKTREE_RECOVERY=1 \
   FRINK_DISABLE_FLOW_ADMISSION_DRAIN=1 \
   MAIN_VITE_AUTH_SERVER_PORT=21399 \
-  node_modules/.bin/electron out-qa/main/index.js &
+  node_modules/.bin/electron out-qa/main/index.js ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} &
 DEV_PID=$!
 # Capture the app process's REAL exit instead of letting `set -e` + the EXIT trap mask it as 0. If
 # the app dies on its own (a crash, an OOM) rather than being torn down by the caller's SIGTERM,
