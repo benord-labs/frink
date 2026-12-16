@@ -20,6 +20,7 @@ import {
   stopSessionLoop,
   watchRetainedSession,
 } from './execution/claude-session-loop';
+import { endAgentActivity } from './agent-activity';
 import { clearSubagentTasks } from './streaming/subagent-task-status';
 import { createStreamingInputQueue, type StreamingInputQueue } from './streaming-input-queue';
 
@@ -187,6 +188,7 @@ export function endSession(subChatId: string): void {
   if (!session) return;
   sessions.delete(subChatId);
   clearSubagentTasks(subChatId);
+  endAgentActivity(subChatId);
   stopSessionLoop(session);
   session.pendingDeliveries = [];
   if (!session.queue.closed) session.queue.close();
@@ -220,6 +222,7 @@ export function unregisterSessionIfOwned(session: ClaudeSession): boolean {
   if (sessions.get(session.subChatId) !== session) return false;
   sessions.delete(session.subChatId);
   clearSubagentTasks(session.subChatId);
+  endAgentActivity(session.subChatId);
   return true;
 }
 

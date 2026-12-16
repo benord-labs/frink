@@ -12,6 +12,7 @@ import {
 } from '../../claude/ask-user-question-approval';
 import { captureMainException } from '../../sentry/init';
 import { sendMessage, sendStop } from '../../socket';
+import { listAgentActivity } from '../../socket/agent-activity';
 import { readCommandOutput } from '../../socket/command-output';
 import { prewarmClaudeSession } from '../../socket/execution/claude-session/prewarm';
 import { stopBackgroundTask } from '../../socket/execution/claude-session/stop-background-task';
@@ -98,6 +99,9 @@ export const socketRouter = router({
 
   /** And for the background-work row's live roster, which is pushed only on a membership change. */
   listBackgroundRosters: publicProcedure.query(() => listBackgroundRosters()),
+
+  /** And for each chat's agent list, which is pushed only on a change. */
+  listAgentActivity: publicProcedure.query(() => listAgentActivity()),
 
   /** Listener-first renderer boot uses these bounded projections to reattach to main-owned runs. */
   listLiveStreamHeaders: publicProcedure.query(() => listLiveStreamHeaders()),

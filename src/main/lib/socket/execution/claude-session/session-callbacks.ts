@@ -48,6 +48,7 @@ import {
   submitPlanForReview,
 } from '../../streaming/plan-auto-approve';
 import { holdOrParkQuestion } from '../../streaming/question-hold-park';
+import { ignoreAgentActivity } from '../../agent-activity';
 import { ignoreBackgroundTasks } from '../../streaming/subagent-task-status';
 
 /** What a session's callbacks read that holds for the session's whole life. The last two are
@@ -306,7 +307,9 @@ function createClaudeStopHook(
     onDroppedFollowers: (taskIds) => {
       // A draining or ended session shares its successor's key, so only a live one may write.
       const loop = session.current?.loop;
-      if (loop && !loop.closeExpected && !loop.stopped) ignoreBackgroundTasks(subChatId, taskIds);
+      if (!loop || loop.closeExpected || loop.stopped) return;
+      ignoreBackgroundTasks(subChatId, taskIds);
+      ignoreAgentActivity(subChatId, taskIds);
     },
     onAllow: async () => {
       const turn = activeTurn();

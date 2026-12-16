@@ -27,8 +27,7 @@ if (process.env.FRINK_QA_SKIP_WELCOME) {
 }
 if (process.env.FRINK_CDP_PORT) contextBridge.exposeInMainWorld('__FRINK_QA__', true);
 
-/** Channels the generic `desktopApi.on` bridge accepts — one union, referenced by both the
- * implementation and the exposed type below so they can never drift apart. */
+/** Channels the generic `desktopApi.on` bridge accepts; its implementation and type share it. */
 type DesktopBroadcastChannel =
   | 'socket:error'
   | 'git:status-changed'
@@ -39,6 +38,7 @@ type DesktopBroadcastChannel =
   | 'socket:stream-settled'
   | 'socket:subagent-task-changed'
   | 'socket:background-tasks-changed'
+  | 'socket:agent-activity-changed'
   | 'composer:changed';
 
 type MoveChatRequest = Omit<PendingMoveChatProjection, 'operation'>;
