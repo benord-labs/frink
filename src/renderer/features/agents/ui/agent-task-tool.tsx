@@ -176,6 +176,7 @@ export function AgentTaskTool({
 
   // Get title text based on status (include interrupted/failed so card always stays)
   const getTitle = () => {
+    if (recorded?.stopped) return 'Agent stopped';
     if (isInterrupted && !part.output) return 'Agent interrupted';
     if (part.errorText) return 'Agent failed';
     return isPending ? 'Agent working' : 'Agent finished';
@@ -187,13 +188,15 @@ export function AgentTaskTool({
       <div aria-live="polite" aria-atomic="true" className="sr-only">
         {isPending
           ? 'Agent is working'
-          : isInterrupted && !part.output
-            ? 'Agent was interrupted'
-            : part.output
-              ? 'Agent has finished'
-              : part.errorText
-                ? 'Agent has failed'
-                : ''}
+          : recorded?.stopped
+            ? 'Agent was stopped'
+            : isInterrupted && !part.output
+              ? 'Agent was interrupted'
+              : part.output
+                ? 'Agent has finished'
+                : part.errorText
+                  ? 'Agent has failed'
+                  : ''}
       </div>
       {/* Header - clickable to toggle, same style as AgentExploringGroup */}
       <div className="flex items-start gap-1">

@@ -23,6 +23,7 @@ import {
 import { trpc } from '../../../lib/trpc';
 import { cn } from '../../../lib/utils';
 import { AgentComposer } from '../AgentComposer';
+import { AgentStop } from '../AgentStop';
 import { describeStep, StateGlyph, WorkflowPhases } from '../AgentRow';
 import { CollapsibleSteps } from '../CollapsibleSteps';
 import { AgentUserMessageBubble } from '../ui/agent-user-message-bubble';
@@ -142,6 +143,7 @@ function Header({ row, now, onBack, backRef }: HeaderProps) {
         </div>
         <p className="truncate text-xs text-muted-foreground">{headerLine(row, now)}</p>
       </div>
+      <AgentStop subChatId={row.subChatId} taskId={row.entry.id} />
     </div>
   );
 }

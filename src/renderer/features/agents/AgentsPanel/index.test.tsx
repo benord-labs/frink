@@ -5,6 +5,7 @@ import type { Operation } from '@trpc/client';
 import { createStore, Provider } from 'jotai';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
+import { TooltipProvider } from '../../../components/ui/tooltip';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import type { AgentTranscript } from '../../../../shared/types/wake-hold/agent-transcript';
 
@@ -14,7 +15,7 @@ vi.hoisted(() =>
   }),
 );
 
-const { agentActivityAtomFamily, agentChatIndexAtom } =
+const { agentActivityAtomFamily, agentChatIndexAtom, wakeHeldAtomFamily } =
   await import('../../../lib/stores/active-transport-registry');
 const { AgentsPanel } = await import('./index');
 
@@ -228,5 +229,46 @@ describe('AgentsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Research auth libraries/ }));
     await screen.findByRole('button', { name: 'Back to all agents' });
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('stops one agent between turns, ends the wait for the last one, and offers no Stop mid-turn', async () => {
+    const calls: string[] = [];
+    const answer = async (op: Operation) => {
+      calls.push(`${op.path} ${JSON.stringify(op.input)}`);
+      if (op.path === 'socket.getAgentTranscript')
+        return { ok: true, truncatedHead: false, entries: [] };
+      if (op.path === 'socket.stopBackgroundTask') return { ok: true };
+      if (op.path === 'socket.sendStop') return { success: true };
+      throw new Error(`Unexpected: ${op.path}`);
+    };
+    const item = (id: string) => ({ id, label: 'Agent', description: id, stoppable: true });
+    const store = storeWith([entry({ id: 'a1', title: 'Fix the flaky login test' })]);
+    renderWithTrpc(
+      <TooltipProvider>
+        <Provider store={store}>
+          <AgentsPanel chatId="chat-1" />
+        </Provider>
+      </TooltipProvider>,
+      answer,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Fix the flaky login test/ }));
+    await screen.findByRole('button', { name: 'Back to all agents' });
+    expect(screen.queryByRole('button', { name: /^Stop$/ })).not.toBeInTheDocument();
+
+    act(() => store.set(wakeHeldAtomFamily('sub-1'), { waitingOn: [item('a1'), item('b1')] }));
+    fireEvent.click(screen.getByRole('button', { name: /^Stop$/ }));
+    await waitFor(() =>
+      expect(calls).toContain(
+        `socket.stopBackgroundTask ${JSON.stringify({ subChatId: 'sub-1', taskId: 'a1' })}`,
+      ),
+    );
+
+    act(() => store.set(wakeHeldAtomFamily('sub-1'), { waitingOn: [item('a1')] }));
+    fireEvent.click(screen.getByRole('button', { name: /^Stop$/ }));
+    await waitFor(() =>
+      expect(calls).toContain(
+        `socket.sendStop ${JSON.stringify({ chatId: 'chat-1', subChatId: 'sub-1' })}`,
+      ),
+    );
   });
 });
