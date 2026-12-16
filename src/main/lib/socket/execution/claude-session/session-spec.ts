@@ -110,6 +110,8 @@ export function buildOAuthServersForConfig(
         url: c.url,
         type: c.type,
         ...headersBlock,
+        // Matches the --mcp-config copy, so no copy of this server loads its tools another way.
+        ...(c.alwaysLoad !== undefined && { alwaysLoad: c.alwaysLoad }),
         _oauth: c._oauth,
       };
     }
@@ -117,14 +119,16 @@ export function buildOAuthServersForConfig(
   return result;
 }
 
-/** A turn that owes a completion signal needs Frink's own tools before its first reply can end, so
- * the CLI connects that one server before turn 1; every other server still joins in the background. */
-function loadFrinkServerFirst(
+/** Every server Frink passes, bar its own, defers its tools behind tool search, so a late one never
+ * changes the cached tools list. A turn owing a task signal connects Frink's first, tools in full. */
+function setMcpToolLoading(
   mcpServers: Awaited<ReturnType<typeof resolveFrinkMcpServers>>['servers'],
   owesTaskSignal: boolean,
 ) {
-  const frinkServer = mcpServers?.[FRINK_MCP_KEY];
-  if (owesTaskSignal && frinkServer) frinkServer.alwaysLoad = true;
+  for (const [name, server] of Object.entries(mcpServers ?? {})) {
+    if (name !== FRINK_MCP_KEY) server.alwaysLoad = false;
+    else if (owesTaskSignal) server.alwaysLoad = true;
+  }
 }
 
 /** Everything that decides what a Claude CLI is spawned with. The session scope's fields come
@@ -189,6 +193,9 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     MCP_SERVER_CONNECTION_BATCH_SIZE: MCP_STDIO_BATCH_SIZE,
     // Without it the CLI holds turn 1 until every --mcp-config server connects or times out (30 s).
     CLAUDE_CODE_MCP_STARTUP_WAIT_MS: MCP_FIRST_TURN_WAIT_MS,
+    // Pins the CLI's "act once you know enough" prompt paragraph on. Unset, a remote flag decides it
+    // per process, and a flip makes a resumed chat's first request miss the prompt cache.
+    CLAUDE_CODE_ACT_DONT_REDERIVE: '1',
     ...chatSessionNameEnv(inputs.chatName),
     // Auto-intent gate signal — for a non-plan auto turn and a plan-auto turn (before its flip).
     ...(nativeAutoReview || planAutoReview ? { CLAUDE_CODE_ENABLE_AUTO_MODE: '1' } : {}),
@@ -212,7 +219,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
   // Task signal (frink_task_signal) flows through the dynamic-chat MCP. Only enforce Stop-hook
   // retries, lifecycle prompt, and signal persistence when that server is mounted and we have a task id.
   const taskSignalIntegrationReady = Boolean(signalTaskId && claudeDynamicChatMcpUrl);
-  loadFrinkServerFirst(mcpServers, taskSignalIntegrationReady);
+  setMcpToolLoading(mcpServers, taskSignalIntegrationReady);
 
   // Log MCP server count (not full config to avoid leaking API keys)
   if (mcpServers && Object.keys(mcpServers).length > 0) {

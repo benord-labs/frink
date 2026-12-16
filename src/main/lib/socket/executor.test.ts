@@ -3328,13 +3328,14 @@ describe('context isolation edge cases', () => {
       expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
     });
 
-    it('never holds the first turn on MCP servers that are still connecting', async () => {
+    it('never holds the first turn on MCP servers, and pins the prompt a resumed CLI rebuilds', async () => {
       await handleRemoteExecute({ ...basePayload, message: 'first turn' });
 
+      const env = claudeQueryMock.mock.calls[0]?.[0]?.options.env;
       // Unset, the CLI waits up to 30 s for every --mcp-config server before the first request.
-      expect(claudeQueryMock.mock.calls[0]?.[0]?.options.env?.CLAUDE_CODE_MCP_STARTUP_WAIT_MS).toBe(
-        '0',
-      );
+      expect(env?.CLAUDE_CODE_MCP_STARTUP_WAIT_MS).toBe('0');
+      // Unset, a remote flag decides it per process and a flip misses the whole prompt cache.
+      expect(env?.CLAUDE_CODE_ACT_DONT_REDERIVE).toBe('1');
     });
 
     it('api-key spawns receive the key through the fd pipe, never the env Bash inherits', async () => {
@@ -4083,6 +4084,10 @@ const stagedMcpServers = (): Record<string, StagedMcpServer> => {
     .mock.calls.find(([filePath]) => /\/mcp-config-[^/]+\.json$/.test(String(filePath)));
   return JSON.parse(String(configWrite?.[1])).mcpServers;
 };
+const userMcpServers: Awaited<ReturnType<typeof getGlobalMcpServers>> = {
+  docs: { name: 'docs', type: 'cloud_api', authType: 'none', command: '', url: 'https://d.test' },
+  reader: { name: 'reader', type: 'custom', authType: 'none', command: 'npx' },
+};
 
 describe('execution-scoped MCP URL wiring', () => {
   const machineId = 'machine-1';
@@ -4108,13 +4113,14 @@ describe('execution-scoped MCP URL wiring', () => {
     vi.mocked(createTransformer).mockReturnValue(function* () {});
   });
 
-  it('addresses Claude frink by its channel and toolset, never an executionId', async () => {
+  it('addresses frink by channel and toolset, never an executionId, and defers every other server', async () => {
     vi.mocked(getDefaultClaudeCodeToken).mockResolvedValue({
       token: 'claude-token',
       isApiKey: true,
       type: 'claude-code',
       label: 'claude-test',
     });
+    vi.mocked(getGlobalMcpServers).mockResolvedValue(userMcpServers);
     vi.mocked(getMultiProjectContext).mockResolvedValue({
       promptPrefix: '',
       dynamicChatMcpUrl: 'http://127.0.0.1:7100',
@@ -4141,8 +4147,10 @@ describe('execution-scoped MCP URL wiring', () => {
     expect(parsed.searchParams.get('executionId')).toBeNull();
     expect(channelOwner(parsed.searchParams.get('channel') ?? '')?.runtime).toBe('claude');
     expect(parsed.searchParams.get('toolset')).toBe('nosignal');
-    // An ordinary chat waits for no server, Frink's own included.
-    expect(stagedMcpServers().frink?.alwaysLoad).toBeUndefined();
+    const { frink, ...others } = stagedMcpServers();
+    // No server is waited for, and each other server's tools stay out of turn 1's tools list.
+    expect(frink?.alwaysLoad).toBeUndefined();
+    expect(Object.values(others).map((server) => server.alwaysLoad)).toEqual([false, false]);
   });
 
   it('loads Frink first for a turn that owes a task signal, so the signal tool is there to call', async () => {
