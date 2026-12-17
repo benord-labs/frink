@@ -13,6 +13,7 @@ describe('thoughtHeadlines', () => {
     ],
     ["I'm planning the update\nThe card has 49 rows.", 'Planning the update'],
     ["I'm checking which tests fail.", 'Checking which tests fail'],
+    ["I'm breathing new life into the parser.", 'Breathing new life into the parser'],
   ])('turns an "I\'m …ing" opener into its clause: %s', (text, headline) => {
     expect(thoughtHeadlines(text, true)).toEqual([headline]);
   });
@@ -22,7 +23,7 @@ describe('thoughtHeadlines', () => {
     "I'm noticing the cache is cold.",
     'The quoting inside the loop is the problem.',
     "I've confirmed the cover numbers.",
-    "I'm nothing like the old draft.",
+    "I'm Nothing like the old draft.",
     `I'm checking ${'the date test '.repeat(30)}`,
   ])('names no intent for an observation, a plan to speak, or an endless clause: %s', (text) => {
     expect(thoughtHeadlines(text, true)).toEqual([]);
