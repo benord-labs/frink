@@ -1,10 +1,15 @@
-import { Server, Wrench } from 'lucide-react';
-import { type ComponentType, Fragment, type ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import {
   type IndexedPart,
   newestPending,
   type WorkLogSegment,
 } from '../../../../lib/agent-chat/work-log/segment-work-log';
+import {
+  asOngoing,
+  finishedRunLabel,
+  liveRunLabel,
+  runLeadIns,
+} from '../../../../lib/agent-chat/work-log/run-label';
 import { summarizeWorkRun } from '../../../../lib/agent-chat/work-log/summarize-work-run';
 import {
   groupExploringTools,
@@ -22,6 +27,7 @@ import {
   parseMcpToolType,
   resolveRegistryKey,
 } from '../agent-tool-registry';
+import { getStringValue } from '../tool-registry-shared';
 import { WorkRun } from '../WorkRun';
 
 type RunContext = {
@@ -40,18 +46,17 @@ type WorkLogProps = RunContext & {
 
 type RunProps = RunContext & { entries: readonly IndexedPart<MessagePart>[]; isActive: boolean };
 
-/** `running` is the run's newest unfinished step while the message streams; a run without one is done. */
-type WorkLogRunProps = Omit<RunProps, 'isActive'> & { running: MessagePart | undefined };
+/** `running` is the run's newest unfinished step while the message streams, which keeps its cards
+ * live; the row itself also stays live while it is the message's newest work. */
+type WorkLogRunProps = Omit<RunProps, 'isActive'> & {
+  running: MessagePart | undefined;
+  isLive: boolean;
+  leadIn: readonly MessagePart[];
+};
 
 function registryEntry(part: MessagePart) {
   const key = resolveRegistryKey(part.type);
   return key in AgentToolRegistry ? AgentToolRegistry[key] : undefined;
-}
-
-function stepIcon(part: MessagePart | undefined): ComponentType<{ className?: string }> {
-  const meta = part && registryEntry(part);
-  if (meta) return meta.icon;
-  return part && parseMcpToolType(part.type) ? Server : Wrench;
 }
 
 /** File tools' card titles name only the file; the live line also needs the verb. */
@@ -61,11 +66,15 @@ const LIVE_FILE_VERBS = new Map([
   ['tool-Write', 'Writing'],
 ]);
 
-/** The step in flight, named by the registry its card reads, whose pending titles are present tense. */
+/** The step in flight: its own description when the agent wrote one, else the registry title its
+ * card reads, whose pending titles are present tense. */
 function liveStepLabel(part: MessagePart): string {
   const verb = LIVE_FILE_VERBS.get(part.type);
   const file = part.input?.file_path ?? part.input?.notebook_path;
   if (verb && file) return `${verb} ${String(file).split('/').pop()}`;
+  const description =
+    part.type === 'tool-Bash' ? getStringValue(part.input, 'description').trim() : '';
+  if (description) return asOngoing(description);
   const meta = registryEntry(part);
   if (meta) return [meta.title(part), meta.subtitle?.(part)].filter(Boolean).join(' ');
   const mcp = parseMcpToolType(part.type);
@@ -113,29 +122,19 @@ function WorkRunBody({
   });
 }
 
-function WorkLogRun({ running, ...context }: WorkLogRunProps) {
+/** A row names its work in the agent's own words where its thoughts give them, else by its steps. */
+function WorkLogRun({ running, isLive, leadIn, ...context }: WorkLogRunProps) {
   const renderBody = () => <WorkRunBody {...context} isActive={running !== undefined} />;
-  // Live, the row names only the step in flight, so a chunk streaming into it never re-reads the run.
-  if (running) {
-    const label = liveStepLabel(running);
-    return (
-      <WorkRun
-        icon={stepIcon(running)}
-        label={label}
-        isActive
-        failedCount={0}
-        renderBody={renderBody}
-      />
-    );
-  }
   const parts = context.entries.map(({ part }) => part);
-  const summary = summarizeWorkRun(parts);
+  const named = [...leadIn, ...parts];
+  const label = isLive ? liveRunLabel(named, liveStepLabel) : finishedRunLabel(named);
   return (
     <WorkRun
-      icon={stepIcon(summary.lead)}
-      label={summary.label}
-      isActive={false}
-      failedCount={parts.filter((part) => getToolStatus(part, context.chatStatus).isError).length}
+      label={label ?? summarizeWorkRun(parts)}
+      isActive={isLive}
+      failedCount={
+        isLive ? 0 : parts.filter((part) => getToolStatus(part, context.chatStatus).isError).length
+      }
       renderBody={renderBody}
     />
   );
@@ -144,18 +143,25 @@ function WorkLogRun({ running, ...context }: WorkLogRunProps) {
 /** An assistant message's steps as compact run rows, with its text and standalone cards between. */
 export function WorkLog({ segments, isLive, ...context }: WorkLogProps) {
   const isPending = (part: MessagePart) => getToolStatus(part, context.chatStatus).isPending;
-  return segments.map((segment) =>
-    segment.kind === 'part' ? (
-      <Fragment key={`part-${segment.index}`}>
-        {context.renderPart(segment.part, segment.index)}
-      </Fragment>
-    ) : (
+  const leadIns = runLeadIns(segments);
+  return segments.map((segment, i) => {
+    if (segment.kind === 'part') {
+      return (
+        <Fragment key={`part-${segment.index}`}>
+          {context.renderPart(segment.part, segment.index)}
+        </Fragment>
+      );
+    }
+    const running = isLive ? newestPending(segment.entries, isPending) : undefined;
+    return (
       <WorkLogRun
         key={segment.key}
         entries={segment.entries}
-        running={isLive ? newestPending(segment.entries, isPending) : undefined}
+        running={running}
+        isLive={isLive && (running !== undefined || i === segments.length - 1)}
+        leadIn={leadIns[i]}
         {...context}
       />
-    ),
-  );
+    );
+  });
 }

@@ -45,7 +45,7 @@ describe('summarizeWorkRun', () => {
       'Used 2 tools',
     ],
   ])('summarizes %s', (_case, parts, label) => {
-    expect(summarizeWorkRun(parts).label).toBe(label);
+    expect(summarizeWorkRun(parts)).toBe(label);
   });
 
   it('shows at most two clauses, weightiest first-seen, in the order they happened', () => {
@@ -56,23 +56,16 @@ describe('summarizeWorkRun', () => {
       step('tool-Edit', { file_path: '/a.ts' }),
       step('tool-WebFetch'),
     ];
-    expect(summarizeWorkRun(parts).label).toBe('Ran 1 command, edited 1 file, and 3 other actions');
+    expect(summarizeWorkRun(parts)).toBe('Ran 1 command, edited 1 file, and 3 other actions');
   });
 
   it('lowercases the second clause and counts a single leftover as one action', () => {
     const parts = [step('tool-Read'), step('tool-Grep'), step('tool-WebFetch')];
-    expect(summarizeWorkRun(parts).label).toBe('Read 1 file, searched code, and 1 other action');
+    expect(summarizeWorkRun(parts)).toBe('Read 1 file, searched code, and 1 other action');
   });
 
   it('names thinking only when the run did nothing else', () => {
-    expect(summarizeWorkRun(times(3, 'tool-Thinking')).label).toBe('Thought');
-    expect(summarizeWorkRun([step('tool-Thinking'), step('tool-Bash')]).label).toBe(
-      'Ran 1 command',
-    );
-  });
-
-  it('leads with the weightiest action’s first step, for the row icon', () => {
-    const edit = step('tool-Edit', { file_path: '/a.ts' });
-    expect(summarizeWorkRun([step('tool-Read'), edit, step('tool-Edit')]).lead).toBe(edit);
+    expect(summarizeWorkRun(times(3, 'tool-Thinking'))).toBe('Thought');
+    expect(summarizeWorkRun([step('tool-Thinking'), step('tool-Bash')])).toBe('Ran 1 command');
   });
 });

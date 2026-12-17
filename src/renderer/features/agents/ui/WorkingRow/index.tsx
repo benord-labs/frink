@@ -44,7 +44,7 @@ export const WorkingRow = memo(function WorkingRow({ subChatId, isStreaming }: W
   const stretch = useStreamingStretch(isStreaming);
   if (!isShown) return null;
   return (
-    <div data-working-row className="px-2 py-1 text-xs text-muted-foreground tabular-nums">
+    <div data-working-row className="px-2 text-sm leading-6 text-muted-foreground tabular-nums">
       <WorkingLine key={stretch} subChatId={subChatId} />
     </div>
   );

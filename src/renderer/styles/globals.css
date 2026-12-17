@@ -825,6 +825,49 @@ html.theme-switching *::after {
   }
 }
 
+/* A live label's sweep: a short pass, then a long rest. Like chroma, the band is a masked
+   pseudo-element moved by transform, so it never asks the main thread for a frame. */
+@keyframes shimmer-sweep {
+  0%,
+  15% {
+    transform: translateX(-100%);
+  }
+  40%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Reduced motion drops the band and brightens the label instead, so it still reads as live. */
+@utility shimmer-text {
+  position: relative;
+  -webkit-mask-image: linear-gradient(#000, #000);
+  -webkit-mask-clip: text;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(
+      90deg,
+      transparent 35%,
+      hsl(var(--foreground)) 50%,
+      transparent 65%
+    );
+    transform: translateX(-100%);
+    animation: shimmer-sweep 4s linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    color: hsl(var(--foreground) / 0.8);
+
+    &::after {
+      animation: none;
+      opacity: 0;
+    }
+  }
+}
+
 /* Command input highlight - inline text highlighter effect for command-sourced text */
 .command-input-highlight {
   background-color: hsl(var(--primary) / 0.12);

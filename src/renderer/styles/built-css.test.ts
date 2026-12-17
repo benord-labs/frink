@@ -216,16 +216,19 @@ describe('production CSS', () => {
     });
   });
 
-  // The chroma band is a box swept over the word; only the text mask gives it the word's shape.
-  // `text` is a non-standard mask-clip value, so an optimiser may drop it.
-  it('keeps the chroma band clipped to its word', async () => {
-    const clips: (string | undefined)[] = [];
-    postcss.parse(await built).walkRules(/chroma-text$/, (rule) => {
-      if (declares(rule, '-webkit-mask-image')) clips.push(valueOf(rule, '-webkit-mask-clip'));
-    });
-    expect(clips.length).toBeGreaterThan(0);
-    expect(new Set(clips)).toEqual(new Set(['text']));
-  });
+  // The chroma and shimmer bands are boxes swept over a label; only the text mask gives them its
+  // shape. `text` is a non-standard mask-clip value, so an optimiser may drop it.
+  it.each(['chroma-text', 'shimmer-text'])(
+    'keeps the %s band clipped to its label',
+    async (name) => {
+      const clips: (string | undefined)[] = [];
+      postcss.parse(await built).walkRules(new RegExp(`${name}$`), (rule) => {
+        if (declares(rule, '-webkit-mask-image')) clips.push(valueOf(rule, '-webkit-mask-clip'));
+      });
+      expect(clips.length).toBeGreaterThan(0);
+      expect(new Set(clips)).toEqual(new Set(['text']));
+    },
+  );
 
   // The OS override forces the Solid glass vars, so a surface must look as it does at Solid.
   it('keeps surface shadows when the OS forces Solid', async () => {

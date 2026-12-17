@@ -1,20 +1,19 @@
 import { Button } from '@benord-labs/frink-primitives';
-import { type ComponentType, type ReactNode, useState } from 'react';
-import { ExpandIcon } from '../../../../components/ui/expand-icon';
-import { TextShimmer } from '../../../../components/ui/text-shimmer';
+import { ChevronRight } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { cn } from '../../../../lib/utils';
 
 type WorkRunProps = {
-  icon: ComponentType<{ className?: string }>;
   label: string;
-  /** The step the agent is on right now: its label is live, so it shimmers. */
+  /** The work the agent is on right now: its label is live, so it shimmers. */
   isActive: boolean;
   failedCount: number;
   /** Built only when expanded, so a folded run costs one row. */
   renderBody: () => ReactNode;
 };
 
-/** One row standing in for a run of consecutive steps; expanding it shows their full cards. */
-export function WorkRun({ icon: Icon, label, isActive, failedCount, renderBody }: WorkRunProps) {
+/** One quiet line of text standing in for a run of consecutive steps; opening it shows their cards. */
+export function WorkRun({ label, isActive, failedCount, renderBody }: WorkRunProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   return (
     <div data-work-run>
@@ -22,21 +21,21 @@ export function WorkRun({ icon: Icon, label, isActive, failedCount, renderBody }
         variant="ghost"
         size="auto"
         aria-expanded={isExpanded}
+        title={label}
         onClick={() => setIsExpanded((expanded) => !expanded)}
-        className="w-full min-w-0 justify-start gap-1.5 rounded-md px-2 py-0.5 text-left text-xs font-normal text-muted-foreground"
+        className="group/run min-h-6 max-w-full justify-start gap-1 rounded-md px-2 py-0 text-left text-sm font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
       >
-        <Icon className="size-3.5 shrink-0" />
-        {isActive ? (
-          <TextShimmer as="span" duration={1.2} className="min-w-0 truncate text-xs">
-            {label}
-          </TextShimmer>
-        ) : (
-          <span className="min-w-0 truncate">{label}</span>
-        )}
+        <span className={cn('min-w-0 truncate', isActive && 'shimmer-text')}>{label}</span>
         {failedCount > 0 && (
           <span className="shrink-0 text-destructive">· {failedCount} failed</span>
         )}
-        <ExpandIcon expanded={isExpanded} className="ml-auto shrink-0" />
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            'size-3.5 shrink-0 opacity-50 transition-[opacity,rotate] duration-150 group-hover/run:opacity-80',
+            isExpanded && 'rotate-90',
+          )}
+        />
       </Button>
       {isExpanded && <div className="mt-1 space-y-1.5">{renderBody()}</div>}
     </div>

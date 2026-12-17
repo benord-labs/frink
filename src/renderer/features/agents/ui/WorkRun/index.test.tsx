@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Eye } from 'lucide-react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkRun } from '.';
 
@@ -13,13 +12,7 @@ describe('WorkRun', () => {
   it('folds its steps behind one row and builds their cards only when opened', () => {
     const renderBody = vi.fn(() => <div>Read card</div>);
     render(
-      <WorkRun
-        icon={Eye}
-        label="Read 3 files"
-        isActive={false}
-        failedCount={0}
-        renderBody={renderBody}
-      />,
+      <WorkRun label="Read 3 files" isActive={false} failedCount={0} renderBody={renderBody} />,
     );
 
     const row = screen.getByRole('button', { name: /Read 3 files/ });
@@ -36,13 +29,7 @@ describe('WorkRun', () => {
 
   it('says how many of its steps failed', () => {
     render(
-      <WorkRun
-        icon={Eye}
-        label="Ran 2 commands"
-        isActive={false}
-        failedCount={1}
-        renderBody={() => null}
-      />,
+      <WorkRun label="Ran 2 commands" isActive={false} failedCount={1} renderBody={() => null} />,
     );
     expect(screen.getByRole('button', { name: /Ran 2 commands · 1 failed/ })).toBeInTheDocument();
   });
