@@ -40,6 +40,8 @@ type Payload = Parameters<PrewarmHarness['handleRemoteExecute']>[0];
 let payload: PrewarmHarness['basePayload'];
 let chatRow: Record<string, unknown>;
 let subChatSessionId: string | null;
+/** A chat's resolved login, which a skip case swaps for another provider's. */
+type Login = NonNullable<Awaited<ReturnType<typeof getClaudeCodeTokenById>>>;
 
 const sessionLines = (kind: string, subChatId = payload.subChatId) =>
   vi
@@ -446,6 +448,8 @@ function registerLifecycleTests(claudeQueryMock: PrewarmHarness['claudeQueryMock
 
 function registerSkipTests(claudeQueryMock: PrewarmHarness['claudeQueryMock'], send: Send): void {
   const credential = { token: 'k', isApiKey: true, label: 'c' };
+  const otherLogin = (login: Partial<Login> & Pick<Login, 'type'>) => () =>
+    vi.mocked(getClaudeCodeTokenById).mockResolvedValueOnce({ ...credential, ...login });
   it.each<[string, () => unknown, ChatMode?]>([
     ['debug', () => {}, 'debug'],
     [
@@ -459,21 +463,8 @@ function registerSkipTests(claudeQueryMock: PrewarmHarness['claudeQueryMock'], s
       'task-linked',
       () => vi.mocked(getLatestFlowTaskForSubChat).mockResolvedValueOnce({ id: 't' } as never),
     ],
-    [
-      'not-claude',
-      () =>
-        vi.mocked(getClaudeCodeTokenById).mockResolvedValueOnce({ ...credential, type: 'codex' }),
-    ],
-    [
-      'not-claude',
-      () =>
-        vi.mocked(getClaudeCodeTokenById).mockResolvedValueOnce({
-          ...credential,
-          token: null,
-          type: 'opencode',
-          passthrough: true,
-        }),
-    ],
+    ['not-claude', otherLogin({ type: 'codex' })],
+    ['not-claude', otherLogin({ token: null, type: 'opencode', passthrough: true })],
     [
       'login-removed',
       () =>

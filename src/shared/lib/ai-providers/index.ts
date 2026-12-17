@@ -178,6 +178,12 @@ export function unsupportedModes(type: string | null | undefined): ChatMode[] {
   return row.capabilities.features.debug ? modes : [...modes, 'debug'];
 }
 
+/** Whether the runtime's own Auto reviewer judges each browser call that can reach a site, as
+ * Claude Code's does, so Frink need not ask about the site again in that turn. */
+export function reviewsBrowserSitesInAuto(runtime: AgentRuntime | undefined): boolean {
+  return runtime === 'claude';
+}
+
 /** Why a turn can't run in this mode on this provider, or null when it can. */
 export function unsupportedModeMessage(
   type: string | null | undefined,
