@@ -23,7 +23,7 @@ describe('thoughtHeadlines', () => {
     "I'm noticing the cache is cold.",
     'The quoting inside the loop is the problem.',
     "I've confirmed the cover numbers.",
-    "I'm Nothing like the old draft.",
+    "I'M NOTHING LIKE THE OLD DRAFT.",
     `I'm checking ${'the date test '.repeat(30)}`,
   ])('names no intent for an observation, a plan to speak, or an endless clause: %s', (text) => {
     expect(thoughtHeadlines(text, true)).toEqual([]);
