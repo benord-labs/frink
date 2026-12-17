@@ -1,3 +1,4 @@
+import { type AgentRuntime, reviewsBrowserSitesInAuto } from '../../../../shared/lib/ai-providers';
 import { toOrigin } from '../../../../shared/lib/browser/origin';
 import {
   BROWSER_GRANT_TOOLS,
@@ -17,9 +18,9 @@ export type BrowserGrantContext = {
   projectPath?: string;
   mode: ChatMode;
   isFlowDrivenTurn?: boolean;
-  /** Auto consent for this execution, and which provider runs it: only Claude's reviewer sees the calls. */
+  /** Auto consent for this execution, and which runtime runs it, whose reviewer may see the calls. */
   autoReviewTools?: boolean;
-  runtime?: string;
+  runtime?: AgentRuntime;
   abortSignal?: AbortSignal;
 };
 
@@ -177,8 +178,8 @@ export async function gateBrowserGrant(
       `${host} is not allowed for this project yet, and a Flow run cannot ask. Ask the user to allow the agent to ${grantCopy(kind, host)} for this project, then run the Flow again.`,
     );
   }
-  // Claude's Auto reviewer judged the call that reached this site, so the site is allowed this turn.
-  if (kind === 'site' && ctx.autoReviewTools && ctx.runtime === 'claude') {
+  // The runtime's Auto reviewer judged the call that reached this site, so it is allowed this turn.
+  if (kind === 'site' && ctx.autoReviewTools && reviewsBrowserSitesInAuto(ctx.runtime)) {
     rememberOnce(ctx, kind, canonical);
     return { allowed: true, via: 'auto' };
   }

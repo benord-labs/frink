@@ -261,31 +261,37 @@ export function registerClaudeSessionCallbackTests(harness: ClaudeSessionCallbac
       }
     });
 
-    it('an expired question ends the session that asked, never a successor under the same chat id', async () => {
-      let options: SessionOptions | undefined;
-      let asking: ClaudeSession | undefined;
-      claudeQueryMock.mockImplementationOnce(async function* (input: { options: SessionOptions }) {
-        options = input.options;
-        asking = getSession(payload.subChatId);
-        yield* UNKEPT_TURN_END;
-      });
-      await handleRemoteExecute({ ...payload, message: 'first' });
-      if (!options || !asking) throw new Error('the first execute never spawned a CLI');
+    itEndsOnlyTheAskerOnExpiredQuestion(harness);
+  });
+}
 
-      const successor = createSession(payload.subChatId, () => ({ return: vi.fn() }) as never);
-      const killed = () => ({
-        asking: asking?.interruptExpected,
-        successor: successor.interruptExpected,
-      });
-      try {
-        expireQuestion(options.canUseTool);
-        await vi.waitFor(() => expect(Object.values(killed())).toContain(true));
-        expect(killed()).toEqual({ asking: true, successor: false });
-        expect(getSession(payload.subChatId)).toBe(successor);
-      } finally {
-        endSession(payload.subChatId);
-      }
+/** A successor session shares the asker's sub-chat id, so an expired question must end the asker. */
+function itEndsOnlyTheAskerOnExpiredQuestion(harness: ClaudeSessionCallbackHarness): void {
+  const { claudeQueryMock, handleRemoteExecute } = harness;
+  it('an expired question ends the session that asked, never a successor under the same chat id', async () => {
+    let options: SessionOptions | undefined;
+    let asking: ClaudeSession | undefined;
+    claudeQueryMock.mockImplementationOnce(async function* (input: { options: SessionOptions }) {
+      options = input.options;
+      asking = getSession(payload.subChatId);
+      yield* UNKEPT_TURN_END;
     });
+    await handleRemoteExecute({ ...payload, message: 'first' });
+    if (!options || !asking) throw new Error('the first execute never spawned a CLI');
+
+    const successor = createSession(payload.subChatId, () => ({ return: vi.fn() }) as never);
+    const killed = () => ({
+      asking: asking?.interruptExpected,
+      successor: successor.interruptExpected,
+    });
+    try {
+      expireQuestion(options.canUseTool);
+      await vi.waitFor(() => expect(Object.values(killed())).toContain(true));
+      expect(killed()).toEqual({ asking: true, successor: false });
+      expect(getSession(payload.subChatId)).toBe(successor);
+    } finally {
+      endSession(payload.subChatId);
+    }
   });
 }
 
