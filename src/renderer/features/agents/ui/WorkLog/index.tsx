@@ -133,7 +133,7 @@ function WorkLogRun({ running, isLive, leadIn, ...context }: WorkLogRunProps) {
       label={label ?? summarizeWorkRun(parts)}
       isActive={isLive}
       failedCount={
-        isLive ? 0 : parts.filter((part) => getToolStatus(part, context.chatStatus).isError).length
+        running ? 0 : parts.filter((part) => getToolStatus(part, context.chatStatus).isError).length
       }
       renderBody={renderBody}
     />

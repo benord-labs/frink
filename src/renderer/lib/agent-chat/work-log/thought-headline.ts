@@ -5,7 +5,7 @@ const BOLD_LINE = /^\s*\*\*([^*\n]+?)\*\*\s*$/;
 const OPENER =
   /^\s*(?:(?:now|next|so|first|okay|ok),?\s+)?i(?:'|’| a)m\s+(?:now\s+|also\s+|still\s+|just\s+)?([a-z]+ing)\b/i;
 // A stop counts once the space after it arrives, so "v1." streaming into "v1.5" never cuts early.
-const CLAUSE_END = /[.!?;:](?=\s)|,\s|\s[—–]\s|\n|\s(?:because|since|so|which|then)\s/;
+const CLAUSE_END = /[.!?;:](?=\s)|,\s|\s[—–]\s|\n|\s(?:because|since|so|then)\s/;
 /** Verbs that report an observation rather than name what the agent is doing. */
 const NOT_INTENT = new Set([
   'going',
@@ -24,6 +24,7 @@ const OPENING_CHARS = 300;
 
 /** Bold heading lines; while the thought streams, its last line may still be growing. */
 function boldHeadlines(text: string, isComplete: boolean): string[] {
+  if (!text.includes('**')) return [];
   const lines = text.split('\n');
   if (!isComplete) lines.pop();
   return lines.flatMap((line) => BOLD_LINE.exec(line)?.[1]?.trim() || []);
@@ -33,10 +34,14 @@ function boldHeadlines(text: string, isComplete: boolean): string[] {
 function openerHeadline(text: string, isComplete: boolean): string | undefined {
   const opening = text.slice(0, OPENING_CHARS);
   const match = OPENER.exec(opening);
-  if (!match || NOT_INTENT.has(match[1].toLowerCase())) return undefined;
+  // "I'm nothing like …" matches the -ing shape but names no action.
+  if (!match || NOT_INTENT.has(match[1].toLowerCase()) || match[1].endsWith('thing')) {
+    return undefined;
+  }
   const clause = opening.slice(match.index + match[0].length - match[1].length);
   const end = CLAUSE_END.exec(clause);
-  if (!end && !isComplete) return undefined;
+  // With no stop inside the opening, only a whole short thought is a clause; never cut mid-word.
+  if (!end && !(isComplete && text.length <= OPENING_CHARS)) return undefined;
   const words = (end ? clause.slice(0, end.index) : clause)
     .replace(/[`*]/g, '')
     .trim()

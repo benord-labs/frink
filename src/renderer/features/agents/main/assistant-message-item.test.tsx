@@ -910,6 +910,25 @@ describe('AssistantMessageItem live work log', () => {
     expect(screen.getByRole('button', { name: 'Fixing the formatter' })).toBeInTheDocument();
   });
 
+  it('flags a failed step on the newest line while the turn goes on', () => {
+    render(
+      <AssistantMessageItem
+        {...live}
+        message={buildAssistantMessage('msg-live-failed', [
+          {
+            type: 'tool-Bash',
+            toolCallId: 'bash-1',
+            state: 'output-error',
+            input: { command: 'bun test' },
+            errorText: 'exit 1',
+          },
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /· 1 failed/ })).toBeInTheDocument();
+  });
+
   it('leaves the cards of a live run settled while none of its steps is running', () => {
     render(
       <AssistantMessageItem
