@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDefaultStore } from 'jotai';
@@ -787,7 +787,8 @@ describe('AssistantMessageItem streaming thinking', () => {
     // The run is keyed by its first step, so it stays open as the thought streams in.
     openWorkRuns();
 
-    expect(screen.getByText('Thinking')).toBeInTheDocument();
+    const card = screen.getByRole('button', { name: /thinking content/ });
+    expect(within(card).getByText('Thinking')).toBeInTheDocument();
     expect(screen.getByText('First tokens')).toBeInTheDocument();
 
     rerender(
@@ -875,6 +876,74 @@ describe('AssistantMessageItem live work log', () => {
     );
 
     expect(screen.getByRole('button', { name: /Running command bun test/ })).toBeInTheDocument();
+  });
+
+  it('keeps the newest run live between steps, named by the intent the agent gave', () => {
+    render(
+      <AssistantMessageItem
+        {...live}
+        message={buildAssistantMessage('msg-live-between', [
+          thinkingPart("I'm checking the date tests."),
+          toolPart('tool-Read', 'read-1', { file_path: '/repo/src/date.test.ts' }),
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Checking the date tests' })).toBeInTheDocument();
+  });
+
+  it('names a finished run by the thought that opened it, and the next by the one above its narration', () => {
+    render(
+      <AssistantMessageItem
+        {...live}
+        message={buildAssistantMessage('msg-live-lead-in', [
+          thinkingPart("I'm reading the failing test."),
+          toolPart('tool-Read', 'read-1', { file_path: '/repo/src/date.test.ts' }),
+          thinkingPart("I'm fixing the formatter."),
+          textPart('The formatter drops the time zone.'),
+          toolPart('tool-Edit', 'edit-1', { file_path: '/repo/src/date.ts' }),
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Reading the failing test' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fixing the formatter' })).toBeInTheDocument();
+  });
+
+  it('flags a failed step on the newest line while the turn goes on', () => {
+    render(
+      <AssistantMessageItem
+        {...live}
+        message={buildAssistantMessage('msg-live-failed', [
+          {
+            type: 'tool-Bash',
+            toolCallId: 'bash-1',
+            state: 'output-error',
+            input: { command: 'bun test' },
+            errorText: 'exit 1',
+          },
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /· 1 failed/ })).toBeInTheDocument();
+  });
+
+  it('leaves the cards of a live run settled while none of its steps is running', () => {
+    render(
+      <AssistantMessageItem
+        {...live}
+        message={buildAssistantMessage('msg-live-settled-cards', [
+          toolPart('tool-Read', 'read-1', { file_path: '/repo/src/a.ts' }),
+          toolPart('tool-Read', 'read-2', { file_path: '/repo/src/b.ts' }),
+          toolPart('tool-Grep', 'grep-1', { pattern: 'formatDate' }),
+        ])}
+      />,
+    );
+    openWorkRuns();
+
+    expect(screen.getByText('Explored')).toBeInTheDocument();
+    expect(screen.queryByText('Exploring')).toBeNull();
   });
 
   it('names the file an edit in flight is changing, with its verb', () => {

@@ -7,8 +7,6 @@ type SummaryPart = {
   input?: { file_path?: unknown; notebook_path?: unknown };
 };
 
-/** A finished run's line, and the step whose icon heads it. */
-export type WorkRunSummary<P> = { label: string; lead: P | undefined };
 type Parts = readonly SummaryPart[];
 
 const MAX_CLAUSES = 2;
@@ -68,13 +66,13 @@ function lowerFirst(text: string): string {
 }
 
 /** A finished run's line: its two weightiest actions in the order they happened, then a count of
- * the rest. `lead` is the weightiest action's first step, whose icon heads the row. */
-export function summarizeWorkRun<P extends SummaryPart>(parts: readonly P[]): WorkRunSummary<P> {
+ * the rest. */
+export function summarizeWorkRun(parts: Parts): string {
   // Thinking narrates the work rather than doing it, so it names only a run that did nothing else.
   const work = parts.filter((part) => !NARRATION_PART_TYPES.has(part.type));
-  if (work.length === 0) return { label: 'Thought', lead: parts[0] };
+  if (work.length === 0) return 'Thought';
 
-  const buckets = new Map<WorkAction, P[]>();
+  const buckets = new Map<WorkAction, SummaryPart[]>();
   for (const part of work) {
     const action = actionOf(part);
     const bucket = buckets.get(action);
@@ -92,5 +90,5 @@ export function summarizeWorkRun<P extends SummaryPart>(parts: readonly P[]): Wo
   });
   const rest = work.length - shown.reduce((sum, { bucket }) => sum + bucket.length, 0);
   if (rest > 0) clauses.push(`and ${plural(rest, 'other action')}`);
-  return { label: clauses.join(', '), lead: ranked[0].bucket[0] };
+  return clauses.join(', ');
 }

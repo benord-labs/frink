@@ -37,16 +37,21 @@ const SCENARIOS = {
     ],
   },
   // A foreground turn of several steps, paced so the transcript's live work log can be watched.
+  // Thoughts come before the narration they lead into, in the order Claude streams them.
   worklog: {
     request: 'Fix the failing date test.',
     title: 'Fix the date test',
     steps: [
+      { thinking: "I'm reading the failing date test, then the formatter it calls." },
       { text: 'Let me look at the failing test first.' },
       { tool: 'Read', input: { file_path: 'src/lib/date.test.ts' }, result: 'expect(formatDate(d)).toBe("15 Dec 2026, 18:00 GMT")' },
+      { thinking: 'The test wants a time zone suffix, so the formatter is the place to look.' },
       { tool: 'Grep', input: { pattern: 'formatDate', path: 'src' }, result: 'src/lib/date.ts\nsrc/lib/date.test.ts' },
       { tool: 'Read', input: { file_path: 'src/lib/date.ts' }, result: 'export const formatDate = (d) => d.toLocaleString("en-GB");' },
+      { thinking: "I'm fixing the formatter so it keeps the time zone." },
       { text: 'The formatter drops the time zone. Fixing it now.' },
       { tool: 'Edit', input: { file_path: 'src/lib/date.ts', old_string: '"en-GB")', new_string: '"en-GB", { timeZoneName: "short" })' }, result: 'Updated src/lib/date.ts' },
+      { thinking: "I'm running the date tests to confirm the fix." },
       { tool: 'Bash', input: { command: 'bun test src/lib/date.test.ts', description: 'Run the date tests' }, result: '1 pass, 0 fail', ms: 3000 },
     ],
     answer: 'Fixed: `formatDate` now includes the time zone, and the date tests pass.',
@@ -189,9 +194,14 @@ function startWorkflow(task) {
   return { id, type: 'workflow', status: 'running', description: task.name, name: task.name };
 }
 
-/** Each step is a text block or a tool call whose result lands after a pause. */
+/** Each step is a thought, a text block, or a tool call whose result lands after a pause. */
 async function runSteps(steps) {
   for (const step of steps) {
+    if (step.thinking) {
+      assistant([{ type: 'thinking', thinking: step.thinking, signature: '' }]);
+      await new Promise((resolve) => setTimeout(resolve, STEP_MS));
+      continue;
+    }
     if (step.text) {
       assistant([{ type: 'text', text: step.text }]);
       continue;
