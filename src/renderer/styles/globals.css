@@ -76,6 +76,9 @@
   --animate-pane-swap: pane-swap 300ms ease-out;
   --animate-spin-slow: spin 1.5s linear infinite;
 
+  /* text-warning is frink's AA amber text; the package's --color-warning stays its fills. */
+  --text-color-warning: hsl(var(--status-warning-foreground));
+
   @keyframes pane-swap {
     0% {
       transform: scale(0.97);
@@ -108,10 +111,6 @@
   ::file-selector-button {
     border-color: var(--color-gray-200, currentcolor);
   }
-}
-
-@utility text-warning {
-  color: hsl(var(--status-warning-foreground));
 }
 
 @utility text-warning-soft {

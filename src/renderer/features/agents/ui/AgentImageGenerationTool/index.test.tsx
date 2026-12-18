@@ -4,6 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ImageFileRead } from '../../../../lib/code-editor/files/use-read-image-file';
 import { AgentImageGenerationTool } from './index';
 
+// `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.
+vi.hoisted(() => {
+  Object.assign(globalThis, {
+    electronTRPC: { onMessage: () => () => undefined, sendMessage: () => undefined },
+  });
+});
+
 const readImage = vi.fn<(path: string) => ImageFileRead>();
 
 afterEach(() => {

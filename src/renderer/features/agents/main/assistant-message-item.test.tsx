@@ -1401,6 +1401,51 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
     }
   });
 
+  // A failed one stays too: its card is the only place that says the command crashed.
+  it.each([
+    ['running', true],
+    ['failed', true],
+    ['done', false],
+  ] as const)('keeps a background command that is %s on its own card: %s', (status, shown) => {
+    const store = getDefaultStore();
+    store.set(agentActivityAtomFamily('sub-1'), [
+      {
+        id: 'b1',
+        toolCallId: 'bash-bg',
+        depth: 0,
+        kind: 'command',
+        status,
+        title: 'Serve the app',
+        startedAt: 1,
+        lastActivityAt: 1,
+        tool: null,
+      },
+    ]);
+    try {
+      render(
+        <AssistantMessageItem
+          {...baseProps}
+          message={buildAssistantMessage('msg-background-command', [
+            toolPart('tool-Read', 'read-1'),
+            {
+              type: 'tool-Bash',
+              toolCallId: 'bash-bg',
+              state: 'output-available',
+              input: { command: 'bun run dev', run_in_background: true },
+              output: { output: 'Command running in background with ID: b1' },
+            },
+            textPart('The app is serving.'),
+          ])}
+        />,
+      );
+
+      expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
+      expect(screen.queryByText('bun run dev') !== null).toBe(shown);
+    } finally {
+      store.set(agentActivityAtomFamily('sub-1'), null);
+    }
+  });
+
   it('keeps a started flow run visible above the collapsed steps', () => {
     render(
       <AssistantMessageItem

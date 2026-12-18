@@ -1,14 +1,5 @@
 import { Button } from '@benord-labs/frink-primitives';
-import {
-  Bot,
-  Diff,
-  Globe,
-  type LucideIcon,
-  SquareTerminal,
-  Terminal,
-  Workflow,
-  X,
-} from 'lucide-react';
+import { Bot, Diff, Globe, type LucideIcon, SquareTerminal, Workflow, X } from 'lucide-react';
 import { memo } from 'react';
 import { Kbd } from '@/components/ui/kbd';
 import { TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -23,7 +14,6 @@ const TAB_LOOK: Record<SidePanelTab, { label: string; icon: LucideIcon }> = {
   terminal: { label: 'Terminal', icon: SquareTerminal },
   agents: { label: 'Agents', icon: Bot },
   workflows: { label: 'Workflows', icon: Workflow },
-  commands: { label: 'Commands', icon: Terminal },
 };
 
 type SidePanelTabsProps = {
@@ -41,42 +31,8 @@ type TabProps = Omit<SidePanelTabsProps, 'tabs' | 'activeTab' | 'onClose'> & {
   shedName?: string;
 };
 
-/** Six labelled tabs need about 39rem, five fit in 36rem. */
-const SHED_NAME = '@max-[36rem]/side-panel:sr-only';
-const SHED_NAME_CROWDED = '@max-[42rem]/side-panel:sr-only';
-
-/** The tab's count, which below 22rem sheds to a corner dot, so the strip never scrolls sideways. */
-function CountBadge({ count, dot }: { count: number; dot: string }) {
-  return (
-    <>
-      <span className="tabular-nums text-muted-foreground @max-[22rem]/side-panel:hidden">
-        {count}
-      </span>
-      <span
-        className={cn(
-          'absolute -top-0.5 -right-0.5 hidden size-2 rounded-full ring-2 ring-background @max-[22rem]/side-panel:block',
-          dot,
-        )}
-        aria-hidden
-      />
-    </>
-  );
-}
-
-function TabBadge({ tab, changesCount, agentDriving, agentTabs }: TabProps) {
-  if (tab === 'browser' && agentDriving) {
-    return <span className="size-1.5 rounded-full bg-primary" aria-hidden />;
-  }
-  const agents = isAgentTab(tab) ? agentTabs[tab] : undefined;
-  if (agents?.needsYou) {
-    return <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />;
-  }
-  if (agents && agents.live > 0) {
-    return <CountBadge count={agents.live} dot="bg-muted-foreground" />;
-  }
-  if (tab !== 'changes' || changesCount === 0) return null;
-  return <CountBadge count={changesCount} dot="bg-amber-500" />;
-}
+/** All five labelled tabs fit in 32rem. */
+const SHED_NAME = '@max-[32rem]/side-panel:sr-only';
 
 function tabHint({ tab, agentDriving, agentTabs }: TabProps): string {
   if (tab === 'browser' && agentDriving) return 'Agent is using the browser';
@@ -84,20 +40,34 @@ function tabHint({ tab, agentDriving, agentTabs }: TabProps): string {
   return hint ? `${TAB_LOOK[tab].label} · ${hint}` : TAB_LOOK[tab].label;
 }
 
+/** Amber while an agent tab needs the user; lit, like the open tab, while an agent drives the
+ * browser. */
+function tabTone({ tab, agentDriving, agentTabs }: TabProps): string | undefined {
+  if (isAgentTab(tab) && agentTabs[tab]?.needsYou) return 'text-warning hover:text-warning';
+  return tab === 'browser' && agentDriving ? 'text-foreground' : undefined;
+}
+
 function SidePanelTabTrigger(props: TabProps) {
-  const { label, icon: Icon } = TAB_LOOK[props.tab];
-  const shortcut = SIDE_PANEL_TAB_SHORTCUTS[props.tab];
+  const { tab, changesCount } = props;
+  const { label, icon: Icon } = TAB_LOOK[tab];
+  const shortcut = SIDE_PANEL_TAB_SHORTCUTS[tab];
+  const shed = cn('@max-[22rem]/side-panel:sr-only', props.shedName);
   // The tooltip trigger overwrites the tab's data-state, so the selected look keys on aria-selected.
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <TabsTrigger
-          value={props.tab}
-          className="relative h-6 gap-1.5 rounded-md px-1.5 py-0 text-xs font-normal text-muted-foreground shadow-none ring-offset-0 hover:bg-foreground/5 hover:text-foreground aria-selected:bg-foreground/10 aria-selected:text-foreground @max-[22rem]/side-panel:px-1"
+          value={tab}
+          className={cn(
+            'relative h-6 gap-1.5 rounded-md px-1.5 py-0 text-xs font-normal text-muted-foreground shadow-none ring-offset-0 hover:bg-foreground/5 hover:text-foreground focus-visible:ring-1 focus-visible:ring-foreground/30 focus-visible:ring-offset-0 aria-selected:bg-foreground/7 aria-selected:text-foreground @max-[22rem]/side-panel:px-1',
+            tabTone(props),
+          )}
         >
           <Icon className="size-4 shrink-0" aria-hidden />
-          <span className={cn('@max-[22rem]/side-panel:sr-only', props.shedName)}>{label}</span>
-          <TabBadge {...props} />
+          <span className={shed}>{label}</span>
+          {tab === 'changes' && changesCount > 0 ? (
+            <span className={cn('tabular-nums text-muted-foreground', shed)}>{changesCount}</span>
+          ) : null}
         </TabsTrigger>
       </TooltipTrigger>
       <TooltipContent side="top">
@@ -118,7 +88,6 @@ export const SidePanelTabs = memo(function SidePanelTabs({
   onClose,
 }: SidePanelTabsProps) {
   const closeShortcut = SIDE_PANEL_TAB_SHORTCUTS[activeTab];
-  const shedName = tabs.length > 5 ? SHED_NAME_CROWDED : SHED_NAME;
   return (
     <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border/30 px-1.5">
       <TabsList
@@ -129,7 +98,10 @@ export const SidePanelTabs = memo(function SidePanelTabs({
           <SidePanelTabTrigger
             key={tab}
             tab={tab}
-            shedName={tab === activeTab ? undefined : shedName}
+            // The open tab, and the Browser while an agent drives it, keep their names.
+            shedName={
+              tab === activeTab || (tab === 'browser' && agentDriving) ? undefined : SHED_NAME
+            }
             changesCount={changesCount}
             agentDriving={agentDriving}
             agentTabs={agentTabs}

@@ -1,5 +1,5 @@
-/** One agent tab of a chat's side panel (its agents, workflows or commands), grouped by what they
- * need, each row saying in plain words what it is doing now. A row opens that item. */
+/** One agent tab of a chat's side panel (its agents or workflows), grouped by what they need, each
+ * row saying in plain words what it is doing now. A row opens that item. */
 
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { memo } from 'react';
@@ -10,14 +10,16 @@ import {
   groupRows,
   type AgentRow as Row,
   rowKey,
-  spinningIds,
+  shimmerIds,
 } from '../../../lib/agent-chat/agents/agent-rows';
 import {
   agentClockAtom,
   agentsViewStateAtomFamily,
   chatAgentSectionsAtomFamily,
 } from '../../../lib/agent-chat/agents/agents-atoms';
+import { FAILURE_RED } from '../../../lib/agent-chat/agents/display-state';
 import { chatPanelsAtomFamily, openAgentAtom } from '../../../lib/atoms/side-panel-dock';
+import { cn } from '../../../lib/utils';
 import { AgentRow } from '../AgentRow';
 import { AgentView } from '../AgentView';
 
@@ -30,16 +32,16 @@ type GroupProps = {
   /** How many of the rows show; the heading still counts them all. */
   shown?: number;
   now: number;
-  spinning?: ReadonlySet<string>;
+  shimmering?: ReadonlySet<string>;
   onOpen: (row: Row) => void;
 };
 
-function Group({ title, rows, shown = rows.length, now, spinning, onOpen }: GroupProps) {
+function Group({ title, rows, shown = rows.length, now, shimmering, onOpen }: GroupProps) {
   if (rows.length === 0) return null;
   return (
-    <section aria-label={title} className="pb-2">
-      <h3 className="px-2 pb-0.5 text-xs font-medium text-muted-foreground">
-        {title} · <span className="tabular-nums">{rows.length}</span>
+    <section aria-label={title} className="pb-3">
+      <h3 className="px-2 pb-1 text-xs text-muted-foreground">
+        {title} <span className="tabular-nums">{rows.length}</span>
       </h3>
       <ul>
         {rows.slice(0, shown).map((row) => (
@@ -47,7 +49,7 @@ function Group({ title, rows, shown = rows.length, now, spinning, onOpen }: Grou
             key={`${row.subChatId}:${row.entry.id}`}
             row={row}
             now={now}
-            spin={spinning?.has(row.entry.id)}
+            shimmer={shimmering?.has(row.entry.id)}
             onOpen={onOpen}
           />
         ))}
@@ -88,14 +90,14 @@ export const AgentsPanel = memo(function AgentsPanel({
     );
   }
   const { needsYou, working, done } = groups;
-  const spinning = spinningIds([...needsYou, ...working]);
+  const shimmering = shimmerIds([...needsYou, ...working]);
   const foldKey = `${tab}:all-done`;
   const allDone = view[foldKey] ?? false;
   const more = done.length - DONE_SHOWN;
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-2">
-      <Group title="Needs you" rows={needsYou} now={now} spinning={spinning} onOpen={onOpen} />
-      <Group title="Working" rows={working} now={now} spinning={spinning} onOpen={onOpen} />
+    <div className={cn('flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-2', FAILURE_RED)}>
+      <Group title="Needs you" rows={needsYou} now={now} shimmering={shimmering} onOpen={onOpen} />
+      <Group title="Working" rows={working} now={now} shimmering={shimmering} onOpen={onOpen} />
       <Group
         title="Done"
         rows={done}
@@ -107,7 +109,7 @@ export const AgentsPanel = memo(function AgentsPanel({
         <button
           type="button"
           onClick={() => setView({ ...view, [foldKey]: !allDone })}
-          className="mx-2 self-start rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="mx-2 self-start rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:text-foreground focus-visible:underline focus-visible:outline-none"
         >
           {allDone ? 'Show fewer' : `Show ${more} more`}
         </button>

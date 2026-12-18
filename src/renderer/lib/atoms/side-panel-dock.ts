@@ -189,7 +189,6 @@ export function sidePanelAvailability(
     terminal: canOpenTerminal,
     agents: agentTabs.agents !== undefined,
     workflows: agentTabs.workflows !== undefined,
-    commands: agentTabs.commands !== undefined,
   };
 }
 

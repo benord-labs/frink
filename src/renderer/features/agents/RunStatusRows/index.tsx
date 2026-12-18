@@ -69,7 +69,7 @@ function SessionStop({ stopTarget }: { stopTarget: { chatId: string; subChatId: 
             aria-label="Stop everything running in this chat"
             aria-busy={stopWait.isPending || undefined}
           >
-            <Square className="h-3.5 w-3.5" aria-hidden />
+            <Square className="size-2.5 fill-current" aria-hidden />
             <span>{stopWait.isPending ? 'Stopping…' : 'Stop'}</span>
           </Button>
         </span>

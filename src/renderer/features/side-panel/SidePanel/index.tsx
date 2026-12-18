@@ -28,7 +28,7 @@ type SidePanelProps = {
   /** The chat's Changes view; null when the chat has no worktree to diff. */
   changes: ReactNode;
   changesCount: number;
-  /** The chat's Agents, Workflows or Commands view, given the tab it shows. */
+  /** The chat's Agents or Workflows view, given the tab it shows. */
   AgentsView: ComponentType<{ chatId: string; tab: AgentTab }>;
   /** The terminal's working folder; null when the chat has none. */
   cwd: string | null;
@@ -60,7 +60,7 @@ function SidePanelTabContent({
 }
 
 /** A chat's right-hand dock: one resizable panel with Browser, Changes and Terminal tabs, plus an
- * Agents, Workflows or Commands tab for each kind of work the chat has started. */
+ * Agents or Workflows tab for each kind the chat has started. */
 export const SidePanel = memo(function SidePanel({
   chatId,
   changes,

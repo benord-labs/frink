@@ -10,7 +10,7 @@ import {
   agentChatIndexAtom,
 } from '../../stores/active-transport-registry';
 import {
-  AGENT_TABS,
+  AGENT_HOMES,
   type AgentRow,
   type AgentSections,
   agentTabOf,
@@ -28,7 +28,7 @@ import {
 } from './agent-rows';
 import { chatAgentTabsAtomFamily } from './agents-atoms';
 import { displayState, MAYBE_STUCK_AFTER_MS, QUIET_AFTER_MS } from './display-state';
-import { tileOf } from './kind';
+import { avatarSeed } from './avatar';
 import {
   agentTitle,
   distinctLine,
@@ -100,7 +100,7 @@ describe('now line', () => {
     });
     expect(nowLine(waiting, 'needs-you', NOW, (step) => `Reading ${step.input.file_path}`)).toEqual(
       {
-        text: 'Waiting for your OK: Reading /repo/.env',
+        text: 'Needs your OK: Reading /repo/.env',
         tone: 'attention',
       },
     );
@@ -163,7 +163,7 @@ describe('now line', () => {
 const ids = (rows: readonly AgentRow[]) => rows.map((row) => row.entry.id);
 
 describe('agent sections', () => {
-  it('files each top-level item in its own tab with what it started, newest finished first', () => {
+  it('files each top-level item in its own tab with what it started, newest finished first; the main agent’s commands in none', () => {
     const entries = [
       agent({ id: 'parent' }),
       agent({ id: 'child', parentId: 'parent', depth: 1 }),
@@ -179,13 +179,14 @@ describe('agent sections', () => {
     expect(ids(sections.agents.working)).toEqual(['parent']);
     expect(ids(sections.agents.working[0]?.children ?? [])).toEqual(['child', 'its-cmd']);
     expect(ids(sections.agents.done)).toEqual(['new', 'old']);
-    expect(ids(sections.commands.working)).toEqual(['cmd']);
+    expect(ids(sections.chat.working)).toEqual(['cmd']);
     expect(ids(sections.workflows.needsYou)).toEqual(['wf']);
     expect(['its-cmd', 'asker', 'cmd'].map((id) => agentTabOf(entries, id))).toEqual([
       'agents',
       'workflows',
-      'commands',
+      null,
     ]);
+    expect(Object.keys(agentTabs(sections))).toEqual(['agents', 'workflows']);
   });
 
   it('keeps a finished agent live while what it started still runs or asks', () => {
@@ -245,7 +246,8 @@ const sectionsOf = (agents: AgentActivity[], hold: WakeHoldItem[] = []) =>
 const status = (agents: AgentActivity[], items: WakeHoldItem[] = []) =>
   statusLine(sectionsOf(agents, items), items, NOW, describe_);
 
-const rowsOf = (sections: AgentSections) => AGENT_TABS.flatMap((tab) => groupRows(sections[tab]));
+const rowsOf = (sections: AgentSections) =>
+  AGENT_HOMES.flatMap((home) => groupRows(sections[home]));
 
 const rowOf = (sections: AgentSections, id: string): AgentRow => {
   const row = findRow(rowsOf(sections), { subChatId: 's1', id });
@@ -270,10 +272,13 @@ const member = (
     ...extra,
   });
 
-describe('kind tiles and lines', () => {
-  it('reads a finished item as just finished for ten minutes', () => {
-    expect(tileOf(agent({ endedAt: NOW - 9 * MIN }), 'done', NOW).fresh).toBe(true);
-    expect(tileOf(agent({ endedAt: NOW - 11 * MIN }), 'done', NOW).fresh).toBe(false);
+describe('avatars and lines', () => {
+  it('keeps an agent’s avatar with its chat card, and a workflow agent’s with its place', () => {
+    expect(avatarSeed(agent({ toolCallId: 'toolu_1' }))).toBe('toolu_1');
+    expect(avatarSeed(agent())).toBe('a1');
+    const place = { memberIndex: 2, toolCallId: 'toolu_2' };
+    expect(avatarSeed(member('m1', 'failed', 1, place))).toBe('wf#2');
+    expect(avatarSeed(member('m9', 'running', 1, place))).toBe('wf#2');
   });
 
   it('drops a second line that only repeats the title', () => {
@@ -302,8 +307,13 @@ describe('kind tiles and lines', () => {
 });
 
 describe('status line', () => {
-  it('names one command by its description and shell line, and opens that command', () => {
-    const command = agent({ id: 'b1', kind: 'command', title: 'Wait until noon' });
+  it('names one command by its description and shell line, and shows its card in the chat', () => {
+    const command = agent({
+      id: 'b1',
+      kind: 'command',
+      title: 'Wait until noon',
+      toolCallId: 't1',
+    });
     const hold = [
       { id: 'b1', label: 'Command', description: 'x', command: 'sleep 1800', stoppable: true },
     ];
@@ -311,15 +321,10 @@ describe('status line', () => {
       text: 'Wait until noon',
       detail: '$ sleep 1800 · 20m',
       tone: 'muted',
-      actions: [
-        {
-          tab: 'commands',
-          noun: 'command',
-          label: 'View command',
-          target: { subChatId: 's1', id: 'b1' },
-        },
-      ],
+      actions: [{ noun: 'command', label: 'View command', card: 't1', subChatId: 's1' }],
     });
+    // A command with no card to show gets no button.
+    expect(status([{ ...command, toolCallId: undefined }], hold).actions).toEqual([]);
   });
 
   it('opens the agent that asks in its workflow’s tab, and counts several that ask by tab', () => {
@@ -327,7 +332,7 @@ describe('status line', () => {
     const tool = { name: 'Read', input: { file_path: '.env' }, since: NOW };
     const asking = member('security', 'running', 1, { waitingOnYou: true, tool });
     expect(status([workflow, asking])).toMatchObject({
-      text: 'security needs your OK',
+      text: 'Needs your OK: security',
       detail: 'Read .env',
       tone: 'attention',
       actions: [
@@ -337,7 +342,10 @@ describe('status line', () => {
     const another = agent({ id: 'a2', waitingOnYou: true });
     expect(status([workflow, asking, another])).toMatchObject({
       text: '2 agents need your OK',
-      actions: [{ label: '1 agent' }, { label: '1 workflow' }],
+      actions: [
+        { count: 1, label: 'agent' },
+        { count: 1, label: 'workflow' },
+      ],
     });
   });
 
@@ -348,11 +356,10 @@ describe('status line', () => {
       store.set(agentActivityAtomFamily('s1'), agents);
       return store.get(chatAgentTabsAtomFamily('chat-1'));
     };
-    expect(tabs([agent({ kind: 'command' }), agent({ id: 'b', kind: 'command' })])).toEqual({
-      commands: { live: 2, needsYou: false, hint: '2 running' },
-    });
+    // Commands the main agent left running show on their chat cards, so they open no tab.
+    expect(tabs([agent({ kind: 'command' }), agent({ id: 'b', kind: 'command' })])).toEqual({});
     expect(tabs([agent({ waitingOnYou: true }), agent({ id: 'w', kind: 'workflow' })])).toEqual({
-      agents: { live: 1, needsYou: true, hint: 'Explore the auth module needs your OK' },
+      agents: { live: 1, needsYou: true, hint: 'Needs your OK: Explore the auth module' },
       workflows: { live: 1, needsYou: false, hint: '1 running' },
     });
     expect(tabs([agent({ status: 'done', endedAt: NOW })]).agents).toEqual({
@@ -362,20 +369,23 @@ describe('status line', () => {
     });
   });
 
-  it('counts several per tab; a check-in only says when it wakes next, with nothing to open', () => {
+  it('counts several per kind; a check-in only says when it wakes next, with nothing to open', () => {
     const many = [
       agent({ id: 'w', kind: 'workflow' }),
       agent(),
       agent({ id: 'a2' }),
-      agent({ id: 'c', kind: 'command' }),
+      agent({ id: 'c', kind: 'command', toolCallId: 't1' }),
+      agent({ id: 'c2', kind: 'command', toolCallId: 't2' }),
     ];
     const line = status(many);
     expect(line.text).toBe('Running');
-    expect(line.actions.map(({ label, target }) => [label, target])).toEqual([
-      ['2 agents', null],
-      ['1 workflow', null],
-      ['1 command', null],
+    const opens = line.actions.map((action) => ('card' in action ? action.card : action.target));
+    expect(line.actions.map(({ count, label }) => [count, label])).toEqual([
+      [2, 'agents'],
+      [1, 'workflow'],
+      [2, 'commands'],
     ]);
+    expect(opens).toEqual([null, null, 't1']);
     const at = new Date(2026, 11, 18, 12, 20).getTime();
     const wake = { id: 'k', label: 'Scheduled wake', description: 'x', stoppable: true };
     const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
@@ -410,6 +420,7 @@ describe('workflow page', () => {
     ]);
     const ended = rowOf(settled, 'wf');
     expect(workflowRail(ended).map((phase) => phase.state)).toEqual(['done', 'failed']);
+    expect(phaseMeta(workflowRail(ended)[0]!, NOW)).toBe('1 of 1 done · 20m');
     expect(workflowProgress(ended)).toEqual({ text: '2 phases · 2 agents', failed: 1 });
   });
 

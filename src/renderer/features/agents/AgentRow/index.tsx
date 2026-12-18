@@ -1,24 +1,28 @@
 /** One agent, workflow or command in an agent tab: a calm two-line row that opens it, with the
  * agents it started beneath it. */
 
-import { memo } from 'react';
+import { Fragment, memo, useRef } from 'react';
 import type { AgentActivityStep } from '../../../../shared/types/wake-hold/agent-activity';
 import {
+  askingIn,
+  needsOkText,
   type AgentRow as Row,
   workflowProgress,
-  workflowRail,
 } from '../../../lib/agent-chat/agents/agent-rows';
-import { tileOf } from '../../../lib/agent-chat/agents/kind';
+import { avatarSeed, hasAvatar } from '../../../lib/agent-chat/agents/avatar';
+import { LIVE_STATES, STATE_LABEL } from '../../../lib/agent-chat/agents/display-state';
 import {
   agentTitle,
+  COMMAND_KINDS,
   elapsedLabel,
   type NowLine,
   nowLine,
   roleLabel,
 } from '../../../lib/agent-chat/agents/now-line';
+import { trpc } from '../../../lib/trpc';
 import { cn } from '../../../lib/utils';
-import { KindTile } from '../KindTile';
-import { PhaseBar } from '../PhaseBar';
+import { AgentAvatar } from '../AgentAvatar';
+import { useOnScreen } from '../CommandOutput';
 import type { MessagePart } from '../stores/message-store';
 import { AgentToolRegistry, resolveRegistryKey } from '../ui/agent-tool-registry';
 import { bashCommandLabel } from '../ui/tool-registry-shared';
@@ -50,33 +54,85 @@ function describeCommand(input: AgentActivityStep['input']): string {
 }
 
 type OpenRow = (row: Row) => void;
-type AgentRowProps = { row: Row; now: number; depth?: number; spin?: boolean; onOpen: OpenRow };
+type AgentRowProps = {
+  row: Row;
+  now: number;
+  depth?: number;
+  /** A quiet sweep over its live line; only a few rows on screen get one. */
+  shimmer?: boolean;
+  onOpen: OpenRow;
+};
 
-/** Line 2: a workflow's progress with its failures in red, else the plain "what now" line. */
-export function SecondLine({ row, now }: { row: Row; now: number }) {
-  if (row.entry.kind === 'workflow') {
-    const rail = workflowRail(row);
-    const progress = workflowProgress(row, rail);
-    if (progress) {
-      return (
-        <>
-          <span className="block truncate text-sm text-muted-foreground">
-            {progress.text}
-            {progress.failed > 0 ? (
-              <span className="text-destructive/80"> · {progress.failed} failed</span>
-            ) : null}
-          </span>
-          <PhaseBar phases={rail} className="mt-1.5 mb-1" />
-        </>
-      );
-    }
-  }
+/** Line 2: a workflow's progress, a live command's newest output, else the plain "what now" line. */
+function SecondLine({ row, now, shimmer }: { row: Row; now: number; shimmer: boolean }) {
+  if (row.entry.kind === 'workflow') return <WorkflowLine row={row} />;
   const line = nowLine(row.entry, row.state, now, describeStep, row.command);
-  return line ? <LineText line={line} failed={row.state === 'failed'} /> : null;
+  const liveCommand = COMMAND_KINDS.has(row.entry.kind) && LIVE_STATES.has(row.state);
+  if (liveCommand && line?.tone !== 'attention') {
+    return <CommandTail row={row} fallback={line} shimmer={shimmer} />;
+  }
+  return line ? <LineText line={line} failed={row.state === 'failed'} shimmer={shimmer} /> : null;
+}
+
+/** "Needs your OK: security · 1 failed · Critique · 1 of 4 done": most important first, so a cut
+ * only ever takes the progress. */
+function WorkflowLine({ row }: { row: Row }) {
+  const progress = workflowProgress(row);
+  const asking = askingIn(row);
+  const parts = [
+    { text: asking.length > 0 ? needsOkText(asking) : '', tone: 'text-warning' },
+    { text: progress?.failed ? `${progress.failed} failed` : '', tone: 'text-destructive' },
+    { text: progress?.text ?? '', tone: undefined },
+  ].filter((part) => part.text);
+  if (parts.length === 0) return null;
+  return (
+    <span className="block truncate text-sm text-muted-foreground">
+      {parts.map((part, index) => (
+        <Fragment key={part.text}>
+          {index > 0 ? ' · ' : null}
+          <span className={part.tone}>{part.text}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+const COMMAND_POLL_MS = 1_000;
+
+/** A running command's newest output line, else its shell line; polled only while it runs. */
+function CommandTail({
+  row,
+  fallback,
+  shimmer,
+}: {
+  row: Row;
+  fallback: NowLine | null;
+  shimmer: boolean;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  // Only a row in view asks for its command's newest line.
+  const onScreen = useOnScreen(ref);
+  const { data } = trpc.socket.getCommandOutput.useQuery(
+    { subChatId: row.subChatId, commandId: row.entry.id },
+    {
+      enabled: onScreen,
+      refetchInterval: (query) => (query.state.data ? COMMAND_POLL_MS : false),
+    },
+  );
+  const last = data?.text?.trimEnd().split('\n').at(-1)?.trim();
+  const empty: NowLine | null = data?.text === '' ? { text: 'No output yet', tone: 'muted' } : null;
+  const line: NowLine | null = last
+    ? { text: last, tone: 'muted', mono: true }
+    : (fallback ?? empty);
+  return (
+    <span ref={ref} className="contents">
+      {line ? <LineText line={line} failed={false} shimmer={shimmer && !line.mono} /> : null}
+    </span>
+  );
 }
 
 /** Keyed by its words, so a new line fades in rather than swapping under the reader. */
-function LineText({ line, failed }: { line: NowLine; failed: boolean }) {
+function LineText({ line, failed, shimmer }: { line: NowLine; failed: boolean; shimmer: boolean }) {
   return (
     <span
       key={line.text}
@@ -87,8 +143,9 @@ function LineText({ line, failed }: { line: NowLine; failed: boolean }) {
         line.tone === 'attention'
           ? 'text-warning'
           : failed
-            ? 'text-destructive/80'
+            ? 'text-destructive'
             : 'text-muted-foreground',
+        shimmer && line.tone === 'muted' && 'shimmer-text',
       )}
     >
       {line.text}
@@ -96,33 +153,41 @@ function LineText({ line, failed }: { line: NowLine; failed: boolean }) {
   );
 }
 
-function RowBody({ row, now, spin }: { row: Row; now: number; spin: boolean }) {
+/** Line 1: the title, and on the right "Explore · 55m", the role giving way before the title. */
+function RowBody({ row, now, shimmer }: { row: Row; now: number; shimmer: boolean }) {
   const role = roleLabel(row.entry);
   const elapsed = elapsedLabel(row.entry, row.state, now);
-  const small = row.entry.depth > 0 || row.entry.kind === 'workflow-agent';
   return (
     <>
-      <KindTile {...tileOf(row.entry, row.state, now)} size={small ? 'sm' : 'md'} spin={spin} />
+      {hasAvatar(row.entry) ? <AgentAvatar seed={avatarSeed(row.entry)} line="text-sm" /> : null}
       <span className="block min-w-0 flex-1">
+        <span className="sr-only">{STATE_LABEL[row.state]}</span>
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 truncate text-sm text-foreground" title={row.entry.title}>
             {agentTitle(row.entry)}
           </span>
-          {role ? <span className="shrink-0 text-xs text-muted-foreground">{role}</span> : null}
-          {elapsed ? (
-            <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+          {role || elapsed ? (
+            <span className="ml-auto flex shrink-0 gap-1 text-xs tabular-nums text-muted-foreground">
+              {role ? (
+                // A narrow panel gives the title the room; the item's header still names the role.
+                <span className="flex min-w-0 gap-1 @max-[24rem]/side-panel:hidden">
+                  <span className="max-w-24 truncate">{role}</span>
+                  {elapsed ? <span>·</span> : null}
+                </span>
+              ) : null}
               {elapsed}
             </span>
           ) : null}
         </span>
-        <SecondLine row={row} now={now} />
+        <SecondLine row={row} now={now} shimmer={shimmer} />
       </span>
     </>
   );
 }
 
+/** A nested row starts under its parent's title, past the parent's avatar. */
 const indentOf = (depth: number) => ({
-  paddingLeft: `${0.5 + Math.min(depth, MAX_INDENT) * 0.875}rem`,
+  paddingLeft: `${0.5 + Math.min(depth, MAX_INDENT) * 1.875}rem`,
 });
 
 /** One item, opening it on click; a workflow's agents wait on its own page, never inline. */
@@ -130,18 +195,18 @@ export const AgentRow = memo(function AgentRow({
   row,
   now,
   depth = 0,
-  spin = false,
+  shimmer = false,
   onOpen,
 }: AgentRowProps) {
   return (
     <li className="transition-[opacity,translate] duration-150 starting:translate-y-0.5 starting:opacity-0">
       <button
         type="button"
-        className="flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-foreground/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-foreground/5 focus-visible:bg-foreground/10 focus-visible:outline-none"
         style={indentOf(depth)}
         onClick={() => onOpen(row)}
       >
-        <RowBody row={row} now={now} spin={spin} />
+        <RowBody row={row} now={now} shimmer={shimmer} />
       </button>
       {row.entry.kind !== 'workflow' && row.children.length > 0 ? (
         <ul>

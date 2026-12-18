@@ -43,6 +43,9 @@ export const STATE_LABEL: Record<DisplayState, string> = {
   done: 'Done',
 };
 
+/** Failure lines in a true red: the dark theme's pastel red reads pink beside the avatars. */
+export const FAILURE_RED = 'dark:[--color-destructive:var(--color-red-400)]';
+
 export const LIVE_STATES: ReadonlySet<DisplayState> = new Set([
   'needs-you',
   'maybe-stuck',

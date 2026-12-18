@@ -367,6 +367,21 @@ describe('agent record', () => {
     expect(agent('sh-1')).toMatchObject({ status: 'failed', error: 'exit 1' });
   });
 
+  it('links a command the live set listed first to the tool call its task_started names', () => {
+    note(roster({ task_id: 'sh-1', task_type: 'local_bash' }));
+    const before = published.length;
+    note(
+      started({
+        task_id: 'sh-1',
+        task_type: 'local_bash',
+        subagent_type: undefined,
+        tool_use_id: 'call-9',
+      }),
+    );
+    expect(agent('sh-1')).toMatchObject({ toolCallId: 'call-9', title: 'run sh-1' });
+    expect(published.length).toBeGreaterThan(before);
+  });
+
   it('tracks parallel tools and heartbeats without counting them as activity', () => {
     note(started());
     note(

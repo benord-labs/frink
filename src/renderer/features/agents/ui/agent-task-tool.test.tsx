@@ -21,6 +21,13 @@ import { AgentFlowTool } from './AgentFlowTool';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
+// The agent rows it shares words with read a running command's output over tRPC.
+vi.hoisted(() =>
+  Object.assign(globalThis, {
+    electronTRPC: { onMessage: () => () => undefined, sendMessage: () => undefined },
+  }),
+);
+
 vi.mock('../../../hooks/useFlowBaseSnapshot', () => ({
   useFlowBaseSnapshot: () => undefined,
 }));

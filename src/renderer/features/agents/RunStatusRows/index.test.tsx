@@ -167,7 +167,7 @@ describe('RunStatusRows', () => {
       agent('done', { kind: 'command', status: 'done', endedAt: Date.now() }),
       agent('a1', { title: 'Draft the migration', lastActivityAt: Date.now() - 12 * MIN }),
       agent('a2'),
-      agent('n1', { kind: 'command', title: 'Re-ship' }),
+      agent('n1', { kind: 'command', title: 'Re-ship', toolCallId: 'tc-n1' }),
     );
     // The other pane of a split chat runs a workflow: the line counts it as its tab does.
     store.set(
@@ -180,16 +180,19 @@ describe('RunStatusRows', () => {
     store.set(agentActivityAtomFamily('sc2'), [agent('wf', { kind: 'workflow' })]);
     renderRows();
 
-    expect(screen.getByText('Running')).toBeInTheDocument();
-    expect(screen.getByText('· Draft the migration quiet for 12m')).toBeInTheDocument();
+    expect(screen.getByText('Quiet for 12m: “Draft the migration”')).toBeInTheDocument();
     expect(
       screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')),
     ).toEqual([
       'Show 2 agents in the Agents tab',
       'Show 1 workflow in the Workflows tab',
-      'Show 1 command in the Commands tab',
+      'Show this command in the chat',
       STOP,
     ]);
+    // A narrow row hides the words a button holds in its span, never its count.
+    const agents = screen.getByRole('button', { name: 'Show 2 agents in the Agents tab' });
+    expect(agents).toHaveTextContent('2agents');
+    expect(agents.querySelector(':scope > span')).toHaveTextContent(/^agents$/);
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 workflow in the Workflows tab' }));
     expect(store.get(chatPanelsAtomFamily('c1'))).toMatchObject({
       tab: 'workflows',

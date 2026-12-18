@@ -17,11 +17,12 @@ describe('RunStatusRow', () => {
 
     expect(screen.getByText('Ready for review')).toBeInTheDocument();
     expect(screen.getByText(/verify it\./)).toHaveClass('@max-[40rem]/run-status:hidden');
-    // Below the icon tier each action is a 28px icon square that keeps its accessible name.
+    // Below the icon tier each action is at least a 28px icon square, wide enough for a count
+    // beside its icon, and keeps its accessible name.
     const actions = screen.getByRole('button', { name: 'Mark task complete' }).parentElement;
     expect(actions).toHaveClass(
       '@max-[26rem]/run-status:[&_button>span]:hidden',
-      '@max-[26rem]/run-status:[&_button]:w-7',
+      '@max-[26rem]/run-status:[&_button]:min-w-7',
     );
   });
 

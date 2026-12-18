@@ -10,11 +10,13 @@
  * complex scheme for the uncommon case.
  */
 
+import { pickByName } from '@/lib/themes/pick-by-name';
+
 /**
  * 10 distinct HSL colors chosen for legibility on dark backgrounds and
  * sufficient contrast for colorblind users when combined with text abbreviations.
  */
-export const WORKSTREAM_COLOR_PALETTE: string[] = [
+export const WORKSTREAM_COLOR_PALETTE: [string, ...string[]] = [
   'hsl(210, 80%, 60%)', // blue
   'hsl(145, 60%, 50%)', // green
   'hsl(35, 90%, 58%)', // amber
@@ -28,25 +30,11 @@ export const WORKSTREAM_COLOR_PALETTE: string[] = [
 ];
 
 /**
- * Deterministic string hash (djb2) that maps a workstream name to a palette index.
- * Returns a stable index for the same input across calls and environments.
- */
-function hashString(s: string): number {
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) {
-    h = ((h << 5) + h) ^ s.charCodeAt(i);
-    h = h >>> 0; // keep as unsigned 32-bit
-  }
-  return h;
-}
-
-/**
  * Returns a deterministic HSL color string for a workstream name.
  * The same name always maps to the same color within a render session.
  */
 export function getWorkstreamColor(workstreamId: string): string {
-  const idx = hashString(workstreamId) % WORKSTREAM_COLOR_PALETTE.length;
-  return WORKSTREAM_COLOR_PALETTE[idx] as string;
+  return pickByName(WORKSTREAM_COLOR_PALETTE, workstreamId);
 }
 
 /**

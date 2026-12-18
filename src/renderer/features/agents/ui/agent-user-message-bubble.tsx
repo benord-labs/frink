@@ -53,7 +53,12 @@ type AgentUserMessageBubbleProps = {
   skipTextMentionBlocks?: boolean;
   /** Reserves the bubble's right edge for an overlaid control so text never runs under it. */
   endGutter?: boolean;
+  /** A borderless block, for a panel where a bordered card would read as a second input box. */
+  flat?: boolean;
 };
+
+const FLAT_SHELL =
+  'w-fit max-w-full rounded-md bg-foreground/4 px-2.5 py-2 text-sm whitespace-pre-wrap';
 
 /** A mention in the rendered-markdown view draws as the same chip the plain view uses. */
 function renderMentionChip(id: string): ReactNode {
@@ -68,6 +73,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
   imageParts: messageImages = [],
   skipTextMentionBlocks = false,
   endGutter = false,
+  flat = false,
 }: AgentUserMessageBubbleProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -158,6 +164,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
 
   // When expanded, we need to re-check overflow after the content changes
   const isOverflowing = showGradient && !isExpanded;
+  const shell = flat ? FLAT_SHELL : agentsChatUserBubbleShellClass();
 
   // After all hooks: hidden wake prompts render nothing.
   if (isHiddenWake) return null;
@@ -227,7 +234,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
           <>
             {/* One opaque card: the clipped text, its fade and the toggle row, so a bubble stuck to
                 the top of the chat never lets text scroll through beside the toggle. */}
-            <div className={cn(agentsChatUserBubbleShellClass(), endGutter && 'pr-10')}>
+            <div className={cn(shell, endGutter && 'pr-10')}>
               <div className="relative">
                 <div
                   ref={contentRef}
@@ -308,7 +315,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
           // Show "Using X" summary when no text but have attachments rendered inline
           <div
             className={cn(
-              agentsChatUserBubbleShellClass(),
+              shell,
               'text-muted-foreground italic whitespace-normal',
               endGutter && 'pr-10',
             )}
