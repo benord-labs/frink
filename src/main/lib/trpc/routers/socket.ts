@@ -96,7 +96,8 @@ export const socketRouter = router({
    * step's input keeps the tool's own key names (`file_path`), which the renderer reads. */
   listAgentActivity: publicProcedureRaw.query(() => listAgentActivity()),
 
-  /** One agent's own steps, from the transcript the CLI writes, pulled while its view is open. */
+  /** One agent's transcript as chat messages, pulled while its view is open. Raw, so a step's
+   * input keeps the tool's own key names (`file_path`), which the chat's cards read. */
   getAgentTranscript: publicProcedureRaw
     .input(z.object({ subChatId: z.string().min(1), agentId: z.string().min(1) }))
     .query(({ input }) => readAgentTranscript(input.subChatId, input.agentId)),

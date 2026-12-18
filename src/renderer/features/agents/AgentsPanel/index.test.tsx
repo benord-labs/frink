@@ -8,7 +8,10 @@ import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 import { TooltipProvider } from '../../../components/ui/tooltip';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import type { AgentTab } from '../../../lib/agent-chat/agents/agent-rows';
-import type { AgentTranscript } from '../../../../shared/types/wake-hold/agent-transcript';
+import type {
+  AgentTranscript,
+  AgentTranscriptMessage,
+} from '../../../../shared/types/wake-hold/agent-transcript';
 
 vi.hoisted(() =>
   Object.assign(globalThis, {
@@ -19,6 +22,7 @@ vi.hoisted(() =>
 const { agentActivityAtomFamily, agentChatIndexAtom, wakeHeldAtomFamily } =
   await import('../../../lib/stores/active-transport-registry');
 const { AgentsPanel } = await import('./index');
+const { currentTodosAtomFamily } = await import('../atoms');
 
 const START = Date.now() - 7 * 60_000;
 
@@ -49,11 +53,7 @@ function renderPanel(agents: AgentActivity[]) {
   );
 }
 
-const emptyTranscript = async (): Promise<AgentTranscript> => ({
-  ok: true,
-  truncatedHead: false,
-  entries: [],
-});
+const emptyTranscript = async (): Promise<AgentTranscript> => ({ ok: true, messages: [] });
 
 /** The panel over a store the test keeps, answering any open agent's transcript as empty. */
 function renderStore(store: ReturnType<typeof storeWith>, tab: AgentTab = 'agents') {
@@ -64,6 +64,17 @@ function renderStore(store: ReturnType<typeof storeWith>, tab: AgentTab = 'agent
     emptyTranscript,
   );
 }
+
+const transcript = (messages: AgentTranscriptMessage[]): AgentTranscript => ({
+  ok: true,
+  messages,
+});
+
+const user = (id: string, text: string): AgentTranscriptMessage => ({
+  id,
+  role: 'user',
+  parts: [{ type: 'text', text }],
+});
 
 /** Answers the open agent's transcript the way main's reader would. */
 function renderWithTranscript(agents: AgentActivity[], transcript: AgentTranscript) {
@@ -245,44 +256,123 @@ describe('AgentsPanel', () => {
     expect(screen.queryByText('Task 1')).not.toBeInTheDocument();
   });
 
-  it('opens an agent as a chat from its row, and Esc goes back to the list', async () => {
-    renderWithTranscript([entry({ id: 'a1', title: 'Fix the flaky login test' })], {
-      ok: true,
-      truncatedHead: false,
-      entries: [
-        { kind: 'user', id: 'u1', text: 'Find why the login test flakes' },
-        { kind: 'text', id: 'm1', text: 'Looking at the retry logic first.' },
-        { kind: 'tool', id: 't1', name: 'Read', input: { file_path: 'src/login.ts' } },
-        { kind: 'tool-result', id: 't1', output: 'export function login() {}', isError: false },
-        { kind: 'tool', id: 't2', name: 'Bash', input: { description: 'Run the login tests' } },
-        { kind: 'text', id: 'm2', text: 'The retry races the token refresh.' },
-      ],
-    });
+  it('opens an agent as the chat shows its own turn, with its answer as the response', async () => {
+    renderWithTranscript(
+      [entry({ id: 'a1', title: 'Fix the flaky login test', status: 'done', endedAt: Date.now() })],
+      transcript([
+        user('brief', 'Find why the login test flakes'),
+        {
+          id: 'work',
+          role: 'assistant',
+          metadata: { durationMs: 65_000 },
+          parts: [
+            { type: 'step-start' },
+            {
+              type: 'tool-Bash',
+              toolName: 'Bash',
+              toolCallId: 't1',
+              state: 'output-available',
+              input: { command: 'bun test login', description: 'Run the login tests' },
+              output: { stdout: '3 passed' },
+            },
+            { type: 'text', text: 'The retry races the token refresh.' },
+          ],
+        },
+      ]),
+    );
     fireEvent.click(screen.getByRole('button', { name: /Fix the flaky login test/ }));
 
-    expect(await screen.findByText('Looking at the retry logic first.')).toBeInTheDocument();
-    expect(screen.getByText('Find why the login test flakes')).toBeInTheDocument();
-    // While it runs, its last line says what it is doing now.
-    expect(screen.getByText('Starting', { selector: 'p' })).toBeInTheDocument();
+    expect(await screen.findByText('Find why the login test flakes')).toBeInTheDocument();
+    expect(screen.getByText('Response')).toBeInTheDocument();
     expect(screen.getByText('The retry races the token refresh.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '2 steps' }));
-    fireEvent.click(screen.getByRole('button', { name: /login\.ts/ }));
-    expect(screen.getByText('export function login() {}')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Run the login tests/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Worked for 1m 5s' }));
+    fireEvent.click(screen.getByRole('button', { name: /Ran the login tests/ }));
+    expect(await screen.findByText('3 passed')).toBeInTheDocument();
 
     fireEvent.keyDown(screen.getByRole('button', { name: 'Back to all agents' }), {
       key: 'Escape',
     });
-    expect(screen.getByRole('heading', { name: 'Working 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Fix the flaky login test/ })).toBeInTheDocument();
+  });
+
+  it('notes the steps left out where they were, around the messages sent between them', async () => {
+    const work = (id: string, omittedSteps: number, text?: string): AgentTranscriptMessage => ({
+      id,
+      role: 'assistant',
+      metadata: { omittedSteps },
+      parts: text ? [{ type: 'text', text }] : [],
+    });
+    renderWithTranscript(
+      [entry({ id: 'a1', title: 'Read every file', status: 'done', endedAt: Date.now() })],
+      transcript([
+        user('brief', 'Read every file.'),
+        work('w1', 11),
+        user('mid', 'Skip the mobile tests.'),
+        work('w2', 1, 'Read them all.'),
+      ]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Read every file/ }));
+
+    const first = await screen.findByText('11 earlier steps left out');
+    const order = [
+      screen.getByText('Read every file.'),
+      first,
+      screen.getByText('Skip the mobile tests.'),
+      screen.getByText('1 earlier step left out'),
+      screen.getByText('Read them all.'),
+    ];
+    for (const [index, node] of order.slice(1).entries()) {
+      expect(
+        order[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  it('keeps a running agent’s todo list to its own view', async () => {
+    const store = storeWith([entry({ id: 'a7', title: 'Fix the flaky login test' })]);
+    const todos = { todos: [{ content: 'Read login.ts', status: 'in_progress' }] };
+    const work: AgentTranscriptMessage = {
+      id: 'work',
+      role: 'assistant',
+      parts: [
+        {
+          type: 'tool-TodoWrite',
+          toolName: 'TodoWrite',
+          toolCallId: 't1',
+          state: 'input-available',
+          input: todos,
+        },
+      ],
+    };
+    renderWithTrpc(
+      <Provider store={store}>
+        <AgentsPanel chatId="chat-1" tab="agents" />
+      </Provider>,
+      async () => transcript([user('brief', 'Fix it'), work]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Fix the flaky login test/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Updating todos/ }));
+
+    await waitFor(() =>
+      expect(store.get(currentTodosAtomFamily('agent:a7')).todos).toHaveLength(1),
+    );
+    expect(store.get(currentTodosAtomFamily('sub-1')).todos).toEqual([]);
   });
 
   it('reads the transcript once more when the open agent finishes, for its last words', async () => {
     let finished = false;
-    const answer = async (): Promise<AgentTranscript> => ({
-      ok: true,
-      truncatedHead: false,
-      entries: finished ? [{ kind: 'text', id: 'm9', text: 'The retry races the refresh.' }] : [],
-    });
+    const answer = async (): Promise<AgentTranscript> =>
+      transcript(
+        finished
+          ? [
+              {
+                id: 'm9',
+                role: 'assistant',
+                parts: [{ type: 'text', text: 'The retry races the refresh.' }],
+              },
+            ]
+          : [],
+      );
     const store = storeWith([entry({ id: 'a1', title: 'Fix the flaky login test' })]);
     renderWithTrpc(
       <Provider store={store}>
@@ -331,8 +421,7 @@ describe('AgentsPanel', () => {
   it('sends a running agent a message from its view, which waits until it reads it', async () => {
     const sent: string[] = [];
     const answer = async (op: Operation) => {
-      if (op.path === 'socket.getAgentTranscript')
-        return { ok: true, truncatedHead: false, entries: [] };
+      if (op.path === 'socket.getAgentTranscript') return transcript([]);
       if (op.path !== 'socket.sendAgentMessage') throw new Error(`Unexpected: ${op.path}`);
       sent.push(JSON.stringify(op.input));
       return { queued: true };
@@ -368,7 +457,7 @@ describe('AgentsPanel', () => {
   it('offers no message box for a finished agent', async () => {
     renderWithTranscript(
       [entry({ id: 'a2', title: 'Research auth libraries', status: 'done', endedAt: Date.now() })],
-      { ok: true, truncatedHead: false, entries: [] },
+      transcript([]),
     );
     fireEvent.click(screen.getByRole('button', { name: /Research auth libraries/ }));
     await screen.findByRole('button', { name: 'Back to all agents' });
@@ -379,8 +468,7 @@ describe('AgentsPanel', () => {
     const calls: string[] = [];
     const answer = async (op: Operation) => {
       calls.push(`${op.path} ${JSON.stringify(op.input)}`);
-      if (op.path === 'socket.getAgentTranscript')
-        return { ok: true, truncatedHead: false, entries: [] };
+      if (op.path === 'socket.getAgentTranscript') return transcript([]);
       if (op.path === 'socket.stopBackgroundTask') return { ok: true };
       if (op.path === 'socket.sendStop') return { success: true };
       throw new Error(`Unexpected: ${op.path}`);

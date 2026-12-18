@@ -99,6 +99,8 @@ type AssistantMessageItemProps = {
   subChatId: string;
   /** Unused — kept for plumbing parity with messages-list/isolated-message-group. */
   chatId: string;
+  /** Whose todo list a TodoWrite card syncs with; another agent's view keeps its own. */
+  todoScopeId?: string;
 };
 
 const FLOWS_RUN_TOOL = 'tool-frink_flows_run';
@@ -165,6 +167,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   status,
   isMobile,
   subChatId,
+  todoScopeId = subChatId,
 }: AssistantMessageItemProps) {
   const messageParts = message?.parts || [];
   const { interruptedBy, peerMessage } = (message?.metadata ?? {}) as AgentMessageMetadata;
@@ -404,7 +407,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
               : undefined,
         };
         return (
-          <AgentTodoTool key={idx} part={todoPart} chatStatus={status} subChatId={subChatId} />
+          <AgentTodoTool key={idx} part={todoPart} chatStatus={status} subChatId={todoScopeId} />
         );
       }
 
@@ -499,6 +502,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
       isLastAssistantMessage,
       isStreaming,
       subChatId,
+      todoScopeId,
       message.id,
       renderMarkdown,
     ],

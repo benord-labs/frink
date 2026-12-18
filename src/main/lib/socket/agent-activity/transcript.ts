@@ -1,28 +1,42 @@
-/** Reads one agent's steps from the transcript the CLI writes for it under the chat's own config
- * dir: `projects/<cwd>/<session>/subagents/[workflows/<run>/]agent-<id>.jsonl`. */
+/** Reads one agent's transcript, which the CLI writes for it under the chat's own config dir:
+ * `projects/<cwd>/<session>/subagents/[workflows/<run>/]agent-<id>.jsonl`. */
 
 import { constants } from 'node:fs';
 import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type {
   AgentTranscript,
-  AgentTranscriptEntry,
+  AgentTranscriptMessage,
 } from '../../../../shared/types/wake-hold/agent-transcript';
 import { claudeSessionConfigDir } from '../../claude/session-plan-paths';
-import { z } from 'zod';
-import { stepOf, text, toolInput } from './frames';
-import { agentMessagesIn } from './messages';
+import {
+  createTranscriptState,
+  foldTranscriptLine,
+  type TranscriptState,
+  transcriptSnapshot,
+} from './transcript-parts';
 
 /** The CLI's id alphabet; anything else could step out of the folder it names. */
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
-/** Enough for a few hundred steps; a long transcript shows its end. */
-const TAIL_BYTES = 512 * 1024;
-const MAX_ENTRIES = 300;
-const MAX_TEXT = 4_000;
-const MAX_OUTPUT = 1_500;
+/** Agents whose views are open; the least recently read is dropped past this. */
+const MAX_OPEN = 8;
+/** Each read's size, so a long agent's first poll never holds its whole file in memory. */
+const CHUNK_BYTES = 1024 * 1024;
 
 /** Where each agent's transcript was found, so a poll searches once. */
 const found = new Map<string, string>();
+
+/** How far each open agent's file has been read, what it has built so far, and the snapshot of it
+ * the polls share until a new line arrives. */
+type Cursor = {
+  path: string;
+  offset: number;
+  state: TranscriptState;
+  snapshot?: AgentTranscriptMessage[];
+};
+const cursors = new Map<string, Cursor>();
+/** One read per agent at a time: a poll that arrives mid-read shares it, so no line folds twice. */
+const reading = new Map<string, Promise<Cursor>>();
 
 export async function readAgentTranscript(
   subChatId: string,
@@ -35,15 +49,12 @@ export async function readAgentTranscript(
   if (!path || !(await isInside(configDir, path))) return { ok: false, reason: 'not-found' };
   found.set(key, path);
   try {
-    const { content, truncatedHead } = await readTail(path);
-    const entries = parseTranscript(content);
-    return {
-      ok: true,
-      entries: entries.slice(-MAX_ENTRIES),
-      truncatedHead: truncatedHead || entries.length > MAX_ENTRIES,
-    };
+    const cursor = await sharedRead(key, path);
+    cursor.snapshot ??= transcriptSnapshot(cursor.state);
+    return { ok: true, messages: cursor.snapshot };
   } catch {
     found.delete(key);
+    cursors.delete(key);
     return { ok: false, reason: 'unreadable' };
   }
 }
@@ -78,148 +89,59 @@ async function locate(configDir: string, file: string): Promise<string | null> {
   return null;
 }
 
-/** The end of the file, from the first whole line inside the window. */
-async function readTail(path: string): Promise<{ content: string; truncatedHead: boolean }> {
+function sharedRead(key: string, path: string): Promise<Cursor> {
+  const pending = reading.get(key) ?? readOn(key, path).finally(() => reading.delete(key));
+  reading.set(key, pending);
+  return pending;
+}
+
+/** Folds only the complete lines written since the last read, a chunk at a time; a half-written
+ * last line waits for the next. */
+async function readOn(key: string, path: string): Promise<Cursor> {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const { size } = await handle.stat();
-    const start = Math.max(0, size - TAIL_BYTES);
-    const buffer = Buffer.alloc(size - start);
-    await handle.read(buffer, 0, buffer.length, start);
-    const raw = buffer.toString('utf8');
-    if (start === 0) return { content: raw, truncatedHead: false };
-    const firstBreak = raw.indexOf('\n');
-    return { content: firstBreak === -1 ? '' : raw.slice(firstBreak + 1), truncatedHead: true };
+    const cursor = cursorFor(key, path, size);
+    // A line longer than a chunk is kept in pieces until its newline, then joined once.
+    let pending: Buffer[] = [];
+    let position = cursor.offset;
+    while (position < size) {
+      const buffer = Buffer.alloc(Math.min(CHUNK_BYTES, size - position));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+      if (bytesRead === 0) break;
+      position += bytesRead;
+      const chunk = buffer.subarray(0, bytesRead);
+      const end = chunk.lastIndexOf(0x0a);
+      if (end === -1) {
+        pending.push(chunk);
+        continue;
+      }
+      const text = Buffer.concat([...pending, chunk.subarray(0, end)]).toString('utf8');
+      for (const line of text.split('\n')) foldTranscriptLine(cursor.state, line);
+      pending = [chunk.subarray(end + 1)];
+      cursor.offset = position - pending[0].length;
+      cursor.snapshot = undefined;
+    }
+    return cursor;
   } finally {
     await handle.close();
   }
 }
 
-const optionalText = z.string().optional().catch(undefined);
-const ResultPartSchema = z.object({ text: optionalText });
-
-const BlockSchema = z.object({
-  type: z.string(),
-  text: optionalText,
-  id: optionalText,
-  name: optionalText,
-  input: z.unknown().optional(),
-  tool_use_id: optionalText,
-  is_error: z.boolean().optional().catch(undefined),
-  content: z
-    .union([z.string(), z.array(ResultPartSchema.nullable().catch(null))])
-    .optional()
-    .catch(undefined),
-});
-type Block = z.infer<typeof BlockSchema>;
-
-/** Context a hook handed the agent; Frink's messages from the user arrive this way. */
-const AttachmentSchema = z.object({
-  type: z.string(),
-  content: z.array(z.string().catch('')).catch([]),
-});
-
-const LineSchema = z.object({
-  type: z.string(),
-  uuid: optionalText,
-  attachment: AttachmentSchema.optional().catch(undefined),
-  /** The CLI's own injections (reminders, skill bodies) are meta; a relayed message also has an origin. */
-  isMeta: z.boolean().optional().catch(undefined),
-  isCompactSummary: z.boolean().optional().catch(undefined),
-  origin: z.unknown().optional(),
-  message: z
-    .object({ content: z.union([z.string(), z.array(BlockSchema.nullable().catch(null))]) })
-    .optional()
-    .catch(undefined),
-});
-
-/** The agent's own words, tool calls and results, and the messages it was sent; everything else in
- * the file is skipped. */
-export function parseTranscript(content: string): AgentTranscriptEntry[] {
-  const entries: AgentTranscriptEntry[] = [];
-  for (const line of content.split('\n')) {
-    const record = line.trim() ? parseLine(line) : undefined;
-    if (!record) continue;
-    const id = record.uuid ?? String(entries.length);
-    entries.push(...contextEntries(record, id), ...messageEntries(record, id));
-  }
-  return entries;
-}
-
-type Line = z.infer<typeof LineSchema>;
-
-const SPEAKERS: ReadonlySet<string> = new Set(['assistant', 'user']);
-
-/** The user's messages Frink handed the agent through a hook, read back as messages it was sent. */
-function contextEntries(record: Line, id: string): AgentTranscriptEntry[] {
-  if (record.attachment?.type !== 'hook_additional_context') return [];
-  return record.attachment.content
-    .flatMap(agentMessagesIn)
-    .map((words, index) => ({ kind: 'user', id: `${id}:${index}`, text: words }));
-}
-
-/** One message's blocks, minus the text the CLI injects itself (reminders, skill bodies, summaries). */
-function messageEntries(record: Line, id: string): AgentTranscriptEntry[] {
-  if (!record.message || !SPEAKERS.has(record.type)) return [];
-  const injected = isInjected(record);
-  const { content: body } = record.message;
-  if (!Array.isArray(body)) {
-    const words = record.type === 'user' && !injected ? text(body, MAX_TEXT) : undefined;
-    return words ? [{ kind: 'user', id, text: words }] : [];
-  }
-  return body.flatMap((block, index) =>
-    block && !(injected && block.type === 'text')
-      ? asEntries(entryOf(block, record.type, `${id}:${index}`))
-      : [],
-  );
-}
-
-/** Meta lines are the CLI's own; a relayed message is meta too but carries an origin. */
-function isInjected(record: Line): boolean {
-  return (
-    record.isCompactSummary === true || (record.isMeta === true && record.origin === undefined)
-  );
-}
-
-function asEntries(entry: AgentTranscriptEntry | null): AgentTranscriptEntry[] {
-  return entry ? [entry] : [];
-}
-
-function parseLine(line: string): Line | undefined {
-  try {
-    return LineSchema.safeParse(JSON.parse(line)).data;
-  } catch {
-    return undefined;
-  }
-}
-
-function entryOf(block: Block, role: string, fallbackId: string): AgentTranscriptEntry | null {
-  if (block.type === 'text') {
-    const words = text(block.text, MAX_TEXT);
-    if (!words) return null;
-    return { kind: role === 'user' ? 'user' : 'text', id: fallbackId, text: words };
-  }
-  if (block.type === 'tool_use' && block.id && block.name) {
-    return { kind: 'tool', id: block.id, ...stepOf(block.name, toolInput(block)) };
-  }
-  if (block.type === 'tool_result' && block.tool_use_id) {
-    return {
-      kind: 'tool-result',
-      id: block.tool_use_id,
-      output: resultText(block.content),
-      isError: block.is_error === true,
-    };
-  }
-  return null;
-}
-
-function resultText(content: Block['content']): string {
-  if (content === undefined) return '';
-  if (!Array.isArray(content)) return text(content, MAX_OUTPUT) ?? '';
-  const joined = content.map((part) => part?.text ?? '').join('\n');
-  return text(joined, MAX_OUTPUT) ?? '';
+/** This agent's cursor, now the most recently read. A file that shrank was rewritten, so it is read
+ * again from the start. */
+function cursorFor(key: string, path: string, size: number): Cursor {
+  const known = cursors.get(key);
+  const cursor =
+    known && known.path === path && size >= known.offset
+      ? known
+      : { path, offset: 0, state: createTranscriptState() };
+  cursors.delete(key);
+  cursors.set(key, cursor);
+  if (cursors.size > MAX_OPEN) cursors.delete(cursors.keys().next().value ?? key);
+  return cursor;
 }
 
 export function __resetAgentTranscriptsForTest(): void {
-  found.clear();
+  for (const cache of [found, cursors, reading]) cache.clear();
 }
