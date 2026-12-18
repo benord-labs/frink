@@ -96,13 +96,63 @@ const COMMON_VERBS = new Set([
   ),
 ]);
 
-/** "Run the date tests" reads as an order on a status line; a common opening verb becomes "Running". */
-export function asOngoing(description: string): string {
+const IRREGULAR_PAST = new Map(
+  Object.entries({
+    build: 'built',
+    find: 'found',
+    get: 'got',
+    make: 'made',
+    put: 'put',
+    read: 'read',
+    rebuild: 'rebuilt',
+    rerun: 'reran',
+    reset: 'reset',
+    rewrite: 'rewrote',
+    run: 'ran',
+    set: 'set',
+    split: 'split',
+    write: 'wrote',
+  }),
+);
+
+const CommandInput = z.object({ description: z.string() });
+
+/** The agent's own one-line account of a command, when it wrote one. */
+export function commandDescription(part: LabelPart): string {
+  if (part.type !== 'tool-Bash') return '';
+  return CommandInput.safeParse(part.input).data?.description.trim() ?? '';
+}
+
+/** Swaps a description's common opening verb for another form of it; any other opening stays. */
+function inflect(description: string, form: (verb: string) => string): string {
   const [first = '', ...rest] = description.split(' ');
   const verb = first.toLowerCase();
   if (!COMMON_VERBS.has(verb)) return description;
-  let stem = verb;
-  if (DOUBLED.has(verb)) stem = verb + verb.slice(-1);
-  else if (verb.endsWith('e') && !verb.endsWith('ee')) stem = verb.slice(0, -1);
-  return [`${stem.charAt(0).toUpperCase()}${stem.slice(1)}ing`, ...rest].join(' ');
+  const word = form(verb);
+  return [`${word.charAt(0).toUpperCase()}${word.slice(1)}`, ...rest].join(' ');
+}
+
+function ongoingForm(verb: string): string {
+  if (DOUBLED.has(verb)) return `${verb}${verb.slice(-1)}ing`;
+  if (verb.endsWith('e') && !verb.endsWith('ee')) return `${verb.slice(0, -1)}ing`;
+  return `${verb}ing`;
+}
+
+function pastForm(verb: string): string {
+  const irregular = IRREGULAR_PAST.get(verb);
+  if (irregular) return irregular;
+  if (DOUBLED.has(verb)) return `${verb}${verb.slice(-1)}ed`;
+  if (verb.endsWith('e')) return `${verb}d`;
+  if (/[^aeiou]y$/.test(verb)) return `${verb.slice(0, -1)}ied`;
+  return `${verb}ed`;
+}
+
+/** "Run the date tests" reads as an order on a status line; a common opening verb becomes "Running". */
+export function asOngoing(description: string): string {
+  return inflect(description, ongoingForm);
+}
+
+/** A finished step's description in the past tense: "Run the date tests" becomes "Ran the date tests". */
+export function asDone(description: string): string {
+  return inflect(description, pastForm);
 }
