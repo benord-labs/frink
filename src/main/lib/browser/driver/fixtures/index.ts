@@ -21,6 +21,8 @@ export type FakeWire = {
   wire: CdpWire;
   sent: Array<{ method: string; sessionId?: string }>;
   attachCount: () => number;
+  /** Set when the page's webContents is gone. */
+  destroyed: boolean;
   /** The driver's own handlers, so tests deliver CDP events and detaches. */
   handlers: {
     message: BrowserCdpListener;
@@ -43,6 +45,7 @@ export function replayWire(calls: readonly RecordedCall[], reply = defaultReply(
   const fake: FakeWire = {
     sent: [],
     attachCount: () => attaches,
+    destroyed: false,
     handlers: { message: () => {}, detach: () => {} },
     wire: {
       attach: () => {
@@ -69,7 +72,7 @@ export function replayWire(calls: readonly RecordedCall[], reply = defaultReply(
       },
       url: () => 'http://127.0.0.1:1/',
       frameOrigin: () => undefined,
-      isDestroyed: () => false,
+      isDestroyed: () => fake.destroyed,
       waitForCommit: () => Promise.resolve(),
     },
   };

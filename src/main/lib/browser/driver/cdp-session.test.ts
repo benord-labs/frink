@@ -131,6 +131,21 @@ describe('BrowserCdp', () => {
     expect(fake.attachCount()).toBe(2);
   });
 
+  it('never re-attaches while its page is being closed, so the close finishes', async () => {
+    const fake = replayWire([FRAME_TREE]);
+    const cdp = new BrowserCdp(fake.wire);
+    await cdp.ready();
+    // Chromium closes a page by detaching its debugger until none is left, all in one task.
+    for (let pass = 0; pass < 20 && fake.wire.isAttached(); pass++) {
+      fake.handlers.detach('target closed');
+      for (let tick = 0; tick < 50; tick++) await Promise.resolve();
+    }
+    fake.destroyed = true;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(fake.attachCount()).toBe(1);
+    await expect(cdp.send('DOM.getDocument')).rejects.toThrow('The page was closed.');
+  });
+
   it("logs only the top page's origin and local frames; other sites' frames stay out", () => {
     // The replay wire's top page is http://127.0.0.1:1/. Events as Electron 44 reports them.
     const fake = replayWire([]);

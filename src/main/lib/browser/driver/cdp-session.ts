@@ -1,3 +1,4 @@
+import { setImmediate as nextTask } from 'node:timers/promises';
 import type { WebContents } from 'electron';
 import { z } from 'zod';
 import {
@@ -65,6 +66,7 @@ export class CdpTimeoutError extends Error {
   }
 }
 
+const PAGE_CLOSED = 'The page was closed.';
 const DEFAULT_TIMEOUT_MS = 10_000;
 const ATTACH_TIMEOUT_MS = 5_000;
 const DIALOG_TYPES = new Set<string>(['alert', 'confirm', 'prompt', 'beforeunload']);
@@ -285,7 +287,7 @@ export class BrowserCdp implements BrowserCdpContract {
    * finished in the current epoch, so a detach at any point leads to a new attach. */
   async ready(): Promise<void> {
     while (this.attachedEpoch !== this.epoch) {
-      if (this.wire.isDestroyed()) throw new Error('The page was closed.');
+      if (this.wire.isDestroyed()) throw new Error(PAGE_CLOSED);
       await this.attachInEpoch();
     }
   }
@@ -325,6 +327,10 @@ export class BrowserCdp implements BrowserCdpContract {
 
   private async attach(epoch: number): Promise<void> {
     await this.wire.waitForCommit(DEFAULT_TIMEOUT_MS);
+    // Closing a page detaches its debugger in a loop that runs until nothing re-attaches in that
+    // same task, so attach in a later task, and only to a page that is still open.
+    await nextTask();
+    if (this.wire.isDestroyed()) throw new Error(PAGE_CLOSED);
     if (!this.wire.isAttached()) this.wire.attach();
     const send = (method: string, params: CdpParams = {}) =>
       withTimeout(this.wire.sendCommand(method, params), ATTACH_TIMEOUT_MS, method);
