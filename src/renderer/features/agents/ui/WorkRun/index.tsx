@@ -25,7 +25,11 @@ export function WorkRun({ label, isActive, failedCount, renderBody }: WorkRunPro
         onClick={() => setIsExpanded((expanded) => !expanded)}
         className="group/run min-h-6 max-w-full justify-start gap-1 rounded-md px-2 py-0 text-left text-sm font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
       >
-        <span className={cn('min-w-0 truncate', isActive && 'shimmer-text')}>{label}</span>
+        {/* Keyed by its words: the sweep's text-clipped mask can keep the old words' shapes, so a
+            new label gets a new element. */}
+        <span key={label} className={cn('min-w-0 truncate', isActive && 'shimmer-text')}>
+          {label}
+        </span>
         {failedCount > 0 && (
           <span className="shrink-0 text-destructive">· {failedCount} failed</span>
         )}

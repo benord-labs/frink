@@ -221,7 +221,11 @@ function Progress({ row, now }: { row: Row; now: number }) {
   const line = nowLine(entry, state, now, describeStep);
   if (line?.tone !== 'muted') return null;
   return (
-    <p className={cn('text-sm text-muted-foreground', state === 'working' && 'shimmer-text')}>
+    // Keyed by its words, as a sweep's text-clipped mask can keep the old words' shapes.
+    <p
+      key={line.text}
+      className={cn('text-sm text-muted-foreground', state === 'working' && 'shimmer-text')}
+    >
       {line.text}
     </p>
   );

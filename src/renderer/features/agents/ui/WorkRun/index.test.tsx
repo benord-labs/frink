@@ -27,6 +27,18 @@ describe('WorkRun', () => {
     expect(screen.queryByText('Read card')).toBeNull();
   });
 
+  it('draws a live label anew when its words change, so the sweep never masks it with the old ones', () => {
+    const body = () => null;
+    const { rerender } = render(
+      <WorkRun label="Running the date tests" isActive failedCount={0} renderBody={body} />,
+    );
+    const before = screen.getByText('Running the date tests');
+    rerender(<WorkRun label="Checking the results" isActive failedCount={0} renderBody={body} />);
+    const after = screen.getByText('Checking the results');
+    expect(after).toHaveClass('shimmer-text');
+    expect(after).not.toBe(before);
+  });
+
   it('says how many of its steps failed', () => {
     render(
       <WorkRun label="Ran 2 commands" isActive={false} failedCount={1} renderBody={() => null} />,
