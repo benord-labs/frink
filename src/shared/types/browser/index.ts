@@ -110,6 +110,9 @@ export type PickedElement = {
 /** The element picker running on one of the chat's pages. */
 export type BrowserPickState = { pageId: string; count: number; max: number };
 
+/** The picker's state (null when not picking) and, once a pick ends, the parts it picked. */
+export type BrowserPickEvent = { state: BrowserPickState | null; picked?: PickedElement[] };
+
 /** Raw IPC between the browser slot in the renderer and main. */
 export const BROWSER_CHANNELS = {
   /** renderer → main, fire-and-forget: place the active page, or hide it with null bounds. */

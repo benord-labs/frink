@@ -1,4 +1,5 @@
 import { access } from 'node:fs/promises';
+import type { Event, MouseInputEvent, WebContents } from 'electron';
 import { getDatabase } from '../../db';
 import { getChatById } from '../../db/repos/chats';
 import { getProjectById } from '../../db/repos/projects';
@@ -54,12 +55,23 @@ function watchGone(page: BrowserPage, gone: () => void): () => void {
   };
 }
 
+function watchPointer(wc: WebContents, moved: (point: { x: number; y: number }) => void) {
+  const onMouse = (_event: Event, mouse: MouseInputEvent) => {
+    if (mouse.type !== 'mouseMove') return;
+    const zoom = wc.getZoomFactor();
+    moved({ x: mouse.x / zoom, y: mouse.y / zoom });
+  };
+  wc.on('before-mouse-event', onMouse);
+  return () => wc.off('before-mouse-event', onMouse);
+}
+
 /** A live page as the picker sees it. Call after `page.wake()`. */
 export function pickTargetFor(page: BrowserPage, projectPath: string | null): PickTarget {
   const wc = page.webContents;
   const cdp = BrowserCdp.for(wc);
   return {
     pageId: page.id,
+    contentsId: wc.id,
     cdp,
     exclusive: (fn) => cdp.exclusive(fn),
     url: () => page.state().url,
@@ -68,5 +80,7 @@ export function pickTargetFor(page: BrowserPage, projectPath: string | null): Pi
     capture: () => withOverlayHidden(wc, () => page.screenshot({ format: 'png', overlay: 'hide' })),
     hideDuringCaptures: (hide) => hideDuringCaptures(wc, hide),
     projectPath,
+    focus: () => wc.focus(),
+    watchPointer: (moved) => watchPointer(wc, moved),
   };
 }

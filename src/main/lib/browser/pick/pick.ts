@@ -8,8 +8,24 @@ import type { CaptureHider } from '../control';
 import { cleanPageText, wrapPageText } from '../safety';
 import type { BrowserCdpListener, CdpParams } from '../types';
 import { cropDataUrl } from './crop';
-import { type ElementDetails, elementDetails, OBJECT_GROUP, type PickCdp } from './element-details';
-import { PICK_MARK, PICK_MARKS_HIDE, PICK_MARKS_INSTALL, PICK_MARKS_REMOVE } from './pick-marks';
+import {
+  type ElementDetails,
+  elementDetails,
+  hoverLabel,
+  OBJECT_GROUP,
+  type PickCdp,
+} from './element-details';
+import {
+  PICK_HOVER,
+  PICK_LABEL,
+  PICK_MARK,
+  PICK_MARKS_HIDE,
+  PICK_MARKS_INSTALL,
+  PICK_MARKS_REMOVE,
+  PICK_STEP,
+  PICK_TARGET,
+  PICK_UNHOVER,
+} from './pick-marks';
 import { projectSourcePath } from './source-path';
 
 export const MAX_PICKED = 10;
@@ -17,6 +33,8 @@ export const MAX_PICKED = 10;
 /** What a pick session needs from its page: the real page in the app, a fake in tests. */
 export type PickTarget = {
   pageId: string;
+  /** The page's webContents id, which its keys arrive under. */
+  contentsId: number;
   cdp: PickCdp & { on(fn: BrowserCdpListener): () => void };
   /** Runs `fn` once the page's queued agent actions have finished. */
   exclusive<T>(fn: () => Promise<T>): Promise<T>;
@@ -31,22 +49,32 @@ export type PickTarget = {
   hideDuringCaptures(hide: CaptureHider): () => void;
   /** The chat's folder, for mapping source files; null when the chat has none. */
   projectPath: string | null;
+  /** Gives the page keyboard focus, so the arrow keys, Enter and Esc reach the picker. */
+  focus(): void;
+  /** Calls `moved` with the pointer in CSS pixels as it moves over the page; returns the unsubscribe. */
+  watchPointer(moved: (point: { x: number; y: number }) => void): () => void;
 };
+
+/** A key the picker answers while its page has focus. */
+export type PickKey = 'ArrowUp' | 'ArrowDown' | 'Enter' | 'Escape';
 
 type Status = 'starting' | 'picking' | 'finishing' | 'ended';
 
-const HIGHLIGHT = {
-  showInfo: true,
-  contentColor: { r: 37, g: 99, b: 235, a: 0.18 },
-  paddingColor: { r: 37, g: 99, b: 235, a: 0.08 },
-  borderColor: { r: 37, g: 99, b: 235, a: 0.9 },
-  marginColor: { r: 245, g: 158, b: 11, a: 0.12 },
+// Chromium finds the element under the pointer and draws nothing; the overlay draws it in words.
+const HIGHLIGHT = { showInfo: false };
+// Frink's world lives in the main frame only, so a part inside a frame gets Chromium's own box.
+const FRAME_HIGHLIGHT = {
+  showInfo: false,
+  contentColor: { r: 37, g: 99, b: 235, a: 0.06 },
+  borderColor: { r: 37, g: 99, b: 235, a: 0.6 },
 };
 
 const PICKED_TEXT_MAX = 120;
 
 type LayoutMetrics = { cssVisualViewport: { clientWidth: number; clientHeight: number } };
 const inspectNodeRequested = z.object({ backendNodeId: z.number() });
+const nodeHighlightRequested = z.object({ nodeId: z.number() });
+type RemoteObject = { result: { objectId?: string } };
 
 function toPicked(
   details: ElementDetails,
@@ -78,12 +106,13 @@ function toPicked(
 }
 
 /**
- * One run of the element picker on one page: Chromium's inspect mode with a numbered outline per
- * picked element. Clicks toggle elements (up to 10) and never reach the page.
+ * One run of the element picker on one page: Chromium's inspect mode with Frink's own hover label
+ * and a numbered outline per picked part. Clicks toggle parts (up to 10) and never reach the page.
  */
 export class PickSession {
   private status: Status = 'starting';
-  private readonly picked: number[] = [];
+  /** Gathered when clicked, while the part is on screen, so leaving the page loses nothing. */
+  private readonly picked: Array<{ backendNodeId: number; element: PickedElement }> = [];
   private world: number | null = null;
   private toggling: Promise<void> = Promise.resolve();
   private readonly stops: Array<() => void> = [];
@@ -93,11 +122,16 @@ export class PickSession {
   private touched = false;
   private finishing: Promise<void> | null = null;
   private closing: Promise<void> | null = null;
+  /** Bumped by every hover and step, so a slow label never lands on a newer part. */
+  private pointing = 0;
+  private pointer: { x: number; y: number } | null = null;
+  private framed = false;
 
   /** `ready` settles once the chat's previous session is entirely off its page. */
   constructor(
     private readonly target: PickTarget,
     private readonly onChange: (state: BrowserPickState | null) => void,
+    private readonly onPicked: (picked: PickedElement[]) => void,
     private readonly ready: Promise<void> = Promise.resolve(),
   ) {}
 
@@ -108,11 +142,14 @@ export class PickSession {
     const { target } = this;
     this.giveBack = target.takeControl();
     this.stops.push(
-      target.watchGone(() => void this.cancel()),
+      target.watchGone(() => void this.finish()),
       target.cdp.on((method, params, sessionId) => this.onEvent(method, params, sessionId)),
-      // Agent screenshots while picking leave the outlines out; Done hides them itself.
+      target.watchPointer((point) => {
+        this.pointer = point;
+      }),
+      // Every capture of the page leaves the outlines out, a pick's own crop included.
       target.hideDuringCaptures(async (hidden) => {
-        if (this.status === 'picking') await this.inWorld(PICK_MARKS_HIDE(hidden), true);
+        if (this.status !== 'ended') await this.inWorld(PICK_MARKS_HIDE(hidden), true);
       }),
     );
     this.enabling = target.exclusive(() => this.enable());
@@ -124,24 +161,30 @@ export class PickSession {
     }
     if (this.status !== 'starting') return;
     this.status = 'picking';
+    target.focus();
     this.emit();
   }
 
-  /** Ends picking and returns what was picked, in the order the user picked it. */
-  done(): Promise<PickedElement[]> {
-    if (this.status !== 'picking') return this.cancel().then(() => []);
+  /** Ends picking, handing over every part picked so far, in the order the user picked them.
+   * Every way out comes here, so no exit throws picks away. */
+  finish(): Promise<void> {
+    if (this.status !== 'picking') return this.finishing ?? this.teardown();
     this.status = 'finishing';
-    const result = this.toggling.then(() => this.collect()).finally(() => this.teardown());
-    this.finishing = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
+    this.finishing = this.toggling
+      .then(() => this.onPicked(this.picked.map(({ element }) => element)))
+      .finally(() => this.teardown());
+    return this.finishing;
   }
 
-  /** Ends the session; settles once the page is back to how it was before the pick. */
-  cancel(): Promise<void> {
-    return this.finishing ?? this.teardown();
+  /** The picker's keys; false for any other key, which the page keeps. */
+  key(key: PickKey): boolean {
+    // A second Enter while the parts are handed over must not reach the page and submit a form.
+    if (this.status === 'finishing') return true;
+    if (this.status !== 'picking') return false;
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      this.step(key === 'ArrowUp').catch((error) => log.info('[browser] pick step failed', error));
+    } else void this.finish();
+    return true;
   }
 
   private async enable(): Promise<void> {
@@ -150,6 +193,9 @@ export class PickSession {
     const { cdp } = this.target;
     await cdp.send('DOM.enable');
     await cdp.send('Overlay.enable');
+    // Inspect mode reports hovered nodes only once the document is bound; styles need CSS.
+    await cdp.send('DOM.getDocument', { depth: 0 });
+    await cdp.send('CSS.enable');
     const { frameTree } = await cdp.send<{ frameTree: { frame: { id: string } } }>(
       'Page.getFrameTree',
     );
@@ -164,7 +210,14 @@ export class PickSession {
 
   private onEvent(method: string, params: CdpParams, sessionId?: string): void {
     if (sessionId) return;
-    if (method === 'Overlay.inspectModeCanceled') void this.cancel();
+    if (method === 'Overlay.inspectModeCanceled') void this.finish();
+    if (method === 'Overlay.nodeHighlightRequested') {
+      const hovered = nodeHighlightRequested.safeParse(params);
+      if (!hovered.success) return;
+      this.hover(hovered.data.nodeId).catch((error) =>
+        log.info('[browser] pick hover failed', error),
+      );
+    }
     if (method !== 'Overlay.inspectNodeRequested') return;
     const parsed = inspectNodeRequested.safeParse(params);
     if (!parsed.success) return;
@@ -174,56 +227,123 @@ export class PickSession {
       .catch((error) => log.info('[browser] pick toggle failed', error));
   }
 
+  private async hover(nodeId: number): Promise<void> {
+    if (this.status !== 'picking') return;
+    const turn = ++this.pointing;
+    const objectId = await this.resolveInWorld({ nodeId }).catch(() => null);
+    if (turn !== this.pointing) return;
+    await this.frameHighlight(objectId ? null : nodeId);
+    if (turn !== this.pointing) return;
+    if (!objectId) return this.inWorld(PICK_UNHOVER);
+    await this.callOn(objectId, PICK_HOVER);
+    await this.labelPointed(turn, objectId);
+  }
+
+  /** The node as an object in Frink's world; throws for a node in another frame. */
+  private async resolveInWorld(node: { nodeId: number } | { backendNodeId: number }) {
+    const { object } = await this.target.cdp.send<{ object: { objectId?: string } }>(
+      'DOM.resolveNode',
+      { ...node, executionContextId: this.world, objectGroup: OBJECT_GROUP },
+    );
+    return object.objectId ?? null;
+  }
+
+  /** Chromium's own box for a part in another frame; null takes it away. */
+  private async frameHighlight(nodeId: number | null): Promise<void> {
+    const { cdp } = this.target;
+    if (nodeId !== null) {
+      this.framed = true;
+      await cdp.send('Overlay.highlightNode', { nodeId, highlightConfig: FRAME_HIGHLIGHT });
+    } else if (this.framed) {
+      this.framed = false;
+      await cdp.send('Overlay.hideHighlight');
+    }
+  }
+
+  /** ↑ picks the part around the one pointed at, ↓ goes back towards the pointer. */
+  private async step(up: boolean): Promise<void> {
+    const turn = ++this.pointing;
+    if (this.world === null) return;
+    const reply = await this.target.cdp.send<RemoteObject>('Runtime.evaluate', {
+      expression: PICK_STEP(up, this.pointer),
+      contextId: this.world,
+      objectGroup: OBJECT_GROUP,
+    });
+    if (reply.result.objectId) await this.labelPointed(turn, reply.result.objectId);
+  }
+
+  private async labelPointed(turn: number, objectId: string): Promise<void> {
+    const label = await hoverLabel(this.target.cdp, objectId);
+    if (label && turn === this.pointing && this.status === 'picking') {
+      await this.inWorld(PICK_LABEL(label));
+    }
+  }
+
   private async toggle(backendNodeId: number): Promise<void> {
     if (this.status !== 'picking') return;
-    const at = this.picked.indexOf(backendNodeId);
-    if (at >= 0) this.picked.splice(at, 1);
-    else if (this.picked.length >= MAX_PICKED) return;
-    else this.picked.push(backendNodeId);
+    const part = await this.steppedTo(backendNodeId);
+    const at = this.picked.findIndex((entry) => entry.backendNodeId === part);
+    if (at >= 0) {
+      this.picked.splice(at, 1);
+      this.emit();
+      await this.mark(part, false);
+      return;
+    }
+    if (this.picked.length >= MAX_PICKED) return;
+    const element = await this.collect(part);
+    if (!element || this.closing) return;
+    this.picked.push({ backendNodeId: part, element });
     this.emit();
-    await this.mark(backendNodeId, at < 0);
+    await this.mark(part, true);
+  }
+
+  /** The part ↑ and ↓ stepped to from the clicked element, else the clicked element itself. */
+  private async steppedTo(backendNodeId: number): Promise<number> {
+    const { cdp } = this.target;
+    const objectId = await this.resolveInWorld({ backendNodeId }).catch(() => null);
+    if (!objectId) return backendNodeId;
+    const reply = await cdp.send<RemoteObject>('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration: PICK_TARGET,
+      objectGroup: OBJECT_GROUP,
+    });
+    if (!reply.result.objectId) return backendNodeId;
+    const { node } = await cdp.send<{ node: { backendNodeId: number } }>('DOM.describeNode', {
+      objectId: reply.result.objectId,
+    });
+    return node.backendNodeId;
   }
 
   /** Draws or clears the outline; an element in a frame of its own simply goes unmarked. */
   private async mark(backendNodeId: number, on: boolean): Promise<void> {
-    const { cdp } = this.target;
-    const { object } = await cdp.send<{ object: { objectId?: string } }>('DOM.resolveNode', {
-      backendNodeId,
-      executionContextId: this.world,
-      objectGroup: OBJECT_GROUP,
-    });
-    if (!object.objectId) return;
-    await cdp.send('Runtime.callFunctionOn', {
-      objectId: object.objectId,
-      functionDeclaration: PICK_MARK,
-      arguments: [{ value: on }],
+    const objectId = await this.resolveInWorld({ backendNodeId });
+    if (objectId) await this.callOn(objectId, PICK_MARK, on);
+  }
+
+  private async callOn(objectId: string, functionDeclaration: string, value?: boolean) {
+    await this.target.cdp.send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration,
+      arguments: value === undefined ? [] : [{ value }],
     });
   }
 
-  private async collect(): Promise<PickedElement[]> {
+  /** Everything about one part, read the moment it is clicked; null once it has left the page. */
+  private async collect(backendNodeId: number): Promise<PickedElement | null> {
     const { cdp, projectPath } = this.target;
-    if (this.picked.length === 0) return [];
-    await cdp.send('Overlay.setInspectMode', { mode: 'none', highlightConfig: HIGHLIGHT });
-    await cdp.send('Overlay.hideHighlight');
-    // pushNodesByBackendIdsToFrontend needs the document node, and computed styles need CSS.
-    await cdp.send('DOM.getDocument', { depth: 0 });
-    await cdp.send('CSS.enable');
-    const gathered = await Promise.all(this.picked.map((id) => elementDetails(cdp, id)));
-    const details = gathered.filter((entry): entry is ElementDetails => entry !== null);
+    const details = await elementDetails(cdp, backendNodeId);
+    if (!details) return null;
     const { cssVisualViewport } = await cdp.send<LayoutMetrics>('Page.getLayoutMetrics');
     const viewport = {
       width: cssVisualViewport.clientWidth,
       height: cssVisualViewport.clientHeight,
     };
-    const image = await this.captureWithoutMarks();
-    const url = this.target.url();
-    return details.map((entry) =>
-      toPicked(entry, url, projectPath, image ? cropDataUrl(image, entry.box, viewport) : null),
-    );
+    const image = await this.capture();
+    const crop = image ? cropDataUrl(image, details.box, viewport) : null;
+    return toPicked(details, this.target.url(), projectPath, crop);
   }
 
-  private async captureWithoutMarks(): Promise<EncodableImage | null> {
-    await this.inWorld(PICK_MARKS_HIDE(true), true);
+  private async capture(): Promise<EncodableImage | null> {
     try {
       return await this.target.capture();
     } catch (error) {
@@ -266,6 +386,7 @@ export class PickSession {
     };
     const steps: Array<() => Promise<void>> = [
       () => send('Overlay.setInspectMode', { mode: 'none', highlightConfig: HIGHLIGHT }),
+      () => send('Overlay.hideHighlight'),
       () => this.inWorld(PICK_MARKS_REMOVE),
       () => send('Runtime.releaseObjectGroup', { objectGroup: OBJECT_GROUP }),
       () => send('Overlay.disable'),

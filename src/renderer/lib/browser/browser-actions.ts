@@ -1,11 +1,10 @@
 import { toast } from 'sonner';
-import type { BrowserZoomStep, EmulationPatch, PickedElement } from '../../../shared/types/browser';
-import { pickedElementItems, sendToComposer } from '../chat-artifacts';
+import type { BrowserZoomStep, EmulationPatch } from '../../../shared/types/browser';
 import { trpcClient } from '../trpc';
 import { sendCaptureToComposer, sendErrorsToComposer } from './composer-handoff';
 
 type BrowserControlOp = 'take' | 'handBack' | 'stop';
-export type PickResult = 'started' | 'done' | 'cancelled' | 'failed';
+export type PickResult = 'started' | 'done' | 'failed';
 
 /** Everything the panel's buttons do. Each call reports its own failure to the user. */
 export type BrowserActions = {
@@ -40,24 +39,16 @@ function run<T>(call: () => Promise<T>): void {
   call().catch((error) => toast.error(error instanceof Error ? error.message : FAILED));
 }
 
-type PickOp = 'start' | 'done' | 'cancel';
-
-const PICK_RESULT = {
-  start: 'started',
-  done: 'done',
-  cancel: 'cancelled',
-} as const satisfies Record<PickOp, PickResult>;
+type PickOp = 'start' | 'done';
 
 async function runPick(client: BrowserClient, chatId: string, op: PickOp): Promise<PickResult> {
-  let picked: PickedElement[];
   try {
-    picked = await client.pick.mutate({ chatId, op });
+    await client.pick.mutate({ chatId, op });
   } catch (error) {
     toast.error(error instanceof Error ? error.message : FAILED);
     return 'failed';
   }
-  if (op === 'done') sendToComposer(chatId, picked.flatMap(pickedElementItems));
-  return PICK_RESULT[op];
+  return op === 'start' ? 'started' : 'done';
 }
 
 // No success toast: the composer chip confirms it, and a toast over the panel freezes the page.

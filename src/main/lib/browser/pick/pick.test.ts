@@ -2,24 +2,30 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import type { BrowserPickState } from '../../../../shared/types/browser';
+import type { BrowserPickEvent } from '../../../../shared/types/browser';
 import type { EncodableImage } from '../../chat-artifacts';
 import type { CaptureHider } from '../control';
 import type { BrowserCdpListener, CdpParams } from '../types';
 import { cropRegion } from './crop';
 import { trimHtml } from './element-details';
+import { finishPick, MAX_PICKED, onPickState, type PickTarget, pickKey, startPick } from './index';
 import {
-  cancelPick,
-  finishPick,
-  MAX_PICKED,
-  onPickState,
-  type PickTarget,
-  startPick,
-} from './index';
-import { PICK_MARKS_HIDE } from './pick-marks';
+  PART_FACTS,
+  PICK_LABEL,
+  PICK_MARK,
+  PICK_MARKS_HIDE,
+  PICK_STEP,
+  PICK_TARGET,
+  PICK_UNHOVER,
+} from './pick-marks';
 
 type Call = { method: string; params: CdpParams };
-type Asked = { node: number; inWorld: boolean; objectId: string };
+type Asked = { node: number; inWorld: boolean; objectId: string; fn: string; nodeId: number };
+
+/** A node id the fake treats as inside another frame, out of reach of Frink's world. */
+const FRAMED = 99;
+/** The part a click lands on after ↑ stepped out from the clicked element. */
+const STEPPED = 70;
 
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'frink-pick-'));
 const cardFile = path.join(project, 'src', 'Card.tsx');
@@ -29,7 +35,15 @@ fs.writeFileSync(cardFile, 'export function Card() {}\n');
 const BOX = { model: { border: [10, 20, 110, 20, 110, 60, 10, 60] } };
 
 /** Canned answers for the CDP calls a pick makes; node 7 is a button, node 8 a heading. */
-function reply(method: string, { node, inWorld, objectId }: Asked): CdpParams {
+function reply(method: string, { node, inWorld, objectId, fn, nodeId }: Asked): CdpParams {
+  if (method === 'DOM.resolveNode' && nodeId === FRAMED) throw new Error('No node in this world');
+  if (fn === PART_FACTS)
+    return { result: { value: { tag: 'button', text: 'Buy', width: 100, height: 40 } } };
+  if (fn === PICK_TARGET && objectId.startsWith('obj-8-'))
+    return { result: { objectId: 'stepped' } };
+  if (method === 'DOM.describeNode' && (objectId === 'stepped' || node === STEPPED)) {
+    return { node: { backendNodeId: STEPPED, nodeName: 'SECTION', localName: 'section' } };
+  }
   switch (method) {
     case 'Page.getFrameTree':
       return { frameTree: { frame: { id: 'main' } } };
@@ -94,6 +108,7 @@ function fakeImage(width: number, height: number): EncodableImage {
 function fakeTarget(
   projectPath: string | null = project,
   hold: (method: string) => Promise<void> | void = () => undefined,
+  capture: () => Promise<EncodableImage> = async () => fakeImage(800, 600),
 ) {
   const calls: Call[] = [];
   const listeners = new Set<BrowserCdpListener>();
@@ -101,8 +116,10 @@ function fakeTarget(
   const giveBack = vi.fn();
   const takeControl = vi.fn(() => giveBack);
   const hiders = new Set<CaptureHider>();
+  const focus = vi.fn();
   const target: PickTarget = {
     pageId: 'page-1',
+    contentsId: 1,
     cdp: {
       send: async <T>(method: string, params: CdpParams = {}) => {
         calls.push({ method, params });
@@ -113,6 +130,8 @@ function fakeTarget(
           node,
           inWorld: params.executionContextId !== undefined,
           objectId: String(params.objectId ?? ''),
+          fn: String(params.functionDeclaration ?? ''),
+          nodeId: Number(params.nodeId ?? 0),
         };
         // SAFETY: each canned reply has the protocol shape the caller names as T.
         return reply(method, asked) as T;
@@ -131,12 +150,14 @@ function fakeTarget(
         gone = null;
       };
     },
-    capture: async () => fakeImage(800, 600),
+    capture,
     hideDuringCaptures: (hide) => {
       hiders.add(hide);
       return () => hiders.delete(hide);
     },
     projectPath,
+    focus,
+    watchPointer: () => () => undefined,
   };
   const emit = (method: string, params: Record<string, number> = {}) => {
     for (const fn of listeners) fn(method, params);
@@ -146,14 +167,42 @@ function fakeTarget(
     emit('Overlay.inspectNodeRequested', { backendNodeId });
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { target, calls, emit, click, giveBack, takeControl, hiders, navigate: () => gone?.() };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  return {
+    target,
+    calls,
+    emit,
+    click,
+    settle,
+    focus,
+    giveBack,
+    takeControl,
+    hiders,
+    navigate: () => gone?.(),
+  };
 }
 
+const watching: Array<() => void> = [];
+
 function watch(chatId: string) {
-  const states: Array<BrowserPickState | null> = [];
-  const stop = onPickState(chatId, (state) => states.push(state));
-  return { states, stop };
+  const events: BrowserPickEvent[] = [];
+  const stop = onPickState(chatId, (event) => events.push(event));
+  watching.push(stop);
+  const states = () => events.map((event) => event.state);
+  const picked = () => events.flatMap((event) => event.picked ?? []);
+  return { states, picked, stop };
 }
+
+// Keys that type no text arrive as rawKeyDown, as they do from a real keyboard.
+const key = (name: string, held: { meta?: boolean } = {}) => ({
+  type: name === 'Enter' ? 'keyDown' : 'rawKeyDown',
+  key: name,
+  meta: held.meta ?? false,
+  control: false,
+  alt: false,
+});
+const expressions = (calls: Call[]) =>
+  calls.filter((call) => call.method === 'Runtime.evaluate').map((call) => call.params.expression);
 
 const methods = (calls: Call[]) => calls.map((call) => call.method);
 const lastIndex = (calls: Call[], method: string) => methods(calls).lastIndexOf(method);
@@ -167,7 +216,8 @@ function gate() {
 }
 
 afterEach(async () => {
-  await cancelPick('chat');
+  await finishPick('chat');
+  for (const stop of watching.splice(0)) stop();
 });
 
 afterAll(() => {
@@ -175,20 +225,25 @@ afterAll(() => {
 });
 
 describe('element picker session', () => {
-  it('turns on inspect mode and reports picking, then toggles clicked elements', async () => {
+  it('turns on inspect mode with nothing drawn by Chromium, then toggles clicked elements', async () => {
     const page = fakeTarget();
     const { states } = watch('chat');
     await startPick('chat', page.target);
     expect(methods(page.calls).slice(0, 2)).toEqual(['DOM.enable', 'Overlay.enable']);
+    // Inspect mode reports hovered nodes only once the document is bound.
+    expect(lastIndex(page.calls, 'DOM.getDocument')).toBeLessThan(
+      lastIndex(page.calls, 'Overlay.setInspectMode'),
+    );
     expect(page.calls.at(-1)).toMatchObject({
       method: 'Overlay.setInspectMode',
-      params: { mode: 'searchForNode' },
+      params: { mode: 'searchForNode', highlightConfig: { showInfo: false } },
     });
+    expect(page.focus).toHaveBeenCalled();
     await page.click(7);
     await page.click(8);
     await page.click(7);
-    expect(states.map((state) => state?.count ?? null)).toEqual([null, 0, 1, 2, 1]);
-    const marks = page.calls.filter((call) => call.method === 'Runtime.callFunctionOn');
+    expect(states().map((state) => state?.count ?? null)).toEqual([null, 0, 1, 2, 1]);
+    const marks = page.calls.filter((call) => call.params.functionDeclaration === PICK_MARK);
     expect(marks.map((call) => call.params.arguments)).toEqual([
       [{ value: true }],
       [{ value: true }],
@@ -201,14 +256,18 @@ describe('element picker session', () => {
     const { states } = watch('chat');
     await startPick('chat', page.target);
     for (let node = 1; node <= MAX_PICKED + 2; node++) await page.click(node);
-    expect(states.at(-1)?.count).toBe(MAX_PICKED);
+    expect(states().at(-1)?.count).toBe(MAX_PICKED);
   });
 
-  it('done returns each element with mapped source, capped HTML, key styles and a crop', async () => {
+  it('gathers a part when it is clicked and hands it over when picking ends', async () => {
     const page = fakeTarget();
+    const watched = watch('chat');
     await startPick('chat', page.target);
     await page.click(7);
-    const [picked, ...rest] = await finishPick('chat');
+    expect(methods(page.calls)).toContain('DOM.getOuterHTML');
+    expect(watched.picked()).toEqual([]);
+    await finishPick('chat');
+    const [picked, ...rest] = watched.picked();
     expect(rest).toEqual([]);
     expect(picked).toMatchObject({
       id: expect.stringMatching(/^[0-9a-f]{8}$/),
@@ -232,20 +291,21 @@ describe('element picker session', () => {
 
   it('drops the source when the chat has no folder', async () => {
     const page = fakeTarget(null);
+    const watched = watch('chat');
     await startPick('chat', page.target);
     await page.click(7);
-    const [picked] = await finishPick('chat');
-    expect(picked?.source).toBeNull();
+    await finishPick('chat');
+    expect(watched.picked()[0]?.source).toBeNull();
   });
 
-  it('cancel (or selecting another page) hands the page back and switches the domains off', async () => {
+  it('selecting another page ends the pick, hands the page back and switches the domains off', async () => {
     const page = fakeTarget();
     const { states } = watch('chat');
     await startPick('chat', page.target);
-    await cancelPick('chat', 'page-1');
-    expect(states.at(-1)).toMatchObject({ pageId: 'page-1' });
-    await cancelPick('chat', 'another-page');
-    expect(states.at(-1)).toBeNull();
+    await finishPick('chat', 'page-1');
+    expect(states().at(-1)).toMatchObject({ pageId: 'page-1' });
+    await finishPick('chat', 'another-page');
+    expect(states().at(-1)).toBeNull();
     expect(page.giveBack).toHaveBeenCalledTimes(1);
     expect(methods(page.calls).slice(-4)).toEqual([
       'Runtime.releaseObjectGroup',
@@ -253,7 +313,6 @@ describe('element picker session', () => {
       'CSS.disable',
       'DOM.disable',
     ]);
-    expect(await finishPick('chat')).toEqual([]);
   });
 
   it('keeps its outlines out of agent captures while picking, and stops once the pick ends', async () => {
@@ -262,11 +321,11 @@ describe('element picker session', () => {
     const [hide] = page.hiders;
     await hide?.(true);
     await hide?.(false);
-    const expressions = page.calls
-      .filter((call) => call.method === 'Runtime.evaluate')
-      .map((call) => call.params.expression);
-    expect(expressions.slice(-2)).toEqual([PICK_MARKS_HIDE(true), PICK_MARKS_HIDE(false)]);
-    await cancelPick('chat');
+    expect(expressions(page.calls).slice(-2)).toEqual([
+      PICK_MARKS_HIDE(true),
+      PICK_MARKS_HIDE(false),
+    ]);
+    await finishPick('chat');
     expect(page.hiders.size).toBe(0);
   });
 
@@ -275,8 +334,8 @@ describe('element picker session', () => {
     const { states } = watch('chat');
     await startPick('chat', pages[0].target);
     await Promise.all([startPick('chat', pages[1].target), startPick('chat', pages[2].target)]);
-    expect(states.at(-1)).toMatchObject({ pageId: 'page-1', count: 0 });
-    await cancelPick('chat');
+    expect(states().at(-1)).toMatchObject({ pageId: 'page-1', count: 0 });
+    await finishPick('chat');
     for (const page of pages) {
       expect(page.giveBack).toHaveBeenCalledTimes(page.takeControl.mock.calls.length);
       expect(lastIndex(page.calls, 'DOM.disable')).toBeGreaterThanOrEqual(
@@ -286,20 +345,21 @@ describe('element picker session', () => {
     expect(pages[2].giveBack).toHaveBeenCalledTimes(1);
   });
 
-  it('starts a new pick only after the previous one has finished collecting', async () => {
+  it('starts a new pick only after the previous one has handed over its parts', async () => {
     const page = fakeTarget();
-    const { states } = watch('chat');
+    const { states, picked } = watch('chat');
     await startPick('chat', page.target);
     await page.click(7);
     const finished = finishPick('chat');
     await startPick('chat', page.target);
-    expect(await finished).toHaveLength(1);
+    await finished;
+    expect(picked()).toHaveLength(1);
     const inspect = page.calls.filter((call) => call.method === 'Overlay.setInspectMode');
     expect(inspect.at(-1)?.params.mode).toBe('searchForNode');
-    expect(states.at(-1)).toMatchObject({ count: 0 });
+    expect(states().at(-1)).toMatchObject({ count: 0 });
   });
 
-  it('switches the domains off after enabling settles when a cancel lands mid-way and it fails', async () => {
+  it('switches the domains off after enabling settles when a finish lands mid-way and it fails', async () => {
     const domEnable = gate();
     const page = fakeTarget(project, async (method) => {
       if (method === 'DOM.enable') await domEnable.opened;
@@ -307,28 +367,118 @@ describe('element picker session', () => {
     });
     const started = startPick('chat', page.target);
     await vi.waitFor(() => expect(methods(page.calls)).toContain('DOM.enable'));
-    const cancelled = cancelPick('chat');
+    const finished = finishPick('chat');
     await new Promise((resolve) => setTimeout(resolve, 0));
     domEnable.open();
     await expect(started).rejects.toThrow('page gone');
-    await cancelled;
+    await finished;
     expect(lastIndex(page.calls, 'Overlay.disable')).toBeGreaterThan(
       lastIndex(page.calls, 'Overlay.enable'),
     );
     expect(page.giveBack).toHaveBeenCalledTimes(1);
   });
 
-  it('ends when the page navigates or Esc is pressed in it', async () => {
-    const first = fakeTarget();
+  it('keeps what was picked when the page navigates away', async () => {
+    const page = fakeTarget();
+    const { states, picked } = watch('chat');
+    await startPick('chat', page.target);
+    await page.click(7);
+    page.navigate();
+    await vi.waitFor(() => expect(states().at(-1)).toBeNull());
+    expect(picked()).toHaveLength(1);
+    expect(page.giveBack).toHaveBeenCalled();
+  });
+
+  it('hands over parts from a pick that ended with no panel listening to the next one', async () => {
+    const page = fakeTarget();
+    await startPick('chat', page.target);
+    await page.click(7);
+    await finishPick('chat');
+    const late = watch('chat');
+    expect(late.picked()).toHaveLength(1);
+    expect(watch('chat').picked()).toEqual([]);
+  });
+
+  it('labels the part under the pointer in plain words with its size', async () => {
+    const page = fakeTarget();
+    await startPick('chat', page.target);
+    page.emit('Overlay.nodeHighlightRequested', { nodeId: 7 });
+    await vi.waitFor(() =>
+      expect(expressions(page.calls)).toContain(PICK_LABEL('Button “Buy now” · 100 × 40')),
+    );
+  });
+
+  it('gives a part in another frame Chromium’s own box, and takes it away after', async () => {
+    const page = fakeTarget();
+    await startPick('chat', page.target);
+    page.emit('Overlay.nodeHighlightRequested', { nodeId: FRAMED });
+    await vi.waitFor(() => expect(expressions(page.calls)).toContain(PICK_UNHOVER));
+    expect(page.calls.find((call) => call.method === 'Overlay.highlightNode')).toMatchObject({
+      params: { nodeId: FRAMED },
+    });
+    page.emit('Overlay.nodeHighlightRequested', { nodeId: 7 });
+    await vi.waitFor(() => expect(methods(page.calls)).toContain('Overlay.hideHighlight'));
+  });
+
+  it('takes the arrow keys, Enter and Esc from its own page only, and only while picking', async () => {
+    const page = fakeTarget();
     const { states } = watch('chat');
-    await startPick('chat', first.target);
-    first.navigate();
-    await vi.waitFor(() => expect(states.at(-1)).toBeNull());
-    const second = fakeTarget();
-    await startPick('chat', second.target);
-    second.emit('Overlay.inspectModeCanceled');
-    await vi.waitFor(() => expect(states.at(-1)).toBeNull());
-    expect(second.giveBack).toHaveBeenCalled();
+    await startPick('chat', page.target);
+    expect(pickKey('chat', 2, key('ArrowUp'))).toBe(false);
+    expect(pickKey('chat', 1, key('a'))).toBe(false);
+    expect(pickKey('chat', 1, key('ArrowUp', { meta: true }))).toBe(false);
+    expect(pickKey('chat', 1, { ...key('ArrowUp'), type: 'keyUp' })).toBe(false);
+    expect(pickKey('chat', 1, key('ArrowUp'))).toBe(true);
+    await vi.waitFor(() => expect(expressions(page.calls)).toContain(PICK_STEP(true, null)));
+    expect(pickKey('chat', 1, key('Escape'))).toBe(true);
+    await vi.waitFor(() => expect(states().at(-1)).toBeNull());
+    expect(pickKey('chat', 1, key('ArrowUp'))).toBe(false);
+  });
+
+  it('shows the outlines again when an agent capture ends during a click’s own capture', async () => {
+    const shot = gate();
+    const page = fakeTarget(project, undefined, async () => {
+      await shot.opened;
+      return fakeImage(800, 600);
+    });
+    await startPick('chat', page.target);
+    const [hide] = page.hiders;
+    await hide?.(true);
+    page.emit('Overlay.inspectNodeRequested', { backendNodeId: 7 });
+    await vi.waitFor(() => expect(methods(page.calls)).toContain('Page.getLayoutMetrics'));
+    await hide?.(false);
+    shot.open();
+    await page.settle();
+    const hiding = expressions(page.calls).filter((code) => String(code).includes('setHidden'));
+    expect(hiding.at(-1)).toBe(PICK_MARKS_HIDE(false));
+  });
+
+  it('keeps a second Enter from the page while the picked parts are handed over', async () => {
+    const shot = gate();
+    const page = fakeTarget(project, undefined, async () => {
+      await shot.opened;
+      return fakeImage(800, 600);
+    });
+    const { picked } = watch('chat');
+    await startPick('chat', page.target);
+    page.emit('Overlay.inspectNodeRequested', { backendNodeId: 7 });
+    expect(pickKey('chat', 1, key('Enter'))).toBe(true);
+    expect(pickKey('chat', 1, key('Enter'))).toBe(true);
+    shot.open();
+    await vi.waitFor(() => expect(picked()).toHaveLength(1));
+  });
+
+  it('picks the part the arrow keys stepped to when its element is clicked', async () => {
+    const page = fakeTarget();
+    const { picked } = watch('chat');
+    await startPick('chat', page.target);
+    await page.click(8);
+    await finishPick('chat');
+    expect(picked()[0]).toMatchObject({ tag: 'section' });
+    const marked = page.calls.filter(
+      (call) => call.method === 'DOM.resolveNode' && call.params.backendNodeId === STEPPED,
+    );
+    expect(marked.length).toBeGreaterThan(0);
   });
 });
 
