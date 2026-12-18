@@ -326,6 +326,8 @@ describe('agent record', () => {
         done(8, '{"summary":"","answer":"Found 2"}'),
         done(9, '{"summary":" ","result":"ok, cut of'),
         done(10, '{"folder":"/tmp","files":[{"summary":"README updated"}]}'),
+        done(11, '{"files":[{"summary":"README"}],"answer":"Done, cut of'),
+        done(12, '{"folder":"/tmp","files":[{"summary":"nested, cut of'),
       ),
     );
     expect(wfMembers().map((entry) => entry.result)).toEqual([
@@ -338,6 +340,8 @@ describe('agent record', () => {
       undefined,
       'Found 2',
       'ok, cut of',
+      undefined,
+      'Done, cut of',
       undefined,
     ]);
   });

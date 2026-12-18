@@ -134,6 +134,7 @@
     "motion": "^13.4.0",
     "next-themes": "^0.4.6",
     "node-pty": "^1.1.0",
+    "partial-json": "^0.1.7",
     "path-browserify": "^1.0.1",
     "picomatch": "^4.0.7",
     "posthog-node": "^5.52.5",

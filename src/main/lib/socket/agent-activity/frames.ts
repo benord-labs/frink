@@ -6,6 +6,7 @@ import type {
   SDKMessage,
   SDKTaskProgressMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { parse as parsePartialJson } from 'partial-json';
 import { z } from 'zod';
 import type {
   AgentActivity,
@@ -263,39 +264,24 @@ function workflowMember(entry: WorkflowEntry): WorkflowMember | null {
 /** Fields that hold a structured answer's gist, most telling first. */
 const ANSWER_KEYS = ['summary', 'answer', 'result', 'verdict', 'conclusion', 'message', 'text'];
 
-/** Each field's string value, read up to the end of the text when the CLI cut it off. */
-const ANSWER_PATTERNS = ANSWER_KEYS.map(
-  (key) => new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`),
-);
 const Answer = z.string().trim().min(1);
 const JsonObject = z.record(z.string(), z.unknown());
 
-/** A structured answer's preview is JSON the CLI may cut mid-string: the first non-empty
+/** A structured answer's preview is JSON the CLI may cut mid-string: its first non-empty top-level
  * summary-like field reads as the answer, and anything else, such as a folder path, as none. */
 function answerOf(preview: string | undefined): string | undefined {
   if (!preview?.trimStart().startsWith('{')) return preview;
   const fields = objectFields(preview);
-  const values = fields
-    ? ANSWER_KEYS.map((key) => fields.get(key))
-    : ANSWER_PATTERNS.map((pattern) => jsonString(pattern.exec(preview)?.[1]));
-  return values.map((value) => Answer.safeParse(value)).find((answer) => answer.success)?.data;
+  return ANSWER_KEYS.map((key) => Answer.safeParse(fields?.get(key))).find(
+    (answer) => answer.success,
+  )?.data;
 }
 
-/** A whole JSON object's top-level fields, so a nested summary never stands in for the answer. */
+/** A JSON object's top-level fields, read up to the cut, so a nested summary never stands in. */
 function objectFields(json: string): Map<string, unknown> | undefined {
   try {
-    const parsed = JsonObject.safeParse(JSON.parse(json));
+    const parsed = JsonObject.safeParse(parsePartialJson(json));
     return parsed.success ? new Map(Object.entries(parsed.data)) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** A JSON string's decoded body; a cut can end inside a \u escape, which can't be decoded. */
-function jsonString(raw: string | undefined): string | undefined {
-  if (raw === undefined) return undefined;
-  try {
-    return String(JSON.parse(`"${raw.replace(/\\u[\da-fA-F]{0,3}$/, '')}"`));
   } catch {
     return undefined;
   }
