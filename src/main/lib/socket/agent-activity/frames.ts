@@ -260,14 +260,21 @@ function workflowMember(entry: WorkflowEntry): WorkflowMember | null {
   };
 }
 
-/** The first string value in a JSON object, read up to the end of the text when it is cut off. */
-const FIRST_STRING_VALUE = /"(?:[^"\\]|\\.)*"\s*:\s*"((?:[^"\\]|\\.)*)/;
+/** Fields that hold a structured answer's gist, most telling first. */
+const ANSWER_KEYS = ['summary', 'answer', 'result', 'verdict', 'conclusion', 'message', 'text'];
 
-/** A structured answer's preview is JSON the CLI cuts mid-string: its first string value reads as
- * the answer, and JSON with none reads as no answer. */
+/** A key's string value in a JSON object, read up to the end of the text when it is cut off. */
+function stringValue(json: string, key: string): string | undefined {
+  return new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`).exec(json)?.[1];
+}
+
+/** A structured answer's preview is JSON the CLI cuts mid-string: a summary-like field reads as the
+ * answer, and anything else, such as a folder path, reads as no answer. */
 function answerOf(preview: string | undefined): string | undefined {
   if (!preview?.trimStart().startsWith('{')) return preview;
-  const raw = FIRST_STRING_VALUE.exec(preview)?.[1];
+  const raw = ANSWER_KEYS.map((key) => stringValue(preview, key)).find(
+    (value) => value !== undefined,
+  );
   if (raw === undefined) return undefined;
   try {
     // A cut can end inside a \u escape, which can't be decoded.
