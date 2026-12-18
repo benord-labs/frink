@@ -255,9 +255,26 @@ function workflowMember(entry: WorkflowEntry): WorkflowMember | null {
     durationMs: entry.durationMs,
     steps: entry.toolCalls,
     lastStep: tool ? summaryStep(tool, text(entry.lastToolSummary)) : undefined,
-    result: text(entry.resultPreview, MAX_RESULT),
+    result: text(answerOf(entry.resultPreview), MAX_RESULT),
     error: text(entry.error),
   };
+}
+
+/** The first string value in a JSON object, read up to the end of the text when it is cut off. */
+const FIRST_STRING_VALUE = /"(?:[^"\\]|\\.)*"\s*:\s*"((?:[^"\\]|\\.)*)/;
+
+/** A structured answer's preview is JSON the CLI cuts mid-string: its first string value reads as
+ * the answer, and JSON with none reads as no answer. */
+function answerOf(preview: string | undefined): string | undefined {
+  if (!preview?.trimStart().startsWith('{')) return preview;
+  const raw = FIRST_STRING_VALUE.exec(preview)?.[1];
+  if (raw === undefined) return undefined;
+  try {
+    // A cut can end inside a \u escape, which can't be decoded.
+    return String(JSON.parse(`"${raw.replace(/\\u[\da-fA-F]{0,3}$/, '')}"`));
+  } catch {
+    return undefined;
+  }
 }
 
 /** The CLI reports a queued agent and a running one both as 'start'; only the latter has started. */

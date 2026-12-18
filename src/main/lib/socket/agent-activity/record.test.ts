@@ -144,6 +144,31 @@ const capturedRunning: SDKTaskProgressMessage = {
   session_id: 'sess-1',
 };
 
+const workflowStarted = () =>
+  started({
+    task_id: 'wf',
+    task_type: 'local_workflow',
+    workflow_name: 'review-pr',
+    tool_use_id: 'wf-call',
+    subagent_type: undefined,
+  });
+
+type SnapshotAgent = {
+  index: number;
+  label: string;
+  state: 'start' | 'done';
+  agentId?: string;
+  startedAt?: number;
+  resultPreview?: string;
+};
+
+/** A progress frame of workflow `wf` carrying the CLI's snapshot of its agents. */
+const snapshot = (...members: SnapshotAgent[]) =>
+  Object.assign(progress({ task_id: 'wf' }), {
+    workflow_progress: members.map((member) => ({ type: 'workflow_agent', ...member })),
+  });
+const wfMembers = () => agents().filter((entry) => entry.parentId === 'wf');
+
 const published: AgentActivityPayload[] = [];
 
 beforeEach(() => {
@@ -241,6 +266,72 @@ describe('agent record', () => {
     expect(members.map((entry) => entry.status)).toEqual(['stopped', 'stopped']);
   });
 
+  it('keeps one entry per workflow index as a queued agent starts and a stalled one is retried', () => {
+    note(workflowStarted());
+    const web: SnapshotAgent = {
+      index: 2,
+      label: 'web',
+      state: 'start',
+      agentId: 'w1',
+      startedAt: 1,
+    };
+    const orca = (agentId?: string): SnapshotAgent => ({
+      index: 1,
+      label: 'orca',
+      state: 'start',
+      agentId,
+      startedAt: agentId ? 2 : undefined,
+    });
+    note(snapshot(orca(), web), 2_000);
+    expect(wfMembers().map((entry) => [entry.id, entry.status])).toEqual([
+      ['wf#1', 'queued'],
+      ['w1', 'running'],
+    ]);
+
+    note(snapshot(orca('o1'), web), 3_000);
+    queueAgentMessage(CHAT, 'o1', 'Skip the mobile tests');
+    noteAgentRequest(CHAT, 'o1', 'perm-1', true);
+    note(snapshot(orca('o1'), web), 4_000);
+    expect(agent('o1')).toMatchObject({ memberIndex: 1, waitingOnYou: true, unread: [{}] });
+
+    note(snapshot(orca('o2'), web), 5_000);
+    expect(wfMembers().map((entry) => [entry.id, entry.status])).toEqual([
+      ['o2', 'running'],
+      ['w1', 'running'],
+    ]);
+    expect(agent('o2')?.unread).toEqual([
+      expect.objectContaining({ text: 'Skip the mobile tests' }),
+    ]);
+  });
+
+  it('reads a workflow agent’s answer from its cut-off JSON preview, and only from JSON', () => {
+    note(workflowStarted());
+    const done = (index: number, resultPreview: string): SnapshotAgent => ({
+      index,
+      label: `a${index}`,
+      state: 'done',
+      agentId: `a${index}`,
+      startedAt: 1,
+      resultPreview,
+    });
+    note(
+      snapshot(
+        done(1, '{"ok":true,"summary":"Screenshots: the \\"status\\" line shows a pu'),
+        done(2, '{"summary":"Caf\\u00'),
+        done(3, '{"files":3}'),
+        done(4, '{"summary":"bad \\a escape"}'),
+        done(5, 'Found 2 slow selectors.'),
+      ),
+    );
+    expect(wfMembers().map((entry) => entry.result)).toEqual([
+      'Screenshots: the "status" line shows a pu',
+      'Caf',
+      undefined,
+      undefined,
+      'Found 2 slow selectors.',
+    ]);
+  });
+
   it('lists background commands from the live set, and lets a late outcome replace "ended"', () => {
     note(
       roster(
@@ -316,11 +407,34 @@ describe('agent record', () => {
       note(notification({ task_id: `done-${index}` }));
     }
     note(started({ task_id: 'live', tool_use_id: 'c-live' }));
-    expect(agents()).toHaveLength(50);
+    expect(agents()).toHaveLength(51);
     expect(agent('live')?.status).toBe('running');
 
     ignoreAgentActivity(CHAT, new Set(['live']));
     expect(agent('live')).toBeUndefined();
+  });
+
+  it('caps finished history by top-level item, dropping a workflow together with its agents', () => {
+    note(workflowStarted());
+    for (let index = 0; index < 49; index += 1) {
+      note(started({ task_id: `done-${index}`, tool_use_id: `c-${index}` }));
+      note(notification({ task_id: `done-${index}` }));
+    }
+    const done: Pick<SnapshotAgent, 'state' | 'startedAt'> = { state: 'done', startedAt: 1 };
+    note(
+      snapshot(
+        { index: 1, label: 'a1', agentId: 'a1', ...done },
+        { index: 2, label: 'a2', ...done },
+      ),
+    );
+    note(notification({ task_id: 'wf' }));
+    note(started({ task_id: 'live', tool_use_id: 'c-live' }));
+    expect(agents()).toHaveLength(53);
+
+    note(notification({ task_id: 'live' }));
+    note(started({ task_id: 'next', tool_use_id: 'c-next' }));
+    expect(agents()).toHaveLength(51);
+    expect(agents().filter((entry) => entry.id === 'wf' || entry.parentId === 'wf')).toEqual([]);
   });
 
   it('publishes a status change at once, coalesces steps, numbers each change and names the chat', () => {

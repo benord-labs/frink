@@ -44,6 +44,11 @@ export function agentOf(
   return taskId ? chat.agents.get(taskId) : undefined;
 }
 
+export function depthUnder(chat: ChatRecord, parentId: string | undefined): number {
+  const parent = parentId ? chat.agents.get(parentId) : undefined;
+  return parent ? parent.depth + 1 : 0;
+}
+
 export function inFlightOf(chat: ChatRecord, agent: AgentActivity): Map<string, InFlight> {
   let calls = chat.inFlight.get(agent.id);
   if (!calls) {
