@@ -56,6 +56,15 @@ const SCENARIOS = {
     ],
     answer: 'Fixed: `formatDate` now includes the time zone, and the date tests pass.',
   },
+  buildCheck: {
+    request: 'Check that the build still passes.',
+    title: 'Check the build',
+    steps: [
+      { tool: 'Bash', input: { command: 'bun run ts:check', description: 'Run the type check' }, result: 'passed', ms: 800 },
+      { tool: 'Bash', input: { command: 'ls out', description: 'List the build output' }, result: 'main\nrenderer', ms: 400 },
+    ],
+    answer: 'The type check passes and the build output is all there.',
+  },
   browser: {
     request: 'in the browser, click the Add button, then take a screenshot.',
     title: 'Browser check',

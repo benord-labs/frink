@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { summarizeWorkRun } from './summarize-work-run';
 
-type StepInput = { file_path?: string };
+type StepInput = { file_path?: string; description?: string };
 type Part = { type: string; toolName?: string; input?: StepInput };
 
 const step = (type: string, input?: StepInput): Part => ({ type, input });
 const times = (count: number, type: string): Part[] =>
   Array.from({ length: count }, () => step(type));
+const command = (description: string) => step('tool-Bash', { description });
 
 describe('summarizeWorkRun', () => {
   it.each<[string, Part[], string]>([
@@ -28,6 +29,17 @@ describe('summarizeWorkRun', () => {
     ['web searches', times(2, 'tool-WebSearch'), 'Searched the web'],
     ['page fetches', times(2, 'tool-WebFetch'), 'Fetched 2 pages'],
     ['one command', times(1, 'tool-Bash'), 'Ran 1 command'],
+    ['a command with a blank description', [command('  ')], 'Ran 1 command'],
+    [
+      'a described command, in the past tense',
+      [command('Run scoped coverage for PR1')],
+      'Ran scoped coverage for PR1',
+    ],
+    [
+      'commands by the first described one',
+      [step('tool-Bash'), command('Check QA build progress'), command('Run the dry gates')],
+      'Checked QA build progress and 2 more commands',
+    ],
     [
       'edits across writers',
       [step('tool-Edit', { file_path: '/a.ts' }), step('tool-Write', { file_path: '/b.ts' })],
@@ -57,6 +69,17 @@ describe('summarizeWorkRun', () => {
       step('tool-WebFetch'),
     ];
     expect(summarizeWorkRun(parts)).toBe('Ran 1 command, edited 1 file, and 3 other actions');
+  });
+
+  it('leads with a described command, ahead of steps that came before it', () => {
+    const parts = [
+      step('tool-Read', { file_path: '/a.ts' }),
+      step('tool-Edit', { file_path: '/a.ts' }),
+      step('tool-Grep'),
+      command('Run the dry gates'),
+      step('tool-WebFetch'),
+    ];
+    expect(summarizeWorkRun(parts)).toBe('Ran the dry gates, edited 1 file, and 3 other actions');
   });
 
   it('lowercases the second clause and counts a single leftover as one action', () => {

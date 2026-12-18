@@ -6,6 +6,7 @@ import {
 } from '../../../../lib/agent-chat/work-log/segment-work-log';
 import {
   asOngoing,
+  commandDescription,
   finishedRunLabel,
   liveRunLabel,
   runLeadIns,
@@ -27,7 +28,6 @@ import {
   parseMcpToolType,
   resolveRegistryKey,
 } from '../agent-tool-registry';
-import { getStringValue } from '../tool-registry-shared';
 import { WorkRun } from '../WorkRun';
 
 type RunContext = {
@@ -72,8 +72,7 @@ function liveStepLabel(part: MessagePart): string {
   const verb = LIVE_FILE_VERBS.get(part.type);
   const file = part.input?.file_path ?? part.input?.notebook_path;
   if (verb && file) return `${verb} ${String(file).split('/').pop()}`;
-  const description =
-    part.type === 'tool-Bash' ? getStringValue(part.input, 'description').trim() : '';
+  const description = commandDescription(part);
   if (description) return asOngoing(description);
   const meta = registryEntry(part);
   if (meta) return [meta.title(part), meta.subtitle?.(part)].filter(Boolean).join(' ');

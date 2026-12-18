@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { asOngoing, finishedRunLabel, liveRunLabel, runLeadIns } from './run-label';
+import { asDone, asOngoing, finishedRunLabel, liveRunLabel, runLeadIns } from './run-label';
 import type { WorkLogSegment } from './segment-work-log';
 
-type Part = { type: string; state?: string; input?: { text?: unknown }; name?: string };
+type Part = {
+  type: string;
+  state?: string;
+  input?: { text?: unknown; description?: string };
+  name?: string;
+};
 
 const thought = (text: string, state = 'output-available'): Part => ({
   type: 'tool-Thinking',
@@ -81,6 +86,13 @@ describe('finishedRunLabel', () => {
     expect(finishedRunLabel(parts)).toBe('Fixing the parser');
   });
 
+  it('names the run by its headline even when its steps describe themselves', () => {
+    const described = { ...step('a'), input: { description: 'Run the date tests' } };
+    expect(finishedRunLabel([thought("I'm checking the logs."), described])).toBe(
+      'Checking the logs',
+    );
+  });
+
   it('names nothing for a run that only thought, or whose thoughts name no intent', () => {
     expect(finishedRunLabel([thought("I'm drafting the reply.")])).toBeUndefined();
     expect(finishedRunLabel([thought('The tests pass.'), step('a')])).toBeUndefined();
@@ -114,5 +126,26 @@ describe('asOngoing', () => {
     ['Fresh build of the app', 'Fresh build of the app'],
   ])('%s → %s', (description, ongoing) => {
     expect(asOngoing(description)).toBe(ongoing);
+  });
+});
+
+describe('asDone', () => {
+  it.each([
+    ['Check QA build progress', 'Checked QA build progress'],
+    ['Create the branch', 'Created the branch'],
+    ['Verify the fix', 'Verified the fix'],
+    ['Copy the config', 'Copied the config'],
+    ['Apply the patch', 'Applied the patch'],
+    ['Deploy the relay', 'Deployed the relay'],
+    ['Stop the dev server', 'Stopped the dev server'],
+    ['Commit the pin', 'Committed the pin'],
+    ['Run scoped coverage for PR1', 'Ran scoped coverage for PR1'],
+    ['Build the app', 'Built the app'],
+    ['Find stale branches', 'Found stale branches'],
+    ['Read the config', 'Read the config'],
+    ['Write the release notes', 'Wrote the release notes'],
+    ['Chair watcher: wakes me', 'Chair watcher: wakes me'],
+  ])('%s → %s', (description, done) => {
+    expect(asDone(description)).toBe(done);
   });
 });
