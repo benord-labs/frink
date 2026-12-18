@@ -6,6 +6,7 @@ import type {
   SDKMessage,
   SDKTaskProgressMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { parse as parsePartialJson } from 'partial-json';
 import { z } from 'zod';
 import type {
   AgentActivity,
@@ -255,9 +256,35 @@ function workflowMember(entry: WorkflowEntry): WorkflowMember | null {
     durationMs: entry.durationMs,
     steps: entry.toolCalls,
     lastStep: tool ? summaryStep(tool, text(entry.lastToolSummary)) : undefined,
-    result: text(entry.resultPreview, MAX_RESULT),
+    result: text(answerOf(entry.resultPreview), MAX_RESULT),
     error: text(entry.error),
   };
+}
+
+/** Fields that hold a structured answer's gist, most telling first. */
+const ANSWER_KEYS = ['summary', 'answer', 'result', 'verdict', 'conclusion', 'message', 'text'];
+
+const Answer = z.string().trim().min(1);
+const JsonObject = z.record(z.string(), z.unknown());
+
+/** A structured answer's preview is JSON the CLI may cut mid-string: its first non-empty top-level
+ * summary-like field reads as the answer, and anything else, such as a folder path, as none. */
+function answerOf(preview: string | undefined): string | undefined {
+  if (!preview?.trimStart().startsWith('{')) return preview;
+  const fields = objectFields(preview);
+  return ANSWER_KEYS.map((key) => Answer.safeParse(fields?.get(key))).find(
+    (answer) => answer.success,
+  )?.data;
+}
+
+/** A JSON object's top-level fields, read up to the cut, so a nested summary never stands in. */
+function objectFields(json: string): Map<string, unknown> | undefined {
+  try {
+    const parsed = JsonObject.safeParse(parsePartialJson(json));
+    return parsed.success ? new Map(Object.entries(parsed.data)) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The CLI reports a queued agent and a running one both as 'start'; only the latter has started. */

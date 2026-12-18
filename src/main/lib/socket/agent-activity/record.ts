@@ -3,9 +3,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type {
-  SDKBackgroundTasksChangedMessage,
   SDKMessage,
-  SDKTaskNotificationMessage,
   SDKTaskProgressMessage,
   SDKTaskStartedMessage,
   SDKTaskUpdatedMessage,
@@ -23,18 +21,14 @@ import {
   isNewerRun,
   kindOf,
   MAX_PROMPT,
-  MAX_RESULT,
   text,
   type WorkflowMember,
   workflowMembers,
 } from './frames';
-import { type Change, type ChatRecord, id, setInFlight } from './chat-record';
+import { type Change, type ChatRecord, depthUnder, id, setInFlight } from './chat-record';
+import { onRoster, onTaskNotification, settle, trimFinished } from './outcome';
 import { schedulePublish, setAgentActivityReader } from './publish';
 import { onAssistant, onToolProgress, onUser } from './steps';
-
-/** Finished entries kept per sub-chat; live ones are never dropped. */
-const MAX_ENTRIES = 50;
-const BACKGROUND_KINDS: ReadonlySet<string> = new Set(['command', 'watcher', 'background-task']);
 
 const chats = new Map<string, ChatRecord>();
 let resolveChatId: (subChatId: string) => string | null = () => null;
@@ -144,11 +138,6 @@ function onTaskStarted(chat: ChatRecord, frame: SDKTaskStartedMessage, now: numb
   return 'urgent';
 }
 
-function depthUnder(chat: ChatRecord, parentId: string | undefined): number {
-  const parent = parentId ? chat.agents.get(parentId) : undefined;
-  return parent ? parent.depth + 1 : 0;
-}
-
 function reopen(
   chat: ChatRecord,
   entry: AgentActivity,
@@ -178,7 +167,8 @@ function onTaskProgress(chat: ChatRecord, frame: SDKTaskProgressMessage, now: nu
   return members && mergeMembers(chat, entry, members, now) ? 'urgent' : 'quiet';
 }
 
-/** Files a workflow snapshot's agents under it; true when any started, ended or changed state. */
+/** Files a workflow snapshot's agents under it, one entry per index; true when any started, ended
+ * or changed state. */
 function mergeMembers(
   chat: ChatRecord,
   workflow: AgentActivity,
@@ -186,12 +176,15 @@ function mergeMembers(
   now: number,
 ): boolean {
   let changed = false;
+  const byIndex = membersByIndex(chat, workflow.id);
   for (const member of members) {
     const memberId = member.agentId ?? `${workflow.id}#${member.index}`;
     const existing = chat.agents.get(memberId);
     if (existing && FINAL_STATUSES.has(existing.status)) continue;
+    const previous = byIndex.get(member.index);
+    supersede(chat, previous, memberId);
     const startedAt = member.startedAt ?? existing?.startedAt ?? now;
-    chat.agents.set(memberId, {
+    const entry: AgentActivity = {
       id: memberId,
       parentId: workflow.id,
       depth: workflow.depth + 1,
@@ -201,6 +194,7 @@ function mergeMembers(
       model: member.model,
       prompt: member.prompt,
       phase: member.phase,
+      memberIndex: member.index,
       sessionId: workflow.sessionId,
       startedAt,
       // The CLI moves this only between steps, never during one.
@@ -210,13 +204,40 @@ function mergeMembers(
       steps: member.steps,
       result: member.result,
       error: member.error,
+      unread: previous?.unread,
       ...(FINAL_STATUSES.has(member.status) && {
         endedAt: member.durationMs === undefined ? now : startedAt + member.durationMs,
       }),
-    });
+    };
+    chat.agents.set(memberId, entry);
+    markWaiting(chat, entry);
     changed ||= existing?.status !== member.status;
   }
   return changed;
+}
+
+function membersByIndex(chat: ChatRecord, workflowId: string): Map<number, AgentActivity> {
+  const byIndex = new Map<number, AgentActivity>();
+  for (const entry of chat.agents.values()) {
+    if (entry.parentId === workflowId && entry.memberIndex !== undefined) {
+      byIndex.set(entry.memberIndex, entry);
+    }
+  }
+  return byIndex;
+}
+
+/** A queued agent that starts, or a retry under a new agent id, takes its predecessor's place in
+ * the list; the predecessor's calls in flight and end-of-turn mark are dropped. */
+function supersede(chat: ChatRecord, previous: AgentActivity | undefined, nextId: string): void {
+  if (!previous || previous.id === nextId) return;
+  chat.agents = new Map(
+    [...chat.agents].map(([key, entry]): [string, AgentActivity] => [
+      key === previous.id ? nextId : key,
+      entry,
+    ]),
+  );
+  chat.inFlight.delete(previous.id);
+  chat.finishing.delete(previous.id);
 }
 
 type UpdatedStatus = NonNullable<SDKTaskUpdatedMessage['patch']['status']>;
@@ -241,100 +262,6 @@ function onTaskUpdated(chat: ChatRecord, frame: SDKTaskUpdatedMessage, now: numb
   if (!status || status === entry.status) return 'quiet';
   settle(chat, entry, status, patch.end_time ?? now);
   return 'urgent';
-}
-
-const NOTIFIED_STATUS: Record<SDKTaskNotificationMessage['status'], AgentActivityStatus> = {
-  completed: 'done',
-  failed: 'failed',
-  stopped: 'stopped',
-};
-
-function onTaskNotification(
-  chat: ChatRecord,
-  frame: SDKTaskNotificationMessage,
-  now: number,
-): Change {
-  const entry = chat.agents.get(frame.task_id);
-  const status = NOTIFIED_STATUS[frame.status];
-  if (!entry || !status || !acceptsRun(entry, id(frame.run_id))) return 'none';
-  const summary = text(frame.summary, MAX_RESULT);
-  if (summary && status === 'done') entry.result = summary;
-  if (summary && status === 'failed') entry.error ??= summary;
-  if (frame.usage) entry.steps = frame.usage.tool_uses;
-  entry.lastActivityAt = now;
-  settle(chat, entry, status, now);
-  return 'urgent';
-}
-
-/** Moves an entry to `status`; a workflow that settles takes its unfinished agents with it. */
-function settle(
-  chat: ChatRecord,
-  entry: AgentActivity,
-  status: AgentActivityStatus,
-  at: number,
-): void {
-  entry.status = status;
-  if (isLive(status)) return;
-  delete entry.waitingOnYou;
-  entry.endedAt = at;
-  delete entry.retry;
-  setInFlight(chat, entry, null);
-  if (entry.kind !== 'workflow') return;
-  for (const member of chat.agents.values()) {
-    if (member.parentId !== entry.id || !isLive(member.status)) continue;
-    member.status = status === 'stopped' ? 'stopped' : 'ended';
-    member.endedAt = at;
-  }
-}
-
-/** The CLI's full set of live background tasks. Creates rows for tasks first seen here, and marks a
- * command that left the set as ended until its notification says how it ended. */
-function onRoster(chat: ChatRecord, frame: SDKBackgroundTasksChangedMessage, now: number): Change {
-  let change: Change = 'none';
-  const live = new Set<string>();
-  for (const task of frame.tasks) {
-    const taskId = id(task.task_id);
-    const kind = kindOf(task.task_type, task.subagent_type);
-    if (!taskId || !kind || task.ambient) continue;
-    live.add(taskId);
-    if (chat.agents.has(taskId)) continue;
-    const parentId = id(task.parent_task_id);
-    chat.agents.set(taskId, {
-      id: taskId,
-      runId: id(task.run_id),
-      parentId,
-      depth: depthUnder(chat, parentId),
-      kind,
-      status: 'running',
-      title: text(task.description) ?? 'Untitled',
-      role: text(task.subagent_type),
-      sessionId: id(frame.session_id),
-      startedAt: now,
-      lastActivityAt: now,
-      tool: null,
-      backgrounded: true,
-    });
-    change = 'urgent';
-  }
-  for (const entry of chat.agents.values()) {
-    if (!BACKGROUND_KINDS.has(entry.kind) || !isLive(entry.status) || live.has(entry.id)) continue;
-    entry.status = 'ended';
-    entry.endedAt = now;
-    change = 'urgent';
-  }
-  if (change === 'urgent') trimFinished(chat);
-  return change;
-}
-
-/** Drops the oldest finished entries past the cap; live ones always stay. */
-function trimFinished(chat: ChatRecord): void {
-  let excess = chat.agents.size - MAX_ENTRIES;
-  for (const [entryId, entry] of chat.agents) {
-    if (excess <= 0) return;
-    if (isLive(entry.status)) continue;
-    chat.agents.delete(entryId);
-    excess -= 1;
-  }
 }
 
 /** The session went away: anything still live is marked ended, with no outcome claimed. */

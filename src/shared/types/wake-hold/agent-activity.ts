@@ -43,6 +43,8 @@ export type AgentActivity = {
   /** The main agent's tool call that started it, so its card in the chat can be found. */
   toolCallId?: string;
   phase?: { index: number; title: string };
+  /** A workflow agent's place in its workflow; the agent that takes over its place keeps it. */
+  memberIndex?: number;
   /** The CLI session that owns it; a message or stop must never reach it through another. */
   sessionId?: string;
   startedAt: number;
