@@ -62,6 +62,11 @@ describe('projectMentions', () => {
       `@[quote:export function secret:${PAYLOAD}] why?`,
       { type: 'attachment', kind: 'text', name: 'export function secret' },
     ],
+    [
+      'a part of a page picked in the browser, by its label',
+      `@[element:Button “Save”:page-part-a1.jpg:${PAYLOAD}] why?`,
+      { type: 'attachment', kind: 'text', name: 'Button “Save”' },
+    ],
     ['a pasted file', '@[pasted:120:notes.pdf|/p/abc-notes.pdf] why?', chip('notes.pdf')],
     ['a pasted file with no name', '@[pasted:120:|/p/abc] why?', chip('Attachment')],
   ])('shows %s as an attachment chip', (_kind, body, attachment) => {

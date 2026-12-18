@@ -11,6 +11,7 @@ import {
   diffMention,
   openFileMention,
   quoteMention,
+  textContextMentions,
 } from './queued-message-text';
 
 type Item = Parameters<typeof buildQueuedMessageText>[0];
@@ -145,6 +146,43 @@ describe('buildQueuedMessageText', () => {
         item({ message: '/compact', pastedTexts: [{ size: 1, preview: 'p', filePath: '/p' }] }),
       ),
     ).toBe('/compact');
+  });
+});
+
+describe('textContextMentions', () => {
+  const part = (id: string, label: string) => ({
+    text: `${label}\nPage: http://localhost:3000/`,
+    sourceMessageId: `page-part:${id}`,
+  });
+  const parse = (token: string) => parseMention(token.slice(2, -1));
+
+  it('numbers page parts among themselves and points each at its own picture', () => {
+    const images = [{ filename: 'screenshot.png' }, { filename: 'page-part-b2.jpg' }];
+    const contexts = [{ text: 'quoted words' }, part('a1', 'Box'), part('b2', 'Button “Save”')];
+    const [quote, offScreen, onScreen] = textContextMentions(contexts, images).map(parse);
+    expect(quote).toMatchObject({ type: 'quote', fullText: 'quoted words' });
+    expect(offScreen).toMatchObject({
+      type: 'element',
+      label: 'Box',
+      picture: '',
+      fullText: 'Part 1: Box\nPage: http://localhost:3000/',
+    });
+    expect(onScreen).toMatchObject({
+      type: 'element',
+      label: 'Button “Save”',
+      picture: 'page-part-b2.jpg',
+      fullText:
+        'Part 2: Button “Save”\nPicture: image 2 of this message\nPage: http://localhost:3000/',
+    });
+  });
+
+  it('keeps a queued page part paired with its picture', () => {
+    const queued = item({
+      images: [{ filename: 'page-part-a1.jpg' }],
+      textContexts: [part('a1', 'Box')],
+    });
+    const [token = ''] = buildQueuedMessageText(queued).split(' do the thing');
+    expect(parse(token)).toMatchObject({ type: 'element', picture: 'page-part-a1.jpg' });
   });
 });
 

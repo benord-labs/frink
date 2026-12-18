@@ -12,9 +12,21 @@ export type ParsedMention = {
   label: string;
   path: string;
   repository: string;
-  type: 'file' | 'folder' | 'skill' | 'agent' | 'tool' | 'quote' | 'diff' | 'code' | 'pasted';
-  // Extra data for quote/diff/code/pasted mentions
+  type:
+    | 'file'
+    | 'folder'
+    | 'skill'
+    | 'agent'
+    | 'tool'
+    | 'quote'
+    | 'diff'
+    | 'code'
+    | 'pasted'
+    | 'element';
+  // Extra data for quote/diff/code/pasted/element mentions
   fullText?: string;
+  /** For element: the file name of its cropped picture among the message's images. */
+  picture?: string;
   lineNumber?: number;
   /** For code: fileName and line range (e.g. "13-26") */
   lineRange?: string;
@@ -154,6 +166,14 @@ function parsePastedMention(id: string): ParsedMention | null {
   return { id, label, path, repository: '', type: 'pasted', fullText: label, size };
 }
 
+/** `element:<label>:<picture file name or empty>:<base64 details>`; null when a part is missing. */
+function parseElementMention(id: string): ParsedMention | null {
+  const [label, picture, encoded] = id.slice(MENTION_PREFIXES.ELEMENT.length).split(':');
+  if (!label || picture === undefined || !encoded) return null;
+  const fullText = decodeFromMentionToken(encoded);
+  return { id, label, path: '', repository: '', type: 'element', fullText, picture };
+}
+
 const MENTION_PARSERS: ReadonlyArray<readonly [prefix: string, parse: MentionParser]> = [
   [MENTION_PREFIXES.FILE, (id) => parseFileOrFolderMention(id, 'file')],
   [MENTION_PREFIXES.FOLDER, (id) => parseFileOrFolderMention(id, 'folder')],
@@ -164,6 +184,7 @@ const MENTION_PARSERS: ReadonlyArray<readonly [prefix: string, parse: MentionPar
   [MENTION_PREFIXES.DIFF, parseDiffMention],
   [MENTION_PREFIXES.CODE, parseCodeMention],
   [MENTION_PREFIXES.PASTED, parsePastedMention],
+  [MENTION_PREFIXES.ELEMENT, parseElementMention],
 ];
 
 /** Parses the id of an `@[id]` mention token; null when its kind or shape is not recognised. */

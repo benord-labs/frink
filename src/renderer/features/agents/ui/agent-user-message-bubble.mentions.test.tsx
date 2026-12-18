@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { encodeForMentionToken } from '../../../../shared/lib/mentions/mention-token-codec';
 import { TooltipProvider } from '../../../components/ui/tooltip';
 import { chatMarkdownModeAtom } from '../atoms';
 import { AgentUserMessageBubble } from './agent-user-message-bubble';
@@ -62,5 +63,35 @@ describe('AgentUserMessageBubble mentions with markdown rendering on', () => {
     expect(chipLabels(container)).toStrictEqual(['.oxlintrc.json']);
     expect(container.querySelector('.prose')).toBeNull();
     expect(container).not.toHaveTextContent('@[');
+  });
+});
+
+describe('AgentUserMessageBubble page parts', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('shows a picked part as one numbered chip that holds its picture, not a loose image', () => {
+    const details = encodeForMentionToken('Part 1: Button “Save”\nPage: http://localhost:3000/');
+    const image = (filename: string) => ({
+      type: 'data-image',
+      data: { filename, base64Data: 'AAEC', mediaType: 'image/jpeg' },
+    });
+    const { container, getByLabelText } = render(
+      <Provider store={createStore()}>
+        <TooltipProvider>
+          <AgentUserMessageBubble
+            messageId="m"
+            textContent={`@[element:Button “Save”:page-part-a1.jpg:${details}] wider`}
+            imageParts={[image('screenshot.png'), image('page-part-a1.jpg')]}
+          />
+        </TooltipProvider>
+      </Provider>,
+    );
+
+    expect(getByLabelText('Page part 1: Button “Save”')).toBeInTheDocument();
+    expect(Array.from(container.querySelectorAll('img'), (img) => img.alt)).toEqual([
+      'screenshot.png',
+    ]);
   });
 });

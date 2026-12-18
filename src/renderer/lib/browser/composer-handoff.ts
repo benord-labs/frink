@@ -1,4 +1,3 @@
-import { useCallback } from 'react';
 import { type PageIssues, requestOutcome } from '../../../shared/types/chat-artifacts';
 import {
   dataUrlToFile,
@@ -15,11 +14,11 @@ export function useBrowserInbox(
   addAttachments: (files: File[]) => void,
   addTextContext: (text: string, sourceId: string) => void,
 ): void {
-  const addContext = useCallback(
-    (text: string, url: string) => addTextContext(text, `browser:${url}`),
-    [addTextContext],
-  );
-  useBrowserComposerInbox(chatId, { addAttachments, addContext, enabled: isFocusedComposer });
+  useBrowserComposerInbox(chatId, {
+    addAttachments,
+    addContext: addTextContext,
+    enabled: isFocusedComposer,
+  });
 }
 
 function issueCount(issues: PageIssues): number {
@@ -44,7 +43,8 @@ function browserErrorsContext(url: string, issues: PageIssues): string {
 /** Hands the page's unread errors to the composer; false when there were none left to send. */
 export function sendErrorsToComposer(chatId: string, url: string, issues: PageIssues): boolean {
   if (issueCount(issues) === 0) return false;
-  sendToComposer(chatId, [{ kind: 'context', text: browserErrorsContext(url, issues), url }]);
+  const text = browserErrorsContext(url, issues);
+  sendToComposer(chatId, [{ kind: 'context', text, source: `browser:${url}` }]);
   return true;
 }
 

@@ -23,6 +23,13 @@ describe('formatAttachmentSummaryLabel', () => {
     expect(formatAttachmentSummaryLabel(0, mentions('code'))).toBe('Using code selection');
   });
 
+  it('names picked page parts in plain words', () => {
+    expect(formatAttachmentSummaryLabel(0, mentions('element'))).toBe('Using a part of a page');
+    expect(formatAttachmentSummaryLabel(1, mentions('element', 'element'))).toBe(
+      'Using image, 2 parts of a page',
+    );
+  });
+
   it('shares one counter across diff and code so they pluralise together', () => {
     expect(formatAttachmentSummaryLabel(0, mentions('diff', 'code'))).toBe(
       'Using 2 code selections',

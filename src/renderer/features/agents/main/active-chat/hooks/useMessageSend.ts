@@ -9,7 +9,7 @@ import {
   diffMention,
   openFileMention,
   pastedTextMention,
-  quoteMention,
+  textContextMentions,
 } from '@/lib/mentions/queued-message-text';
 import { isRunBusy } from '../../../../../lib/agent-chat/steer/run-busy';
 import { isCompactCommand } from '../../../../../../shared/commands/expand-slash-command';
@@ -252,18 +252,17 @@ export function useMessageSend({
     });
 
     // Build message parts: images first, then text
+    const sentImages = currentImages.filter((img) => !img.isLoading && img.url);
     const parts: SendMessagePart[] = [
-      ...currentImages
-        .filter((img) => !img.isLoading && img.url)
-        .map((img) => ({
-          type: 'data-image' as const,
-          data: {
-            url: img.url,
-            mediaType: img.mediaType,
-            filename: img.filename,
-            base64Data: img.base64Data,
-          },
-        })),
+      ...sentImages.map((img) => ({
+        type: 'data-image' as const,
+        data: {
+          url: img.url,
+          mediaType: img.mediaType,
+          filename: img.filename,
+          base64Data: img.base64Data,
+        },
+      })),
     ];
 
     // Add text contexts as mention tokens
@@ -280,7 +279,7 @@ export function useMessageSend({
         fileMention ||
         currentPastedTexts.length > 0)
     ) {
-      const quoteMentions = currentTextContexts.map(quoteMention);
+      const quoteMentions = textContextMentions(currentTextContexts, sentImages);
       const diffMentions = currentDiffTextContexts.map(diffMention);
 
       // Add code selection as mention token

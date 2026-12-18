@@ -20,6 +20,7 @@ import {
 } from '../../../components/ui/dropdown-menu';
 import { cn } from '../../../lib/utils';
 import { pendingChatRetryAtomFamily, showMessageJsonAtom } from '../atoms';
+import { splitPagePictures } from '../lib/message-parts';
 import { extractTextMentions, TextMentionBlocks } from '../mentions/render-file-mentions';
 import {
   assistantIdsForSubChatMsgAtomFamily,
@@ -225,7 +226,8 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
       .map((p: { text?: string }) => p.text)
       .join('\n') || '';
 
-  const imageParts = userMsg?.parts?.filter((p: { type: string }) => p.type === 'data-image') || [];
+  const messageImages =
+    userMsg?.parts?.filter((p: { type: string }) => p.type === 'data-image') || [];
 
   // Display-only provenance: this message answered these questions, so it renders as a card rather
   // than a bare bubble. Read off metadata, never parsed out of the text — the model never sees it.
@@ -243,6 +245,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
     () => extractTextMentions(rawTextContent),
     [rawTextContent],
   );
+  const { images: imageParts, pictures } = splitPagePictures(messageImages, textMentions);
 
   // Orphan anchor group: assistant-only (no user bubble). Same retry / working-row rules as the
   // main path when this group is last — omitting them here hid controls for leading-assistant threads.
@@ -323,7 +326,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
       {/* Text mentions (quote/diff/pasted) - NOT sticky */}
       {textMentions.length > 0 && (
         <div className="mb-2 pointer-events-auto">
-          <TextMentionBlocks mentions={textMentions} />
+          <TextMentionBlocks mentions={textMentions} pictures={pictures} />
         </div>
       )}
 

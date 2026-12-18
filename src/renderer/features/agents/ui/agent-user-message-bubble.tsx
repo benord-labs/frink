@@ -19,7 +19,7 @@ import { useChatMarkdownToggle } from '../../../hooks/use-chat-markdown-toggle';
 import { useOverflowDetection } from '../../../hooks/use-overflow-detection';
 import { cn } from '../../../lib/utils';
 import { parseSlashCommandDisplayParts } from '../commands/parse-slash-command-display';
-import { dataImageSrc } from '../lib/message-parts';
+import { dataImageSrc, splitPagePictures } from '../lib/message-parts';
 import { agentsChatUserBubbleShellClass } from '../main/chat-composer-shell-classes';
 import {
   MentionChip,
@@ -65,7 +65,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
   messageId,
   textContent,
   answeredQuestions,
-  imageParts = [],
+  imageParts: messageImages = [],
   skipTextMentionBlocks = false,
   endGutter = false,
 }: AgentUserMessageBubbleProps) {
@@ -101,6 +101,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
     () => parseSlashCommandDisplayParts(contentToProcess),
     [contentToProcess],
   );
+  const { images: imageParts, pictures } = splitPagePictures(messageImages, textMentions);
 
   // Markdown render/raw toggle — only the user's prose (cleanedText) is markdown-renderable.
   const { renderMarkdown, showToggle, toggle } = useChatMarkdownToggle('user', cleanedText ?? '');
@@ -209,7 +210,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
         )}
         {/* Show text mentions (quote/diff) as blocks above text bubble - only if not rendered by parent */}
         {!skipTextMentionBlocks && textMentions.length > 0 && (
-          <TextMentionBlocks mentions={textMentions} />
+          <TextMentionBlocks mentions={textMentions} pictures={pictures} />
         )}
         {/* Trigger bubble - clean summary for triggered tasks */}
         {triggerData && (

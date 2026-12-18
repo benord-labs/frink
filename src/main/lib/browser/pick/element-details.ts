@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import type { PickedElement, ViewRect } from '../../../../shared/types/browser';
+import { captureMainException } from '../../sentry/init';
 import { quadBox } from '../driver/actionability';
 import type { CdpParams } from '../types';
 import { PAGE_ELEMENT_INFO, type PageElementInfo } from './page-element-info';
+import { partLabel } from './part-label';
 
 /** The CDP calls picking needs; the page's BrowserCdp in the app, a fake in tests. */
 export type PickCdp = {
@@ -10,14 +12,14 @@ export type PickCdp = {
 };
 
 /** Everything about one element except its picture and its mapped source path. */
-export type ElementDetails = Omit<PickedElement, 'url' | 'cropDataUrl' | 'source'> & {
+export type ElementDetails = Omit<PickedElement, 'id' | 'url' | 'cropDataUrl' | 'source'> & {
   /** Null when the element has no box, e.g. display: none. */
   box: ViewRect | null;
   source: PageElementInfo['source'];
 };
 
 export const OBJECT_GROUP = 'frink-pick';
-const MAX_OUTER_HTML = 600;
+const MAX_OUTER_HTML = 300;
 const MAX_SELECTOR = 300;
 const MAX_TEXT = 200;
 const MAX_STYLE_VALUE = 120;
@@ -59,6 +61,7 @@ type CdpNode = { localName?: string; nodeName: string };
 type CdpBoxModel = { model: { border: number[] } };
 type CdpStyles = { computedStyle: Array<{ name: string; value: string }> };
 type CdpCallResult = { result: { value?: unknown }; exceptionDetails?: unknown };
+type AxNode = { role?: { value?: unknown }; name?: { value?: unknown } };
 
 /** Four side values written the way CSS shorthand would. */
 function shorthand(values: string[]): string {
@@ -112,11 +115,35 @@ async function stylesFor(cdp: PickCdp, backendNodeId: number): Promise<Record<st
   }
 }
 
+/** The markup up to the cap; a cut inside a later tag goes back to where that tag starts, so
+ * the agent never reads half of one, while an opening tag longer than the cap keeps its start. */
+export function trimHtml(html: string): string {
+  if (html.length <= MAX_OUTER_HTML) return html;
+  const head = html.slice(0, MAX_OUTER_HTML);
+  const open = head.lastIndexOf('<');
+  return `${head.slice(0, open > 0 && open > head.lastIndexOf('>') ? open : head.length)}…`;
+}
+
 async function outerHtmlFor(cdp: PickCdp, backendNodeId: number): Promise<string> {
   const { outerHTML } = await cdp.send<{ outerHTML: string }>('DOM.getOuterHTML', {
     backendNodeId,
   });
-  return outerHTML.length > MAX_OUTER_HTML ? `${outerHTML.slice(0, MAX_OUTER_HTML)}…` : outerHTML;
+  return trimHtml(outerHTML);
+}
+
+/** The node's accessible role and name, as Chromium computes them; empty when it has none. */
+async function accessibleFor(cdp: PickCdp, backendNodeId: number) {
+  try {
+    const { nodes } = await cdp.send<{ nodes: AxNode[] }>('Accessibility.getPartialAXTree', {
+      backendNodeId,
+      fetchRelatives: false,
+    });
+    const node = nodes[0];
+    return { role: String(node?.role?.value ?? ''), name: String(node?.name?.value ?? '') };
+  } catch (error) {
+    captureMainException(error, { surface: 'browser-pick-label' });
+    return { role: '', name: '' };
+  }
 }
 
 /** Selector, text and framework source as the page reports them, validated and capped. */
@@ -153,20 +180,24 @@ export async function elementDetails(
   } catch {
     return null;
   }
-  const [box, styles, info] = await Promise.all([
+  const [box, styles, info, accessible] = await Promise.all([
     boxFor(cdp, backendNodeId),
     stylesFor(cdp, backendNodeId),
     pageInfoFor(cdp, backendNodeId),
+    accessibleFor(cdp, backendNodeId),
   ]);
   const tag = (node.localName || node.nodeName.toLowerCase()).slice(0, 40);
+  const text = info?.text ?? '';
+  const components = info?.components ?? [];
   return {
     selector: info?.selector || tag,
     tag,
-    text: info?.text ?? '',
+    label: partLabel({ ...accessible, text, tag, components }),
+    text,
     outerHtml,
     rect: box ?? { x: 0, y: 0, width: 0, height: 0 },
     box,
-    components: info?.components ?? [],
+    components,
     source: info?.source ?? null,
     styles,
   };
