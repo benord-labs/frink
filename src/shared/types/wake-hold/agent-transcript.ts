@@ -1,17 +1,19 @@
-/** One agent's own steps, read from the transcript file the CLI writes for it. */
+/** One agent's transcript as chat messages, built from the file the CLI writes for it. */
 
-export type AgentTranscriptEntry =
-  | { kind: 'text'; id: string; text: string }
-  /** A message the agent was sent: its brief, or a later one from the main agent or the user. */
-  | { kind: 'user'; id: string; text: string }
-  | { kind: 'tool'; id: string; name: string; input: Record<string, string> }
-  | { kind: 'tool-result'; id: string; output: string; isError: boolean };
+import type { AssistantPartsState } from '../../lib/assistant-parts';
+
+/** A part exactly as the main chat's own reducer builds it. */
+export type AgentTranscriptPart = AssistantPartsState['parts'][number];
+
+/** A message the agent was sent (its brief, or a later one), or its work until the next one.
+ * `omittedSteps` counts a stretch's earliest steps left out to keep a long transcript readable. */
+export type AgentTranscriptMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  parts: AgentTranscriptPart[];
+  metadata?: { durationMs?: number; omittedSteps?: number };
+};
 
 export type AgentTranscript =
-  | {
-      ok: true;
-      entries: AgentTranscriptEntry[];
-      /** Earlier steps were left out: only the end of a long transcript is read. */
-      truncatedHead: boolean;
-    }
+  | { ok: true; messages: AgentTranscriptMessage[] }
   | { ok: false; reason: 'not-found' | 'unreadable' };

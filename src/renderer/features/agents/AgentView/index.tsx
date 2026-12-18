@@ -1,16 +1,10 @@
 /** One item opened from an agent tab: an agent read as a chat, a workflow's own page, or a command
  * with its live output. Back and Esc go to the parent: an agent to its workflow, then the list. */
 
-import { ArrowLeft, Check, ChevronRight, X } from 'lucide-react';
-import { Fragment, type KeyboardEvent, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronRight } from 'lucide-react';
+import { Fragment, type KeyboardEvent, lazy, Suspense, useEffect, useRef } from 'react';
 import { useStickToBottom } from 'use-stick-to-bottom';
-import { ChatMarkdownRenderer } from '../../../components/chat-markdown-renderer';
 import { usePrefersReducedMotion } from '../../../hooks/use-prefers-reduced-motion';
-import {
-  type ChatBlock,
-  type ChatStep,
-  chatBlocks,
-} from '../../../lib/agent-chat/agents/agent-chat-blocks';
 import type { AgentTab, AgentRow as Row } from '../../../lib/agent-chat/agents/agent-rows';
 import { avatarSeed, hasAvatar } from '../../../lib/agent-chat/agents/avatar';
 import {
@@ -32,10 +26,10 @@ import { AgentAvatar } from '../AgentAvatar';
 import { AgentComposer } from '../AgentComposer';
 import { AgentStop } from '../AgentStop';
 import { describeStep } from '../AgentRow';
-import { CollapsibleSteps } from '../CollapsibleSteps';
 import { AgentUserMessageBubble } from '../ui/agent-user-message-bubble';
 import { CopyButton } from '../ui/message-action-buttons';
 import { WorkflowPage, WorkflowProgress } from '../WorkflowPage';
+import { AgentTranscript } from './AgentTranscript';
 
 const CommandOutput = lazy(() =>
   import('../CommandOutput').then((module) => ({ default: module.CommandOutput })),
@@ -271,84 +265,17 @@ function AgentChat({ row }: { row: Row }) {
     if (!live) void refetch();
   }, [live, refetch]);
   if (!data) return null;
-  const blocks = data.ok ? chatBlocks(data.entries) : [];
-  if (!data.ok || blocks.length === 0) return <Fallback row={row} live={live} />;
+  if (!data.ok || data.messages.length === 0) return <Fallback row={row} live={live} />;
   return (
     <>
-      {data.truncatedHead ? (
-        <p className="text-xs text-muted-foreground">Earlier messages are left out.</p>
-      ) : null}
-      {blocks.map((block) => (
-        <ChatBlockView key={block.id} block={block} agentId={row.entry.id} live={live} />
-      ))}
+      <AgentTranscript
+        agentId={row.entry.id}
+        subChatId={row.subChatId}
+        messages={data.messages}
+        live={live}
+      />
       {row.state === 'failed' ? <Outcome row={row} /> : null}
     </>
-  );
-}
-
-function ChatBlockView({
-  block,
-  agentId,
-  live,
-}: {
-  block: ChatBlock;
-  agentId: string;
-  live: boolean;
-}) {
-  if (block.kind === 'user') {
-    return (
-      <AgentUserMessageBubble
-        flat
-        messageId={`agent:${agentId}:${block.id}`}
-        textContent={block.text}
-      />
-    );
-  }
-  if (block.kind === 'text') return <ChatMarkdownRenderer content={block.text} />;
-  return (
-    <CollapsibleSteps
-      label={`${block.steps.length} ${block.steps.length === 1 ? 'step' : 'steps'}`}
-    >
-      <ol>
-        {block.steps.map((step) => (
-          <ToolStep key={step.id} step={step} running={live && step.output === undefined} />
-        ))}
-      </ol>
-    </CollapsibleSteps>
-  );
-}
-
-function ToolStep({ step, running }: { step: ChatStep; running: boolean }) {
-  const [open, setOpen] = useState(false);
-  const hasOutput = Boolean(step.output);
-  return (
-    <li>
-      <button
-        type="button"
-        disabled={!hasOutput}
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={hasOutput ? open : undefined}
-        className="flex w-full items-center gap-1.5 rounded-sm px-2 py-0.5 text-left text-xs text-muted-foreground enabled:hover:text-foreground focus-visible:bg-foreground/10 focus-visible:text-foreground focus-visible:outline-none"
-      >
-        <StepMark step={step} running={running} />
-        <span className="min-w-0 truncate">{describeStep(step)}</span>
-      </button>
-      {open && step.output ? (
-        <pre className="mx-2 my-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-md bg-foreground/5 p-2 font-mono text-xs text-muted-foreground">
-          {step.output}
-        </pre>
-      ) : null}
-    </li>
-  );
-}
-
-function StepMark({ step, running }: { step: ChatStep; running: boolean }) {
-  if (step.isError) return <X className="size-3 shrink-0 text-destructive" aria-label="Failed" />;
-  if (step.output !== undefined) return <Check className="size-3 shrink-0" aria-label="Done" />;
-  return (
-    <span className="size-3 shrink-0 text-center" aria-label={running ? 'Running' : 'No result'}>
-      ·
-    </span>
   );
 }
 
