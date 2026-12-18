@@ -23,9 +23,10 @@ const BADGE_KINDS = new Map<string, NonNullable<MobileTextRun['mention']>>([
   [MENTION_PREFIXES.TOOL, 'tool'],
 ]);
 
-/** A selection as the desktop's chip: the file and its lines, or the first line of quoted words. */
+/** A selection as the desktop's chip: the file and its lines, the first line of quoted words, or
+ * a picked page part's label. */
 function attachment(mention: ParsedMention | null): Attachment {
-  if (mention?.type === 'quote')
+  if (mention?.type === 'quote' || mention?.type === 'element')
     return {
       type: 'attachment',
       kind: 'text',

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import log from 'electron-log';
 import { z } from 'zod';
 import { toOrigin } from '../../../../shared/lib/browser/origin';
@@ -56,6 +57,8 @@ function toPicked(
   const { source } = details;
   const file = source && projectPath ? projectSourcePath(source.file, projectPath) : null;
   return {
+    id: randomUUID().slice(0, 8),
+    label: details.label,
     url,
     selector: details.selector,
     tag: details.tag,

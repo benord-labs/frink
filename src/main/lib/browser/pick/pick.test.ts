@@ -7,6 +7,7 @@ import type { EncodableImage } from '../../chat-artifacts';
 import type { CaptureHider } from '../control';
 import type { BrowserCdpListener, CdpParams } from '../types';
 import { cropRegion } from './crop';
+import { trimHtml } from './element-details';
 import {
   cancelPick,
   finishPick,
@@ -72,6 +73,8 @@ function reply(method: string, { node, inWorld, objectId }: Asked): CdpParams {
         : { result: { value: true } };
     case 'Page.getLayoutMetrics':
       return { cssVisualViewport: { clientWidth: 400, clientHeight: 300 } };
+    case 'Accessibility.getPartialAXTree':
+      return { nodes: [{ role: { value: 'button' }, name: { value: 'Buy now' } }] };
     default:
       return {};
   }
@@ -208,6 +211,8 @@ describe('element picker session', () => {
     const [picked, ...rest] = await finishPick('chat');
     expect(rest).toEqual([]);
     expect(picked).toMatchObject({
+      id: expect.stringMatching(/^[0-9a-f]{8}$/),
+      label: 'Button “Buy now”',
       url: 'http://localhost:5173/',
       selector: 'main > button.buy',
       tag: 'button',
@@ -220,7 +225,7 @@ describe('element picker session', () => {
     expect(picked?.outerHtml).toMatch(
       /^<page-content nonce="[0-9a-f]{16}" origin="http:\/\/localhost:5173" kind="snapshot">\n/,
     );
-    expect(picked?.outerHtml.split('\n')[2]).toHaveLength(601);
+    expect(picked?.outerHtml.split('\n')[2]).toHaveLength(301);
     expect(picked?.cropDataUrl).toMatch(/^data:image\/jpeg;base64,/);
     expect(picked?.source).toEqual({ file: 'src/Card.tsx', line: 12, approximate: false });
   });
@@ -324,6 +329,16 @@ describe('element picker session', () => {
     second.emit('Overlay.inspectModeCanceled');
     await vi.waitFor(() => expect(states.at(-1)).toBeNull());
     expect(second.giveBack).toHaveBeenCalled();
+  });
+});
+
+describe('trimHtml', () => {
+  it('keeps short markup and never ends inside a tag', () => {
+    expect(trimHtml('<b>hi</b>')).toBe('<b>hi</b>');
+    const html = `<p>${'a'.repeat(290)}<span class="price-tag">9</span></p>`;
+    expect(trimHtml(html)).toBe(`<p>${'a'.repeat(290)}…`);
+    const styled = `<div style="${'color: red; '.repeat(40)}">x</div>`;
+    expect(trimHtml(styled)).toBe(`${styled.slice(0, 300)}…`);
   });
 });
 

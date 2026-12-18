@@ -5,8 +5,8 @@ import { browserComposerInboxAtomFamily } from './composer-inbox';
 type ComposerInboxTargets = {
   /** The composer's own attachment path (paste and drop use the same one). */
   addAttachments: (files: File[]) => void;
-  /** Adds a context chip; `url` names the page it came from. */
-  addContext: (text: string, url: string) => void;
+  /** Adds a context chip; `source` says where it came from. */
+  addContext: (text: string, source: string) => void;
   /** Off: items wait in the inbox for an enabled composer. */
   enabled: boolean;
 };
@@ -25,6 +25,6 @@ export function useBrowserComposerInbox(chatId: string, targets: ComposerInboxTa
     store.set(inbox, []);
     const files = items.flatMap((item) => (item.kind === 'image' ? [item.file] : []));
     if (files.length > 0) addAttachments(files);
-    for (const item of items) if (item.kind === 'context') addContext(item.text, item.url);
+    for (const item of items) if (item.kind === 'context') addContext(item.text, item.source);
   }, [enabled, pending, store, inbox, addAttachments, addContext]);
 }

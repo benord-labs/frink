@@ -22,7 +22,7 @@ describe('sendErrorsToComposer', () => {
     expect(inbox('chat')).toEqual([
       {
         kind: 'context',
-        url: 'http://localhost:3000/cart',
+        source: 'browser:http://localhost:3000/cart',
         text: [
           'Browser errors (3) on localhost:3000/cart',
           'console error: TypeError: x is undefined (app.js:12)',

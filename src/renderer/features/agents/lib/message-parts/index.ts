@@ -1,4 +1,5 @@
 import type { UIMessage } from 'ai';
+import type { ParsedMention } from '../../../../../shared/lib/mentions/parse-mention';
 
 export { buildTurnHistory } from '../../../../../shared/lib/turn-history';
 
@@ -68,4 +69,22 @@ export function dataImageSrc(
 ): string {
   if (data?.base64Data) return `data:${data.mediaType || 'image/png'};base64,${data.base64Data}`;
   return data?.url || '';
+}
+
+type ImagePartData = { filename?: string; url?: string; base64Data?: string; mediaType?: string };
+
+/** A message's images apart from the pictures of its picked page parts, which their chips show,
+ * keyed by file name. */
+export function splitPagePictures<T extends { data?: ImagePartData }>(
+  imageParts: T[],
+  mentions: ParsedMention[],
+) {
+  const names = new Set(mentions.flatMap((mention) => (mention.picture ? [mention.picture] : [])));
+  const pictures = new Map<string, string>();
+  const images = imageParts.filter(({ data }) => {
+    if (!data?.filename || !names.has(data.filename)) return true;
+    pictures.set(data.filename, dataImageSrc(data));
+    return false;
+  });
+  return { images, pictures };
 }

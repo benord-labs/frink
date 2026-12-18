@@ -12,6 +12,7 @@ import {
 } from '../../../components/ui/prompt-input';
 import { useComposerPlaceholder } from '../../../lib/agent-chat/use-composer-placeholder';
 import { unsupportedChatControls } from '../../../lib/ai-providers/chat-options';
+import { splitPageParts } from '../../../lib/chat-artifacts';
 import { useProviderModels } from '../../../lib/ai-providers/use-provider-models';
 import {
   agentsSettingsDialogActiveTabAtom,
@@ -54,6 +55,7 @@ import { AgentDiffTextContextItem } from '../ui/agent-diff-text-context-item';
 import { AgentImageItem } from '../ui/agent-image-item';
 import { AgentPastedTextItem } from '../ui/agent-pasted-text-item';
 import { AgentTextContextItem } from '../ui/agent-text-context-item';
+import { PagePartChips } from '../ui/PagePartChip';
 import { useChatMode } from './active-chat/hooks';
 import type { ComposerForwardedProps } from './active-chat/types';
 import {
@@ -652,8 +654,9 @@ export const ChatInputArea = memo(function ChatInputArea({
                       pastedTexts.length > 0) && (
                       <div className="flex flex-wrap gap-[6px]">
                         {(() => {
+                          const pageParts = splitPageParts(textContexts, images);
                           // Build allImages array for gallery navigation
-                          const allImages = images
+                          const allImages = pageParts.images
                             .filter(
                               (img): img is typeof img & { url: string } =>
                                 !!img.url && !img.isLoading,
@@ -664,27 +667,38 @@ export const ChatInputArea = memo(function ChatInputArea({
                               url: img.url,
                             }));
 
-                          return images.map((img, idx) => (
-                            <AgentImageItem
-                              key={img.id}
-                              id={img.id}
-                              filename={img.filename}
-                              url={img.url || ''}
-                              isLoading={img.isLoading}
-                              onRemove={() => onRemoveImage(img.id)}
-                              allImages={allImages}
-                              imageIndex={idx}
-                            />
-                          ));
+                          return (
+                            <>
+                              <PagePartChips
+                                parts={pageParts.parts}
+                                onRemove={(ids) => {
+                                  onRemoveTextContext(ids.context);
+                                  if (ids.picture) onRemoveImage(ids.picture);
+                                }}
+                              />
+                              {pageParts.images.map((img, idx) => (
+                                <AgentImageItem
+                                  key={img.id}
+                                  id={img.id}
+                                  filename={img.filename}
+                                  url={img.url || ''}
+                                  isLoading={img.isLoading}
+                                  onRemove={() => onRemoveImage(img.id)}
+                                  allImages={allImages}
+                                  imageIndex={idx}
+                                />
+                              ))}
+                              {pageParts.others.map((tc) => (
+                                <AgentTextContextItem
+                                  key={tc.id}
+                                  text={tc.text}
+                                  preview={tc.preview}
+                                  onRemove={() => onRemoveTextContext(tc.id)}
+                                />
+                              ))}
+                            </>
+                          );
                         })()}
-                        {textContexts.map((tc) => (
-                          <AgentTextContextItem
-                            key={tc.id}
-                            text={tc.text}
-                            preview={tc.preview}
-                            onRemove={() => onRemoveTextContext(tc.id)}
-                          />
-                        ))}
                         {diffTextContexts?.map((dtc) => (
                           <AgentDiffTextContextItem
                             key={dtc.id}

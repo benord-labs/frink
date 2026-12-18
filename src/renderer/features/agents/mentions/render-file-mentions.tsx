@@ -23,6 +23,7 @@ import {
   FolderOpen,
 } from 'lucide-react';
 import { AgentFileItem } from '../ui/agent-file-item';
+import { PagePartChip } from '../ui/PagePartChip';
 import { getFileIconByExtension } from './agents-file-mention';
 
 const OriginalMCPIcon = iconifyComponent(mcpLogo);
@@ -33,14 +34,11 @@ const MULTIPLE_NEWLINES_REGEX = /\n{3,}/g;
 
 const MENTION_CHIP_CLASS = mentionChipClass({ className: 'select-none' });
 
-/** Quote, diff, code and pasted mentions carry text that the chip previews on hover. */
+/** Quote, diff, code, pasted and page-part mentions carry text that the chip previews on hover. */
+const TEXT_MENTION_PREFIXES = ['QUOTE', 'DIFF', 'CODE', 'PASTED', 'ELEMENT'] as const;
+
 function isTextMention(mention: ParsedMention): boolean {
-  return (
-    mention.type === 'quote' ||
-    mention.type === 'diff' ||
-    mention.type === 'code' ||
-    mention.type === 'pasted'
-  );
+  return TEXT_MENTION_PREFIXES.some((kind) => kind.toLowerCase() === mention.type);
 }
 
 /** One mention as a badge; turn `focusable` off inside a control that takes focus itself. */
@@ -189,12 +187,7 @@ export function extractTextMentions(text: string): {
   const mentionsToRemove: string[] = [];
 
   for (const { id, start, end } of findMentionTokens(text)) {
-    const isQuoteOrDiffOrCodeOrPasted =
-      id.startsWith(MENTION_PREFIXES.QUOTE) ||
-      id.startsWith(MENTION_PREFIXES.DIFF) ||
-      id.startsWith(MENTION_PREFIXES.CODE) ||
-      id.startsWith(MENTION_PREFIXES.PASTED);
-    if (isQuoteOrDiffOrCodeOrPasted) {
+    if (TEXT_MENTION_PREFIXES.some((kind) => id.startsWith(MENTION_PREFIXES[kind]))) {
       const parsed = parseMention(id);
       if (parsed) {
         textMentions.push(parsed);
@@ -226,7 +219,8 @@ function TextMentionChip({ mention }: { mention: ParsedMention }) {
   if (mention.type === 'pasted' && isAttachedFilePath(mention.path)) {
     return <AgentFileItem filename={mention.label} size={mention.size} className="max-w-48" />;
   }
-  const isProse = mention.type === 'quote' || mention.type === 'pasted';
+  const isProse =
+    mention.type === 'quote' || mention.type === 'pasted' || mention.type === 'element';
   const lines = mention.lineRange ?? mention.lineNumber;
 
   return (
@@ -251,9 +245,11 @@ function TextMentionChip({ mention }: { mention: ParsedMention }) {
             <span>
               {mention.type === 'quote'
                 ? 'Selected text'
-                : mention.type === 'pasted'
-                  ? `Pasted text${typeof mention.size === 'number' ? ` (${mention.size} bytes)` : ''}`
-                  : `${mention.path}${mention.type === 'code' && mention.lineRange ? ` L${mention.lineRange}` : mention.lineNumber ? `:${mention.lineNumber}` : ''}`}
+                : mention.type === 'element'
+                  ? 'Picked from a page'
+                  : mention.type === 'pasted'
+                    ? `Pasted text${typeof mention.size === 'number' ? ` (${mention.size} bytes)` : ''}`
+                    : `${mention.path}${mention.type === 'code' && mention.lineRange ? ` L${mention.lineRange}` : mention.lineNumber ? `:${mention.lineNumber}` : ''}`}
             </span>
           </div>
           <pre className="text-sm whitespace-pre-wrap wrap-break-word font-mono">
@@ -265,21 +261,40 @@ function TextMentionChip({ mention }: { mention: ParsedMention }) {
   );
 }
 
-/**
- * Component to render multiple text mention blocks
- */
-export function TextMentionBlocks({ mentions }: { mentions: ParsedMention[] }) {
+/** A sent page part: its details open with `Part N: <label>`, which the chip shows apart. */
+function SentPagePart({ mention, picture }: { mention: ParsedMention; picture?: string }) {
+  const [heading = '', ...details] = (mention.fullText ?? '').split('\n');
+  const [, number = '', label = mention.label] = /^Part (\d+): (.*)$/.exec(heading) ?? [];
+  return (
+    <PagePartChip
+      number={Number(number) || 1}
+      label={label}
+      details={details}
+      pictureUrl={picture ?? null}
+    />
+  );
+}
+
+/** The message's quotes, selections, pastes and picked page parts, as chips above it. A page
+ * part's picture, keyed by file name in `pictures`, shows in its chip. */
+export function TextMentionBlocks({
+  mentions,
+  pictures,
+}: {
+  mentions: ParsedMention[];
+  pictures?: ReadonlyMap<string, string>;
+}) {
   const textMentions = mentions.filter(isTextMention);
   if (textMentions.length === 0) return null;
 
   return (
     <div className="flex flex-wrap gap-1.5">
-      {textMentions.map((mention) => (
-        <TextMentionChip
-          key={`${mention.type}-${mention.id}-${mention.label.slice(0, 20)}`}
-          mention={mention}
-        />
-      ))}
+      {textMentions.map((mention) => {
+        const key = `${mention.type}-${mention.id}-${mention.label.slice(0, 20)}`;
+        if (mention.type !== 'element') return <TextMentionChip key={key} mention={mention} />;
+        const picture = mention.picture ? pictures?.get(mention.picture) : undefined;
+        return <SentPagePart key={key} mention={mention} picture={picture} />;
+      })}
     </div>
   );
 }

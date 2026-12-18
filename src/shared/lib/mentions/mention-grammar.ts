@@ -9,6 +9,7 @@ export const MENTION_PREFIXES = {
   DIFF: 'diff:', // Selected text from diff sidebar
   CODE: 'code:', // Selected lines from the code editor
   PASTED: 'pasted:', // Large pasted text saved as files
+  ELEMENT: 'element:', // A part of a page picked in the in-app browser
 } as const;
 
 /** A file token's second slot says where the file came from: `local` when the user picked it,

@@ -85,12 +85,16 @@ export type DevServerTarget = { port: number; label: string; url: string };
 
 /** One element the user picked in the page, handed to the composer. */
 export type PickedElement = {
+  /** Unique per pick: names the chip and its cropped picture in the composer. */
+  id: string;
+  /** What it is in plain words, e.g. `Button “Start free trial”`. Page-derived. */
+  label: string;
   url: string;
   selector: string;
   tag: string;
-  /** Visible text, at most 200 characters. */
+  /** Visible text, at most 120 characters. */
   text: string;
-  /** At most 2 KB. */
+  /** The opening markup, cut after a whole tag, inside page-content delimiters. */
   outerHtml: string;
   rect: ViewRect;
   /** Framework component names, innermost first (React, Vue, Svelte). */

@@ -6,6 +6,7 @@ import {
 } from '../../../shared/lib/mentions/mention-grammar';
 import { encodeForMentionToken } from '../../../shared/lib/mentions/mention-token-codec';
 import { pathMentionId } from '../../../shared/lib/mentions/parse-mention';
+import { pagePartId, pagePictureName } from '../chat-artifacts/page-part';
 
 const PREVIEW_LENGTH = 50;
 
@@ -13,7 +14,8 @@ const PREVIEW_LENGTH = 50;
  * the agents feature for its queue type. */
 type QueuedMessage = {
   message: string;
-  textContexts?: Array<{ text: string }>;
+  images?: SentImage[];
+  textContexts?: TextContextSource[];
   diffTextContexts?: Array<DiffMentionSource>;
   codeSelectionContexts?: Array<CodeSelectionMentionSource>;
   pastedTexts?: Array<PastedTextMentionSource>;
@@ -31,6 +33,10 @@ type PastedTextMentionSource = { size: number; preview: string; filePath: string
 
 type DiffMentionSource = { text: string; filePath: string; lineNumber?: number };
 
+type TextContextSource = { text: string; sourceMessageId?: string };
+
+type SentImage = { filename?: string };
+
 /** One-line preview of `text`: whitespace collapsed, truncated with `...` past `maxLength`. */
 export function createTextPreview(text: string, maxLength: number = PREVIEW_LENGTH): string {
   const trimmed = text.trim().replace(/\s+/g, ' ');
@@ -47,6 +53,30 @@ function mentionPreview(text: string): string {
 /** Quote token (`quote:preview:base64`) — every send path calls this so the chip label cannot drift. */
 export function quoteMention(quote: { text: string }): string {
   return `@[${MENTION_PREFIXES.QUOTE}${mentionPreview(quote.text)}:${encodeForMentionToken(quote.text)}]`;
+}
+
+/** Page part token (`element:label:picture file:base64`). Its details gain its number and its
+ * picture's position among the message's images, which is how the agent pairs the two. */
+function elementMention(text: string, number: number, id: string, images: SentImage[]): string {
+  const [label = '', ...details] = text.split('\n');
+  const name = pagePictureName(id);
+  const index = images.findIndex((image) => image.filename === name);
+  const picture = index >= 0 ? [`Picture: image ${index + 1} of this message`] : [];
+  const body = [`Part ${number}: ${label}`, ...picture, ...details].join('\n');
+  const shown = mentionPreview(label) || 'Page part';
+  return `@[${MENTION_PREFIXES.ELEMENT}${shown}:${index >= 0 ? name : ''}:${encodeForMentionToken(body)}]`;
+}
+
+/** Tokens for the message's text contexts, in order: picked page parts are numbered among
+ * themselves, everything else is a quote. */
+export function textContextMentions(contexts: TextContextSource[], images: SentImage[]): string[] {
+  let parts = 0;
+  return contexts.map((context) => {
+    const id = pagePartId(context.sourceMessageId);
+    if (!id) return quoteMention(context);
+    parts += 1;
+    return elementMention(context.text, parts, id, images);
+  });
 }
 
 /** Diff token (`diff:path:line:preview:base64`), line 0 when there is none. The path is
@@ -103,7 +133,7 @@ export function buildQueuedMessageText(item: QueuedMessage): string {
   const message = item.message || '';
   if (isCompactCommand(message)) return message;
 
-  const quoteMentions = (item.textContexts ?? []).map(quoteMention);
+  const quoteMentions = textContextMentions(item.textContexts ?? [], item.images ?? []);
   const diffMentions = (item.diffTextContexts ?? []).map(diffMention);
   const codeMentions = (item.codeSelectionContexts ?? []).map(codeSelectionMention);
   const pastedMentions = (item.pastedTexts ?? []).map(pastedTextMention);
