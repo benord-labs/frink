@@ -293,7 +293,10 @@ describe('avatars and lines', () => {
     const command = agent({ kind: 'command', title: 'Wait until noon' });
     expect(line(command, 'sleep 1800')).toBe('$ sleep 1800');
     expect(line(command)).toBeNull();
-    expect(line(agent({ status: 'done', result: 'Explore the auth module' }))).toBeNull();
+    // A finished agent says so even with no words of its own, or none beyond its title.
+    const finished = { status: 'done' as const, endedAt: NOW - 5 * MIN };
+    expect(line(agent({ ...finished, result: 'Explore the auth module' }))).toBe('Done in 15m');
+    expect(line(agent(finished))).toBe('Done in 15m');
     const failed = agent({
       status: 'failed',
       error: 'Explore the auth module',

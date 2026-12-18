@@ -163,7 +163,14 @@ function RowBody({ row, now, shimmer }: { row: Row; now: number; shimmer: boolea
       <span className="block min-w-0 flex-1">
         <span className="sr-only">{STATE_LABEL[row.state]}</span>
         <span className="flex items-baseline gap-2">
-          <span className="min-w-0 truncate text-sm text-foreground" title={row.entry.title}>
+          {/* A finished item's title recedes, so what still runs stands out without a badge. */}
+          <span
+            className={cn(
+              'min-w-0 truncate text-sm',
+              LIVE_STATES.has(row.state) ? 'text-foreground' : 'text-muted-foreground',
+            )}
+            title={row.entry.title}
+          >
             {agentTitle(row.entry)}
           </span>
           {role || elapsed ? (

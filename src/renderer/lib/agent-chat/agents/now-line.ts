@@ -92,7 +92,10 @@ function failedLine(entry: AgentActivity, now: number): string {
 /** States whose line says only how it ended or why it is not running. */
 const SETTLED_LINES: Partial<Record<DisplayState, SettledLine>> = {
   failed: failedLine,
-  done: (entry) => distinctLine(agentTitle(entry), previewText(entry.result ?? '')),
+  // An agent that finished without words of its own still says it is done, and how long it took.
+  done: (entry, now) =>
+    distinctLine(agentTitle(entry), previewText(entry.result ?? '')) ??
+    `Done in ${formatSpan(spanOf(entry, now))}`,
   stopped: (entry, now) => `Stopped after ${formatSpan(spanOf(entry, now))}`,
   ended: (entry) =>
     COMMAND_KINDS.has(entry.kind) ? 'No longer running' : 'Ended when the chat’s session closed',
