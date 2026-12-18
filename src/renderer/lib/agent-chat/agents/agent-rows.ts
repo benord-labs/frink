@@ -1,8 +1,19 @@
-/** Arranges a chat's agents into the Agents tab's sections: each top-level row carries the agents
- * it started (or a workflow's agents) beneath it, in the order they were started. */
+/** Arranges a chat's agents into the side panel's agent tabs, one per concern: each top-level row
+ * carries what it started beneath it, and each tab groups its rows by what they need. */
 
-import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
-import { type DisplayContext, type DisplayState, displayState, LIVE_STATES } from './display-state';
+import type {
+  AgentActivity,
+  AgentActivityKind,
+} from '../../../../shared/types/wake-hold/agent-activity';
+import type { WakeHoldState } from '../../../../shared/types/wake-hold';
+import {
+  DISPLAY_RANK,
+  type DisplayContext,
+  type DisplayState,
+  displayState,
+  LIVE_STATES,
+} from './display-state';
+import { agentTitle, formatSpan } from './now-line';
 
 export type AgentRow = {
   entry: AgentActivity;
@@ -10,62 +21,75 @@ export type AgentRow = {
   subChatId: string;
   state: DisplayState;
   children: AgentRow[];
+  /** A command's shell line, when the held snapshot names it: the record has none of its own. */
+  command?: string;
 };
 
-export type AgentSections = {
-  needsYou: AgentRow[];
-  running: AgentRow[];
-  commands: AgentRow[];
-  finished: AgentRow[];
-  /** Live agents and workflows (not their agents), and live commands. */
-  liveAgents: number;
-  liveCommands: number;
-  maybeStuck: number;
+export type AgentTab = 'agents' | 'workflows' | 'commands';
+export const AGENT_TABS: readonly AgentTab[] = ['agents', 'workflows', 'commands'];
+export const AGENT_TAB_LABEL: Record<AgentTab, string> = {
+  agents: 'Agents',
+  workflows: 'Workflows',
+  commands: 'Commands',
 };
 
-export type SubChatAgents = { subChatId: string; agents: readonly AgentActivity[] };
+export function isAgentTab(tab: string | undefined): tab is AgentTab {
+  return AGENT_TABS.some((agentTab) => agentTab === tab);
+}
 
-const COMMAND_KINDS: ReadonlySet<string> = new Set(['command', 'watcher', 'background-task']);
-
-const EMPTY_SECTIONS: AgentSections = {
-  needsYou: [],
-  running: [],
-  commands: [],
-  finished: [],
-  liveAgents: 0,
-  liveCommands: 0,
-  maybeStuck: 0,
+/** The tab a top-level item lives in, with everything it started. */
+const TAB_OF_KIND: Record<AgentActivityKind, AgentTab> = {
+  agent: 'agents',
+  workflow: 'workflows',
+  'workflow-agent': 'workflows',
+  command: 'commands',
+  watcher: 'commands',
+  'background-task': 'commands',
 };
+
+/** One tab's rows: those waiting on the user, those still working, and the finished, newest first. */
+export type AgentGroups = { needsYou: AgentRow[]; working: AgentRow[]; done: AgentRow[] };
+export type AgentSections = Record<AgentTab, AgentGroups>;
+
+export type SubChatAgents = {
+  subChatId: string;
+  agents: readonly AgentActivity[];
+  /** Shell lines by task id, from the sub-chat's held snapshot. */
+  commands?: ReadonlyMap<string, string>;
+};
+
+/** The shell lines a held snapshot names, by task id. */
+export function commandLines(hold: WakeHoldState | null): ReadonlyMap<string, string> {
+  return new Map(
+    hold?.waitingOn.flatMap((item) => (item.command ? [[item.id, item.command]] : [])),
+  );
+}
+
+const emptyGroups = (): AgentGroups => ({ needsYou: [], working: [], done: [] });
 
 export function buildAgentSections(
   lists: readonly SubChatAgents[],
   context: DisplayContext,
 ): AgentSections {
-  const sections: AgentSections = {
-    ...EMPTY_SECTIONS,
-    needsYou: [],
-    running: [],
-    commands: [],
-    finished: [],
-  };
+  const sections = { agents: emptyGroups(), workflows: emptyGroups(), commands: emptyGroups() };
   for (const list of lists) {
-    for (const row of nestRows(sections, list, context)) fileRow(sections, row);
+    for (const row of nestRows(list, context)) fileRow(sections[TAB_OF_KIND[row.entry.kind]], row);
   }
-  sections.finished.sort((a, b) => (b.entry.endedAt ?? 0) - (a.entry.endedAt ?? 0));
+  for (const tab of AGENT_TABS) {
+    sections[tab].done.sort((a, b) => (b.entry.endedAt ?? 0) - (a.entry.endedAt ?? 0));
+  }
   return sections;
 }
 
-/** One sub-chat's rows, each beneath the agent that started it; counts those that may be stuck. */
+/** One sub-chat's rows, each beneath the agent that started it. */
 function nestRows(
-  sections: AgentSections,
-  { subChatId, agents }: SubChatAgents,
+  { subChatId, agents, commands }: SubChatAgents,
   context: DisplayContext,
 ): AgentRow[] {
   const rows = new Map<string, AgentRow>();
   for (const entry of agents) {
     const state = displayState(entry, context);
-    if (state === 'maybe-stuck') sections.maybeStuck += 1;
-    rows.set(entry.id, { entry, subChatId, state, children: [] });
+    rows.set(entry.id, { entry, subChatId, state, children: [], command: commands?.get(entry.id) });
   }
   const roots: AgentRow[] = [];
   for (const row of rows.values()) {
@@ -76,63 +100,123 @@ function nestRows(
   return roots;
 }
 
-function fileRow(sections: AgentSections, row: AgentRow): void {
-  const command = COMMAND_KINDS.has(row.entry.kind);
-  if (!LIVE_STATES.has(row.state)) {
-    sections.finished.push(row);
-    return;
+function fileRow(groups: AgentGroups, row: AgentRow): void {
+  if (askingIn(row).length > 0) groups.needsYou.push(row);
+  else if (isLive(row)) groups.working.push(row);
+  else groups.done.push(row);
+}
+
+/** Live while it, or anything it started, still runs: a finished agent's command keeps it live. */
+function isLive(row: AgentRow): boolean {
+  return LIVE_STATES.has(row.state) || row.children.some(isLive);
+}
+
+/** The rows waiting on the user: the row itself, or the agents under it that ask. */
+export function askingIn(row: AgentRow): AgentRow[] {
+  return row.state === 'needs-you' ? [row] : row.children.flatMap(askingIn);
+}
+
+export function groupRows({ needsYou, working, done }: AgentGroups): AgentRow[] {
+  return [...needsYou, ...working, ...done];
+}
+
+/** The tab an item opens in: that of the item at the top of what started it. */
+export function agentTabOf(entries: readonly AgentActivity[], id: string): AgentTab | null {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  let entry = byId.get(id);
+  for (let hops = 0; hops < entries.length; hops += 1) {
+    const parent = entry?.parentId ? byId.get(entry.parentId) : undefined;
+    if (!parent) break;
+    entry = parent;
   }
-  if (command) sections.liveCommands += 1;
-  else sections.liveAgents += 1;
-  if (row.state === 'needs-you' || row.children.some((child) => child.state === 'needs-you')) {
-    sections.needsYou.push(row);
-  } else if (command) sections.commands.push(row);
-  else sections.running.push(row);
+  return entry ? TAB_OF_KIND[entry.kind] : null;
 }
 
-/** Which agent of which sub-chat, as the Agents tab remembers the one it has open. */
-export type RowKey = { subChatId: string; id: string };
+/** A tab's badge and tooltip: what runs in it and whether something there waits on the user. */
+type AgentTabSummary = { live: number; needsYou: boolean; hint: string | null };
+/** Only the tabs the chat has items for. */
+export type ChatAgentTabs = Partial<Record<AgentTab, AgentTabSummary>>;
 
-/** The open agent's row wherever it sits: a section, or beneath the agent or workflow that started
- * it. Null once it has left the list. */
-export function findRow(sections: AgentSections, key: RowKey): AgentRow | null {
-  const { needsYou, running, commands, finished } = sections;
-  return findIn([...needsYou, ...running, ...commands, ...finished], key);
+export function agentTabs(sections: AgentSections): ChatAgentTabs {
+  const tabs: ChatAgentTabs = {};
+  for (const tab of AGENT_TABS) {
+    const groups = sections[tab];
+    if (groupRows(groups).length === 0) continue;
+    const asking = groups.needsYou.flatMap(askingIn);
+    const live = groups.needsYou.length + groups.working.length;
+    tabs[tab] = { live, needsYou: asking.length > 0, hint: tabHint(asking, live) };
+  }
+  return tabs;
 }
 
-function findIn(rows: readonly AgentRow[], key: RowKey): AgentRow | null {
+function tabHint(asking: readonly AgentRow[], live: number): string | null {
+  const [only] = asking;
+  if (asking.length > 1) return `${asking.length} need your OK`;
+  if (only) return `${agentTitle(only.entry)} needs your OK`;
+  return live > 0 ? `${live} running` : null;
+}
+
+/** Which agent of which sub-chat, as the Agents tab remembers the one it has open. A workflow
+ * agent also keeps its place in its workflow, which outlives its id when it starts or retries. */
+export type RowKey = { subChatId: string; id: string; parentId?: string; memberIndex?: number };
+
+export function rowKey({ subChatId, entry }: AgentRow): RowKey {
+  const { memberIndex } = entry;
+  if (memberIndex === undefined) return { subChatId, id: entry.id };
+  return { subChatId, id: entry.id, parentId: entry.parentId, memberIndex };
+}
+
+/** The open item's row wherever it sits: a group, or beneath the agent or workflow that started
+ * it; else the agent that took its place in its workflow. Null once it has left the list. */
+export function findRow(rows: readonly AgentRow[], key: RowKey): AgentRow | null {
+  const mine = (row: AgentRow) => row.subChatId === key.subChatId;
+  return (
+    findIn(rows, (row) => mine(row) && row.entry.id === key.id) ??
+    (key.memberIndex === undefined
+      ? null
+      : findIn(
+          rows,
+          (row) =>
+            mine(row) &&
+            row.entry.parentId === key.parentId &&
+            row.entry.memberIndex === key.memberIndex,
+        ))
+  );
+}
+
+function findIn(rows: readonly AgentRow[], match: (row: AgentRow) => boolean): AgentRow | null {
   for (const row of rows) {
-    if (row.subChatId === key.subChatId && row.entry.id === key.id) return row;
-    const nested = findIn(row.children, key);
+    if (match(row)) return row;
+    const nested = findIn(row.children, match);
     if (nested) return nested;
   }
   return null;
 }
 
-/** "2 agents and 1 command", for the tab's header line; null when nothing is live. */
-export function liveSummary(sections: AgentSections): string | null {
-  const parts: string[] = [];
-  if (sections.liveAgents > 0) parts.push(plural(sections.liveAgents, 'agent', 'agents'));
-  if (sections.liveCommands > 0) parts.push(plural(sections.liveCommands, 'command', 'commands'));
-  return parts.length === 0 ? null : parts.join(' and ');
+/** The rows above an open one, outermost first: a workflow above its agent. */
+export function ancestors(rows: readonly AgentRow[], row: AgentRow): AgentRow[] {
+  const id = row.entry.parentId;
+  const parent = id ? findRow(rows, { subChatId: row.subChatId, id }) : null;
+  return parent ? [...ancestors(rows, parent), parent] : [];
 }
 
 export function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-export type WorkflowPhase = {
+/** One phase of a workflow: its agents, most urgent first (needs you, failed, live, up next, done). */
+export type RailPhase = {
   index: number;
   title: string;
   members: AgentRow[];
   done: number;
-  live: boolean;
-  failed: boolean;
+  failed: number;
+  state: 'live' | 'failed' | 'done' | 'up-next';
 };
 
 /** A workflow's agents grouped by phase, in phase order. */
-export function workflowPhases(row: AgentRow): WorkflowPhase[] {
-  const phases = new Map<number, WorkflowPhase>();
+export function workflowRail(row: AgentRow): RailPhase[] {
+  const phases = new Map<number, RailPhase>();
   for (const member of row.children) {
     if (member.entry.kind !== 'workflow-agent') continue;
     const { index, title } = member.entry.phase ?? { index: 0, title: '' };
@@ -141,52 +225,94 @@ export function workflowPhases(row: AgentRow): WorkflowPhase[] {
       title: title || 'Agents',
       members: [],
       done: 0,
-      live: false,
-      failed: false,
+      failed: 0,
+      state: 'done',
     };
     phase.members.push(member);
     if (member.state === 'done') phase.done += 1;
-    if (LIVE_STATES.has(member.state)) phase.live = true;
-    if (member.state === 'failed') phase.failed = true;
+    if (member.state === 'failed') phase.failed += 1;
     phases.set(index, phase);
   }
-  return [...phases.values()].sort((a, b) => a.index - b.index);
+  return [...phases.values()].sort((a, b) => a.index - b.index).map(settlePhase);
 }
 
-/** The phase a workflow opens on: the one working, else the first that failed, else the last. */
-export function openPhase(phases: readonly WorkflowPhase[]): number | null {
-  const pick = phases.find((p) => p.live) ?? phases.find((p) => p.failed) ?? phases.at(-1);
-  return pick ? pick.index : null;
+function settlePhase(phase: RailPhase): RailPhase {
+  phase.members.sort((a, b) => DISPLAY_RANK[a.state] - DISPLAY_RANK[b.state]);
+  const pending = phase.members.filter((member) => LIVE_STATES.has(member.state));
+  if (pending.length === phase.members.length && pending.every((m) => m.state === 'up-next')) {
+    phase.state = 'up-next';
+  } else if (pending.length > 0) phase.state = 'live';
+  else if (phase.failed > 0) phase.state = 'failed';
+  return phase;
 }
 
-export function phaseLabel(phase: WorkflowPhase): string {
-  if (phase.members.every((member) => member.state === 'up-next'))
-    return `${phase.title} · up next`;
-  if (!phase.live && phase.done === phase.members.length)
-    return `${phase.title} · ${phase.done} done`;
-  return `${phase.title} · ${phase.done} of ${phase.members.length} done`;
+/** A workflow in words: its current phase ("Critique · 2 of 5 done"), or once it settled, its size
+ * ("4 phases · 10 agents"). `failed` counts the agents that failed there. */
+export function workflowProgress(
+  row: AgentRow,
+  rail = workflowRail(row),
+): { text: string; failed: number } | null {
+  const current = LIVE_STATES.has(row.state)
+    ? rail.find((phase) => phase.state === 'live' || phase.state === 'up-next')
+    : undefined;
+  if (current) {
+    const text = `${current.title} · ${current.done} of ${current.members.length} done`;
+    return { text, failed: current.failed };
+  }
+  if (rail.length === 0) return null;
+  const agents = rail.reduce((n, phase) => n + phase.members.length, 0);
+  const failed = rail.reduce((n, phase) => n + phase.failed, 0);
+  const text = `${plural(rail.length, 'phase', 'phases')} · ${plural(agents, 'agent', 'agents')}`;
+  return { text, failed };
 }
 
-/** A workflow's progress in its current phase: "Critique · 0 of 2 done", or "Plan · up next". */
-export function workflowProgress(row: AgentRow): string | null {
-  const phases = workflowPhases(row);
-  const current = phases.find((phase) => phase.live) ?? phases.at(-1);
-  return current ? phaseLabel(current) : null;
+/** A phase row's right side: "3 agents · 2m", "2 of 5 done · 6m" or "Up next". */
+export function phaseMeta(phase: RailPhase, now: number): string {
+  if (phase.state === 'up-next') return 'Up next';
+  const n = phase.members.length;
+  const count =
+    phase.state === 'done' ? plural(n, 'agent', 'agents') : `${phase.done} of ${n} done`;
+  const ran = phase.members.filter((member) => member.state !== 'up-next');
+  const start = Math.min(...ran.map((member) => member.entry.startedAt));
+  const end =
+    phase.state === 'live' ? now : Math.max(...ran.map((member) => member.entry.endedAt ?? now));
+  return end - start < 60_000 ? count : `${count} · ${formatSpan(end - start)}`;
 }
 
-/** A workflow as a whole: "3 agents · 1 working · 1 done"; null before any agent is known. */
-export function workflowSummary(row: AgentRow): string | null {
-  const members = row.children.filter((child) => child.entry.kind === 'workflow-agent');
-  if (members.length === 0) return null;
-  const count = (states: readonly string[]) =>
-    members.filter((m) => states.includes(m.state)).length;
-  const tallies: [number, string][] = [
-    [count(['working', 'starting', 'maybe-stuck', 'needs-you']), 'working'],
-    [count(['done']), 'done'],
-    [count(['failed']), 'failed'],
-    [count(['stopped', 'ended']), 'stopped'],
-  ];
-  const parts = tallies.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`);
-  const total = `${members.length} ${members.length === 1 ? 'agent' : 'agents'}`;
-  return [total, ...parts].join(' · ');
+/** Under a hive, rows only for agents that ask, failed or still run; this many at most. */
+const HIVE_ROWS = 6;
+const needsLook = ({ state }: AgentRow) =>
+  state === 'failed' || (LIVE_STATES.has(state) && state !== 'up-next');
+/** Every state's word in the overflow line, so a state added later can't drop out of the count. */
+const REST_LABEL: Record<DisplayState, string> = {
+  'needs-you': 'more need you',
+  failed: 'more failed',
+  'maybe-stuck': 'more working',
+  working: 'more working',
+  starting: 'more working',
+  paused: 'more working',
+  done: 'done',
+  stopped: 'done',
+  ended: 'done',
+  'up-next': 'up next',
+};
+const REST_ORDER = ['more need you', 'done', 'more working', 'more failed', 'up next'];
+
+/** A big phase's rows under its hive, and the rest in one line: "+ 9 done · 2 more working". */
+export function hiveRows(phase: RailPhase) {
+  const rows = phase.members.filter(needsLook).slice(0, HIVE_ROWS);
+  const hidden = phase.members.filter((member) => !rows.includes(member));
+  const parts = REST_ORDER.flatMap((label) => {
+    const n = hidden.filter((member) => REST_LABEL[member.state] === label).length;
+    return n === 0 ? [] : [`${n} ${label}`];
+  });
+  return { rows, rest: parts.length === 0 ? null : `+ ${parts.join(' · ')}` };
+}
+
+/** At most this many live badges spin at once on screen; past it they hold still. */
+export const SPIN_BUDGET = 4;
+
+export function spinningIds(rows: readonly AgentRow[], max = SPIN_BUDGET): ReadonlySet<string> {
+  const working = rows.filter((row) => row.state === 'working').slice(0, max);
+  return new Set(working.map((row) => row.entry.id));
 }

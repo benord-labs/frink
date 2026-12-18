@@ -11,11 +11,13 @@ import { useHaptic } from '../hooks/use-haptic';
 type CopyButtonProps = {
   text: string;
   isMobile?: boolean;
+  label?: string;
 };
 
 export const CopyButton = memo(function CopyButton({
   text,
   isMobile: _isMobile = false,
+  label = 'Copy message',
 }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const { trigger: triggerHaptic } = useHaptic();
@@ -44,7 +46,7 @@ export const CopyButton = memo(function CopyButton({
       onClick={handleCopy}
       onKeyDown={handleKeyDown}
       tabIndex={-1}
-      aria-label="Copy message"
+      aria-label={label}
       className="rounded-md transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2"
     >
       <div className="relative w-3.5 h-3.5">

@@ -8,12 +8,13 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { useAtomValue } from 'jotai';
 import { Square } from 'lucide-react';
-import { useMemo } from 'react';
 import { toast } from 'sonner';
 import type { WakeHoldState } from '../../../../shared/types/wake-hold';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip';
-import { buildAgentSections } from '../../../lib/agent-chat/agents/agent-rows';
-import { agentClockAtom } from '../../../lib/agent-chat/agents/agents-atoms';
+import {
+  agentClockAtom,
+  chatAgentSectionsAtomFamily,
+} from '../../../lib/agent-chat/agents/agents-atoms';
 import { statusLine } from '../../../lib/agent-chat/agents/status-line';
 import {
   agentActivityAtomFamily,
@@ -80,8 +81,8 @@ function SessionStop({ stopTarget }: { stopTarget: { chatId: string; subChatId: 
   );
 }
 
-/** The status line for whatever is live, or nothing. `wakeHold` is passed in because the parent
- * also branches on it. */
+/** The line for this sub-chat's live work, naming the whole chat's as the agent tabs do; or nothing.
+ * `wakeHold` is passed in because the parent also branches on it. */
 function LiveBackgroundWork({
   subChatId,
   chatId,
@@ -93,16 +94,11 @@ function LiveBackgroundWork({
 }) {
   const agents = useAtomValue(agentActivityAtomFamily(subChatId));
   const now = useAtomValue(agentClockAtom);
+  // An unsaved chat has no record yet, so its line says only what the hold names.
+  const sections = useAtomValue(chatAgentSectionsAtomFamily(chatId ?? ''));
   const items = backgroundWorkItems(wakeHold, agents, isTurnActive);
-  const sections = useMemo(
-    () => buildAgentSections(agents ? [{ subChatId, agents }] : [], { now }),
-    [agents, now, subChatId],
-  );
   if (items.length === 0) return null;
-  const line = statusLine(sections, items, now, describeStep) ?? {
-    text: 'Finishing up',
-    tone: 'muted' as const,
-  };
+  const line = statusLine(sections, items, now, describeStep);
   const stopTarget = chatId && !flowSurfaceOwnsStop ? { chatId, subChatId } : null;
   // While a turn streams, the composer's Stop owns the chat.
   const idleHold = wakeHold !== null && !isTurnActive;

@@ -3,6 +3,7 @@ import type { Store } from 'jotai/vanilla/store';
 import { useEffect, useRef } from 'react';
 import { customHotkeysAtom } from '@/lib/atoms';
 import {
+  agentTabToToggle,
   chatPanelsAtomFamily,
   SIDE_PANEL_TAB_SHORTCUTS,
   SIDE_PANEL_TABS,
@@ -25,7 +26,10 @@ import type { CustomHotkeysConfig, ShortcutActionId } from './types';
 export type ChatPanelShortcut = SidePanelTab | 'terminal-mode';
 
 const PANEL_SHORTCUTS: ReadonlyArray<readonly [ChatPanelShortcut, ShortcutActionId]> = [
-  ...SIDE_PANEL_TABS.map((tab) => [tab, SIDE_PANEL_TAB_SHORTCUTS[tab]] as const),
+  ...SIDE_PANEL_TABS.flatMap((tab) => {
+    const id = SIDE_PANEL_TAB_SHORTCUTS[tab];
+    return id ? [[tab, id] as const] : [];
+  }),
   ['terminal-mode', 'toggle-terminal-mode'],
 ];
 
@@ -55,6 +59,13 @@ function announce(message: string): void {
   setTimeout(() => status.remove(), 1000);
 }
 
+/** The agent tab shown last, else the first the chat has; says so when it has none. */
+function toggleAgentTab(store: Store, chatId: string, available: SidePanelAvailability): void {
+  const tab = agentTabToToggle(store.get(chatPanelsAtomFamily(chatId)), available);
+  if (tab) store.set(toggleSidePanelTabAtom, { chatId, tab });
+  else announce('No agents, workflows or commands yet');
+}
+
 function runChatPanelShortcut(store: Store, chatId: string, shortcut: ChatPanelShortcut): void {
   if (shortcut === 'terminal-mode') {
     const mode = store.get(terminalDisplayModeAtom) === 'side-peek' ? 'bottom' : 'side-peek';
@@ -72,7 +83,8 @@ function runChatPanelShortcut(store: Store, chatId: string, shortcut: ChatPanelS
     requestAddressFocus(chatId);
 }
 
-/** ⌘D Changes, ⌥⌘B Browser, ⌘J Terminal and ⌘⇧J terminal position, for the active pane only. */
+/** ⌘D Changes, ⌥⌘B Browser, ⌘J Terminal, ⌘⇧J terminal position and ⌥⌘A the agent tab shown
+ * last, for the active pane only. */
 export function useChatPanelShortcuts(
   chatId: string,
   isActivePane: boolean,
@@ -87,10 +99,17 @@ export function useChatPanelShortcuts(
       if (!latest.current.isActivePane) return;
       const shortcut = matchChatPanelShortcut(e, store.get(customHotkeysAtom), isMacOS());
       if (!shortcut) return;
-      if (!latest.current.available[shortcut === 'terminal-mode' ? 'terminal' : shortcut]) return;
+      const { available } = latest.current;
+      const tab = shortcut === 'terminal-mode' ? 'terminal' : shortcut;
+      // The agent tabs come and go with what the chat runs, so ⌥⌘A always answers.
+      if (tab !== 'agents' && !available[tab]) return;
       e.preventDefault();
       e.stopPropagation();
-      runChatShortcutAction(store, true, () => runChatPanelShortcut(store, chatId, shortcut));
+      runChatShortcutAction(store, true, () =>
+        shortcut === 'agents'
+          ? toggleAgentTab(store, chatId, available)
+          : runChatPanelShortcut(store, chatId, shortcut),
+      );
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);

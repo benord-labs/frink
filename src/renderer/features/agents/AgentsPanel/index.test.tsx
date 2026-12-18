@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Operation } from '@trpc/client';
 import { createStore, Provider } from 'jotai';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 import { TooltipProvider } from '../../../components/ui/tooltip';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
+import type { AgentTab } from '../../../lib/agent-chat/agents/agent-rows';
 import type { AgentTranscript } from '../../../../shared/types/wake-hold/agent-transcript';
 
 vi.hoisted(() =>
@@ -43,8 +44,24 @@ function storeWith(agents: AgentActivity[]) {
 function renderPanel(agents: AgentActivity[]) {
   render(
     <Provider store={storeWith(agents)}>
-      <AgentsPanel chatId="chat-1" />
+      <AgentsPanel chatId="chat-1" tab="agents" />
     </Provider>,
+  );
+}
+
+const emptyTranscript = async (): Promise<AgentTranscript> => ({
+  ok: true,
+  truncatedHead: false,
+  entries: [],
+});
+
+/** The panel over a store the test keeps, answering any open agent's transcript as empty. */
+function renderStore(store: ReturnType<typeof storeWith>, tab: AgentTab = 'agents') {
+  renderWithTrpc(
+    <Provider store={store}>
+      <AgentsPanel chatId="chat-1" tab={tab} />
+    </Provider>,
+    emptyTranscript,
   );
 }
 
@@ -56,54 +73,131 @@ function renderWithTranscript(agents: AgentActivity[], transcript: AgentTranscri
   };
   renderWithTrpc(
     <Provider store={storeWith(agents)}>
-      <AgentsPanel chatId="chat-1" />
+      <AgentsPanel chatId="chat-1" tab="agents" />
     </Provider>,
     answer,
   );
 }
 
 describe('AgentsPanel', () => {
-  it('shows a workflow’s phase in words and its agents’ steps without the raw shell line', () => {
-    renderPanel([
-      entry({ id: 'wf', kind: 'workflow', title: 'provider-switch-critique' }),
+  it('keeps a workflow in its own tab, with its progress in its row and its agents on its page', () => {
+    const member = (id: string, command: string) =>
       entry({
-        id: 'm1',
+        id,
         kind: 'workflow-agent',
         parentId: 'wf',
         depth: 1,
-        title: 'critique:product',
+        title: `critique:${id}`,
         phase: { index: 1, title: 'Critique' },
-        lastStep: {
-          name: 'Bash',
-          input: { command: 'cd /Users/x/.frink/ship-worktree && bun run check' },
-        },
-      }),
-      entry({
-        id: 'a1',
-        title: 'Fix the flaky login test',
-        tool: { name: 'Bash', input: { description: 'Run the auth tests' }, since: Date.now() },
-      }),
-    ]);
-    expect(screen.getByText('2 agents still running.')).toBeInTheDocument();
-    expect(screen.getByText('1 agent · 1 working')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Critique · 0 of 1 done' })).toBeInTheDocument();
-    expect(screen.getByText('product')).toBeInTheDocument();
+        lastStep: { name: 'Bash', input: { command } },
+      });
+    renderStore(
+      storeWith([
+        entry({ id: 'wf', kind: 'workflow', title: 'provider-switch-critique' }),
+        member('product', 'cd /Users/x/.frink/ship-worktree && bun run check'),
+        member('security', 'cd "/Users/benji/Desktop/Personal and learning/frink-oss/clo'),
+        entry({
+          id: 'a1',
+          title: 'Fix the flaky login test',
+          tool: { name: 'Bash', input: { description: 'Run the auth tests' }, since: Date.now() },
+        }),
+      ]),
+      'workflows',
+    );
+    expect(screen.getByRole('heading', { name: 'Working · 1' })).toBeInTheDocument();
+    expect(screen.getByText('Critique · 0 of 2 done')).toBeInTheDocument();
+    expect(screen.queryByText('Fix the flaky login test')).not.toBeInTheDocument();
+    expect(screen.queryByText('product')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /provider-switch-critique/ }));
+    expect(screen.getByRole('button', { name: /Critique/, expanded: true })).toBeInTheDocument();
     expect(screen.getByText('Running bun run check')).toBeInTheDocument();
-    expect(screen.getByText('Run the auth tests')).toBeInTheDocument();
-    expect(screen.queryByText(/ship-worktree/)).not.toBeInTheDocument();
+    expect(screen.getByText('Running a command')).toBeInTheDocument();
+    expect(screen.queryByText(/ship-worktree|Personal and/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Critique/, expanded: true }));
+    expect(screen.queryByText('Running a command')).not.toBeInTheDocument();
   });
 
-  it('folds finished rows past five and says so when there is nothing at all', () => {
+  it('goes back from a workflow’s agent to its workflow, and follows the agent that takes its place', () => {
+    const store = storeWith([
+      entry({ id: 'pr', kind: 'workflow', title: 'review-pr' }),
+      entry({
+        id: 'pr#1',
+        kind: 'workflow-agent',
+        parentId: 'pr',
+        depth: 1,
+        status: 'queued',
+        title: 'orca',
+        memberIndex: 1,
+      }),
+    ]);
+    renderStore(store, 'workflows');
+    fireEvent.click(screen.getByRole('button', { name: /review-pr/ }));
+    fireEvent.click(screen.getByRole('button', { name: /orca/ }));
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
+      'Workflows›review-pr',
+    );
+
+    act(() =>
+      store.set(agentActivityAtomFamily('sub-1'), [
+        entry({ id: 'pr', kind: 'workflow', title: 'review-pr' }),
+        entry({
+          id: 'agent-9',
+          kind: 'workflow-agent',
+          parentId: 'pr',
+          depth: 1,
+          title: 'orca',
+          memberIndex: 1,
+        }),
+      ]),
+    );
+    expect(screen.getByRole('heading', { name: 'orca' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Back to review-pr' }), { key: 'Escape' });
+    expect(screen.getByRole('heading', { name: 'review-pr' })).toBeInTheDocument();
+  });
+
+  it('shows a big phase as a hive whose squares open their agent, folding the quiet ones', () => {
+    const route = (i: number) =>
+      entry({
+        id: `r${i}`,
+        kind: 'workflow-agent',
+        parentId: 'big',
+        depth: 1,
+        title: `route-${i}`,
+        status: i < 9 ? 'done' : 'running',
+        endedAt: i < 9 ? Date.now() : undefined,
+        phase: { index: 1, title: 'Audit' },
+      });
+    const workflow = entry({ id: 'big', kind: 'workflow', title: 'audit-every-route' });
+    renderStore(
+      storeWith([workflow, ...Array.from({ length: 10 }, (_, i) => route(i))]),
+      'workflows',
+    );
+    fireEvent.click(screen.getByRole('button', { name: /audit-every-route/ }));
+    expect(screen.queryByText('route-3')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '+ 9 done' }));
+    expect(screen.getByText('route-3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    fireEvent.click(screen.getByRole('button', { name: /^route-3 · done/ }));
+    expect(screen.getByRole('heading', { name: 'route-3' })).toBeInTheDocument();
+  });
+
+  it('folds done rows past eight, newest first, and folds them back', () => {
     renderPanel(
-      Array.from({ length: 7 }, (_, index) =>
+      Array.from({ length: 10 }, (_, index) =>
         entry({ id: `d${index}`, title: `Task ${index}`, status: 'done', endedAt: START + index }),
       ),
     );
-    expect(screen.getByText('Show 2 more')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Done · 10' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Task 9');
+    expect(screen.queryByText('Task 1')).not.toBeInTheDocument();
 
-    cleanup();
-    renderPanel([]);
-    expect(screen.getByText('No agents yet')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }));
+    expect(screen.getByText('Task 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(screen.queryByText('Task 1')).not.toBeInTheDocument();
   });
 
   it('opens an agent as a chat from its row, and Esc goes back to the list', async () => {
@@ -132,7 +226,7 @@ describe('AgentsPanel', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Back to all agents' }), {
       key: 'Escape',
     });
-    expect(screen.getByText('1 agent still running.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Working · 1' })).toBeInTheDocument();
   });
 
   it('reads the transcript once more when the open agent finishes, for its last words', async () => {
@@ -145,7 +239,7 @@ describe('AgentsPanel', () => {
     const store = storeWith([entry({ id: 'a1', title: 'Fix the flaky login test' })]);
     renderWithTrpc(
       <Provider store={store}>
-        <AgentsPanel chatId="chat-1" />
+        <AgentsPanel chatId="chat-1" tab="agents" />
       </Provider>,
       answer,
     );
@@ -202,7 +296,7 @@ describe('AgentsPanel', () => {
     ]);
     renderWithTrpc(
       <Provider store={store}>
-        <AgentsPanel chatId="chat-1" />
+        <AgentsPanel chatId="chat-1" tab="agents" />
       </Provider>,
       answer,
     );
@@ -246,7 +340,7 @@ describe('AgentsPanel', () => {
     renderWithTrpc(
       <TooltipProvider>
         <Provider store={store}>
-          <AgentsPanel chatId="chat-1" />
+          <AgentsPanel chatId="chat-1" tab="agents" />
         </Provider>
       </TooltipProvider>,
       answer,

@@ -7,7 +7,14 @@ import { trpc } from '../../../lib/trpc';
 
 const POLL_MS = 1000;
 
-export function CommandOutput({ subChatId, commandId }: { subChatId: string; commandId: string }) {
+type CommandOutputProps = {
+  subChatId: string;
+  commandId: string;
+  /** False where the runtime already shows beside it, as in the Commands tab's header. */
+  showRuntime?: boolean;
+};
+
+export function CommandOutput({ subChatId, commandId, showRuntime = true }: CommandOutputProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const onScreen = useOnScreen(rootRef);
   const { data } = trpc.socket.getCommandOutput.useQuery(
@@ -27,14 +34,13 @@ export function CommandOutput({ subChatId, commandId }: { subChatId: string; com
     if (output && followRef.current) output.scrollTop = output.scrollHeight;
   }, [text]);
 
-  const runningFor = data?.runningForMs == null ? '' : formatElapsedTime(data.runningForMs);
   // One element throughout, so the visibility observer keeps watching what is on screen.
   return (
     <div
       ref={rootRef}
       className={data ? 'mt-1.5 mb-0.5 space-y-1 text-xs text-muted-foreground' : undefined}
     >
-      {runningFor ? <div className="tabular-nums">Running for {runningFor}</div> : null}
+      {showRuntime ? <Runtime ms={data?.runningForMs} /> : null}
       {!data ? null : text ? (
         <pre
           ref={outputRef}
@@ -51,6 +57,11 @@ export function CommandOutput({ subChatId, commandId }: { subChatId: string; com
       )}
     </div>
   );
+}
+
+function Runtime({ ms }: { ms: number | null | undefined }) {
+  if (ms == null) return null;
+  return <div className="tabular-nums">Running for {formatElapsedTime(ms)}</div>;
 }
 
 /** Whether the element is in view, including inside a scrolled transcript; true where the browser

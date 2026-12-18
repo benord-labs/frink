@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createStore, Provider } from 'jotai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chatPanelsAtomFamily } from '../../../lib/atoms/side-panel-dock';
+import {
+  agentActivityAtomFamily,
+  agentChatIndexAtom,
+} from '../../../lib/stores/active-transport-registry';
 import type { MessagePart } from '../stores/message-store';
 import { AgentBashTool } from './agent-bash-tool';
 
@@ -89,5 +95,38 @@ describe('AgentBashTool', () => {
     // Unreadable output is retried at main's own pace, since the file may not exist yet.
     expect(interval({ runningForMs: null, text: null })).toBe(1000);
     expect(interval(null)).toBe(false);
+  });
+
+  it('links a command left running to its row in the Commands tab', () => {
+    const store = createStore();
+    store.set(agentChatIndexAtom, new Map([['sc1', 'chat-1']]));
+    store.set(agentActivityAtomFamily('sc1'), [
+      {
+        id: 'b1',
+        toolCallId: 'item-1',
+        depth: 0,
+        kind: 'command',
+        status: 'running',
+        title: 'Build',
+        startedAt: 0,
+        lastActivityAt: 0,
+        tool: null,
+      },
+    ]);
+    const launched = {
+      ...bash('output-available'),
+      input: { command: 'bun run build', run_in_background: true },
+    };
+    render(
+      <Provider store={store}>
+        <AgentBashTool part={launched} subChatId="sc1" chatStatus="ready" />
+      </Provider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open this command in the side panel' }));
+    expect(store.get(chatPanelsAtomFamily('chat-1'))).toMatchObject({
+      tab: 'commands',
+      opened: { commands: { subChatId: 'sc1', id: 'b1' } },
+    });
   });
 });

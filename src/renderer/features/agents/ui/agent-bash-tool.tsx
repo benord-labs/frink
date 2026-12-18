@@ -6,6 +6,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { Spinner } from '../../../components/ui/spinner';
 import { TextShimmer } from '../../../components/ui/text-shimmer';
 import { CommandOutput } from '../CommandOutput';
+import { OpenLaunchedInAgents } from '../OpenInAgents';
 import { cn } from '../../../lib/utils';
 import type { MessagePart } from '../stores/message-store';
 import { getBashToolDenialState } from './agent-bash-permission';
@@ -256,7 +257,7 @@ export const AgentBashTool = memo(function AgentBashTool({
     </>
   );
 
-  return (
+  const card = (
     <div
       data-message-id={messageId}
       data-part-index={partIndex}
@@ -302,6 +303,14 @@ export const AgentBashTool = memo(function AgentBashTool({
       ) : (
         <div className="border-t border-border px-2.5 py-1.5">{bodyInner}</div>
       )}
+    </div>
+  );
+  // A command left running lives on in the Commands tab, past this card's own turn.
+  if (part.input?.run_in_background !== true || !part.toolCallId) return card;
+  return (
+    <div className="flex items-start gap-1">
+      <div className="min-w-0 flex-1">{card}</div>
+      <OpenLaunchedInAgents toolCallId={part.toolCallId} label="this command" />
     </div>
   );
 }, areToolPropsEqual);

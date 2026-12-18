@@ -47,7 +47,7 @@ export function RunStatusRow({
               className={cn('mt-[5px] h-1.5 w-1.5 rounded-full shrink-0', dotClassName)}
               aria-hidden="true"
             />
-            <span>
+            <span className="min-w-0">
               {label}
               {detail ? <span className="@max-[40rem]/run-status:hidden"> — {detail}</span> : null}
             </span>

@@ -10,7 +10,14 @@ import type { CustomHotkeysConfig } from './types';
 import { matchChatPanelShortcut, useChatPanelShortcuts } from './use-chat-panel-shortcuts';
 
 const NO_CUSTOM: CustomHotkeysConfig = { version: 1, bindings: {} };
-const ALL: SidePanelAvailability = { browser: true, changes: true, terminal: true, agents: true };
+const ALL: SidePanelAvailability = {
+  browser: true,
+  changes: true,
+  terminal: true,
+  agents: true,
+  workflows: true,
+  commands: true,
+};
 
 type Chord = { key: string; code: string; meta?: boolean; ctrl?: boolean; alt?: boolean };
 
@@ -107,6 +114,38 @@ describe('useChatPanelShortcuts', () => {
     const general = mount(true, { ...ALL, changes: false });
     window.dispatchEvent(keyEvent({ key: 'd', code: 'KeyD', ctrl: true }));
     expect(general.get(chatPanelsAtomFamily('chat-1')).open).toBe(false);
+  });
+
+  it('toggles the agent tab shown last, else the first the chat has, and says when it has none', () => {
+    const store = mount(true, { ...ALL, agents: false });
+    // Without Alt: happy-dom reports every Alt press as AltGraph, which the matcher refuses.
+    store.set(customHotkeysAtom, { version: 1, bindings: { 'toggle-agents': 'cmd+shift+a' } });
+    const press = () =>
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'A', code: 'KeyA', ctrlKey: true, shiftKey: true }),
+      );
+    press();
+    expect(store.get(chatPanelsAtomFamily('chat-1'))).toMatchObject({
+      open: true,
+      tab: 'workflows',
+    });
+    store.set(chatPanelsAtomFamily('chat-1'), { tab: 'commands' });
+    store.set(chatPanelsAtomFamily('chat-1'), { tab: 'browser' });
+    press();
+    expect(store.get(chatPanelsAtomFamily('chat-1'))).toMatchObject({
+      open: true,
+      tab: 'commands',
+    });
+
+    cleanup();
+    localStorage.clear();
+    const none = mount(true, { ...ALL, agents: false, workflows: false, commands: false });
+    none.set(customHotkeysAtom, { version: 1, bindings: { 'toggle-agents': 'cmd+shift+a' } });
+    press();
+    expect(none.get(chatPanelsAtomFamily('chat-1')).open).toBe(false);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      'No agents, workflows or commands yet',
+    );
   });
 
   it('asks the Browser tab for its address field only when the shortcut opens the tab', () => {

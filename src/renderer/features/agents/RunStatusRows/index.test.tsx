@@ -8,6 +8,7 @@ import { TooltipProvider } from '../../../components/ui/tooltip';
 import { chatPanelsAtomFamily } from '../../../lib/atoms/side-panel-dock';
 import {
   agentActivityAtomFamily,
+  agentChatIndexAtom,
   wakeHeldAtomFamily,
 } from '../../../lib/stores/active-transport-registry';
 import type { WakeHoldItem } from '../../../../shared/types/wake-hold';
@@ -97,6 +98,7 @@ const STOP = 'Stop everything running in this chat';
 describe('RunStatusRows', () => {
   beforeEach(() => {
     store = createStore();
+    store.set(agentChatIndexAtom, new Map([['sc1', 'c1']]));
     sendStopPending = false;
     capturedOnSuccess = undefined;
     capturedOnError = undefined;
@@ -112,7 +114,7 @@ describe('RunStatusRows', () => {
     expect(screen.getByTestId('accept-bar')).toBeInTheDocument();
     expect(screen.getByTestId('task-controls')).toBeInTheDocument();
     expect(screen.getByTestId('interrupted-controls')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Show agents/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Agents tab/ })).not.toBeInTheDocument();
   });
 
   it('replaces every end-of-run row with the wait while held', () => {
@@ -150,10 +152,16 @@ describe('RunStatusRows', () => {
     );
     renderRows();
 
-    expect(screen.getByText('Fix the flaky login test · Run the auth tests')).toBeInTheDocument();
+    expect(screen.getByText('Fix the flaky login test')).toBeInTheDocument();
+    expect(screen.getByText('— Run the auth tests · 2m')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open this agent in the Agents tab' }));
+    expect(store.get(chatPanelsAtomFamily('c1'))).toMatchObject({
+      tab: 'agents',
+      opened: { agents: { subChatId: 'sc1', id: 't0' } },
+    });
   });
 
-  it('counts several, drops what the record says ended, and names the one that went quiet', () => {
+  it('counts the whole chat’s live work per tab, before Stop, and names the one that went quiet', () => {
     holdItems(item('Command', 'done'), item('Agent', 'a1'), item('Agent', 'a2'));
     setAgents(
       agent('done', { kind: 'command', status: 'done', endedAt: Date.now() }),
@@ -161,10 +169,32 @@ describe('RunStatusRows', () => {
       agent('a2'),
       agent('n1', { kind: 'command', title: 'Re-ship' }),
     );
+    // The other pane of a split chat runs a workflow: the line counts it as its tab does.
+    store.set(
+      agentChatIndexAtom,
+      new Map([
+        ['sc1', 'c1'],
+        ['sc2', 'c1'],
+      ]),
+    );
+    store.set(agentActivityAtomFamily('sc2'), [agent('wf', { kind: 'workflow' })]);
     renderRows();
 
-    expect(screen.getByText(/^2 agents working · 1 command running/)).toBeInTheDocument();
-    expect(screen.getByText('· Draft the migration has been quiet for 12m')).toBeInTheDocument();
+    expect(screen.getByText('Running')).toBeInTheDocument();
+    expect(screen.getByText('· Draft the migration quiet for 12m')).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')),
+    ).toEqual([
+      'Show 2 agents in the Agents tab',
+      'Show 1 workflow in the Workflows tab',
+      'Show 1 command in the Commands tab',
+      STOP,
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 workflow in the Workflows tab' }));
+    expect(store.get(chatPanelsAtomFamily('c1'))).toMatchObject({
+      tab: 'workflows',
+      opened: { workflows: null },
+    });
   });
 
   // A follow-up adopts the hold (main retracts it), yet the Workflow it was waiting on is still live.
@@ -172,7 +202,7 @@ describe('RunStatusRows', () => {
     setAgents(agent('w1', { kind: 'workflow', title: 'Code reduction' }));
     const { rerender } = renderRows({ isTurnActive: true });
 
-    expect(screen.getByText(/^Code reduction · /)).toBeInTheDocument();
+    expect(screen.getByText('Code reduction')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: STOP })).toBeNull();
     // Not held, so the end-of-run rows stay mounted: the Resume row's lock tracks this turn.
     expect(screen.getByTestId('interrupted-controls')).toBeInTheDocument();
@@ -191,26 +221,30 @@ describe('RunStatusRows', () => {
 
     expect(screen.getByText('Finishing up')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: STOP })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Agents tab/ })).toBeNull();
   });
 
-  it('says when a check-in will next fire', () => {
+  it('says when a check-in will next fire, with nothing to open but its Stop', () => {
     const at = new Date(2026, 11, 16, 15, 40).getTime();
     holdItems(item('Scheduled wake', 'c1', { description: 'see if CI passed', nextRunAt: at }));
     renderRows();
 
     const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
     expect(screen.getByText(`Checks in again at ${time}`)).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')),
+    ).toEqual([STOP]);
   });
 
-  it('opens the Agents tab from the row, and offers no way there without a saved chat', () => {
+  it('offers no way into a tab for work its record lacks, nor without a saved chat', () => {
     hold('Monitor');
     const { unmount } = renderRows();
-    fireEvent.click(screen.getByRole('button', { name: 'Show agents in the side panel' }));
-    expect(store.get(chatPanelsAtomFamily('c1'))).toMatchObject({ open: true, tab: 'agents' });
+    expect(screen.queryByRole('button', { name: /tab$/ })).toBeNull();
     unmount();
 
+    setAgents(agent('t0'));
     renderRows({ chatId: null });
-    expect(screen.queryByRole('button', { name: 'Show agents in the side panel' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /tab$/ })).toBeNull();
   });
 
   it('offers Stop as the wait’s only exit, addressed to the chat', () => {

@@ -1,5 +1,5 @@
 /** Chat-level views of main's agent record: one chat's rows, a shared clock for "quiet" and
- * elapsed times, and the small summary the tab badge reads. */
+ * elapsed times, and the small summary the agent tabs' badges read. */
 
 import { atom } from 'jotai';
 import { atomFamily, selectAtom } from 'jotai/utils';
@@ -13,7 +13,13 @@ import type {
   AgentActivity,
   AgentActivityStep,
 } from '../../../../shared/types/wake-hold/agent-activity';
-import { type AgentSections, buildAgentSections, type SubChatAgents } from './agent-rows';
+import {
+  type AgentSections,
+  agentTabs,
+  buildAgentSections,
+  commandLines,
+  type SubChatAgents,
+} from './agent-rows';
 
 /** Times in the list are shown in minutes, so a quarter-minute tick is plenty. */
 const TICK_MS = 15_000;
@@ -35,7 +41,8 @@ const chatAgentListsAtomFamily = atomFamily((chatId: string) =>
     for (const [subChatId, owner] of get(agentChatIndexAtom)) {
       if (owner !== chatId) continue;
       const agents = get(agentActivityAtomFamily(subChatId));
-      if (agents && agents.length > 0) lists.push({ subChatId, agents });
+      if (!agents || agents.length === 0) continue;
+      lists.push({ subChatId, agents, commands: commandLines(get(wakeHeldAtomFamily(subChatId))) });
     }
     return lists;
   }),
@@ -47,28 +54,15 @@ export const chatAgentSectionsAtomFamily = atomFamily((chatId: string) =>
   ),
 );
 
-/** Whether the chat's main agent is waiting on its background work (vs. working mid-turn). */
-export const chatAgentsHeldAtomFamily = atomFamily((chatId: string) =>
-  atom((get) =>
-    get(chatAgentListsAtomFamily(chatId)).some(
-      ({ subChatId }) => get(wakeHeldAtomFamily(subChatId)) !== null,
-    ),
-  ),
+/** The chat's agent tabs with their badges, so the tab strip doesn't re-render on every tick. */
+export const chatAgentTabsAtomFamily = atomFamily((chatId: string) =>
+  selectAtom(chatAgentSectionsAtomFamily(chatId), agentTabs, sameJson),
 );
 
-export type ChatAgentsSummary = { live: number; needsYou: boolean; maybeStuck: number };
-
-/** The badge's numbers only, so the tab strip doesn't re-render on every tick or step. */
-export const chatAgentsSummaryAtomFamily = atomFamily((chatId: string) =>
-  selectAtom(
-    chatAgentSectionsAtomFamily(chatId),
-    (sections): ChatAgentsSummary => ({
-      live: sections.liveAgents + sections.liveCommands,
-      needsYou: sections.needsYou.length > 0,
-      maybeStuck: sections.maybeStuck,
-    }),
-    (a, b) => a.live === b.live && a.needsYou === b.needsYou && a.maybeStuck === b.maybeStuck,
-  ),
+/** The phases and folds the user opened or closed in a chat's agent tabs; the rest keep their
+ * default. */
+export const agentsViewStateAtomFamily = atomFamily((_chatId: string) =>
+  atom<Readonly<Record<string, boolean>>>({}),
 );
 
 type ToolCallAgent = {
@@ -135,6 +129,6 @@ function sameJson<T>(a: T, b: T): boolean {
 registerChatScopedCleanup((chatId) => {
   chatAgentListsAtomFamily.remove(chatId);
   chatAgentSectionsAtomFamily.remove(chatId);
-  chatAgentsHeldAtomFamily.remove(chatId);
-  chatAgentsSummaryAtomFamily.remove(chatId);
+  chatAgentTabsAtomFamily.remove(chatId);
+  agentsViewStateAtomFamily.remove(chatId);
 });

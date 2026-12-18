@@ -9,6 +9,11 @@ import {
   chatPanelsAtomFamily,
   terminalDisplayModeAtom,
 } from '@/lib/atoms/side-panel-dock';
+import {
+  agentActivityAtomFamily,
+  agentChatIndexAtom,
+} from '@/lib/stores/active-transport-registry';
+import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import { SidePanel } from '.';
 
 // `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.
@@ -20,6 +25,10 @@ vi.hoisted(() => {
 
 const CHAT = 'chat-1';
 
+function AgentsView({ tab }: { tab: string }) {
+  return <div data-testid={`${tab}-view`} />;
+}
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -30,12 +39,21 @@ type Setup = {
   withChanges?: boolean;
   cwd?: string | null;
   mode?: 'side-peek' | 'bottom';
+  agents?: AgentActivity[];
 };
 
-function renderPanel({ panels, withChanges = false, cwd = null, mode = 'side-peek' }: Setup) {
+function renderPanel({
+  panels,
+  withChanges = false,
+  cwd = null,
+  mode = 'side-peek',
+  agents,
+}: Setup) {
   const store = createStore();
   store.set(terminalDisplayModeAtom, mode);
   store.set(chatPanelsAtomFamily(CHAT), panels);
+  store.set(agentChatIndexAtom, new Map([['sub-1', CHAT]]));
+  store.set(agentActivityAtomFamily('sub-1'), agents ?? []);
   render(
     <Provider store={store}>
       <TooltipProvider>
@@ -43,7 +61,7 @@ function renderPanel({ panels, withChanges = false, cwd = null, mode = 'side-pee
           chatId={CHAT}
           changes={withChanges ? <div data-testid="changes-view" /> : null}
           changesCount={4}
-          agents={<div data-testid="agents-view" />}
+          AgentsView={AgentsView}
           cwd={cwd}
         />
       </TooltipProvider>
@@ -57,15 +75,41 @@ function tabNames(): string[] {
 }
 
 describe('SidePanel tabs', () => {
-  it('shows only Browser and Agents in a chat with no worktree or folder', async () => {
-    renderPanel({ panels: { open: true, tab: 'changes' } });
-    expect(tabNames()).toEqual(['Browser', 'Agents']);
+  it('shows only Browser in a chat with no worktree, folder or agents, even on a stored agent tab', async () => {
+    renderPanel({ panels: { open: true, tab: 'workflows' } });
+    expect(tabNames()).toEqual(['Browser']);
     expect(await screen.findByText('Open a page')).toBeInTheDocument();
+  });
+
+  it('shows a tab per kind of work the chat started, naming only the open one when narrow', () => {
+    const entry = (id: string, kind: AgentActivity['kind'], status: AgentActivity['status']) => ({
+      id,
+      kind,
+      status,
+      depth: 0,
+      title: id,
+      startedAt: 0,
+      lastActivityAt: Date.now(),
+      tool: null,
+    });
+    renderPanel({
+      panels: { open: true, tab: 'workflows' },
+      agents: [
+        entry('a1', 'agent', 'running'),
+        entry('wf', 'workflow', 'running'),
+        entry('c1', 'command', 'done'),
+      ],
+    });
+    expect(tabNames()).toEqual(['Browser', 'Agents1', 'Workflows1', 'Commands']);
+    expect(screen.getByTestId('workflows-view')).toBeInTheDocument();
+    const shedsName = (name: string) =>
+      screen.getByText(name).classList.contains('@max-[36rem]/side-panel:sr-only');
+    expect(['Agents', 'Workflows', 'Commands'].map(shedsName)).toEqual([true, false, true]);
   });
 
   it('drops the Terminal tab while the terminal sits in the bottom drawer', () => {
     renderPanel({ panels: { open: true, tab: 'changes' }, withChanges: true, cwd: '/repo' });
-    expect(tabNames()).toEqual(['Browser', 'Changes4', 'Terminal', 'Agents']);
+    expect(tabNames()).toEqual(['Browser', 'Changes4', 'Terminal']);
 
     cleanup();
     renderPanel({
@@ -74,7 +118,7 @@ describe('SidePanel tabs', () => {
       cwd: '/repo',
       mode: 'bottom',
     });
-    expect(tabNames()).toEqual(['Browser', 'Changes4', 'Agents']);
+    expect(tabNames()).toEqual(['Browser', 'Changes4']);
   });
 
   it('mounts only the shown tab and remembers the one picked', () => {

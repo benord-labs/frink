@@ -1,64 +1,36 @@
-/** One agent, workflow or command in the Agents tab: a calm two-line row that opens it, with the
+/** One agent, workflow or command in an agent tab: a calm two-line row that opens it, with the
  * agents it started beneath it. */
 
-import {
-  Circle,
-  CircleCheck,
-  CircleDashed,
-  CircleX,
-  Eye,
-  Hand,
-  Hourglass,
-  type LucideIcon,
-  Pause,
-  Square,
-  SquareTerminal,
-} from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import type { AgentActivityStep } from '../../../../shared/types/wake-hold/agent-activity';
 import {
-  openPhase,
-  phaseLabel,
   type AgentRow as Row,
-  workflowPhases,
-  workflowSummary,
+  workflowProgress,
+  workflowRail,
 } from '../../../lib/agent-chat/agents/agent-rows';
-import type { DisplayState } from '../../../lib/agent-chat/agents/display-state';
+import { tileOf } from '../../../lib/agent-chat/agents/kind';
 import {
   agentTitle,
-  formatSpan,
+  elapsedLabel,
+  type NowLine,
   nowLine,
   roleLabel,
-  spanOf,
 } from '../../../lib/agent-chat/agents/now-line';
 import { cn } from '../../../lib/utils';
+import { KindTile } from '../KindTile';
+import { PhaseBar } from '../PhaseBar';
 import type { MessagePart } from '../stores/message-store';
 import { AgentToolRegistry, resolveRegistryKey } from '../ui/agent-tool-registry';
 import { bashCommandLabel } from '../ui/tool-registry-shared';
 
 /** Rows nest under the agent that started them, but never deeper than this. */
 const MAX_INDENT = 3;
-
-const STATE_LOOK: Record<DisplayState, { icon: LucideIcon; className: string; label: string }> = {
-  'needs-you': { icon: Hand, className: 'text-status-warning', label: 'Needs you' },
-  'maybe-stuck': { icon: Hourglass, className: 'text-status-warning', label: 'May be stuck' },
-  failed: { icon: CircleX, className: 'text-destructive', label: 'Failed' },
-  working: { icon: Circle, className: 'fill-primary text-primary', label: 'Working' },
-  starting: { icon: Circle, className: 'fill-primary/40 text-primary/60', label: 'Starting' },
-  paused: { icon: Pause, className: 'text-muted-foreground', label: 'Paused' },
-  'up-next': { icon: CircleDashed, className: 'text-muted-foreground', label: 'Up next' },
-  stopped: { icon: Square, className: 'text-muted-foreground', label: 'Stopped' },
-  ended: { icon: Circle, className: 'text-muted-foreground', label: 'Ended' },
-  done: { icon: CircleCheck, className: 'text-muted-foreground', label: 'Done' },
-};
+/** A command that only changes folder: the CLI clips its summary before the real command. */
+const BARE_CD = /^cd\s[^;&]*$/;
 
 /** A tool call in the same words the chat's own tool rows use. */
 export function describeStep(step: AgentActivityStep): string {
-  if (step.name === 'Bash') {
-    const label = bashCommandLabel(step.input);
-    if (!label) return 'Running a command';
-    return step.input.description ? label : `Running ${label}`;
-  }
+  if (step.name === 'Bash') return describeCommand(step.input);
   const meta = AgentToolRegistry[resolveRegistryKey(`tool-${step.name}`)];
   if (!meta) return `Using ${step.name.split('__').at(-1) ?? step.name}`;
   const part: MessagePart = {
@@ -70,45 +42,67 @@ export function describeStep(step: AgentActivityStep): string {
   return subtitle ? `${meta.title(part)} ${subtitle}` : meta.title(part);
 }
 
-export function StateGlyph({ row }: { row: Row }) {
-  const look = STATE_LOOK[row.state];
-  const kindIcon =
-    row.entry.kind === 'command' ? SquareTerminal : row.entry.kind === 'watcher' ? Eye : null;
-  const Icon = kindIcon && row.state === 'working' ? kindIcon : look.icon;
-  const small = Icon === Circle;
+/** Its own description, else the command without its `cd` (a bare `cd` says nothing). */
+function describeCommand(input: AgentActivityStep['input']): string {
+  const label = bashCommandLabel(input);
+  if (label && input.description) return label;
+  return !label || BARE_CD.test(label) ? 'Running a command' : `Running ${label}`;
+}
+
+type OpenRow = (row: Row) => void;
+type AgentRowProps = { row: Row; now: number; depth?: number; spin?: boolean; onOpen: OpenRow };
+
+/** Line 2: a workflow's progress with its failures in red, else the plain "what now" line. */
+export function SecondLine({ row, now }: { row: Row; now: number }) {
+  if (row.entry.kind === 'workflow') {
+    const rail = workflowRail(row);
+    const progress = workflowProgress(row, rail);
+    if (progress) {
+      return (
+        <>
+          <span className="block truncate text-sm text-muted-foreground">
+            {progress.text}
+            {progress.failed > 0 ? (
+              <span className="text-destructive/80"> · {progress.failed} failed</span>
+            ) : null}
+          </span>
+          <PhaseBar phases={rail} className="mt-1.5 mb-1" />
+        </>
+      );
+    }
+  }
+  const line = nowLine(row.entry, row.state, now, describeStep, row.command);
+  return line ? <LineText line={line} failed={row.state === 'failed'} /> : null;
+}
+
+/** Keyed by its words, so a new line fades in rather than swapping under the reader. */
+function LineText({ line, failed }: { line: NowLine; failed: boolean }) {
   return (
-    <span className="flex h-5 w-4 shrink-0 items-center justify-center">
-      <Icon
-        className={cn(
-          small ? 'size-2' : 'size-3.5',
-          kindIcon && row.state === 'working' ? 'text-primary' : look.className,
-        )}
-        aria-label={look.label}
-        role="img"
-      />
+    <span
+      key={line.text}
+      title={line.text}
+      className={cn(
+        'block truncate transition-opacity duration-150 starting:opacity-0',
+        line.mono ? 'font-mono text-xs leading-5' : 'text-sm',
+        line.tone === 'attention'
+          ? 'text-warning'
+          : failed
+            ? 'text-destructive/80'
+            : 'text-muted-foreground',
+      )}
+    >
+      {line.text}
     </span>
   );
 }
 
-function elapsedLabel(row: Row, now: number): string | null {
-  if (row.state === 'stopped' || row.state === 'ended' || row.state === 'up-next') return null;
-  const span = formatSpan(spanOf(row.entry, now));
-  return row.entry.endedAt === undefined ? span : `took ${span}`;
-}
-
-type OpenRow = (row: Row) => void;
-type AgentRowProps = { row: Row; now: number; depth?: number; onOpen: OpenRow };
-
-function RowBody({ row, now }: { row: Row; now: number }) {
+function RowBody({ row, now, spin }: { row: Row; now: number; spin: boolean }) {
   const role = roleLabel(row.entry);
-  const progress = row.entry.kind === 'workflow' ? workflowSummary(row) : null;
-  const line = progress
-    ? { text: progress, tone: 'muted' as const }
-    : nowLine(row.entry, row.state, now, describeStep);
-  const elapsed = elapsedLabel(row, now);
+  const elapsed = elapsedLabel(row.entry, row.state, now);
+  const small = row.entry.depth > 0 || row.entry.kind === 'workflow-agent';
   return (
     <>
-      <StateGlyph row={row} />
+      <KindTile {...tileOf(row.entry, row.state, now)} size={small ? 'sm' : 'md'} spin={spin} />
       <span className="block min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 truncate text-sm text-foreground" title={row.entry.title}>
@@ -121,38 +115,35 @@ function RowBody({ row, now }: { row: Row; now: number }) {
             </span>
           ) : null}
         </span>
-        <span
-          className={cn(
-            'block truncate text-xs',
-            line.tone === 'attention' ? 'text-warning' : 'text-muted-foreground',
-          )}
-          title={line.text}
-        >
-          {line.text}
-        </span>
+        <SecondLine row={row} now={now} />
       </span>
     </>
   );
 }
 
-const indentOf = (depth: number, extra = 0) => ({
-  paddingLeft: `${0.5 + Math.min(depth, MAX_INDENT) * 0.875 + extra}rem`,
+const indentOf = (depth: number) => ({
+  paddingLeft: `${0.5 + Math.min(depth, MAX_INDENT) * 0.875}rem`,
 });
 
-export const AgentRow = memo(function AgentRow({ row, now, depth = 0, onOpen }: AgentRowProps) {
+/** One item, opening it on click; a workflow's agents wait on its own page, never inline. */
+export const AgentRow = memo(function AgentRow({
+  row,
+  now,
+  depth = 0,
+  spin = false,
+  onOpen,
+}: AgentRowProps) {
   return (
-    <li>
+    <li className="transition-[opacity,translate] duration-150 starting:translate-y-0.5 starting:opacity-0">
       <button
         type="button"
-        className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-foreground/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-foreground/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         style={indentOf(depth)}
         onClick={() => onOpen(row)}
       >
-        <RowBody row={row} now={now} />
+        <RowBody row={row} now={now} spin={spin} />
       </button>
-      {row.entry.kind === 'workflow' ? (
-        <WorkflowPhases row={row} now={now} depth={depth + 1} onOpen={onOpen} />
-      ) : row.children.length > 0 ? (
+      {row.entry.kind !== 'workflow' && row.children.length > 0 ? (
         <ul>
           {row.children.map((child) => (
             <AgentRow
@@ -168,44 +159,3 @@ export const AgentRow = memo(function AgentRow({ row, now, depth = 0, onOpen }: 
     </li>
   );
 });
-
-type PhasesProps = { row: Row; now: number; depth: number; onOpen: OpenRow };
-
-/** A workflow's agents under their phase, with only one phase open at first: the one working,
- * else the first that failed, else the last. */
-export function WorkflowPhases({ row, now, depth, onOpen }: PhasesProps) {
-  const phases = workflowPhases(row);
-  const [picked, setPicked] = useState<number | null>(null);
-  if (phases.length === 0) return null;
-  const open = picked ?? openPhase(phases);
-  return (
-    <ul>
-      {phases.map((phase) => (
-        <li key={phase.index}>
-          <button
-            type="button"
-            className="w-full rounded-sm py-0.5 pr-2 text-left text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            style={indentOf(depth, 1.5)}
-            aria-expanded={open === phase.index}
-            onClick={() => setPicked(open === phase.index ? -1 : phase.index)}
-          >
-            {phaseLabel(phase)}
-          </button>
-          {open === phase.index ? (
-            <ul>
-              {phase.members.map((member) => (
-                <AgentRow
-                  key={member.entry.id}
-                  row={member}
-                  now={now}
-                  depth={depth + 1}
-                  onOpen={onOpen}
-                />
-              ))}
-            </ul>
-          ) : null}
-        </li>
-      ))}
-    </ul>
-  );
-}
