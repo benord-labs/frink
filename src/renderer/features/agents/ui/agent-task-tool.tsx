@@ -11,6 +11,7 @@ import { formatElapsedTime } from '../../../lib/agent-chat/elapsed-time/format-e
 import { isFlowPatchToolType } from '../../../lib/flows/flow-change-tool';
 import { toolCallAgentAtomFamily } from '../../../lib/agent-chat/agents/agents-atoms';
 import { cn } from '../../../lib/utils';
+import { AgentAvatar } from '../AgentAvatar';
 import { describeStep } from '../AgentRow';
 import { OpenInAgents } from '../OpenInAgents';
 import type { MessagePart } from '../stores/message-store';
@@ -206,10 +207,12 @@ export function AgentTaskTool({
           onClick={() => setIsExpanded(!isExpanded)}
           aria-expanded={isExpanded}
           aria-label={`${isExpanded ? 'Hide' : 'Show'} steps`}
-          className="min-w-0 flex-1 justify-start text-left font-normal group flex gap-1.5 min-h-0 py-1 -ml-2 px-2 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card rounded-md"
+          className="min-w-0 flex-1 justify-start text-left font-normal group flex gap-1.5 min-h-0 py-1 -ml-2 px-2 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-foreground/30 rounded-md"
         >
           <div className="flex-1 min-w-0 flex items-center gap-1">
             <div className="text-xs flex items-center gap-1.5 min-w-0">
+              {/* The same avatar as its row in the Agents tab, seeded by this call. */}
+              {part.toolCallId ? <AgentAvatar seed={part.toolCallId} size={16} /> : null}
               {/* Title with shimmer when running; muted when completed/interrupted/failed */}
               {isPending && !isInterrupted ? (
                 <TextShimmer

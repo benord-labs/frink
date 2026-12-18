@@ -16,7 +16,6 @@ const ALL: SidePanelAvailability = {
   terminal: true,
   agents: true,
   workflows: true,
-  commands: true,
 };
 
 type Chord = { key: string; code: string; meta?: boolean; ctrl?: boolean; alt?: boolean };
@@ -117,7 +116,7 @@ describe('useChatPanelShortcuts', () => {
   });
 
   it('toggles the agent tab shown last, else the first the chat has, and says when it has none', () => {
-    const store = mount(true, { ...ALL, agents: false });
+    const store = mount(true, ALL);
     // Without Alt: happy-dom reports every Alt press as AltGraph, which the matcher refuses.
     store.set(customHotkeysAtom, { version: 1, bindings: { 'toggle-agents': 'cmd+shift+a' } });
     const press = () =>
@@ -125,26 +124,23 @@ describe('useChatPanelShortcuts', () => {
         new KeyboardEvent('keydown', { key: 'A', code: 'KeyA', ctrlKey: true, shiftKey: true }),
       );
     press();
-    expect(store.get(chatPanelsAtomFamily('chat-1'))).toMatchObject({
-      open: true,
-      tab: 'workflows',
-    });
-    store.set(chatPanelsAtomFamily('chat-1'), { tab: 'commands' });
+    expect(store.get(chatPanelsAtomFamily('chat-1'))).toMatchObject({ open: true, tab: 'agents' });
+    store.set(chatPanelsAtomFamily('chat-1'), { tab: 'workflows' });
     store.set(chatPanelsAtomFamily('chat-1'), { tab: 'browser' });
     press();
     expect(store.get(chatPanelsAtomFamily('chat-1'))).toMatchObject({
       open: true,
-      tab: 'commands',
+      tab: 'workflows',
     });
 
     cleanup();
     localStorage.clear();
-    const none = mount(true, { ...ALL, agents: false, workflows: false, commands: false });
+    const none = mount(true, { ...ALL, agents: false, workflows: false });
     none.set(customHotkeysAtom, { version: 1, bindings: { 'toggle-agents': 'cmd+shift+a' } });
     press();
     expect(none.get(chatPanelsAtomFamily('chat-1')).open).toBe(false);
     expect(document.querySelector('[role="status"]')?.textContent).toBe(
-      'No agents, workflows or commands yet',
+      'No agents or workflows yet',
     );
   });
 

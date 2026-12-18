@@ -1,12 +1,19 @@
 /* eslint-disable max-lines, max-lines-per-function */
 
 import { Button } from '@benord-labs/frink-primitives';
+import { useAtomValue } from 'jotai';
 import { Check, ShieldAlert, X, Minimize2, Maximize2 } from 'lucide-react';
-import { memo, useCallback, useMemo, useState } from 'react';
+import { type Ref, memo, useCallback, useMemo, useState } from 'react';
 import { Spinner } from '../../../components/ui/spinner';
 import { TextShimmer } from '../../../components/ui/text-shimmer';
+import {
+  type LaunchedTask,
+  launchedTaskAtomFamily,
+} from '../../../lib/agent-chat/agents/agents-atoms';
+import { FAILURE_RED } from '../../../lib/agent-chat/agents/display-state';
+import { useRevealedCard } from '../../../lib/agent-chat/agents/reveal-card';
+import { AgentStop } from '../AgentStop';
 import { CommandOutput } from '../CommandOutput';
-import { OpenLaunchedInAgents } from '../OpenInAgents';
 import { cn } from '../../../lib/utils';
 import type { MessagePart } from '../stores/message-store';
 import { getBashToolDenialState } from './agent-bash-permission';
@@ -52,34 +59,65 @@ function limitLines(text: string, maxLines: number): { text: string; truncated: 
   return { text: lines.slice(0, maxLines).join('\n'), truncated: true };
 }
 
-export const AgentBashTool = memo(function AgentBashTool({
+/** A command left running in the background outlives its turn: its card shows its live output, and
+ * the status line above the composer can scroll to it and open it. */
+export const AgentBashTool = memo(function AgentBashTool(props: AgentBashToolProps) {
+  const { toolCallId, input } = props.part;
+  if (input?.run_in_background !== true || !toolCallId) return <BashCard {...props} />;
+  return <BackgroundBashCard {...props} toolCallId={toolCallId} />;
+}, areToolPropsEqual);
+
+function BackgroundBashCard({ toolCallId, ...props }: AgentBashToolProps & { toolCallId: string }) {
+  const launched = useAtomValue(launchedTaskAtomFamily(toolCallId));
+  const expanded = useState(false);
+  const [, setExpanded] = expanded;
+  const cardRef = useRevealedCard<HTMLDivElement>(toolCallId, () => setExpanded(true));
+  return <BashCard {...props} launched={launched} cardRef={cardRef} expanded={expanded} />;
+}
+
+type BackgroundProps = {
+  /** The record of the command it left running: how it is doing, or how it ended. */
+  launched?: LaunchedTask | null;
+  cardRef?: Ref<HTMLDivElement>;
+  /** Held by the background card, so the status line can open it. */
+  expanded?: readonly [boolean, (open: boolean) => void];
+};
+
+function BashCard({
   part,
   subChatId,
   messageId,
   partIndex,
   chatStatus,
-}: AgentBashToolProps) {
-  const [isOutputExpanded, setIsOutputExpanded] = useState(false);
+  launched = null,
+  cardRef,
+  expanded,
+}: AgentBashToolProps & BackgroundProps) {
+  const ownExpanded = useState(false);
+  const [isOutputExpanded, setIsOutputExpanded] = expanded ?? ownExpanded;
+  const live = launched?.running ? launched : null;
   const { isPending } = getToolStatus(part, chatStatus);
 
   const command = typeof part.input?.command === 'string' ? part.input.command : '';
-  const stdout =
-    getOutputString(part.output, 'stdout') || getOutputString(part.output, 'output') || '';
+  // A background command's output is only its launch receipt; its record tells the rest.
+  const stdout = launched
+    ? ''
+    : getOutputString(part.output, 'stdout') || getOutputString(part.output, 'output') || '';
   const stderr = getOutputString(part.output, 'stderr');
   const exitCode = getOutputNumber(part.output, 'exitCode', 'exit_code');
 
   // Do not memoize on object identity: tool parts are mutated in-place while streaming.
   const { permissionDenied, denialReason } = getBashToolDenialState(part);
 
-  // For bash tools, success/error: exitCode 0 = success; non-zero or generic tool-output-error = Failed
-  const isSuccess = !permissionDenied && exitCode === 0;
+  // For bash tools, success/error: exitCode 0 = success; non-zero or generic tool-output-error = Failed.
+  // A background command's output only says it started; its record says how it ended.
+  const isSuccess = !permissionDenied && (launched ? launched.status === 'done' : exitCode === 0);
   const isError =
     !permissionDenied &&
-    ((exitCode !== undefined && exitCode !== 0) ||
-      (part.state === 'output-error' && !!part.errorText));
-
-  // Determine if we have any output (including permission denial message)
-  const hasOutput = stdout || stderr || part.errorText || denialReason;
+    (launched
+      ? launched.status === 'failed'
+      : (exitCode !== undefined && exitCode !== 0) ||
+        (part.state === 'output-error' && !!part.errorText));
 
   // Limit output to 3 lines when collapsed
   const maxOutputLines = 3;
@@ -91,13 +129,16 @@ export const AgentBashTool = memo(function AgentBashTool({
   const commandSummary = useMemo(() => extractCommandSummary(command), [command]);
 
   // Shared status label for header (announced to assistive tech when it changes)
-  const statusLabel = isPending
-    ? 'Running command'
-    : permissionDenied
-      ? 'Blocked command'
-      : isError
-        ? 'Command failed'
-        : 'Ran command';
+  const statusLabel =
+    isPending || live
+      ? 'Running command'
+      : permissionDenied
+        ? 'Blocked command'
+        : isError
+          ? 'Command failed'
+          : launched?.status === 'stopped'
+            ? 'Command stopped'
+            : 'Ran command';
 
   const renderStatusBadge = () => (
     <div className="flex items-center gap-1 text-xs text-muted-foreground min-w-[60px] justify-end">
@@ -138,9 +179,9 @@ export const AgentBashTool = memo(function AgentBashTool({
   const isActivelyStreaming = chatStatus === 'streaming' || chatStatus === 'submitted';
   const isInputStreaming = part.state === 'input-streaming' && isActivelyStreaming;
 
-  // Determine if header/content is clickable
-  const isHeaderClickable = hasMoreOutput && !isPending;
-  const isContentClickable = !isOutputExpanded && hasMoreOutput && !isPending;
+  // A command still running in the background opens to its live output.
+  const isHeaderClickable = (hasMoreOutput && !isPending) || live !== null;
+  const isContentClickable = !isOutputExpanded && isHeaderClickable;
 
   // Handlers for header toggle
   const handleHeaderToggle = useCallback(() => {
@@ -204,14 +245,14 @@ export const AgentBashTool = memo(function AgentBashTool({
 
   const headerInner = (
     <>
-      <span className="text-xs text-muted-foreground truncate flex-1 min-w-0">
+      <span className="text-xs text-muted-foreground text-left truncate flex-1 min-w-0">
         {statusLabel}: {commandSummary}
       </span>
       <div className="flex items-center gap-2 shrink-0 ml-2">
         <output aria-live="polite" className="contents">
           {renderStatusBadge()}
         </output>
-        {!isPending && hasOutput && hasMoreOutput && (
+        {isHeaderClickable && (
           <span
             aria-hidden="true"
             className="p-1 rounded-md transition-[background-color,transform] duration-150 ease-out"
@@ -230,9 +271,19 @@ export const AgentBashTool = memo(function AgentBashTool({
   const bodyInner = (
     <>
       <div className="font-mono text-xs">
-        <span className="text-warning">$ </span>
+        <span className="select-none text-muted-foreground">$ </span>
         <span className="text-foreground whitespace-pre-wrap break-all">{command}</span>
       </div>
+      {isError && launched?.error ? (
+        <div
+          className={cn(
+            'mt-1.5 text-xs text-destructive whitespace-pre-wrap break-all',
+            FAILURE_RED,
+          )}
+        >
+          Failed: {launched.error}
+        </div>
+      ) : null}
       {renderPermissionDeniedReason()}
       {isPending && subChatId && part.toolCallId ? (
         <CommandOutput subChatId={subChatId} commandId={part.toolCallId} />
@@ -242,23 +293,31 @@ export const AgentBashTool = memo(function AgentBashTool({
           {isOutputExpanded ? stdout : stdoutLimited.text}
         </div>
       )}
-      {stderr && (
+      {stderr && !live && (
         <div
           className={cn(
             'mt-1.5 font-mono text-xs whitespace-pre-wrap break-all',
             exitCode === 0 || exitCode === undefined
-              ? 'text-warning'
+              ? 'text-muted-foreground'
               : 'text-rose-500 dark:text-rose-400',
           )}
         >
           {isOutputExpanded ? stderr : stderrLimited.text}
         </div>
       )}
+      {live && isOutputExpanded ? (
+        <CommandOutput
+          subChatId={live.subChatId}
+          commandId={live.id}
+          action={<AgentStop subChatId={live.subChatId} taskId={live.id} />}
+        />
+      ) : null}
     </>
   );
 
-  const card = (
+  return (
     <div
+      ref={cardRef}
       data-message-id={messageId}
       data-part-index={partIndex}
       data-part-type="tool-Bash"
@@ -275,13 +334,13 @@ export const AgentBashTool = memo(function AgentBashTool({
           aria-label={`${isOutputExpanded ? 'Collapse' : 'Expand'} command output`}
           className={cn(
             'flex justify-between pl-2.5 pr-0.5 h-7 w-full rounded-none',
-            'duration-150 focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2',
+            'duration-150 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-foreground/30',
           )}
         >
           {headerInner}
         </Button>
       ) : (
-        <div className="flex items-center justify-between pl-2.5 pr-0.5 h-7">{headerInner}</div>
+        <div className="flex items-center justify-between px-2.5 h-7">{headerInner}</div>
       )}
 
       {/* Content - always visible, clickable to expand (only when collapsed and has more output) */}
@@ -295,7 +354,7 @@ export const AgentBashTool = memo(function AgentBashTool({
           className={cn(
             'w-full justify-start text-left font-normal',
             'border-t border-border px-2.5 py-1.5 duration-150 rounded-none flex flex-col items-stretch',
-            'focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2',
+            'focus:outline-hidden focus-visible:ring-1 focus-visible:ring-foreground/30',
           )}
         >
           {bodyInner}
@@ -305,12 +364,4 @@ export const AgentBashTool = memo(function AgentBashTool({
       )}
     </div>
   );
-  // A command left running lives on in the Commands tab, past this card's own turn.
-  if (part.input?.run_in_background !== true || !part.toolCallId) return card;
-  return (
-    <div className="flex items-start gap-1">
-      <div className="min-w-0 flex-1">{card}</div>
-      <OpenLaunchedInAgents toolCallId={part.toolCallId} label="this command" />
-    </div>
-  );
-}, areToolPropsEqual);
+}

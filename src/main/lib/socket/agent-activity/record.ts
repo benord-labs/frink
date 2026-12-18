@@ -95,13 +95,9 @@ function onTaskStarted(chat: ChatRecord, frame: SDKTaskStartedMessage, now: numb
   const taskId = id(frame.task_id);
   const kind = kindOf(frame.task_type, frame.subagent_type);
   if (!taskId || !kind || frame.ambient || frame.skip_transcript) return 'none';
-  const runId = id(frame.run_id);
   const existing = chat.agents.get(taskId);
-  if (existing) {
-    if (!isNewerRun(runId, existing.runId)) return 'none';
-    reopen(chat, existing, runId, id(frame.session_id), now);
-    return 'urgent';
-  }
+  if (existing) return onKnownTaskStarted(chat, existing, frame, now);
+  const runId = id(frame.run_id);
   const toolCallId = id(frame.tool_use_id);
   const call = toolCallId ? chat.calls.get(toolCallId) : undefined;
   const parentId = id(frame.parent_task_id);
@@ -136,6 +132,36 @@ function onTaskStarted(chat: ChatRecord, frame: SDKTaskStartedMessage, now: numb
   }
   trimFinished(chat);
   return 'urgent';
+}
+
+/** A task already listed starts: linked to its tool call if it has none yet, reopened if newer. */
+function onKnownTaskStarted(
+  chat: ChatRecord,
+  entry: AgentActivity,
+  frame: SDKTaskStartedMessage,
+  now: number,
+): Change {
+  const linked = linkToolCall(chat, entry, frame);
+  const runId = id(frame.run_id);
+  if (!isNewerRun(runId, entry.runId)) return linked ? 'urgent' : 'none';
+  reopen(chat, entry, runId, id(frame.session_id), now);
+  return 'urgent';
+}
+
+/** A background task joins the live set before its task_started, and that set names no tool call:
+ * the first task_started links the entry to the call that began it. True when it did. */
+function linkToolCall(
+  chat: ChatRecord,
+  entry: AgentActivity,
+  frame: SDKTaskStartedMessage,
+): boolean {
+  const toolCallId = id(frame.tool_use_id);
+  if (!toolCallId || entry.toolCallId) return false;
+  entry.toolCallId = toolCallId;
+  if (entry.title === 'Untitled') entry.title = text(frame.description) ?? entry.title;
+  chat.byToolUse.set(toolCallId, entry.id);
+  chat.calls.delete(toolCallId);
+  return true;
 }
 
 function reopen(

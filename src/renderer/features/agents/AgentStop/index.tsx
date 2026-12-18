@@ -3,7 +3,6 @@
 
 import { Button } from '@benord-labs/frink-primitives';
 import { useAtomValue } from 'jotai';
-import { Square } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   agentChatIndexAtom,
@@ -44,17 +43,17 @@ export function AgentStop({ subChatId, taskId }: AgentStopProps) {
   return (
     <Tooltip delayDuration={300}>
       <TooltipTrigger asChild>
-        <span className="inline-flex shrink-0">
+        {/* Pulled out by its padding, so the word lines up with the ages and output below. */}
+        <span className="-mr-2 inline-flex shrink-0">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+            className="h-6 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
             disabled={pending}
             onClick={stop}
             aria-busy={pending || undefined}
           >
-            <Square className="size-3.5" aria-hidden />
             {pending ? 'Stopping…' : 'Stop'}
           </Button>
         </span>

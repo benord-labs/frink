@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Tabs } from '@/components/ui/tabs';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   type ChatPanels,
@@ -14,6 +15,7 @@ import {
   agentChatIndexAtom,
 } from '@/lib/stores/active-transport-registry';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
+import { SidePanelTabs } from '../SidePanelTabs';
 import { SidePanel } from '.';
 
 // `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.
@@ -100,11 +102,12 @@ describe('SidePanel tabs', () => {
         entry('c1', 'command', 'done'),
       ],
     });
-    expect(tabNames()).toEqual(['Browser', 'Agents1', 'Workflows1', 'Commands']);
+    // The main agent's own command lives on its chat card, so it adds no tab.
+    expect(tabNames()).toEqual(['Browser', 'Agents', 'Workflows']);
     expect(screen.getByTestId('workflows-view')).toBeInTheDocument();
     const shedsName = (name: string) =>
-      screen.getByText(name).classList.contains('@max-[36rem]/side-panel:sr-only');
-    expect(['Agents', 'Workflows', 'Commands'].map(shedsName)).toEqual([true, false, true]);
+      screen.getByText(name).classList.contains('@max-[32rem]/side-panel:sr-only');
+    expect(['Agents', 'Workflows'].map(shedsName)).toEqual([true, false]);
   });
 
   it('drops the Terminal tab while the terminal sits in the bottom drawer', () => {
@@ -129,6 +132,25 @@ describe('SidePanel tabs', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Browser/ }), { button: 0 });
     expect(screen.queryByTestId('changes-view')).not.toBeInTheDocument();
     expect(store.get(chatPanelsAtomFamily(CHAT)).tab).toBe('browser');
+  });
+
+  it('keeps the Browser tab named and lit while an agent drives it', () => {
+    render(
+      <TooltipProvider>
+        <Tabs value="changes">
+          <SidePanelTabs
+            tabs={['browser', 'changes']}
+            activeTab="changes"
+            changesCount={0}
+            agentDriving
+            agentTabs={{}}
+            onClose={() => undefined}
+          />
+        </Tabs>
+      </TooltipProvider>,
+    );
+    expect(screen.getByRole('tab', { name: 'Browser' })).toHaveClass('text-foreground');
+    expect(screen.getByText('Browser')).not.toHaveClass('@max-[32rem]/side-panel:sr-only');
   });
 
   it('closes from the strip and renders nothing while closed', async () => {

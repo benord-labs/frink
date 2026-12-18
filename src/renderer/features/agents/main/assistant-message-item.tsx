@@ -19,6 +19,7 @@ import { useReadImageFile } from '../../../lib/code-editor/files/use-read-image-
 import { useCollapseBoundary } from '../../../lib/agent-chat/collapse/use-collapse-boundary';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import { isLiveStatus } from '../../../lib/agent-chat/agents/agents-atoms';
+import { COMMAND_KINDS } from '../../../lib/agent-chat/agents/now-line';
 import { agentActivityAtomFamily } from '../../../lib/stores/active-transport-registry';
 import { formatWorkedLabel } from '../../../lib/agent-chat/elapsed-time/format-elapsed-time';
 import { segmentWorkLog } from '../../../lib/agent-chat/work-log/segment-work-log';
@@ -66,10 +67,20 @@ import { buildNestedToolsMap } from './active-chat/utils';
 import { toAgentPlanToolPartFromFrinkPlan } from './assistant-message-item-plan-part';
 import { MemoizedTextPart } from './memoized-text-part';
 
-/** Whether the agent this tool call started is still running, by main's agent record. */
-function isRunningAgentCall(agents: readonly AgentActivity[] | null, toolCallId: string): boolean {
-  const entry = agents?.find((agent) => agent.toolCallId === toolCallId);
-  return entry !== undefined && isLiveStatus(entry.status);
+/** What a tool call can leave running that keeps its card in plain sight: a subagent, or a command
+ * left running in the background, whose card is its only home. */
+const STAYS_A_CARD: ReadonlySet<AgentActivity['kind']> = new Set(['agent', ...COMMAND_KINDS]);
+
+/** While it runs; and a background command that failed stays too, its card the only place saying so. */
+function staysACard({ kind, status }: AgentActivity): boolean {
+  if (status === 'failed') return COMMAND_KINDS.has(kind);
+  return isLiveStatus(status) && STAYS_A_CARD.has(kind);
+}
+
+/** The tool calls among `ids` whose card stays out of the folded steps, by main's agent record. */
+function shownCallIds(agents: readonly AgentActivity[] | null, ids: readonly string[]): string[] {
+  const shown = new Set(agents?.flatMap((entry) => (staysACard(entry) ? [entry.toolCallId] : [])));
+  return ids.filter((id) => shown.has(id));
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
@@ -181,31 +192,35 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
     [messagePartsForRender],
   );
 
-  // A running subagent stays a card, even after the turn's own stream ended: parallel work belongs
-  // in plain sight. Once it finishes it folds into its run like any other step.
-  const subagentIds = useMemo(
-    () => messagePartsForRender.filter(isSubagentTaskPart).map((part) => part.toolCallId ?? ''),
-    [messagePartsForRender],
+  // Running subagents and background commands stay cards after the turn's stream ends; once
+  // finished they fold into the run like any step, unless a background command failed.
+  const callIds = useMemo(
+    () =>
+      messagePartsForRender.flatMap(({ type, toolCallId }) =>
+        type.startsWith('tool-') && toolCallId && !nestedToolIds.has(toolCallId)
+          ? [toolCallId]
+          : [],
+      ),
+    [messagePartsForRender, nestedToolIds],
   );
-  // Selected per message, so a subagent starting or finishing re-renders only the message holding it.
-  const runningSubagentIds = useAtomValue(
+  // Selected per message, so work starting or finishing re-renders only the message holding it.
+  const shownIds = useAtomValue(
     useMemo(
       () =>
         selectAtom(
           agentActivityAtomFamily(subChatId),
-          (agents) => subagentIds.filter((id) => isRunningAgentCall(agents, id)),
+          (agents) => shownCallIds(agents, callIds),
           sameIds,
         ),
-      [subChatId, subagentIds],
+      [subChatId, callIds],
     ),
   );
   const isAlwaysShown = useCallback(
     (part: MessagePart) =>
       isHoistedFromCollapse(part) ||
-      (isSubagentTaskPart(part) &&
-        (runningSubagentIds.includes(part.toolCallId ?? '') ||
-          (isLiveMessage && getToolStatus(part, status).isPending))),
-    [runningSubagentIds, isLiveMessage, status],
+      shownIds.includes(part.toolCallId ?? '') ||
+      (isSubagentTaskPart(part) && isLiveMessage && getToolStatus(part, status).isPending),
+    [shownIds, isLiveMessage, status],
   );
 
   const {

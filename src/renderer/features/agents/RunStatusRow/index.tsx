@@ -13,8 +13,9 @@ import type { ReactNode, Ref } from 'react';
 import { cn } from '../../../lib/utils';
 
 type RunStatusRowProps = {
-  /** Theme token class for the state dot, e.g. 'bg-[hsl(var(--status-online))]'. */
-  dotClassName: string;
+  /** Theme token class for the state dot, e.g. 'bg-[hsl(var(--status-online))]'; none for a
+   * neutral row. */
+  dotClassName?: string;
   /** The state, always shown. */
   label: ReactNode;
   /** Optional hint after the state; the first thing to go when the pane narrows. */
@@ -43,16 +44,18 @@ export function RunStatusRow({
       >
         <div className="flex items-start justify-between gap-2 px-1 py-1">
           <span className="flex min-w-0 flex-1 items-start gap-2 py-1.5 text-xs text-muted-foreground">
-            <span
-              className={cn('mt-[5px] h-1.5 w-1.5 rounded-full shrink-0', dotClassName)}
-              aria-hidden="true"
-            />
+            {dotClassName ? (
+              <span
+                className={cn('mt-[5px] h-1.5 w-1.5 rounded-full shrink-0', dotClassName)}
+                aria-hidden="true"
+              />
+            ) : null}
             <span className="min-w-0">
               {label}
               {detail ? <span className="@max-[40rem]/run-status:hidden"> — {detail}</span> : null}
             </span>
           </span>
-          <div className="flex shrink-0 items-center gap-1 @max-[26rem]/run-status:[&_button]:w-7 @max-[26rem]/run-status:[&_button]:justify-center @max-[26rem]/run-status:[&_button]:px-0 @max-[26rem]/run-status:[&_button>span]:hidden">
+          <div className="flex shrink-0 items-center gap-1 @max-[26rem]/run-status:[&_button]:min-w-7 @max-[26rem]/run-status:[&_button]:justify-center @max-[26rem]/run-status:[&_button]:px-1 @max-[26rem]/run-status:[&_button>span]:hidden">
             {children}
           </div>
         </div>

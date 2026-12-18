@@ -1,5 +1,6 @@
 /** Arranges a chat's agents into the side panel's agent tabs, one per concern: each top-level row
- * carries what it started beneath it, and each tab groups its rows by what they need. */
+ * carries what it started beneath it, and each tab groups its rows by what they need. A command the
+ * main agent left running has no tab: its own card in the chat shows it. */
 
 import type {
   AgentActivity,
@@ -25,31 +26,33 @@ export type AgentRow = {
   command?: string;
 };
 
-export type AgentTab = 'agents' | 'workflows' | 'commands';
-export const AGENT_TABS: readonly AgentTab[] = ['agents', 'workflows', 'commands'];
+export type AgentTab = 'agents' | 'workflows';
+export const AGENT_TABS: readonly AgentTab[] = ['agents', 'workflows'];
 export const AGENT_TAB_LABEL: Record<AgentTab, string> = {
   agents: 'Agents',
   workflows: 'Workflows',
-  commands: 'Commands',
 };
+/** Where a top-level item lives: an agent tab, or its own card in the chat. */
+export type AgentHome = AgentTab | 'chat';
+export const AGENT_HOMES: readonly AgentHome[] = [...AGENT_TABS, 'chat'];
 
 export function isAgentTab(tab: string | undefined): tab is AgentTab {
   return AGENT_TABS.some((agentTab) => agentTab === tab);
 }
 
-/** The tab a top-level item lives in, with everything it started. */
-const TAB_OF_KIND: Record<AgentActivityKind, AgentTab> = {
+/** Where a top-level item lives, with everything it started. */
+const HOME_OF_KIND: Record<AgentActivityKind, AgentHome> = {
   agent: 'agents',
   workflow: 'workflows',
   'workflow-agent': 'workflows',
-  command: 'commands',
-  watcher: 'commands',
-  'background-task': 'commands',
+  command: 'chat',
+  watcher: 'chat',
+  'background-task': 'chat',
 };
 
 /** One tab's rows: those waiting on the user, those still working, and the finished, newest first. */
 export type AgentGroups = { needsYou: AgentRow[]; working: AgentRow[]; done: AgentRow[] };
-export type AgentSections = Record<AgentTab, AgentGroups>;
+export type AgentSections = Record<AgentHome, AgentGroups>;
 
 export type SubChatAgents = {
   subChatId: string;
@@ -71,12 +74,12 @@ export function buildAgentSections(
   lists: readonly SubChatAgents[],
   context: DisplayContext,
 ): AgentSections {
-  const sections = { agents: emptyGroups(), workflows: emptyGroups(), commands: emptyGroups() };
+  const sections = { agents: emptyGroups(), workflows: emptyGroups(), chat: emptyGroups() };
   for (const list of lists) {
-    for (const row of nestRows(list, context)) fileRow(sections[TAB_OF_KIND[row.entry.kind]], row);
+    for (const row of nestRows(list, context)) fileRow(sections[HOME_OF_KIND[row.entry.kind]], row);
   }
-  for (const tab of AGENT_TABS) {
-    sections[tab].done.sort((a, b) => (b.entry.endedAt ?? 0) - (a.entry.endedAt ?? 0));
+  for (const home of AGENT_HOMES) {
+    sections[home].done.sort((a, b) => (b.entry.endedAt ?? 0) - (a.entry.endedAt ?? 0));
   }
   return sections;
 }
@@ -120,7 +123,8 @@ export function groupRows({ needsYou, working, done }: AgentGroups): AgentRow[] 
   return [...needsYou, ...working, ...done];
 }
 
-/** The tab an item opens in: that of the item at the top of what started it. */
+/** The tab an item opens in: that of the item at the top of what started it; null for a command
+ * the main agent left running, which only its chat card shows. */
 export function agentTabOf(entries: readonly AgentActivity[], id: string): AgentTab | null {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   let entry = byId.get(id);
@@ -129,7 +133,8 @@ export function agentTabOf(entries: readonly AgentActivity[], id: string): Agent
     if (!parent) break;
     entry = parent;
   }
-  return entry ? TAB_OF_KIND[entry.kind] : null;
+  const home = entry ? HOME_OF_KIND[entry.kind] : 'chat';
+  return home === 'chat' ? null : home;
 }
 
 /** A tab's badge and tooltip: what runs in it and whether something there waits on the user. */
@@ -150,10 +155,16 @@ export function agentTabs(sections: AgentSections): ChatAgentTabs {
 }
 
 function tabHint(asking: readonly AgentRow[], live: number): string | null {
-  const [only] = asking;
-  if (asking.length > 1) return `${asking.length} need your OK`;
-  if (only) return `${agentTitle(only.entry)} needs your OK`;
+  if (asking.length > 0) return needsOkText(asking);
   return live > 0 ? `${live} running` : null;
+}
+
+/** "Needs your OK: security", state first like every other row, or "2 need your OK". */
+export function needsOkText(asking: readonly AgentRow[]): string {
+  const [only] = asking;
+  return only && asking.length === 1
+    ? `Needs your OK: ${agentTitle(only.entry)}`
+    : `${asking.length} need your OK`;
 }
 
 /** Which agent of which sub-chat, as the Agents tab remembers the one it has open. A workflow
@@ -248,10 +259,8 @@ function settlePhase(phase: RailPhase): RailPhase {
 
 /** A workflow in words: its current phase ("Critique · 2 of 5 done"), or once it settled, its size
  * ("4 phases · 10 agents"). `failed` counts the agents that failed there. */
-export function workflowProgress(
-  row: AgentRow,
-  rail = workflowRail(row),
-): { text: string; failed: number } | null {
+export function workflowProgress(row: AgentRow): { text: string; failed: number } | null {
+  const rail = workflowRail(row);
   const current = LIVE_STATES.has(row.state)
     ? rail.find((phase) => phase.state === 'live' || phase.state === 'up-next')
     : undefined;
@@ -266,12 +275,10 @@ export function workflowProgress(
   return { text, failed };
 }
 
-/** A phase row's right side: "3 agents · 2m", "2 of 5 done · 6m" or "Up next". */
+/** A phase row's right side: "3 of 3 done · 2m", "2 of 5 done · 6m" or "Up next". */
 export function phaseMeta(phase: RailPhase, now: number): string {
   if (phase.state === 'up-next') return 'Up next';
-  const n = phase.members.length;
-  const count =
-    phase.state === 'done' ? plural(n, 'agent', 'agents') : `${phase.done} of ${n} done`;
+  const count = `${phase.done} of ${phase.members.length} done`;
   const ran = phase.members.filter((member) => member.state !== 'up-next');
   const start = Math.min(...ran.map((member) => member.entry.startedAt));
   const end =
@@ -309,10 +316,10 @@ export function hiveRows(phase: RailPhase) {
   return { rows, rest: parts.length === 0 ? null : `+ ${parts.join(' · ')}` };
 }
 
-/** At most this many live badges spin at once on screen; past it they hold still. */
-export const SPIN_BUDGET = 4;
+/** At most this many live lines shimmer at once on screen; past it they hold still. */
+const SHIMMER_BUDGET = 4;
 
-export function spinningIds(rows: readonly AgentRow[], max = SPIN_BUDGET): ReadonlySet<string> {
-  const working = rows.filter((row) => row.state === 'working').slice(0, max);
+export function shimmerIds(rows: readonly AgentRow[]): ReadonlySet<string> {
+  const working = rows.filter((row) => row.state === 'working').slice(0, SHIMMER_BUDGET);
   return new Set(working.map((row) => row.entry.id));
 }

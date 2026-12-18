@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import { getDefaultStore } from 'jotai';
 import {
@@ -9,6 +9,20 @@ import {
 } from '../../../../lib/stores/active-transport-registry';
 
 import { AgentGenericToolCall, firstSubtitle, humanizeToolName } from './index';
+
+type CommandOutputInput = { subChatId: string; commandId: string };
+const commandOutputQuery = vi.fn((_input: CommandOutputInput) => ({
+  data: { runningForMs: 12_000, text: 'Watching src/\nBuilt in 9s' },
+}));
+vi.mock('../../../../lib/trpc', () => ({
+  trpc: {
+    socket: {
+      getCommandOutput: { useQuery: (input: CommandOutputInput) => commandOutputQuery(input) },
+      stopBackgroundTask: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      sendStop: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+    },
+  },
+}));
 
 describe('humanizeToolName', () => {
   it('reads machine tool names as prose', () => {
@@ -101,6 +115,34 @@ describe('AgentGenericToolCall', () => {
       />,
     );
     expect(running.container.innerHTML).not.toBe(idleMarkup);
+  });
+
+  it('opens a watch left running to its live output', () => {
+    getDefaultStore().set(agentChatIndexAtom, new Map([['sub-1', 'chat-1']]));
+    getDefaultStore().set(agentActivityAtomFamily('sub-1'), [
+      {
+        id: 'w1',
+        toolCallId: 'tool-watch',
+        depth: 0,
+        kind: 'watcher',
+        status: 'running',
+        title: 'Watch the build',
+        startedAt: 1,
+        lastActivityAt: 1,
+        tool: null,
+      },
+    ]);
+    render(
+      <AgentGenericToolCall
+        part={{ type: 'tool-Monitor', state: 'output-available', toolCallId: 'tool-watch' }}
+        chatStatus="ready"
+      />,
+    );
+    expect(commandOutputQuery).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
+    expect(commandOutputQuery).toHaveBeenCalledWith({ subChatId: 'sub-1', commandId: 'w1' });
+    expect(screen.getByText(/Built in 9s/)).toBeDefined();
   });
 
   it('shows the failure reason when the tool errored', () => {

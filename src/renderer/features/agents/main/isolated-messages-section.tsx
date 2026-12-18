@@ -4,6 +4,7 @@ import { Button } from '@benord-labs/frink-primitives';
 import * as Sentry from '@sentry/electron/renderer';
 import { useAtomValue } from 'jotai';
 import { memo, useCallback, useEffect, useRef } from 'react';
+import { usePageToRevealedCard } from '../../../lib/agent-chat/agents/reveal-card';
 import { FileLinkBadgeProvider } from '../mentions/FileLinkBadge';
 import { userMessageIdsForSubChatAtomFamily } from '../stores/message-store';
 import type { IsolatedChatSharedProps } from './active-chat/types';
@@ -103,6 +104,11 @@ export const IsolatedMessagesSection = memo(function IsolatedMessagesSection({
   const userMsgIds = useAtomValue(userMessageIdsForSubChatAtomFamily(subChatId));
 
   const isStreaming = status === 'streaming' || status === 'submitted';
+  usePageToRevealedCard(
+    subChatId,
+    loadOlderMessages,
+    hasOlderMessages && !isStreaming && !loadOlderError,
+  );
 
   const topIntentThreshold = 200;
 

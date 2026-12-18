@@ -129,7 +129,7 @@ function attentionLine(
 ): NowLine | null {
   if (state === 'needs-you') {
     const step = entry.tool ? `: ${describe(entry.tool)}` : '';
-    return { text: `Waiting for your OK${step}`, tone: 'attention' };
+    return { text: `Needs your OK${step}`, tone: 'attention' };
   }
   if (entry.retry) {
     const { attempt, max } = entry.retry;

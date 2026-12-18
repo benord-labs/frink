@@ -63,7 +63,7 @@ function announce(message: string): void {
 function toggleAgentTab(store: Store, chatId: string, available: SidePanelAvailability): void {
   const tab = agentTabToToggle(store.get(chatPanelsAtomFamily(chatId)), available);
   if (tab) store.set(toggleSidePanelTabAtom, { chatId, tab });
-  else announce('No agents, workflows or commands yet');
+  else announce('No agents or workflows yet');
 }
 
 function runChatPanelShortcut(store: Store, chatId: string, shortcut: ChatPanelShortcut): void {

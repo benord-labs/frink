@@ -1,9 +1,11 @@
 /** The one line above the composer while a chat's agents, workflows or commands run: its label says
- * what is going on, and one button per tab with live items opens that tab or the one item. */
+ * what is going on, and one button per kind with live items opens its tab or the one item, or for a
+ * command, shows its card in the chat. */
 
 import type { WakeHoldItem } from '../../../../shared/types/wake-hold';
 import {
-  AGENT_TABS,
+  AGENT_HOMES,
+  type AgentHome,
   type AgentRow,
   type AgentSections,
   type AgentTab,
@@ -24,52 +26,59 @@ import {
 
 export type StatusNoun = 'agent' | 'workflow' | 'command';
 
-/** "View agent" opens that one item; "2 agents" opens its tab's list (`target` null). */
-export type StatusAction = {
-  tab: AgentTab;
-  noun: StatusNoun;
-  label: string;
-  target: RowKey | null;
-};
+/** "View agent" opens one item, "2 agents" its tab's list (`target` null); a command's button shows
+ * the chat card of the tool call that started it, in the sub-chat holding it. */
+export type StatusAction = { noun: StatusNoun; label: string; count?: number } & (
+  | { tab: AgentTab; target: RowKey | null }
+  | { card: string; subChatId: string }
+);
 
 export type StatusLine = {
   text: string;
   /** Said after the text while the row is wide enough. */
   detail?: string;
   tone: 'muted' | 'attention';
-  /** A clause shown in amber after the text, e.g. one agent that has gone quiet. */
-  accent?: string;
   actions: readonly StatusAction[];
 };
 
 const SCHEDULED_WAKE_LABEL = 'Scheduled wake';
 const MAX_DESCRIPTION = 80;
-const TAB_NOUN: Record<AgentTab, StatusNoun> = {
+const HOME_NOUN: Record<AgentHome, StatusNoun> = {
   agents: 'agent',
   workflows: 'workflow',
-  commands: 'command',
+  chat: 'command',
 };
 
-/** A row with the tab it lives in. */
-type Placed = { tab: AgentTab; row: AgentRow };
+/** A row with where it lives. */
+type Placed = { home: AgentHome; row: AgentRow };
 
 function clip(text: string): string {
   const trimmed = text.trim();
   return trimmed.length > MAX_DESCRIPTION ? `${trimmed.slice(0, MAX_DESCRIPTION - 1)}…` : trimmed;
 }
 
-function viewRow({ tab, row }: Placed): StatusAction {
-  const { kind } = row.entry;
+/** Opens the one item; a command without a card to show gets no button. */
+function viewRow({ home, row }: Placed): StatusAction[] {
+  const { kind, toolCallId } = row.entry;
   const noun = kind === 'workflow' ? 'workflow' : COMMAND_KINDS.has(kind) ? 'command' : 'agent';
-  return { tab, noun, label: `View ${noun}`, target: rowKey(row) };
+  const label = `View ${noun}`;
+  if (home !== 'chat') return [{ tab: home, noun, label, target: rowKey(row) }];
+  return toolCallId ? [{ noun, label, card: toolCallId, subChatId: row.subChatId }] : [];
 }
 
-/** One count per tab with live items: "2 agents", "1 workflow", "1 command". */
-function tabActions(live: readonly Placed[]): StatusAction[] {
-  return AGENT_TABS.flatMap((tab) => {
-    const n = live.filter((placed) => placed.tab === tab).length;
-    const noun = TAB_NOUN[tab];
-    return n === 0 ? [] : [{ tab, noun, label: plural(n, noun, `${noun}s`), target: null }];
+/** One count per kind with live items: "2 agents", "1 workflow", "1 command". Several commands'
+ * button shows the first one's card, the others sit beside it in the chat. */
+function homeActions(live: readonly Placed[]): StatusAction[] {
+  return AGENT_HOMES.flatMap((home): StatusAction[] => {
+    const rows = live.filter((placed) => placed.home === home).map(({ row }) => row);
+    const count = rows.length;
+    const noun = HOME_NOUN[home];
+    const label = count === 1 ? noun : `${noun}s`;
+    if (count === 0) return [];
+    if (home !== 'chat') return [{ tab: home, noun, label, count, target: null }];
+    const first = rows.find((row) => row.entry.toolCallId);
+    const card = first?.entry.toolCallId;
+    return first && card ? [{ noun, label, count, card, subChatId: first.subChatId }] : [];
   });
 }
 
@@ -79,21 +88,22 @@ export function statusLine(
   now: number,
   describe: DescribeStep,
 ): StatusLine {
-  const live = AGENT_TABS.flatMap((tab) => {
-    const { needsYou, working } = sections[tab];
-    return [...needsYou, ...working].map((row) => ({ tab, row }));
+  const live = AGENT_HOMES.flatMap((home) => {
+    const { needsYou, working } = sections[home];
+    return [...needsYou, ...working].map((row) => ({ home, row }));
   });
-  const asking = live.flatMap(({ tab, row }) => askingIn(row).map((one) => ({ tab, row: one })));
+  const asking = live.flatMap(({ home, row }) => askingIn(row).map((one) => ({ home, row: one })));
   const [first] = asking;
   if (asking.length > 1) {
     const text = `${asking.length} agents need your OK`;
-    return { text, tone: 'attention', actions: tabActions(live) };
+    return { text, tone: 'attention', actions: homeActions(live) };
   }
   if (first) {
     const { entry } = first.row;
     const detail = entry.tool ? describe(entry.tool) : undefined;
-    const text = `${agentTitle(entry)} needs your OK`;
-    return { text, detail, tone: 'attention', actions: [viewRow(first)] };
+    // The state leads, so a narrow row cuts only the name.
+    const text = `Needs your OK: ${agentTitle(entry)}`;
+    return { text, detail, tone: 'attention', actions: viewRow(first) };
   }
   const [only] = live;
   if (live.length === 1 && only) return oneLine(only, now, describe);
@@ -109,18 +119,16 @@ function oneLine(placed: Placed, now: number, describe: DescribeStep): StatusLin
   const detail = [line, elapsedLabel(entry, state, now)].filter(Boolean).join(' · ');
   const tone = said?.tone ?? 'muted';
   const text = agentTitle(entry);
-  return { text, detail: detail || undefined, tone, actions: [viewRow(placed)] };
+  return { text, detail: detail || undefined, tone, actions: viewRow(placed) };
 }
 
-/** "Running", naming one agent that has gone quiet; the buttons count what runs. */
+/** The one agent that has gone quiet, else "Running"; the buttons count what runs. */
 function manyLine(live: readonly Placed[], now: number): StatusLine {
-  const line: StatusLine = { text: 'Running', tone: 'muted', actions: tabActions(live) };
-  const quiet = live.find(({ row }) => row.state === 'maybe-stuck');
-  if (quiet) {
-    const quietFor = formatSpan(now - quiet.row.entry.lastActivityAt);
-    line.accent = `${agentTitle(quiet.row.entry)} quiet for ${quietFor}`;
-  }
-  return line;
+  const quiet = live.find(({ row }) => row.state === 'maybe-stuck')?.row.entry;
+  const text = quiet
+    ? `Quiet for ${formatSpan(now - quiet.lastActivityAt)}: “${agentTitle(quiet)}”`
+    : 'Running';
+  return { text, tone: 'muted', actions: homeActions(live) };
 }
 
 function isCheckIn(item: WakeHoldItem): boolean {
@@ -134,7 +142,7 @@ function checkInText(item: WakeHoldItem | undefined): string {
   return `Checks in again at ${time}${item.recurring ? ' · repeats' : ''}`;
 }
 
-/** What a held chat waits on when nothing in its tabs is live: no tab holds it, so no button. */
+/** What a held chat waits on when no agent, workflow or command is live: nothing to open. */
 function waitLine(items: readonly WakeHoldItem[]): StatusLine {
   const said = (text: string): StatusLine => ({ text, tone: 'muted', actions: [] });
   const checkIns = items.filter(isCheckIn);

@@ -129,21 +129,15 @@ describe('tab visibility', () => {
     const general = sidePanelAvailability(CHAT, false, false, {});
     expect(visibleSidePanelTabs(general, false)).toEqual(['browser']);
 
-    const agentTabs: ChatAgentTabs = { agents: LIVE, commands: LIVE };
+    const agentTabs: ChatAgentTabs = { workflows: LIVE };
     const worktree = sidePanelAvailability(CHAT, true, true, agentTabs);
     expect(visibleSidePanelTabs(worktree, false)).toEqual([
       'browser',
       'changes',
       'terminal',
-      'agents',
-      'commands',
+      'workflows',
     ]);
-    expect(visibleSidePanelTabs(worktree, true)).toEqual([
-      'browser',
-      'changes',
-      'agents',
-      'commands',
-    ]);
+    expect(visibleSidePanelTabs(worktree, true)).toEqual(['browser', 'changes', 'workflows']);
   });
 
   it('offers no browser before the new-chat pane has a chat', () => {
@@ -176,25 +170,21 @@ describe('agent tabs', () => {
   it('opens an item in the tab of what started it, and keeps each tab’s open item apart', () => {
     const store = freshStore();
     store.set(agentActivityAtomFamily('sc1'), [
-      entry({ id: 'cmd', kind: 'command' }),
+      entry({ id: 'a1' }),
+      entry({ id: 'cmd', kind: 'command', parentId: 'a1', depth: 1 }),
       entry({ id: 'wf', kind: 'workflow' }),
       entry({ id: 'm1', kind: 'workflow-agent', parentId: 'wf', depth: 1 }),
-      entry({ id: 'a1' }),
     ]);
     const open = (id: string) =>
       store.set(openAgentAtom, { chatId: CHAT, agent: { subChatId: 'sc1', id } });
+    // A helper agent's command opens in the Agents tab, beneath that agent.
     open('cmd');
-    expect(store.get(chatPanelsAtomFamily(CHAT))).toMatchObject({ open: true, tab: 'commands' });
-    open('a1');
+    expect(store.get(chatPanelsAtomFamily(CHAT))).toMatchObject({ open: true, tab: 'agents' });
     open('m1');
     expect(store.get(chatPanelsAtomFamily(CHAT))).toMatchObject({
       tab: 'workflows',
       agentTab: 'workflows',
-      opened: {
-        commands: { id: 'cmd' },
-        agents: { id: 'a1' },
-        workflows: { id: 'm1' },
-      },
+      opened: { agents: { id: 'cmd' }, workflows: { id: 'm1' } },
     });
 
     store.set(openAgentAtom, { chatId: CHAT, agent: null, tab: 'agents' });
@@ -206,9 +196,10 @@ describe('agent tabs', () => {
 
   it('toggles the agent tab shown last while the chat has it, else the first it has', () => {
     const available = sidePanelAvailability(CHAT, false, false, { agents: LIVE, workflows: LIVE });
+    const onlyAgents = sidePanelAvailability(CHAT, false, false, { agents: LIVE });
     const panels: ChatPanels = { open: false, tab: 'browser', drawer: false };
     expect(agentTabToToggle({ ...panels, agentTab: 'workflows' }, available)).toBe('workflows');
-    expect(agentTabToToggle({ ...panels, agentTab: 'commands' }, available)).toBe('agents');
+    expect(agentTabToToggle({ ...panels, agentTab: 'workflows' }, onlyAgents)).toBe('agents');
     expect(agentTabToToggle(panels, sidePanelAvailability(CHAT, false, false, {}))).toBeNull();
   });
 });

@@ -33,7 +33,7 @@ export function AgentComposer({ subChatId, agentId, title }: AgentComposerProps)
     }
   };
   return (
-    <div className="shrink-0 border-t border-border/30 px-3 py-2">
+    <div className="shrink-0 px-3 pt-1 pb-3">
       {refused ? (
         <p className="pb-1 text-xs text-muted-foreground">
           It finished before your message could reach it.
@@ -44,26 +44,30 @@ export function AgentComposer({ subChatId, agentId, title }: AgentComposerProps)
           Frink couldn’t send that. Try again in a moment.
         </p>
       ) : null}
-      <div className="flex items-end gap-2">
+      <div className="relative">
         <Textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
-          rows={2}
+          rows={1}
           maxLength={4_000}
-          placeholder={`Message ${title}`}
+          placeholder="Message this agent"
           aria-label={`Message ${title}`}
-          className="max-h-40 min-h-10 resize-none text-sm"
+          className="block max-h-40 min-h-10 resize-none pr-11 text-sm caret-foreground field-sizing-content focus:border-foreground/30 focus:ring-0"
         />
-        <Button
-          size="md"
-          iconOnly
-          onClick={submit}
-          disabled={!text || send.isPending}
-          aria-label="Send to this agent"
-        >
-          <ArrowUp className="size-4" aria-hidden />
-        </Button>
+        {/* Placed by a wrapper: the button's own rim style keeps it position: relative. */}
+        <div className="absolute right-1.5 bottom-1.5 flex">
+          <Button
+            variant="secondary"
+            size="sm"
+            iconOnly
+            onClick={submit}
+            disabled={!text || send.isPending}
+            aria-label="Send to this agent"
+          >
+            <ArrowUp className="size-4" aria-hidden />
+          </Button>
+        </div>
       </div>
     </div>
   );

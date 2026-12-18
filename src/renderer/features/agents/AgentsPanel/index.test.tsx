@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Operation } from '@trpc/client';
 import { createStore, Provider } from 'jotai';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 import { TooltipProvider } from '../../../components/ui/tooltip';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
@@ -79,6 +79,8 @@ function renderWithTranscript(agents: AgentActivity[], transcript: AgentTranscri
   );
 }
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('AgentsPanel', () => {
   it('keeps a workflow in its own tab, with its progress in its row and its agents on its page', () => {
     const member = (id: string, command: string) =>
@@ -104,7 +106,7 @@ describe('AgentsPanel', () => {
       ]),
       'workflows',
     );
-    expect(screen.getByRole('heading', { name: 'Working · 1' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Working 1' })).toBeInTheDocument();
     expect(screen.getByText('Critique · 0 of 2 done')).toBeInTheDocument();
     expect(screen.queryByText('Fix the flaky login test')).not.toBeInTheDocument();
     expect(screen.queryByText('product')).not.toBeInTheDocument();
@@ -117,6 +119,51 @@ describe('AgentsPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Critique/, expanded: true }));
     expect(screen.queryByText('Running a command')).not.toBeInTheDocument();
+  });
+
+  it('leads a workflow’s row with the agent that waits on you, and a helper’s command with its newest output', async () => {
+    // happy-dom never reports a row as in view; a command row only asks for output while it is.
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly report: (entries: { isIntersecting: boolean }[]) => void) {}
+        observe() {
+          this.report([{ isIntersecting: true }]);
+        }
+        disconnect() {}
+      },
+    );
+    const store = storeWith([
+      entry({ id: 'wf', kind: 'workflow', title: 'review-pr' }),
+      entry({
+        id: 'security',
+        kind: 'workflow-agent',
+        parentId: 'wf',
+        depth: 1,
+        title: 'security',
+        waitingOnYou: true,
+        phase: { index: 1, title: 'Critique' },
+      }),
+      entry({ id: 'helper', title: 'Fix the build' }),
+      entry({ id: 'c1', kind: 'command', parentId: 'helper', depth: 1, title: 'Watch the log' }),
+      entry({ id: 'c2', kind: 'command', title: 'Serve the app' }),
+    ]);
+    // A chat no earlier test opened an item in, so both tabs show their lists.
+    store.set(agentChatIndexAtom, new Map([['sub-1', 'chat-2']]));
+    renderWithTrpc(
+      <Provider store={store}>
+        <AgentsPanel chatId="chat-2" tab="workflows" />
+        <AgentsPanel chatId="chat-2" tab="agents" />
+      </Provider>,
+      async (op) => {
+        if (op.path !== 'socket.getCommandOutput') throw new Error(`Unexpected: ${op.path}`);
+        return { runningForMs: 60_000, text: 'watching build.log\n0 errors\n' };
+      },
+    );
+    expect(screen.getByText('Needs your OK: security')).toHaveClass('text-warning');
+    expect(await screen.findByText('0 errors')).toBeInTheDocument();
+    // The main agent's own command lives on its chat card, in no tab.
+    expect(screen.queryByText('Serve the app')).not.toBeInTheDocument();
   });
 
   it('goes back from a workflow’s agent to its workflow, and follows the agent that takes its place', () => {
@@ -135,9 +182,7 @@ describe('AgentsPanel', () => {
     renderStore(store, 'workflows');
     fireEvent.click(screen.getByRole('button', { name: /review-pr/ }));
     fireEvent.click(screen.getByRole('button', { name: /orca/ }));
-    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
-      'Workflows›review-pr',
-    );
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('review-pr');
 
     act(() =>
       store.set(agentActivityAtomFamily('sub-1'), [
@@ -190,7 +235,7 @@ describe('AgentsPanel', () => {
         entry({ id: `d${index}`, title: `Task ${index}`, status: 'done', endedAt: START + index }),
       ),
     );
-    expect(screen.getByRole('heading', { name: 'Done · 10' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Done 10' })).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Task 9');
     expect(screen.queryByText('Task 1')).not.toBeInTheDocument();
 
@@ -217,6 +262,8 @@ describe('AgentsPanel', () => {
 
     expect(await screen.findByText('Looking at the retry logic first.')).toBeInTheDocument();
     expect(screen.getByText('Find why the login test flakes')).toBeInTheDocument();
+    // While it runs, its last line says what it is doing now.
+    expect(screen.getByText('Starting', { selector: 'p' })).toBeInTheDocument();
     expect(screen.getByText('The retry races the token refresh.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '2 steps' }));
     fireEvent.click(screen.getByRole('button', { name: /login\.ts/ }));
@@ -226,7 +273,7 @@ describe('AgentsPanel', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Back to all agents' }), {
       key: 'Escape',
     });
-    expect(screen.getByRole('heading', { name: 'Working · 1' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Working 1' })).toBeInTheDocument();
   });
 
   it('reads the transcript once more when the open agent finishes, for its last words', async () => {
@@ -253,6 +300,9 @@ describe('AgentsPanel', () => {
       ]),
     );
     expect(await screen.findByText('The retry races the refresh.')).toBeInTheDocument();
+    // The header's age says how long it worked; the body never repeats it.
+    expect(screen.getByText('7m')).toBeInTheDocument();
+    expect(screen.queryByText(/^Worked for/)).not.toBeInTheDocument();
   });
 
   it('shows a finished agent’s brief and result when its transcript can’t be read', async () => {

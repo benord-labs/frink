@@ -111,6 +111,7 @@
     "acorn": "^8.18.0",
     "ai": "^7.0.109",
     "async-mutex": "^0.5.0",
+    "boring-avatars": "^2.0.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "croner": "^10.0.1",
