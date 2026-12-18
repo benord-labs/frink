@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { decodeUriPath } from '../../../../shared/lib/path-normalization';
 
 type PathApi = Pick<typeof path, 'isAbsolute' | 'join' | 'normalize' | 'relative' | 'sep'>;
 
@@ -18,14 +19,6 @@ function isFileOnDisk(absolutePath: string): boolean {
   }
 }
 
-function decoded(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
 /** Bundler and dev-server spellings of a source file, reduced to a plain path. */
 function stripSourcePrefix(raw: string): string {
   let file = raw.trim();
@@ -35,7 +28,7 @@ function stripSourcePrefix(raw: string): string {
     file = file.slice('webpack://'.length).replace(/^[^/]*\//, '');
   } else if (/^(?:https?|file):\/\//i.test(file)) {
     try {
-      file = decoded(new URL(file).pathname);
+      file = decodeUriPath(new URL(file).pathname);
     } catch {
       return '';
     }

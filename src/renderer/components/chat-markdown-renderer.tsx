@@ -12,6 +12,7 @@ import { MENTION_ELEMENT, MENTION_REMARK_PLUGINS } from '../lib/mentions/remark-
 import { highlightCode } from '../lib/themes/shiki-theme-loader';
 import { cn } from '../lib/utils';
 import { MarkdownFileLink } from './MarkdownFileLink';
+import { MarkdownImage } from './MarkdownImage';
 import { MarkdownLink } from './MarkdownLink';
 import { MarkdownMention } from './MarkdownMention';
 import { MermaidBlock } from './MermaidBlock';
@@ -490,6 +491,7 @@ function buildStreamdownComponents(
     pre: ({ children }: { children?: React.ReactNode; [key: string]: unknown }) => <>{children}</>,
     code: createCodeComponent(codeTheme, size, sizeStyles[size], isStreaming),
     a: MarkdownLink,
+    img: MarkdownImage,
     [MENTION_ELEMENT]: MarkdownMention,
     [FILE_LINK_ELEMENT]: MarkdownFileLink,
   };
