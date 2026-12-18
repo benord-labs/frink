@@ -1,4 +1,3 @@
-import { setImmediate as nextTask } from 'node:timers/promises';
 import type { WebContents } from 'electron';
 import { z } from 'zod';
 import {
@@ -329,7 +328,7 @@ export class BrowserCdp implements BrowserCdpContract {
     await this.wire.waitForCommit(DEFAULT_TIMEOUT_MS);
     // Closing a page detaches its debugger in a loop that runs until nothing re-attaches in that
     // same task, so attach in a later task, and only to a page that is still open.
-    await nextTask();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     if (this.wire.isDestroyed()) throw new Error(PAGE_CLOSED);
     if (!this.wire.isAttached()) this.wire.attach();
     const send = (method: string, params: CdpParams = {}) =>
