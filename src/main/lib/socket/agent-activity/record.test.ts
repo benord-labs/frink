@@ -323,6 +323,9 @@ describe('agent record', () => {
         done(5, 'Found 2 slow selectors.'),
         done(6, '{"folder":"/tmp/answers/QW-238","summary":"Answered 3 of 3"}'),
         done(7, '{"folder":"/tmp/answers/QW-239","status":"ok"}'),
+        done(8, '{"summary":"","answer":"Found 2"}'),
+        done(9, '{"summary":" ","result":"ok, cut of'),
+        done(10, '{"folder":"/tmp","files":[{"summary":"README updated"}]}'),
       ),
     );
     expect(wfMembers().map((entry) => entry.result)).toEqual([
@@ -332,6 +335,9 @@ describe('agent record', () => {
       undefined,
       'Found 2 slow selectors.',
       'Answered 3 of 3',
+      undefined,
+      'Found 2',
+      'ok, cut of',
       undefined,
     ]);
   });

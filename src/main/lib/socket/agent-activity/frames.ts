@@ -263,21 +263,38 @@ function workflowMember(entry: WorkflowEntry): WorkflowMember | null {
 /** Fields that hold a structured answer's gist, most telling first. */
 const ANSWER_KEYS = ['summary', 'answer', 'result', 'verdict', 'conclusion', 'message', 'text'];
 
-/** A key's string value in a JSON object, read up to the end of the text when it is cut off. */
-function stringValue(json: string, key: string): string | undefined {
-  return new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`).exec(json)?.[1];
-}
+/** Each field's string value, read up to the end of the text when the CLI cut it off. */
+const ANSWER_PATTERNS = ANSWER_KEYS.map(
+  (key) => new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`),
+);
+const Answer = z.string().trim().min(1);
+const JsonObject = z.record(z.string(), z.unknown());
 
-/** A structured answer's preview is JSON the CLI cuts mid-string: a summary-like field reads as the
- * answer, and anything else, such as a folder path, reads as no answer. */
+/** A structured answer's preview is JSON the CLI may cut mid-string: the first non-empty
+ * summary-like field reads as the answer, and anything else, such as a folder path, as none. */
 function answerOf(preview: string | undefined): string | undefined {
   if (!preview?.trimStart().startsWith('{')) return preview;
-  const raw = ANSWER_KEYS.map((key) => stringValue(preview, key)).find(
-    (value) => value !== undefined,
-  );
+  const fields = objectFields(preview);
+  const values = fields
+    ? ANSWER_KEYS.map((key) => fields.get(key))
+    : ANSWER_PATTERNS.map((pattern) => jsonString(pattern.exec(preview)?.[1]));
+  return values.map((value) => Answer.safeParse(value)).find((answer) => answer.success)?.data;
+}
+
+/** A whole JSON object's top-level fields, so a nested summary never stands in for the answer. */
+function objectFields(json: string): Map<string, unknown> | undefined {
+  try {
+    const parsed = JsonObject.safeParse(JSON.parse(json));
+    return parsed.success ? new Map(Object.entries(parsed.data)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A JSON string's decoded body; a cut can end inside a \u escape, which can't be decoded. */
+function jsonString(raw: string | undefined): string | undefined {
   if (raw === undefined) return undefined;
   try {
-    // A cut can end inside a \u escape, which can't be decoded.
     return String(JSON.parse(`"${raw.replace(/\\u[\da-fA-F]{0,3}$/, '')}"`));
   } catch {
     return undefined;
