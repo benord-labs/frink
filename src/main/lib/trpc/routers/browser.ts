@@ -10,11 +10,7 @@ import {
   resolveAddressBarInput,
   toOrigin,
 } from '../../../../shared/lib/browser/origin';
-import type {
-  BrowserPickState,
-  BrowserState,
-  PickedElement,
-} from '../../../../shared/types/browser';
+import type { BrowserPickEvent, BrowserState } from '../../../../shared/types/browser';
 import type { PageIssues } from '../../../../shared/types/chat-artifacts';
 import { type BrowserPage, type BrowserSession, getBrowserRegistry } from '../../browser';
 import { handBack, stopAgent, takeOver, withOverlayHidden } from '../../browser/control';
@@ -22,7 +18,6 @@ import { agentLease, BrowserCdp } from '../../browser/driver';
 import { emulate, syncEmulation } from '../../browser/emulation';
 import { zoomPage } from '../../browser/page-status';
 import {
-  cancelPick,
   chatSourceFolder,
   finishPick,
   onPickState,
@@ -158,9 +153,8 @@ function showDownload(session: BrowserSession, downloadId: string): void {
 }
 
 /** Picking is the user's own action: no site permission or agent lease, and it waits for the agent. */
-async function pick(chatId: string, op: 'start' | 'done' | 'cancel'): Promise<PickedElement[]> {
+async function pick(chatId: string, op: 'start' | 'done'): Promise<void> {
   if (op === 'done') return finishPick(chatId);
-  if (op === 'cancel') return cancelPick(chatId).then(() => []);
   const page = await userPage(chatId);
   try {
     await page.wake();
@@ -169,7 +163,6 @@ async function pick(chatId: string, op: 'start' | 'done' | 'cancel'): Promise<Pi
     log.info('[browser] pick did not start', error);
     throw new TRPCError({ code: 'PRECONDITION_FAILED', message: PICK_FAILED });
   }
-  return [];
 }
 
 async function openOutside(page: BrowserPage): Promise<void> {
@@ -224,7 +217,7 @@ export const browserRouter = router({
   selectPage: publicProcedure.input(pageInput).mutation(async ({ input }) => {
     const session = await sessionFor(input.chatId);
     session.selectPage(input.pageId);
-    void cancelPick(input.chatId, input.pageId);
+    void finishPick(input.chatId, input.pageId);
     const page = session.pages.find((candidate) => candidate.id === input.pageId);
     if (page) catchUp(session, page);
   }),
@@ -251,15 +244,15 @@ export const browserRouter = router({
     .mutation(async ({ input }) =>
       capturePage(await userPage(input.chatId, input.pageId), input.fullPage),
     ),
-  /** start picking, done returns the picked elements, cancel discards them. */
+  /** start picking; done ends it, and the picked parts arrive on pickState. */
   pick: publicProcedure
-    .input(chatInput.extend({ op: z.enum(['start', 'done', 'cancel']) }))
+    .input(chatInput.extend({ op: z.enum(['start', 'done']) }))
     .mutation(({ input }) => pick(input.chatId, input.op)),
   pickState: publicProcedure
     .input(chatInput)
     .subscription(({ input }) =>
-      observable<BrowserPickState | null>((emit) =>
-        onPickState(input.chatId, (state) => emit.next(state)),
+      observable<BrowserPickEvent>((emit) =>
+        onPickState(input.chatId, (event) => emit.next(event)),
       ),
     ),
   /** Clears cookies and storage for the page's current origin only. */

@@ -18,6 +18,7 @@ import {
   type BrowserShortcutEvent,
 } from '../../../shared/types/browser';
 import { assertMainFrameSender } from '../../windows/native-view';
+import { pickKey } from './pick';
 import type { BrowserRegistry } from './types';
 
 type GetHost = () => BrowserWindow | null;
@@ -235,9 +236,12 @@ function forwardShortcut(chatId: string, input: Input, getHost: GetHost): boolea
   return true;
 }
 
-/** App shortcuts pressed inside a page reach the app; the guest policy owns the right-click menu. */
+/** App shortcuts pressed inside a page reach the app, and the picker's keys reach the picker; the
+ * guest policy owns the right-click menu. */
 export function installGuestInput(wc: WebContents, chatId: string, getHost: GetHost): void {
   wc.on('before-input-event', (event, input) => {
-    if (forwardShortcut(chatId, input, getHost)) event.preventDefault();
+    if (forwardShortcut(chatId, input, getHost) || pickKey(chatId, wc.id, input)) {
+      event.preventDefault();
+    }
   });
 }

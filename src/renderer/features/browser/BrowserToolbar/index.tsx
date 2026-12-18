@@ -23,17 +23,17 @@ type BrowserToolbarProps = {
   addressRef?: Ref<HTMLInputElement>;
 };
 
-/** Point at elements in the page; Done sends them to the composer, Esc cancels. */
+/** Point at parts of the page; however picking ends, the picked parts go to the composer. */
 function PickButton({ picker }: { picker: ElementPicker }) {
   const picking = picker.pick !== null;
   return (
     <BrowserIconButton
       icon={SquareMousePointer}
-      label={picking ? 'Done picking' : 'Pick elements'}
+      label={picking ? 'Add to message' : 'Pick elements'}
       hint={
         picking
-          ? 'Click elements in the page, then click here. Esc cancels.'
-          : 'Pick elements to show the agent'
+          ? 'Adds what you picked to your message. Enter or Esc in the page does too.'
+          : 'Point at parts of the page to show the agent'
       }
       pressed={picking}
       disabled={picker.busy}

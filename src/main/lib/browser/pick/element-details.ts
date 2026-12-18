@@ -5,6 +5,7 @@ import { quadBox } from '../driver/actionability';
 import type { CdpParams } from '../types';
 import { PAGE_ELEMENT_INFO, type PageElementInfo } from './page-element-info';
 import { partLabel } from './part-label';
+import { PART_FACTS } from './pick-marks';
 
 /** The CDP calls picking needs; the page's BrowserCdp in the app, a fake in tests. */
 export type PickCdp = {
@@ -162,6 +163,33 @@ async function pageInfoFor(cdp: PickCdp, backendNodeId: number): Promise<PageEle
     if (reply.exceptionDetails) return null;
     const parsed = pageInfoSchema.safeParse(reply.result.value);
     return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+const partFactsSchema = z.object({
+  tag: z.string(),
+  text: z.string(),
+  width: z.number(),
+  height: z.number(),
+});
+
+/** The pointed-at part in words with its size, `Button “Save” · 80 × 32`; null once it is gone. */
+export async function hoverLabel(cdp: PickCdp, objectId: string): Promise<string | null> {
+  try {
+    const [{ node }, reply] = await Promise.all([
+      cdp.send<{ node: { backendNodeId: number } }>('DOM.describeNode', { objectId }),
+      cdp.send<CdpCallResult>('Runtime.callFunctionOn', {
+        objectId,
+        functionDeclaration: PART_FACTS,
+        returnByValue: true,
+      }),
+    ]);
+    const facts = partFactsSchema.parse(reply.result.value);
+    const accessible = await accessibleFor(cdp, node.backendNodeId);
+    const label = partLabel({ ...accessible, text: facts.text, tag: facts.tag, components: [] });
+    return `${label} · ${facts.width} × ${facts.height}`;
   } catch {
     return null;
   }

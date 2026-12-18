@@ -61,7 +61,7 @@ function wrap(children: ReactNode) {
 
 function fakePicker(count: number | null = null): ElementPicker {
   const pick = count === null ? null : { pageId: 'p1', count, max: 10 };
-  return { pick, busy: false, start: vi.fn(), done: vi.fn(), cancel: vi.fn() };
+  return { pick, busy: false, start: vi.fn(), done: vi.fn() };
 }
 
 function renderToolbar(current: BrowserPageState, actions = fakeActions(), picker = fakePicker()) {
@@ -123,7 +123,7 @@ describe('BrowserToolbar', () => {
 
     const picking = fakePicker(2);
     renderToolbar(page(), fakeActions(), picking);
-    const done = screen.getByRole('button', { name: 'Done picking' });
+    const done = screen.getByRole('button', { name: 'Add to message' });
     expect(done).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(done);
     expect(picking.done).toHaveBeenCalledTimes(1);

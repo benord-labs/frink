@@ -164,6 +164,13 @@ describe('forwarded app shortcuts', () => {
     expect(press(key({ meta: true }))).toBe(false);
     expect(press(key({ type: 'keyUp', meta: true, alt: true }))).toBe(false);
   });
+
+  it('leaves the arrow keys, Enter and Esc with a page that is not picking', () => {
+    const { press } = guestHarness();
+    for (const name of ['ArrowUp', 'ArrowDown', 'Enter', 'Escape']) {
+      expect(press(key({ key: name, code: name }))).toBe(false);
+    }
+  });
 });
 
 describe('presentToSession', () => {
