@@ -1,8 +1,8 @@
-/** One agent opened from the Agents tab, read as a chat: what it was asked, what it said, and its
- * tool steps folded between, read from its own transcript while it runs. Esc goes back to the list. */
+/** One item opened from an agent tab: an agent read as a chat, a workflow's own page, or a command
+ * with its live output. Back and Esc go to the parent: an agent to its workflow, then the list. */
 
 import { ArrowLeft, Check, X } from 'lucide-react';
-import { type KeyboardEvent, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Fragment, type KeyboardEvent, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useStickToBottom } from 'use-stick-to-bottom';
 import { ChatMarkdownRenderer } from '../../../components/chat-markdown-renderer';
 import { usePrefersReducedMotion } from '../../../hooks/use-prefers-reduced-motion';
@@ -11,22 +11,31 @@ import {
   type ChatStep,
   chatBlocks,
 } from '../../../lib/agent-chat/agents/agent-chat-blocks';
-import type { AgentRow as Row } from '../../../lib/agent-chat/agents/agent-rows';
+import {
+  AGENT_TAB_LABEL,
+  type AgentTab,
+  type AgentRow as Row,
+} from '../../../lib/agent-chat/agents/agent-rows';
 import { LIVE_STATES } from '../../../lib/agent-chat/agents/display-state';
+import { KIND_NOUN, tileOf } from '../../../lib/agent-chat/agents/kind';
 import {
   agentTitle,
-  formatSpan,
+  COMMAND_KINDS,
+  repeatsTitle,
+  elapsedLabel,
   nowLine,
   roleLabel,
-  spanOf,
 } from '../../../lib/agent-chat/agents/now-line';
 import { trpc } from '../../../lib/trpc';
 import { cn } from '../../../lib/utils';
 import { AgentComposer } from '../AgentComposer';
 import { AgentStop } from '../AgentStop';
-import { describeStep, StateGlyph, WorkflowPhases } from '../AgentRow';
+import { describeStep, SecondLine } from '../AgentRow';
 import { CollapsibleSteps } from '../CollapsibleSteps';
+import { KindTile } from '../KindTile';
 import { AgentUserMessageBubble } from '../ui/agent-user-message-bubble';
+import { CopyButton } from '../ui/message-action-buttons';
+import { WorkflowPage } from '../WorkflowPage';
 
 const CommandOutput = lazy(() =>
   import('../CommandOutput').then((module) => ({ default: module.CommandOutput })),
@@ -36,13 +45,19 @@ const CommandOutput = lazy(() =>
 const POLL_MS = 1_500;
 
 type AgentViewProps = {
+  /** The tab it opened in, the first step of its breadcrumb. */
+  tab: AgentTab;
   row: Row;
+  /** The rows above it, outermost first: the workflow an agent belongs to. */
+  trail: readonly Row[];
+  chatId: string;
   now: number;
   onBack: () => void;
-  onOpen: (row: Row) => void;
+  /** Opens a row, or the list for null. */
+  onOpen: (row: Row | null) => void;
 };
 
-export function AgentView({ row, now, onBack, onOpen }: AgentViewProps) {
+export function AgentView({ tab, row, trail, chatId, now, onBack, onOpen }: AgentViewProps) {
   const backRef = useRef<HTMLButtonElement>(null);
   const reducedMotion = usePrefersReducedMotion();
   const { scrollRef, contentRef } = useStickToBottom({
@@ -59,10 +74,18 @@ export function AgentView({ row, now, onBack, onOpen }: AgentViewProps) {
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
-      <Header row={row} now={now} onBack={onBack} backRef={backRef} />
+      <Header
+        tab={tab}
+        row={row}
+        trail={trail}
+        now={now}
+        onBack={onBack}
+        onOpen={onOpen}
+        backRef={backRef}
+      />
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         <div ref={contentRef} className="space-y-3 px-3 py-3">
-          <AgentBody row={row} now={now} onOpen={onOpen} />
+          <AgentBody row={row} chatId={chatId} now={now} onOpen={onOpen} />
           <Unread row={row} />
           {row.state === 'needs-you' ? (
             <p role="status" className="text-xs text-warning">
@@ -110,67 +133,128 @@ function Unread({ row }: { row: Row }) {
   );
 }
 
-type HeaderProps = {
-  row: Row;
-  now: number;
-  onBack: () => void;
+type HeaderProps = Pick<AgentViewProps, 'tab' | 'row' | 'trail' | 'now' | 'onBack' | 'onOpen'> & {
   backRef: React.RefObject<HTMLButtonElement | null>;
 };
 
-function Header({ row, now, onBack, backRef }: HeaderProps) {
+const CRUMB =
+  'min-w-0 truncate rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring';
+
+function Header({ tab, row, trail, now, onBack, onOpen, backRef }: HeaderProps) {
   const { entry } = row;
-  const about = [roleLabel(entry), entry.model].filter(Boolean).join(' · ');
+  const parent = trail.at(-1);
+  const elapsed = elapsedLabel(entry, row.state, now);
   return (
-    <div className="flex shrink-0 items-start gap-2 border-b border-border/30 px-2 py-2">
-      <button
-        ref={backRef}
-        type="button"
-        onClick={onBack}
-        aria-label="Back to all agents"
-        className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-      </button>
-      <StateGlyph row={row} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2">
-          <h3 className="min-w-0 truncate text-sm font-medium text-foreground" title={entry.title}>
-            {agentTitle(entry)}
-          </h3>
-          {about ? (
-            <span className="ml-auto shrink-0 text-xs text-muted-foreground">{about}</span>
-          ) : null}
-        </div>
-        <p className="truncate text-xs text-muted-foreground">{headerLine(row, now)}</p>
+    <div className="shrink-0 space-y-2 border-b border-border/30 px-2 pt-1.5 pb-3">
+      <div className="flex items-center gap-1.5">
+        <button
+          ref={backRef}
+          type="button"
+          onClick={onBack}
+          aria-label={parent ? `Back to ${agentTitle(parent.entry)}` : `Back to all ${tab}`}
+          className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+        </button>
+        <nav
+          aria-label="Breadcrumb"
+          className="flex min-w-0 flex-1 items-center gap-1 text-xs text-muted-foreground"
+        >
+          <button type="button" className={CRUMB} onClick={() => onOpen(null)}>
+            {AGENT_TAB_LABEL[tab]}
+          </button>
+          {trail.map((ancestor) => (
+            <Fragment key={ancestor.entry.id}>
+              <span aria-hidden>›</span>
+              <button type="button" className={CRUMB} onClick={() => onOpen(ancestor)}>
+                {agentTitle(ancestor.entry)}
+              </button>
+            </Fragment>
+          ))}
+        </nav>
+        <AgentStop subChatId={row.subChatId} taskId={row.entry.id} />
       </div>
-      <AgentStop subChatId={row.subChatId} taskId={row.entry.id} />
+      <div className="flex items-start gap-2.5 px-1">
+        <KindTile {...tileOf(entry, row.state, now)} size="lg" spin />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline gap-2">
+            <h3
+              className="min-w-0 truncate text-sm font-medium text-foreground"
+              title={entry.title}
+            >
+              {agentTitle(entry)}
+            </h3>
+            {elapsed ? (
+              <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+                {elapsed}
+              </span>
+            ) : null}
+          </div>
+          {entry.kind === 'workflow' ? (
+            <SecondLine row={row} now={now} />
+          ) : (
+            <About row={row} now={now} />
+          )}
+        </div>
+      </div>
     </div>
   );
 }
 
-function headerLine(row: Row, now: number): string {
+/** "critique · sonnet", plus what it is doing while it runs; a command just says what it is. */
+function About({ row, now }: { row: Row; now: number }) {
   const { entry } = row;
-  const parts = [nowLine(entry, row.state, now, describeStep).text];
-  if (LIVE_STATES.has(row.state)) parts.push(formatSpan(spanOf(entry, now)));
-  else if (entry.endedAt) parts.push(`took ${formatSpan(spanOf(entry, now))}`);
-  return parts.join(' · ');
+  const command = COMMAND_KINDS.has(entry.kind);
+  const noun = KIND_NOUN[entry.kind];
+  const about = command
+    ? [noun.charAt(0).toUpperCase() + noun.slice(1)]
+    : [roleLabel(entry), entry.model];
+  const line =
+    !command && LIVE_STATES.has(row.state) ? nowLine(entry, row.state, now, describeStep) : null;
+  const text = [...about, line?.text].filter(Boolean).join(' · ');
+  if (!text) return null;
+  const tone = line?.tone === 'attention' ? 'text-warning' : 'text-muted-foreground';
+  return <p className={cn('truncate text-xs leading-5', tone)}>{text}</p>;
 }
 
-function AgentBody({ row, now, onOpen }: { row: Row; now: number; onOpen: (row: Row) => void }) {
+function AgentBody({
+  row,
+  chatId,
+  now,
+  onOpen,
+}: Pick<AgentViewProps, 'row' | 'chatId' | 'now' | 'onOpen'>) {
   const { entry } = row;
   if (entry.kind === 'workflow') {
-    return <WorkflowPhases row={row} now={now} depth={0} onOpen={onOpen} />;
+    return <WorkflowPage row={row} chatId={chatId} now={now} onOpen={onOpen} />;
   }
-  if (entry.kind === 'command' || entry.kind === 'watcher' || entry.kind === 'background-task') {
-    return LIVE_STATES.has(row.state) ? (
-      <Suspense fallback={null}>
-        <CommandOutput subChatId={row.subChatId} commandId={entry.id} />
-      </Suspense>
-    ) : (
-      <Outcome row={row} />
-    );
-  }
+  if (COMMAND_KINDS.has(entry.kind)) return <CommandBody row={row} />;
   return <AgentChat row={row} />;
+}
+
+/** The shell line with a Copy, then its live output; once it ends, how it ended. */
+function CommandBody({ row }: { row: Row }) {
+  return (
+    <>
+      {row.command ? (
+        <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 py-0.5 pr-0.5 pl-2.5 font-mono text-xs leading-5">
+          <span className="self-start py-1.5 text-warning" aria-hidden>
+            $
+          </span>
+          <code className="min-w-0 flex-1 py-1.5 whitespace-pre-wrap break-all text-foreground">
+            {row.command}
+          </code>
+          <CopyButton text={row.command} label="Copy command" />
+        </div>
+      ) : null}
+      {LIVE_STATES.has(row.state) ? (
+        <Suspense fallback={null}>
+          <CommandOutput subChatId={row.subChatId} commandId={row.entry.id} showRuntime={false} />
+        </Suspense>
+      ) : (
+        <Outcome row={row} />
+      )}
+    </>
+  );
 }
 
 function AgentChat({ row }: { row: Row }) {
@@ -280,7 +364,10 @@ function Fallback({ row, live }: { row: Row; live: boolean }) {
 function Outcome({ row }: { row: Row }) {
   const { entry } = row;
   const failed = row.state === 'failed';
-  const text = failed ? entry.error : row.state === 'done' ? entry.result : undefined;
+  // Its own page shows the whole result, unless that is only the title again.
+  const done = row.state === 'done' && entry.result && !repeatsTitle(entry.title, entry.result);
+  const result = done ? entry.result : null;
+  const text = failed ? entry.error : result;
   if (!text) return null;
   return (
     <section aria-label={failed ? 'Error' : 'Result'}>

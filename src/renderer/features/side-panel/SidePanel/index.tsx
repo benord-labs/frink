@@ -1,5 +1,5 @@
 import { useAtom, useAtomValue } from 'jotai';
-import { lazy, memo, type ReactNode, Suspense, useCallback } from 'react';
+import { type ComponentType, lazy, memo, type ReactNode, Suspense, useCallback } from 'react';
 import { ResizableSidebar } from '@/components/ui/resizable-sidebar';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { InsetGlassSidebarShell } from '@/features/sidebar';
@@ -13,7 +13,8 @@ import {
   terminalInDrawerAtomFamily,
   visibleSidePanelTabs,
 } from '@/lib/atoms/side-panel-dock';
-import { chatAgentsSummaryAtomFamily } from '@/lib/agent-chat/agents/agents-atoms';
+import { type AgentTab, isAgentTab } from '@/lib/agent-chat/agents/agent-rows';
+import { chatAgentTabsAtomFamily } from '@/lib/agent-chat/agents/agents-atoms';
 import { useAgentDrivingBrowser } from '@/lib/browser/agent-driving';
 import { useChatPanelShortcuts } from '@/lib/hotkeys/use-chat-panel-shortcuts';
 import { SidePanelTabs } from '../SidePanelTabs';
@@ -27,8 +28,8 @@ type SidePanelProps = {
   /** The chat's Changes view; null when the chat has no worktree to diff. */
   changes: ReactNode;
   changesCount: number;
-  /** The chat's Agents view. */
-  agents: ReactNode;
+  /** The chat's Agents, Workflows or Commands view, given the tab it shows. */
+  AgentsView: ComponentType<{ chatId: string; tab: AgentTab }>;
   /** The terminal's working folder; null when the chat has none. */
   cwd: string | null;
   isPaneActive?: boolean;
@@ -36,9 +37,16 @@ type SidePanelProps = {
 
 type TabContentProps = Omit<SidePanelProps, 'changesCount'> & { tab: SidePanelTab };
 
-function SidePanelTabContent({ tab, chatId, changes, agents, cwd, isPaneActive }: TabContentProps) {
+function SidePanelTabContent({
+  tab,
+  chatId,
+  changes,
+  AgentsView,
+  cwd,
+  isPaneActive,
+}: TabContentProps) {
   if (tab === 'changes') return changes;
-  if (tab === 'agents') return agents;
+  if (isAgentTab(tab)) return <AgentsView chatId={chatId} tab={tab} />;
   if (tab === 'terminal' && cwd) {
     return (
       <TerminalSidebar chatId={chatId} cwd={cwd} workspaceId={chatId} isPaneActive={isPaneActive} />
@@ -51,20 +59,21 @@ function SidePanelTabContent({ tab, chatId, changes, agents, cwd, isPaneActive }
   );
 }
 
-/** A chat's right-hand dock: one resizable panel with Browser, Changes, Terminal and Agents tabs. */
+/** A chat's right-hand dock: one resizable panel with Browser, Changes and Terminal tabs, plus an
+ * Agents, Workflows or Commands tab for each kind of work the chat has started. */
 export const SidePanel = memo(function SidePanel({
   chatId,
   changes,
   changesCount,
-  agents,
+  AgentsView,
   cwd,
   isPaneActive = true,
 }: SidePanelProps) {
   const [panels, setPanels] = useAtom(chatPanelsAtomFamily(chatId));
   const terminalInDrawer = useAtomValue(terminalInDrawerAtomFamily(chatId));
   const agentDriving = useAgentDrivingBrowser(chatId);
-  const agentsSummary = useAtomValue(chatAgentsSummaryAtomFamily(chatId));
-  const available = sidePanelAvailability(chatId, changes != null, cwd !== null);
+  const agentTabs = useAtomValue(chatAgentTabsAtomFamily(chatId));
+  const available = sidePanelAvailability(chatId, changes != null, cwd !== null, agentTabs);
   useChatPanelShortcuts(chatId, isPaneActive, available);
 
   const tabs = visibleSidePanelTabs(available, terminalInDrawer);
@@ -96,7 +105,7 @@ export const SidePanel = memo(function SidePanel({
               activeTab={tab}
               changesCount={changesCount}
               agentDriving={agentDriving}
-              agents={agentsSummary}
+              agentTabs={agentTabs}
               onClose={close}
             />
             {/* Only the shown tab is mounted; the others cost nothing while hidden. */}
@@ -105,7 +114,7 @@ export const SidePanel = memo(function SidePanel({
                 tab={tab}
                 chatId={chatId}
                 changes={changes}
-                agents={agents}
+                AgentsView={AgentsView}
                 cwd={cwd}
                 isPaneActive={isPaneActive}
               />

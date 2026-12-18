@@ -9,7 +9,8 @@ import { type DisplayState, isQuiet } from './display-state';
 /** Turns a tool call into words; the UI passes the chat's tool registry in. */
 export type DescribeStep = (step: AgentActivityStep) => string;
 
-export type NowLine = { text: string; tone: 'muted' | 'attention' };
+/** `mono`: a shell command line, shown as code. */
+export type NowLine = { text: string; tone: 'muted' | 'attention'; mono?: boolean };
 
 /** A summary older than this is stale enough that the current step says more. */
 const FRESH_SUMMARY_MS = 90_000;
@@ -53,6 +54,20 @@ export function previewText(text: string): string {
   return chars.length > MAX_PREVIEW ? `${chars.slice(0, MAX_PREVIEW - 1).join('')}…` : sentence;
 }
 
+const squash = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/** A row's second line, unless it only restates the title (either one a prefix of the other). */
+export function distinctLine(title: string, text: string): string | null {
+  const [a, b] = [squash(title), squash(text)];
+  if (!b) return null;
+  return a && (a.startsWith(b) || b.startsWith(a)) ? null : text;
+}
+
+/** True when the text is the title again, word for word. */
+export function repeatsTitle(title: string, text: string): boolean {
+  return squash(title) === squash(text);
+}
+
 function firstLine(text: string | undefined): string | undefined {
   return text
     ?.split('\n')
@@ -60,38 +75,50 @@ function firstLine(text: string | undefined): string | undefined {
     ?.trim();
 }
 
-const COMMAND_KINDS: ReadonlySet<AgentActivity['kind']> = new Set([
+export const COMMAND_KINDS: ReadonlySet<AgentActivity['kind']> = new Set([
   'command',
   'watcher',
   'background-task',
 ]);
 
-/** States whose line says only how it ended or why it is not running. */
-const SETTLED_LINES: Partial<Record<DisplayState, (entry: AgentActivity, now: number) => string>> =
-  {
-    failed: (entry) => `Failed: ${firstLine(entry.error) ?? 'no reason given'}`,
-    done: (entry) => (entry.result ? previewText(entry.result) : 'Done'),
-    stopped: (entry, now) => `Stopped after ${formatSpan(spanOf(entry, now))}`,
-    ended: () => 'Ended when the chat’s session closed',
-    paused: () => 'Paused',
-    'up-next': () => 'Up next',
-  };
+type SettledLine = (entry: AgentActivity, now: number) => string | null;
 
-/** What the row says now, first match wins. */
+/** An error that only repeats the title says how long it ran instead. */
+function failedLine(entry: AgentActivity, now: number): string {
+  const error = distinctLine(agentTitle(entry), firstLine(entry.error) ?? '');
+  return error ? `Failed: ${error}` : `Failed after ${formatSpan(spanOf(entry, now))}`;
+}
+
+/** States whose line says only how it ended or why it is not running. */
+const SETTLED_LINES: Partial<Record<DisplayState, SettledLine>> = {
+  failed: failedLine,
+  done: (entry) => distinctLine(agentTitle(entry), previewText(entry.result ?? '')),
+  stopped: (entry, now) => `Stopped after ${formatSpan(spanOf(entry, now))}`,
+  ended: (entry) =>
+    COMMAND_KINDS.has(entry.kind) ? 'No longer running' : 'Ended when the chat’s session closed',
+  paused: () => 'Paused',
+  'up-next': () => 'Up next',
+};
+
+/** What the row says now, first match wins; null when a second line would add nothing. `command`
+ * is a live command's shell line, when the held snapshot names it. */
 export function nowLine(
   entry: AgentActivity,
   state: DisplayState,
   now: number,
   describe: DescribeStep,
-): NowLine {
-  const settled = SETTLED_LINES[state]?.(entry, now);
-  if (settled) return { text: settled, tone: 'muted' };
-  return (
-    attentionLine(entry, state, now, describe) ?? {
-      text: liveLine(entry, now, describe),
-      tone: 'muted',
-    }
-  );
+  command?: string,
+): NowLine | null {
+  const settled = SETTLED_LINES[state];
+  if (settled) {
+    const text = settled(entry, now);
+    return text ? { text, tone: 'muted' } : null;
+  }
+  const attention = attentionLine(entry, state, now, describe);
+  if (attention) return attention;
+  if (!COMMAND_KINDS.has(entry.kind))
+    return { text: liveLine(entry, now, describe), tone: 'muted' };
+  return command ? { text: `$ ${command}`, tone: 'muted', mono: true } : null;
 }
 
 function attentionLine(
@@ -116,7 +143,6 @@ function attentionLine(
 }
 
 function liveLine(entry: AgentActivity, now: number, describe: DescribeStep): string {
-  if (COMMAND_KINDS.has(entry.kind)) return `Running for ${formatSpan(now - entry.startedAt)}`;
   if (entry.kind === 'workflow-agent') {
     const step = entry.lastStep ? describe(entry.lastStep) : 'Working';
     return withAge(step, now - entry.lastActivityAt);
@@ -141,6 +167,17 @@ function withAge(step: string, age: number): string {
 }
 
 /** How long it ran: until it ended, or until now. */
-export function spanOf(entry: AgentActivity, now: number): number {
+function spanOf(entry: AgentActivity, now: number): number {
   return (entry.endedAt ?? now) - entry.startedAt;
+}
+
+/** The one time an item shows, on the right: none before a minute, nor for what never ran. */
+export function elapsedLabel(
+  entry: AgentActivity,
+  state: DisplayState,
+  now: number,
+): string | null {
+  if (state === 'stopped' || state === 'ended' || state === 'up-next') return null;
+  const span = spanOf(entry, now);
+  return span < 60_000 ? null : formatSpan(span);
 }

@@ -2,6 +2,7 @@ import { Button } from '@benord-labs/frink-primitives';
 import { useAtom, useAtomValue } from 'jotai';
 import { Folder, type LucideIcon, PanelBottom, PanelRight } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
+import { chatAgentTabsAtomFamily } from '@/lib/agent-chat/agents/agents-atoms';
 import { isNewChatSentinelId } from '@/lib/agent-chat/sentinel-ids';
 import {
   chatPanelsAtomFamily,
@@ -136,7 +137,8 @@ function useSidePanelToggle({
   const [panels, setPanels] = useAtom(chatPanelsAtomFamily(panelKey));
   const terminalInDrawer = useAtomValue(terminalInDrawerAtomFamily(panelKey));
   const agentDriving = useAgentDrivingBrowser(panelKey);
-  const available = sidePanelAvailability(panelKey, canOpenChanges, canOpenTerminal);
+  const agentTabs = useAtomValue(chatAgentTabsAtomFamily(panelKey));
+  const available = sidePanelAvailability(panelKey, canOpenChanges, canOpenTerminal, agentTabs);
   const lastTab = resolveSidePanelTab(
     panels.tab,
     visibleSidePanelTabs(available, terminalInDrawer),

@@ -13,7 +13,7 @@ Each chat has its own browser, in the panel beside the chat. You can browse in i
 
 ## Opening the browser
 
-The panel button at the top right of a chat (**Show panel**) opens a side panel with up to three tabs: **Browser**, **Changes** and **Terminal**. Tabs that can't work in a chat are hidden. The **Files** button sits next to it in split view.
+The panel button at the top right of a chat (**Show panel**) opens a side panel with the **Browser**, **Changes** and **Terminal** tabs. Tabs that can't work in a chat are hidden. When the agent starts helper agents, workflows or background commands, each kind gets its own tab: **Agents**, **Workflows** and **Commands**. **⌥⌘A** (macOS) or **Ctrl+Alt+A** (Windows and Linux) opens the one you used last. The **Files** button sits next to it in split view.
 
 - **⌥⌘B** (macOS) or **Ctrl+Alt+B** (Windows and Linux) opens and closes the **Browser** tab. You can change it in Settings → Shortcuts.
 - **⌘D / Ctrl+D** opens **Changes** and **⌘J / Ctrl+J** opens **Terminal**, as before.

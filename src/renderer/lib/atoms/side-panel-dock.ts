@@ -1,24 +1,33 @@
 import { atom } from 'jotai';
 import { atomFamily, atomWithStorage } from 'jotai/utils';
-import type { RowKey } from '@/lib/agent-chat/agents/agent-rows';
+import {
+  AGENT_TABS,
+  type AgentTab,
+  agentTabOf,
+  type ChatAgentTabs,
+  isAgentTab,
+  type RowKey,
+} from '@/lib/agent-chat/agents/agent-rows';
 import { isNewChatSentinelId } from '@/lib/agent-chat/sentinel-ids';
 import type { ShortcutActionId } from '@/lib/hotkeys';
 import { atomWithWindowStorage } from '@/lib/window-storage';
 import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
 import { appStore } from '../jotai-store';
+import { agentActivityAtomFamily } from '../stores/active-transport-registry';
 import { registerChatScopedCleanup } from './atom-family-factory';
 
 /** The element right of the main pane that a single chat's side panels render into. */
 export const sidePanelDockAtom = atom<HTMLElement | null>(null);
 
-export type SidePanelTab = 'browser' | 'changes' | 'terminal' | 'agents';
+export type SidePanelTab = 'browser' | 'changes' | 'terminal' | AgentTab;
 export const SIDE_PANEL_TABS: readonly SidePanelTab[] = [
   'browser',
   'changes',
   'terminal',
-  'agents',
+  ...AGENT_TABS,
 ];
-export const SIDE_PANEL_TAB_SHORTCUTS: Record<SidePanelTab, ShortcutActionId> = {
+/** ⌥⌘A toggles whichever agent tab was shown last, so only Agents names it. */
+export const SIDE_PANEL_TAB_SHORTCUTS: Partial<Record<SidePanelTab, ShortcutActionId>> = {
   browser: 'toggle-browser',
   changes: 'open-diff',
   terminal: 'toggle-terminal',
@@ -30,8 +39,10 @@ export type ChatPanels = {
   open: boolean;
   tab: SidePanelTab;
   drawer: boolean;
-  /** The agent the Agents tab has open; null or absent shows the list. */
-  agent?: RowKey | null;
+  /** The item each agent tab has open; null or absent shows its list. */
+  opened?: Partial<Record<AgentTab, RowKey | null>>;
+  /** The agent tab shown last, which ⌥⌘A opens again. */
+  agentTab?: AgentTab;
 };
 /** Which tabs can work in a chat at all, before the terminal's side/bottom mode is applied. */
 export type SidePanelAvailability = Record<SidePanelTab, boolean>;
@@ -66,10 +77,9 @@ export const chatPanelsAtomFamily = atomFamily((chatId: string) =>
     (get) => get(chatPanelsStorageAtom)[chatId] ?? CLOSED_PANELS,
     (get, set, patch: Partial<ChatPanels>) => {
       const all = get(chatPanelsStorageAtom);
-      set(chatPanelsStorageAtom, {
-        ...all,
-        [chatId]: { ...(all[chatId] ?? CLOSED_PANELS), ...patch },
-      });
+      const next = { ...(all[chatId] ?? CLOSED_PANELS), ...patch };
+      if (isAgentTab(patch.tab)) next.agentTab = patch.tab;
+      set(chatPanelsStorageAtom, { ...all, [chatId]: next });
     },
   ),
 );
@@ -109,11 +119,20 @@ export const openSidePanelTabAtom = atom(null, (_get, set, { chatId, tab }: TabT
   else set(chatPanelsAtomFamily(chatId), { open: true, tab });
 });
 
-/** Opens the Agents tab on one agent, or on the list when `agent` is null. */
+type OpenAgent = { chatId: string; agent: RowKey | null; tab?: AgentTab };
+
+/** Opens an item in the agent tab of the item at the top of what started it, or `tab`'s list. */
 export const openAgentAtom = atom(
   null,
-  (_get, set, { chatId, agent }: { chatId: string; agent: RowKey | null }) => {
-    set(chatPanelsAtomFamily(chatId), { open: true, tab: 'agents', agent });
+  (get, set, { chatId, agent, tab = 'agents' }: OpenAgent) => {
+    const entries = agent ? get(agentActivityAtomFamily(agent.subChatId)) : null;
+    const target = (agent && agentTabOf(entries ?? [], agent.id)) ?? tab;
+    const { opened } = get(chatPanelsAtomFamily(chatId));
+    set(chatPanelsAtomFamily(chatId), {
+      open: true,
+      tab: target,
+      opened: { ...opened, [target]: agent },
+    });
   },
 );
 
@@ -156,18 +175,32 @@ export const carryOverChatPanelsAtom = atom(
   },
 );
 
-/** Changes needs a worktree, Terminal a working folder, Browser and Agents a saved chat. */
+/** Changes needs a worktree, Terminal a working folder, Browser a saved chat, and each agent tab
+ * an item of its own in the chat's record. */
 export function sidePanelAvailability(
   chatId: string,
   canOpenChanges: boolean,
   canOpenTerminal: boolean,
+  agentTabs: ChatAgentTabs,
 ): SidePanelAvailability {
   return {
     browser: LAUNCH_FLAGS.inAppBrowser && !isNewChatSentinelId(chatId),
     changes: canOpenChanges,
     terminal: canOpenTerminal,
-    agents: !isNewChatSentinelId(chatId),
+    agents: agentTabs.agents !== undefined,
+    workflows: agentTabs.workflows !== undefined,
+    commands: agentTabs.commands !== undefined,
   };
+}
+
+/** The agent tab ⌥⌘A toggles: the one shown last while the chat has it, else the first it has. */
+export function agentTabToToggle(
+  panels: ChatPanels,
+  available: SidePanelAvailability,
+): AgentTab | null {
+  const last = panels.agentTab;
+  if (last && available[last]) return last;
+  return AGENT_TABS.find((tab) => available[tab]) ?? null;
 }
 
 /** The strip's tabs: the available ones, minus Terminal while it lives in the drawer. */

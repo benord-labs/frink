@@ -35,7 +35,7 @@ export const SidebarsSection = memo(function SidebarsSection({
         chatId={chatId}
         changes={diffPanel}
         changesCount={changesCount}
-        agents={<AgentsPanel chatId={chatId} />}
+        AgentsView={AgentsPanel}
         cwd={gitContextPath}
         isPaneActive={isActive}
       />

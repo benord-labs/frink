@@ -16,7 +16,7 @@ export type DisplayState =
   | 'done';
 
 /** Exhaustive and unique, so a new state fails to compile instead of sorting anywhere. */
-const DISPLAY_RANK: Record<DisplayState, number> = {
+export const DISPLAY_RANK: Record<DisplayState, number> = {
   'needs-you': 0,
   'maybe-stuck': 1,
   failed: 2,
@@ -27,6 +27,20 @@ const DISPLAY_RANK: Record<DisplayState, number> = {
   stopped: 7,
   ended: 8,
   done: 9,
+};
+
+/** How a state reads when said alone, e.g. as a tile's accessible name. */
+export const STATE_LABEL: Record<DisplayState, string> = {
+  'needs-you': 'Needs you',
+  'maybe-stuck': 'May be stuck',
+  failed: 'Failed',
+  working: 'Working',
+  starting: 'Starting',
+  paused: 'Paused',
+  'up-next': 'Up next',
+  stopped: 'Stopped',
+  ended: 'Ended',
+  done: 'Done',
 };
 
 export const LIVE_STATES: ReadonlySet<DisplayState> = new Set([

@@ -1,105 +1,117 @@
-/** A chat's Agents tab: every agent, workflow and command its main agent started, in three calm
- * sections, each row saying in plain words what it is doing now. A row opens that agent. */
+/** One agent tab of a chat's side panel (its agents, workflows or commands), grouped by what they
+ * need, each row saying in plain words what it is doing now. A row opens that item. */
 
-import { useAtomValue, useSetAtom } from 'jotai';
-import { memo, useState } from 'react';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { memo } from 'react';
 import {
+  type AgentTab,
+  ancestors,
   findRow,
-  liveSummary,
+  groupRows,
   type AgentRow as Row,
+  rowKey,
+  spinningIds,
 } from '../../../lib/agent-chat/agents/agent-rows';
 import {
   agentClockAtom,
+  agentsViewStateAtomFamily,
   chatAgentSectionsAtomFamily,
-  chatAgentsHeldAtomFamily,
 } from '../../../lib/agent-chat/agents/agents-atoms';
 import { chatPanelsAtomFamily, openAgentAtom } from '../../../lib/atoms/side-panel-dock';
 import { AgentRow } from '../AgentRow';
 import { AgentView } from '../AgentView';
 
-/** Finished rows past this many fold behind "Show N more". */
-const FINISHED_SHOWN = 5;
+/** Done rows past this many fold behind "Show N more". */
+const DONE_SHOWN = 8;
 
-type SectionProps = {
+type GroupProps = {
   title: string;
   rows: readonly Row[];
+  /** How many of the rows show; the heading still counts them all. */
+  shown?: number;
   now: number;
+  spinning?: ReadonlySet<string>;
   onOpen: (row: Row) => void;
 };
 
-function Section({ title, rows, now, onOpen }: SectionProps) {
+function Group({ title, rows, shown = rows.length, now, spinning, onOpen }: GroupProps) {
   if (rows.length === 0) return null;
   return (
     <section aria-label={title} className="pb-2">
-      <h3 className="px-2 pb-0.5 text-xs font-medium text-muted-foreground">{title}</h3>
+      <h3 className="px-2 pb-0.5 text-xs font-medium text-muted-foreground">
+        {title} · <span className="tabular-nums">{rows.length}</span>
+      </h3>
       <ul>
-        {rows.map((row) => (
-          <AgentRow key={`${row.subChatId}:${row.entry.id}`} row={row} now={now} onOpen={onOpen} />
+        {rows.slice(0, shown).map((row) => (
+          <AgentRow
+            key={`${row.subChatId}:${row.entry.id}`}
+            row={row}
+            now={now}
+            spin={spinning?.has(row.entry.id)}
+            onOpen={onOpen}
+          />
         ))}
       </ul>
     </section>
   );
 }
 
-function EmptyState() {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-1 px-6 text-center">
-      <p className="text-sm text-foreground">No agents yet</p>
-      <p className="max-w-72 text-xs text-muted-foreground">
-        When the main agent hands work to other agents, or leaves a command running, they show up
-        here.
-      </p>
-    </div>
-  );
-}
-
-export const AgentsPanel = memo(function AgentsPanel({ chatId }: { chatId: string }) {
-  const sections = useAtomValue(chatAgentSectionsAtomFamily(chatId));
-  const held = useAtomValue(chatAgentsHeldAtomFamily(chatId));
+export const AgentsPanel = memo(function AgentsPanel({
+  chatId,
+  tab,
+}: {
+  chatId: string;
+  tab: AgentTab;
+}) {
+  const groups = useAtomValue(chatAgentSectionsAtomFamily(chatId))[tab];
   const now = useAtomValue(agentClockAtom);
-  const opened = useAtomValue(chatPanelsAtomFamily(chatId)).agent;
+  const opened = useAtomValue(chatPanelsAtomFamily(chatId)).opened?.[tab];
   const openAgent = useSetAtom(openAgentAtom);
-  const [showAllFinished, setShowAllFinished] = useState(false);
-  const onOpen = (row: Row) =>
-    openAgent({ chatId, agent: { subChatId: row.subChatId, id: row.entry.id } });
-  const openRow = opened ? findRow(sections, opened) : null;
+  const [view, setView] = useAtom(agentsViewStateAtomFamily(chatId));
+  const onOpen = (row: Row | null) => openAgent({ chatId, tab, agent: row ? rowKey(row) : null });
+  const roots = groupRows(groups);
+  const openRow = opened ? findRow(roots, opened) : null;
   if (openRow) {
-    const onBack = () => openAgent({ chatId, agent: null });
-    // Keyed, so opening another agent from inside one starts fresh and takes focus again.
-    const key = `${openRow.subChatId}:${openRow.entry.id}`;
-    return <AgentView key={key} row={openRow} now={now} onBack={onBack} onOpen={onOpen} />;
+    const trail = ancestors(roots, openRow);
+    // Keyed, so opening another item from inside one starts fresh and takes focus again.
+    return (
+      <AgentView
+        key={`${openRow.subChatId}:${openRow.entry.id}`}
+        tab={tab}
+        row={openRow}
+        trail={trail}
+        chatId={chatId}
+        now={now}
+        onBack={() => onOpen(trail.at(-1) ?? null)}
+        onOpen={onOpen}
+      />
+    );
   }
-  const live = liveSummary(sections);
-  const { needsYou, running, commands, finished } = sections;
-  if (needsYou.length + running.length + commands.length + finished.length === 0) {
-    return <EmptyState />;
-  }
-  const shownFinished = showAllFinished ? finished : finished.slice(0, FINISHED_SHOWN);
-  const hidden = finished.length - shownFinished.length;
+  const { needsYou, working, done } = groups;
+  const spinning = spinningIds([...needsYou, ...working]);
+  const foldKey = `${tab}:all-done`;
+  const allDone = view[foldKey] ?? false;
+  const more = done.length - DONE_SHOWN;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-2">
-      {live ? (
-        <p className="px-2 pb-2 text-xs text-muted-foreground">
-          {held ? `The main agent is waiting on ${live}.` : `${capitalise(live)} still running.`}
-        </p>
-      ) : null}
-      <Section title="Needs you" rows={needsYou} now={now} onOpen={onOpen} />
-      <Section title="Running" rows={running} now={now} onOpen={onOpen} />
-      <Section title="Commands" rows={commands} now={now} onOpen={onOpen} />
-      <Section title="Finished" rows={shownFinished} now={now} onOpen={onOpen} />
-      {hidden > 0 ? (
+      <Group title="Needs you" rows={needsYou} now={now} spinning={spinning} onOpen={onOpen} />
+      <Group title="Working" rows={working} now={now} spinning={spinning} onOpen={onOpen} />
+      <Group
+        title="Done"
+        rows={done}
+        shown={allDone ? done.length : DONE_SHOWN}
+        now={now}
+        onOpen={onOpen}
+      />
+      {more > 0 ? (
         <button
           type="button"
-          onClick={() => setShowAllFinished(true)}
+          onClick={() => setView({ ...view, [foldKey]: !allDone })}
           className="mx-2 self-start rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
-          Show {hidden} more
+          {allDone ? 'Show fewer' : `Show ${more} more`}
         </button>
       ) : null}
     </div>
   );
 });
-
-function capitalise(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
