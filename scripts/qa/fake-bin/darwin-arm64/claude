@@ -59,6 +59,19 @@ const SCENARIOS = {
     ],
     answer: 'Fixed: `formatDate` now includes the time zone, and the date tests pass.',
   },
+  // Worded as long as Claude often writes, so the work rows show their shortened phrases.
+  wordy: {
+    request: 'Check the release notes cover every change.',
+    title: 'Check the release notes',
+    steps: [
+      { thinking: "I'm checking the release notes against every change merged since the last release, because the last one missed two." },
+      { tool: 'Read', input: { file_path: 'docs/release-notes.md' }, result: '## 0.5.0\n- Faster search' },
+      { tool: 'Grep', input: { pattern: 'offline', path: 'docs' }, result: '' },
+      { text: 'The notes miss offline mode. Checking the notes build before adding it.' },
+      { tool: 'Bash', input: { command: 'bun run notes:check', description: 'Check the notes build and lint cleanly, then report anything that fails' }, result: 'ok', ms: 400 },
+    ],
+    answer: 'The notes miss the offline mode entry; everything else is covered.',
+  },
   buildCheck: {
     request: 'Check that the build still passes.',
     title: 'Check the build',

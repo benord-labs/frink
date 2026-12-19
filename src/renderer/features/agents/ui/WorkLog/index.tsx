@@ -6,6 +6,7 @@ import {
 } from '../../../../lib/agent-chat/work-log/segment-work-log';
 import {
   asOngoing,
+  briefPhrase,
   commandDescription,
   finishedRunLabel,
   liveRunLabel,
@@ -73,7 +74,7 @@ function liveStepLabel(part: MessagePart): string {
   const file = part.input?.file_path ?? part.input?.notebook_path;
   if (verb && file) return `${verb} ${String(file).split('/').pop()}`;
   const description = commandDescription(part);
-  if (description) return asOngoing(description);
+  if (description) return asOngoing(briefPhrase(description) ?? description);
   const meta = registryEntry(part);
   if (meta) return [meta.title(part), meta.subtitle?.(part)].filter(Boolean).join(' ');
   const mcp = parseMcpToolType(part.type);
