@@ -20,7 +20,10 @@ import { useCollapseBoundary } from '../../../lib/agent-chat/collapse/use-collap
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import { isLiveStatus } from '../../../lib/agent-chat/agents/agents-atoms';
 import { COMMAND_KINDS } from '../../../lib/agent-chat/agents/now-line';
-import { agentActivityAtomFamily } from '../../../lib/stores/active-transport-registry';
+import {
+  agentActivityAtomFamily,
+  heldSubChatsAtom,
+} from '../../../lib/stores/active-transport-registry';
 import { formatWorkedLabel } from '../../../lib/agent-chat/elapsed-time/format-elapsed-time';
 import { segmentWorkLog } from '../../../lib/agent-chat/work-log/segment-work-log';
 import { useStableStreaming } from '../../../lib/agent-chat/work-log/use-stable-streaming';
@@ -176,6 +179,8 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   // render mode for assistant bubbles (default rendered) and thread it down.
   const markdownMode = useAtomValue(chatMarkdownModeAtom);
   const renderMarkdown = resolveRenderMarkdown(markdownMode, 'assistant');
+  // Wake bursts stream into the arming turn's message, so a held chat's wait belongs to its last one.
+  const continuing = useAtomValue(heldSubChatsAtom).has(subChatId) && isLastMessage;
   /** Dedupe duplicate plan markdown in message parts when a frink-plan card already carries the same planText (matches executor `buildFinalPartsForPersist`). */
   const messagePartsForRender = useMemo(() => {
     const hasFrink = messageParts.some((p) => isFrinkPlanMessagePartType(p.type));
@@ -517,7 +522,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         {peerMessage && <PeerMessageQuote message={peerMessage} />}
         <div className="flex flex-col gap-1.5">
           {shouldCollapse && visibleStepsCount > 0 && (
-            <CollapsibleSteps label={formatWorkedLabel(message.metadata?.durationMs)}>
+            <CollapsibleSteps label={formatWorkedLabel(message.metadata?.durationMs, continuing)}>
               <WorkLog segments={collapsedSegments} isLive={false} {...workLogContext} />
             </CollapsibleSteps>
           )}

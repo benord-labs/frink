@@ -15,8 +15,10 @@ export function formatWorkingLabel(ms: number): string {
   return elapsed ? `Working for ${elapsed}` : 'Working…';
 }
 
-/** A finished turn's collapsed header: "Worked for 1m 20s", or "Worked" when it was not timed. */
-export function formatWorkedLabel(durationMs: number | undefined): string {
+/** A finished turn's collapsed header: "Worked for 1m 20s", or "Worked" when it was not timed. A
+ * turn whose chat still waits on background work is only paused, so it says it carries on. */
+export function formatWorkedLabel(durationMs: number | undefined, continuing = false): string {
   const elapsed = formatElapsedTime(durationMs ?? 0);
-  return elapsed ? `Worked for ${elapsed}` : 'Worked';
+  const worked = elapsed ? `Worked for ${elapsed}` : 'Worked';
+  return continuing ? `${worked} so far · continuing in the background` : worked;
 }
