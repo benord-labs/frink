@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { asDone, asOngoing, finishedRunLabel, liveRunLabel, runLeadIns } from './run-label';
+import {
+  asDone,
+  asOngoing,
+  briefPhrase,
+  finishedRunLabel,
+  liveRunLabel,
+  runLeadIns,
+} from './run-label';
 import type { WorkLogSegment } from './segment-work-log';
 
 type Part = {
@@ -20,6 +27,8 @@ const step = (name: string, state = 'output-available'): Part => ({
   name,
 });
 const stepLabel = (part: Part) => `step ${part.name}`;
+const described = (description: string): Part => ({ ...step('a'), input: { description } });
+const NO_CLEAN_CUT = "I'm settling on the idea that a held session hasn't actually finished yet.";
 
 describe('liveRunLabel', () => {
   it('holds a headline through the steps that follow it', () => {
@@ -62,6 +71,11 @@ describe('liveRunLabel', () => {
     ];
     expect(liveRunLabel(parts, stepLabel)).toBe('Testing reel stops');
   });
+
+  it('hands over to the steps when a finished thought has no short phrase', () => {
+    const parts = [thought(NO_CLEAN_CUT), step('edit', 'input-available')];
+    expect(liveRunLabel(parts, stepLabel)).toBe('step edit');
+  });
 });
 
 describe('finishedRunLabel', () => {
@@ -87,15 +101,76 @@ describe('finishedRunLabel', () => {
   });
 
   it('names the run by its headline even when its steps describe themselves', () => {
-    const described = { ...step('a'), input: { description: 'Run the date tests' } };
-    expect(finishedRunLabel([thought("I'm checking the logs."), described])).toBe(
-      'Checking the logs',
+    expect(
+      finishedRunLabel([thought("I'm checking the logs."), described('Run the date tests')]),
+    ).toBe('Checking the logs');
+  });
+
+  it('passes over an opening thought with no short phrase for the next one', () => {
+    const parts = [
+      thought(NO_CLEAN_CUT),
+      step('a'),
+      thought("I'm checking the test file."),
+      step('b'),
+    ];
+    expect(finishedRunLabel(parts)).toBe('Checking the test file');
+  });
+
+  it('falls back to the first command description that gives a short phrase, done', () => {
+    const long = described(
+      'Read how the re-declared test of the first clause ended (exit code only)',
     );
+    expect(finishedRunLabel([long, described('Run the date tests')])).toBe('Ran the date tests');
   });
 
   it('names nothing for a run that only thought, or whose thoughts name no intent', () => {
     expect(finishedRunLabel([thought("I'm drafting the reply.")])).toBeUndefined();
     expect(finishedRunLabel([thought('The tests pass.'), step('a')])).toBeUndefined();
+  });
+});
+
+describe('briefPhrase', () => {
+  it.each([
+    ['Checking for an import cycle', 'Checking for an import cycle'],
+    [
+      'Checking that check:fallow passes on src/lib/date.ts',
+      'Checking that check:fallow passes on src/lib/date.ts',
+    ],
+    ['Find and read lineUpBehind', 'Find and read lineUpBehind'],
+    ['Drafting the merged entry now', 'Drafting the merged entry'],
+    [
+      'Checking whether the recorder is actually running',
+      'Checking whether the recorder is running',
+    ],
+    [
+      'Read the pending background work derivation and its UI users',
+      'Read the pending background work derivation',
+    ],
+    ['Checking whether PR 750 can be closed as redundant', 'Checking whether PR 750 can be closed'],
+    [
+      'Check the time, disk, guards and API, rebuild the batch 22 script from the live list',
+      'Check the time, disk, guards and API',
+    ],
+    [
+      'Read how the second clause ended (exit code and log lines only), then check swap',
+      'Read how the second clause ended',
+    ],
+    ['Light check: clock, changelog, recorder liveness', 'Light check'],
+    ['Build QA app, record the flow, then ship the PR', 'Build QA app'],
+    [
+      'Treating this as an FYI rather than a question for me',
+      'Treating this as an FYI rather than a question',
+    ],
+  ])('%s → %s', (text, brief) => {
+    expect(briefPhrase(text)).toBe(brief);
+  });
+
+  it.each([
+    ['an open quote', 'Weighing the "usage has been reset'],
+    ['no clean cut within the ceiling', NO_CLEAN_CUT.replace("I'm s", 'S')],
+    ['a single word', 'Survey'],
+  ])('gives nothing for %s', (_case, text) => {
+    expect(briefPhrase(text)).toBeUndefined();
   });
 });
 

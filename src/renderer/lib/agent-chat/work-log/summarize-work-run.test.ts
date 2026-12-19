@@ -29,16 +29,10 @@ describe('summarizeWorkRun', () => {
     ['web searches', times(2, 'tool-WebSearch'), 'Searched the web'],
     ['page fetches', times(2, 'tool-WebFetch'), 'Fetched 2 pages'],
     ['one command', times(1, 'tool-Bash'), 'Ran 1 command'],
-    ['a command with a blank description', [command('  ')], 'Ran 1 command'],
     [
-      'a described command, in the past tense',
-      [command('Run scoped coverage for PR1')],
-      'Ran scoped coverage for PR1',
-    ],
-    [
-      'commands by the first described one',
+      'commands by count, described or not',
       [step('tool-Bash'), command('Check QA build progress'), command('Run the dry gates')],
-      'Checked QA build progress and 2 more commands',
+      'Ran 3 commands',
     ],
     [
       'edits across writers',
@@ -68,23 +62,12 @@ describe('summarizeWorkRun', () => {
       step('tool-Edit', { file_path: '/a.ts' }),
       step('tool-WebFetch'),
     ];
-    expect(summarizeWorkRun(parts)).toBe('Ran 1 command, edited 1 file, and 3 other actions');
+    expect(summarizeWorkRun(parts)).toBe('Ran 1 command, edited 1 file');
   });
 
-  it('leads with a described command, ahead of steps that came before it', () => {
-    const parts = [
-      step('tool-Read', { file_path: '/a.ts' }),
-      step('tool-Edit', { file_path: '/a.ts' }),
-      step('tool-Grep'),
-      command('Run the dry gates'),
-      step('tool-WebFetch'),
-    ];
-    expect(summarizeWorkRun(parts)).toBe('Ran the dry gates, edited 1 file, and 3 other actions');
-  });
-
-  it('lowercases the second clause and counts a single leftover as one action', () => {
+  it('lowercases the second clause and leaves the rest to the opened run', () => {
     const parts = [step('tool-Read'), step('tool-Grep'), step('tool-WebFetch')];
-    expect(summarizeWorkRun(parts)).toBe('Read 1 file, searched code, and 1 other action');
+    expect(summarizeWorkRun(parts)).toBe('Read 1 file, searched code');
   });
 
   it('names thinking only when the run did nothing else', () => {

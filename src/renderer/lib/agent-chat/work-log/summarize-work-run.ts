@@ -1,5 +1,4 @@
 import { isSubagentTaskPart, NARRATION_PART_TYPES } from '../../../../shared/subagent-parts';
-import { asDone, commandDescription } from './run-label';
 
 /** Only the input fields the summary reads: the file a read or an edit touched. */
 type SummaryPart = {
@@ -22,17 +21,9 @@ function distinctFiles(parts: Parts): number {
     .size;
 }
 
-/** Commands say what the first described one did, else how many ran. */
-function commandsLabel(parts: Parts): string {
-  const described = parts.map(commandDescription).find(Boolean);
-  if (!described) return `Ran ${plural(parts.length, 'command')}`;
-  const more = parts.length - 1;
-  return more > 0 ? `${asDone(described)} and ${plural(more, 'more command')}` : asDone(described);
-}
-
 /** Each action's phrase and rank: lower leads, so what changed things outranks what only looked. */
 const ACTIONS = {
-  command: { rank: 0, label: commandsLabel },
+  command: { rank: 0, label: (parts: Parts) => `Ran ${plural(parts.length, 'command')}` },
   edit: { rank: 0, label: (parts: Parts) => `Edited ${plural(distinctFiles(parts), 'file')}` },
   agent: { rank: 0, label: (parts: Parts) => `Ran ${plural(parts.length, 'agent')}` },
   read: { rank: 1, label: (parts: Parts) => `Read ${plural(distinctFiles(parts), 'file')}` },
@@ -74,8 +65,8 @@ function lowerFirst(text: string): string {
   return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
-/** A finished run's line: its two weightiest actions in the order they happened, a described
- * command first, then a count of the rest. */
+/** A finished run's line when the agent's own words name nothing: its two weightiest actions, in
+ * the order they happened. */
 export function summarizeWorkRun(parts: Parts): string {
   // Thinking narrates the work rather than doing it, so it names only a run that did nothing else.
   const work = parts.filter((part) => !NARRATION_PART_TYPES.has(part.type));
@@ -88,21 +79,14 @@ export function summarizeWorkRun(parts: Parts): string {
     if (bucket) bucket.push(part);
     else buckets.set(action, [part]);
   }
-  // A command the agent described says the most about the run, so it leads.
   const ranked = [...buckets.entries()]
-    .map(([action, bucket], order) => ({
-      action,
-      bucket,
-      order: action === 'command' && bucket.some(commandDescription) ? -1 : order,
-    }))
+    .map(([action, bucket], order) => ({ action, bucket, order }))
     .sort((a, b) => ACTIONS[a.action].rank - ACTIONS[b.action].rank || a.order - b.order);
   const shown = ranked.slice(0, MAX_CLAUSES).sort((a, b) => a.order - b.order);
-
-  const clauses = shown.map(({ action, bucket }, i) => {
-    const label = ACTIONS[action].label(bucket);
-    return i === 0 ? label : lowerFirst(label);
-  });
-  const rest = work.length - shown.reduce((sum, { bucket }) => sum + bucket.length, 0);
-  if (rest > 0) clauses.push(`and ${plural(rest, 'other action')}`);
-  return clauses.join(', ');
+  return shown
+    .map(({ action, bucket }, i) => {
+      const label = ACTIONS[action].label(bucket);
+      return i === 0 ? label : lowerFirst(label);
+    })
+    .join(', ');
 }
