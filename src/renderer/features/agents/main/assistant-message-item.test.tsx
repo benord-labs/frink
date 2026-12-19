@@ -5,7 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDefaultStore } from 'jotai';
 import { LAUNCH_FLAGS } from '../../../../shared/launch-flags';
-import { agentActivityAtomFamily } from '../../../lib/stores/active-transport-registry';
+import {
+  agentActivityAtomFamily,
+  heldSubChatsAtom,
+} from '../../../lib/stores/active-transport-registry';
 import { HtmlArtifactPaneProvider } from '../HtmlArtifactPane';
 import type { AssistantMessageMetadata } from '../../../../shared/types/assistant-message';
 import type { Message, MessagePart } from '../stores/message-store';
@@ -589,6 +592,29 @@ describe('AssistantMessageItem rendering', () => {
     expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
     expect(screen.queryByText('Thought')).toBeNull();
     expect(screen.queryByText(UNKNOWN_TOOL_LABEL)).toBeNull();
+  });
+
+  it('says a turn carries on while its chat waits on background work, and only on the last turn', () => {
+    const store = getDefaultStore();
+    store.set(heldSubChatsAtom, new Map([['sub-1', 'chat-1']]));
+    const parts = [UNKNOWN_TOOL_PART, textPart('Started the workflow')];
+    const message = {
+      ...buildAssistantMessage('msg-held', parts),
+      metadata: { durationMs: 63_000 },
+    };
+    try {
+      const { rerender } = render(<AssistantMessageItem {...baseProps} message={message} />);
+      expect(
+        screen.getByRole('button', {
+          name: 'Worked for 1m 3s so far · continuing in the background',
+        }),
+      ).toBeInTheDocument();
+
+      rerender(<AssistantMessageItem {...baseProps} message={message} isLastMessage={false} />);
+      expect(screen.getByRole('button', { name: 'Worked for 1m 3s' })).toBeInTheDocument();
+    } finally {
+      store.set(heldSubChatsAtom, new Map());
+    }
   });
 
   // `isStreaming` is the chat's status; only the last message is the reply still being written.

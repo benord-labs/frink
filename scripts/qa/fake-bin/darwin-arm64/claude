@@ -25,7 +25,10 @@ const SCENARIOS = {
   workflow: {
     request: 'Start the review workflow in the background.',
     title: 'Review workflow',
+    // A step and a reply around the launch, as a real turn has, so the turn folds under "Worked".
+    steps: [{ tool: 'Read', input: { file_path: 'docs/review-checklist.md' }, result: '- naming\n- tests\n- docs' }],
     tasks: [{ kind: 'workflow', name: 'qa-fixture-review' }],
+    answer: 'Started the review workflow. I will pick this up when it finishes.',
   },
   commands: {
     request: 'Start the tests, build watch and dev server in the background.',
