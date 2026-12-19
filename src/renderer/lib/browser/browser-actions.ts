@@ -39,7 +39,7 @@ function run<T>(call: () => Promise<T>): void {
   call().catch((error) => toast.error(error instanceof Error ? error.message : FAILED));
 }
 
-type PickOp = 'start' | 'done';
+type PickOp = 'start' | 'edit' | 'done';
 
 async function runPick(client: BrowserClient, chatId: string, op: PickOp): Promise<PickResult> {
   try {
@@ -48,7 +48,7 @@ async function runPick(client: BrowserClient, chatId: string, op: PickOp): Promi
     toast.error(error instanceof Error ? error.message : FAILED);
     return 'failed';
   }
-  return op === 'start' ? 'started' : 'done';
+  return op === 'done' ? 'done' : 'started';
 }
 
 // No success toast: the composer chip confirms it, and a toast over the panel freezes the page.

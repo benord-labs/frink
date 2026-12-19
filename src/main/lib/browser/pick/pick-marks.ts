@@ -25,6 +25,8 @@ export const PICK_MARKS_INSTALL = `(() => {
   const shadow = root.attachShadow({ mode: 'closed' });
   shadow.innerHTML = '<style>' + ${JSON.stringify(STYLE)} + '</style><div class="hover"></div><div class="tag"></div>';
   const hoverBox = shadow.querySelector('.hover');
+  const plain = document.createElement('style');
+  plain.textContent = '.box,.hover{background:transparent}';
   const tag = shadow.querySelector('.tag');
   const picked = [];
   // base: what the pointer is on; current: the part the arrow keys stepped to; trail: the way back.
@@ -142,6 +144,11 @@ export const PICK_MARKS_INSTALL = `(() => {
     target(el) {
       return hover.base === el && hover.current ? hover.current : el;
     },
+    // Edit mode draws outlines with no fill, so colours on the page are judged true.
+    plain() {
+      shadow.append(plain);
+      return true;
+    },
     setHidden(hidden) {
       root.style.visibility = hidden ? 'hidden' : 'visible';
       return new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); setTimeout(done, 100); });
@@ -180,3 +187,4 @@ export const PICK_LABEL = (text: string) =>
   `globalThis.__frinkPick?.label(${JSON.stringify(text)})`;
 export const PICK_MARKS_HIDE = (hidden: boolean) => `globalThis.__frinkPick?.setHidden(${hidden})`;
 export const PICK_MARKS_REMOVE = 'globalThis.__frinkPick?.remove()';
+export const PICK_MARKS_PLAIN = 'globalThis.__frinkPick?.plain()';

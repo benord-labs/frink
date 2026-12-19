@@ -4,7 +4,11 @@ import { Provider } from 'jotai';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { appStore } from '../jotai-store';
-import { browserComposerInboxAtomFamily, sendToComposer } from './composer-inbox';
+import {
+  type BrowserComposerMessage,
+  browserComposerInboxAtomFamily,
+  sendToComposer,
+} from './composer-inbox';
 import { useBrowserComposerInbox } from './use-browser-composer-inbox';
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -16,7 +20,13 @@ describe('browser composer inbox', () => {
     const addAttachments = vi.fn<(files: File[]) => void>();
     const addContext = vi.fn<(text: string, source: string) => void>();
     renderHook(
-      () => useBrowserComposerInbox('chat-1', { addAttachments, addContext, enabled: true }),
+      () =>
+        useBrowserComposerInbox('chat-1', {
+          addAttachments,
+          addContext,
+          queueMessage: vi.fn(),
+          enabled: true,
+        }),
       { wrapper },
     );
     const file = new File(['x'], 'page-part-a1.jpg', { type: 'image/jpeg' });
@@ -35,7 +45,12 @@ describe('browser composer inbox', () => {
     const addContext = vi.fn<(text: string, source: string) => void>();
     renderHook(
       () =>
-        useBrowserComposerInbox('chat-a', { addAttachments: vi.fn(), addContext, enabled: true }),
+        useBrowserComposerInbox('chat-a', {
+          addAttachments: vi.fn(),
+          addContext,
+          queueMessage: vi.fn(),
+          enabled: true,
+        }),
       { wrapper },
     );
     act(() =>
@@ -51,6 +66,7 @@ describe('browser composer inbox', () => {
     const targets = (addContext: typeof focused, enabled: boolean) => ({
       addAttachments: vi.fn(),
       addContext,
+      queueMessage: vi.fn(),
       enabled,
     });
     renderHook(() => useBrowserComposerInbox('chat-split', targets(background, false)), {
@@ -64,5 +80,30 @@ describe('browser composer inbox', () => {
     );
     expect(background).not.toHaveBeenCalled();
     expect(focused).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues a whole message once, never into the draft, and holds it while no composer can take it', () => {
+    const addAttachments = vi.fn<(files: File[]) => void>();
+    const addContext = vi.fn<(text: string, source: string) => void>();
+    const queueMessage = vi.fn<(message: BrowserComposerMessage) => void>();
+    const { rerender } = renderHook(
+      ({ enabled }) =>
+        useBrowserComposerInbox('chat-msg', { addAttachments, addContext, queueMessage, enabled }),
+      { wrapper, initialProps: { enabled: false } },
+    );
+    const message: BrowserComposerMessage = {
+      kind: 'message',
+      text: 'Make it so',
+      contexts: [],
+      images: [],
+    };
+    act(() => sendToComposer('chat-msg', [message]));
+    expect(queueMessage).not.toHaveBeenCalled();
+    rerender({ enabled: true });
+    rerender({ enabled: true });
+    expect(queueMessage).toHaveBeenCalledTimes(1);
+    expect(queueMessage).toHaveBeenCalledWith(message);
+    expect(addAttachments).not.toHaveBeenCalled();
+    expect(addContext).not.toHaveBeenCalled();
   });
 });

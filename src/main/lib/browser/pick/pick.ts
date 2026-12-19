@@ -45,6 +45,8 @@ export type PickTarget = {
   watchGone(gone: () => void): () => void;
   /** One capture of the viewport with the agent's cursor and caption hidden. */
   capture(): Promise<EncodableImage>;
+  /** The proof capture: after two frames, web fonts and a pause, with the viewport's CSS size. */
+  captureSettled(): Promise<{ image: EncodableImage; cssWidth: number; cssHeight: number }>;
   /** Runs `hide` around every other capture of the page; returns the unsubscribe. */
   hideDuringCaptures(hide: CaptureHider): () => void;
   /** The chat's folder, for mapping source files; null when the chat has none. */
@@ -76,7 +78,7 @@ const inspectNodeRequested = z.object({ backendNodeId: z.number() });
 const nodeHighlightRequested = z.object({ nodeId: z.number() });
 type RemoteObject = { result: { objectId?: string } };
 
-function toPicked(
+export function toPicked(
   details: ElementDetails,
   url: string,
   projectPath: string | null,
@@ -110,11 +112,12 @@ function toPicked(
  * and a numbered outline per picked part. Clicks toggle parts (up to 10) and never reach the page.
  */
 export class PickSession {
-  private status: Status = 'starting';
+  protected status: Status = 'starting';
   /** Gathered when clicked, while the part is on screen, so leaving the page loses nothing. */
   private readonly picked: Array<{ backendNodeId: number; element: PickedElement }> = [];
-  private world: number | null = null;
-  private toggling: Promise<void> = Promise.resolve();
+  protected world: number | null = null;
+  /** Clicks, and an edit session's edits, run one after another on this chain. */
+  protected toggling: Promise<void> = Promise.resolve();
   private readonly stops: Array<() => void> = [];
   private giveBack: (() => void) | null = null;
   /** enable() in flight or settled; teardown waits for it, then undoes it once it touched the page. */
@@ -129,8 +132,8 @@ export class PickSession {
 
   /** `ready` settles once the chat's previous session is entirely off its page. */
   constructor(
-    private readonly target: PickTarget,
-    private readonly onChange: (state: BrowserPickState | null) => void,
+    protected readonly target: PickTarget,
+    protected readonly onChange: (state: BrowserPickState | null) => void,
     private readonly onPicked: (picked: PickedElement[]) => void,
     private readonly ready: Promise<void> = Promise.resolve(),
   ) {}
@@ -170,10 +173,18 @@ export class PickSession {
   finish(): Promise<void> {
     if (this.status !== 'picking') return this.finishing ?? this.teardown();
     this.status = 'finishing';
-    this.finishing = this.toggling
-      .then(() => this.onPicked(this.picked.map(({ element }) => element)))
-      .finally(() => this.teardown());
+    this.finishing = this.toggling.then(() => this.handOver()).finally(() => this.teardown());
     return this.finishing;
+  }
+
+  /** Runs once the last click has settled, before the page is restored. */
+  protected async handOver(): Promise<void> {
+    this.onPicked(this.picked.map(({ element }) => element));
+  }
+
+  /** Expressions run in Frink's world as the session starts. */
+  protected worldScripts(): string[] {
+    return [PICK_MARKS_INSTALL];
   }
 
   /** The picker's keys; false for any other key, which the page keeps. */
@@ -204,7 +215,9 @@ export class PickSession {
       { frameId: frameTree.frame.id, worldName: 'frink-pick' },
     );
     this.world = executionContextId;
-    await cdp.send('Runtime.evaluate', { expression: PICK_MARKS_INSTALL, contextId: this.world });
+    for (const expression of this.worldScripts()) {
+      await cdp.send('Runtime.evaluate', { expression, contextId: this.world });
+    }
     await cdp.send('Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig: HIGHLIGHT });
   }
 
@@ -223,7 +236,7 @@ export class PickSession {
     if (!parsed.success) return;
     const { backendNodeId } = parsed.data;
     this.toggling = this.toggling
-      .then(() => this.toggle(backendNodeId))
+      .then(() => this.clicked(backendNodeId))
       .catch((error) => log.info('[browser] pick toggle failed', error));
   }
 
@@ -240,7 +253,7 @@ export class PickSession {
   }
 
   /** The node as an object in Frink's world; throws for a node in another frame. */
-  private async resolveInWorld(node: { nodeId: number } | { backendNodeId: number }) {
+  protected async resolveInWorld(node: { nodeId: number } | { backendNodeId: number }) {
     const { object } = await this.target.cdp.send<{ object: { objectId?: string } }>(
       'DOM.resolveNode',
       { ...node, executionContextId: this.world, objectGroup: OBJECT_GROUP },
@@ -279,6 +292,10 @@ export class PickSession {
     }
   }
 
+  protected clicked(backendNodeId: number): Promise<void> {
+    return this.toggle(backendNodeId);
+  }
+
   private async toggle(backendNodeId: number): Promise<void> {
     if (this.status !== 'picking') return;
     const part = await this.steppedTo(backendNodeId);
@@ -298,7 +315,7 @@ export class PickSession {
   }
 
   /** The part ↑ and ↓ stepped to from the clicked element, else the clicked element itself. */
-  private async steppedTo(backendNodeId: number): Promise<number> {
+  protected async steppedTo(backendNodeId: number): Promise<number> {
     const { cdp } = this.target;
     const objectId = await this.resolveInWorld({ backendNodeId }).catch(() => null);
     if (!objectId) return backendNodeId;
@@ -352,7 +369,7 @@ export class PickSession {
     }
   }
 
-  private async inWorld(expression: string, awaitPromise = false): Promise<void> {
+  protected async inWorld(expression: string, awaitPromise = false): Promise<void> {
     if (this.world === null) return;
     await this.target.cdp.send('Runtime.evaluate', {
       expression,
@@ -362,7 +379,7 @@ export class PickSession {
   }
 
   /** Back to normal: picking UI gone, the domains it switched on off again, the page handed back. */
-  private teardown(): Promise<void> {
+  protected teardown(): Promise<void> {
     this.closing ??= this.shutdown();
     return this.closing;
   }
@@ -396,7 +413,7 @@ export class PickSession {
     for (const step of steps) await step().catch(() => undefined);
   }
 
-  private emit(): void {
+  protected emit(): void {
     if (this.status !== 'picking') return;
     this.onChange({ pageId: this.target.pageId, count: this.picked.length, max: MAX_PICKED });
   }

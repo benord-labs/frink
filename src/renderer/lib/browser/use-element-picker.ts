@@ -42,7 +42,12 @@ export type ElementPicker = {
   /** A start or done is on its way to main. */
   busy: boolean;
   start: () => void;
+  /** Starts edit mode, which replaces picking. */
+  edit: () => void;
   done: () => void;
+  /** Changes undone when edit mode ended without Apply; kept until cleared. */
+  editLost: number | null;
+  clearEditLost: () => void;
 };
 
 /** The toolbar's element picker. Main owns it, so Enter or Esc in the page, or leaving the page,
@@ -54,17 +59,20 @@ export function useElementPicker(
 ): ElementPicker {
   const [pick, setPick] = useState<BrowserPickState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editLost, setEditLost] = useState<number | null>(null);
   useEffect(
     () =>
       source(chatId, (event) => {
         setPick(event.state);
         if (event.picked) deliver(chatId, event.picked);
+        if (event.editLost) setEditLost(event.editLost);
+        else if (event.state?.edit) setEditLost(null);
       }),
     [chatId, source],
   );
 
   const run = useCallback(
-    (op: 'start' | 'done') => {
+    (op: 'start' | 'edit' | 'done') => {
       setBusy(true);
       // The picked parts show as composer chips; a toast over the panel would freeze the page.
       void actions.pick(op).finally(() => setBusy(false));
@@ -72,5 +80,13 @@ export function useElementPicker(
     [actions],
   );
 
-  return { pick, busy, start: () => run('start'), done: () => run('done') };
+  return {
+    pick,
+    busy,
+    start: () => run('start'),
+    edit: () => run('edit'),
+    done: () => run('done'),
+    editLost,
+    clearEditLost: () => setEditLost(null),
+  };
 }

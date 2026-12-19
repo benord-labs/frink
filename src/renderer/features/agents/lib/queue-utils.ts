@@ -6,6 +6,7 @@
 import { FLOW_DISPATCH_SOURCE } from '../../../../shared/lib/message-markers/person-authored';
 import type { ApprovedPlanContext } from '../../../../shared/types/plan';
 import type { UploadedImage } from '../hooks/use-agents-file-upload';
+import type { BrowserComposerMessage } from '@/lib/chat-artifacts';
 import { createTextPreview } from '@/lib/mentions/queued-message-text';
 
 type QueuedImage = {
@@ -175,6 +176,27 @@ export function createQueueItem(
     timestamp: new Date(),
     status: 'pending',
   };
+}
+
+/** A message the browser panel sends, queued as the user's own turn. Pictures travel only as
+ * inline data, so the queue and the saved message never hold them twice. */
+export function browserMessageQueueItem(message: BrowserComposerMessage): AgentQueueItem {
+  return createQueueItem(
+    generateQueueId(),
+    message.text,
+    message.images.map(({ dataUrl, filename }) => ({
+      id: generateQueueId(),
+      url: '',
+      mediaType: 'image/jpeg',
+      filename,
+      base64Data: dataUrl.slice(dataUrl.indexOf(',') + 1),
+    })),
+    message.contexts.map(({ text, source }) => ({
+      id: generateQueueId(),
+      text,
+      sourceMessageId: source,
+    })),
+  );
 }
 
 export function removeQueueItem(queue: AgentQueueItem[], itemId: string): AgentQueueItem[] {

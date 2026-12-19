@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { buildQueuedMessageText } from '@/lib/mentions/queued-message-text';
 import {
+  browserMessageQueueItem,
   createQueueItem,
   editableQueuedImages,
   FLOW_DISPATCH_SOURCE,
@@ -78,5 +80,25 @@ describe('queuedSendMetadata', () => {
 
   it('adds no metadata key for a typed message', () => {
     expect(queuedSendMetadata(createQueueItem('q', 'hi'))).toEqual({});
+  });
+});
+
+describe('browserMessageQueueItem', () => {
+  it('queues the edit hand-off as page-part tokens before its text, with pictures as inline data only', () => {
+    const item = browserMessageQueueItem({
+      kind: 'message',
+      text: 'Make these design changes in the code.',
+      contexts: [
+        { text: 'Heading “Harbour Kites”', source: 'page-part:a1' },
+        { text: 'Button “Start free trial”', source: 'page-part:b2' },
+      ],
+      images: [{ dataUrl: 'data:image/jpeg;base64,QkVGT1JF', filename: 'page-edit-before-a1.jpg' }],
+    });
+    const text = buildQueuedMessageText(item);
+    expect(text.match(/@\[element:/g)).toHaveLength(2);
+    expect(text.endsWith(' Make these design changes in the code.')).toBe(true);
+    expect(item.images).toEqual([
+      expect.objectContaining({ url: '', mediaType: 'image/jpeg', base64Data: 'QkVGT1JF' }),
+    ]);
   });
 });

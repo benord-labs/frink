@@ -29,7 +29,7 @@ function sourceLine({ components, source }: PickedElement): string | null {
 }
 
 /** The part's label, then what the agent reads about it; its number and picture are added at send. */
-function pagePartText(element: PickedElement): string {
+export function pagePartText(element: PickedElement): string {
   const styles = Object.entries(element.styles)
     .map(([name, value]) => `${name}: ${value}`)
     .join('; ');

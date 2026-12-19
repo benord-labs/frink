@@ -57,12 +57,24 @@ function normalize(text: string): string {
   return text.replace(INVISIBLE, '');
 }
 
+function unmark(text: string): string {
+  return text.replace(FAKE_MARKER, '[removed]').replace(SPECIAL_TOKEN, '[removed]');
+}
+
 /** Page text with invisible characters, fake delimiters, role tags and model tokens removed, capped. */
 export function cleanPageText(text: string, maxChars: number): string {
-  const stripped = normalize(text)
-    .replace(FAKE_MARKER, '[removed]')
-    .replace(SPECIAL_TOKEN, '[removed]');
-  return truncate(stripped, maxChars);
+  return truncate(unmark(normalize(text)), maxChars);
+}
+
+/** Bidi overrides and isolates reorder what text shows, so no one can approve them by sight. */
+const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069]/g;
+
+/** Text the user approved, kept exactly (joiners too) unless it hides a fake marker, a model token
+ * or a bidi control. */
+export function cleanApprovedText(text: string): string {
+  const visible = normalize(text);
+  const cleaned = unmark(visible);
+  return cleaned === visible ? text.replace(BIDI_CONTROLS, '') : cleaned;
 }
 
 /** Names of the injection patterns the text matches. A signal for the card, never a block. */

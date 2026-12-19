@@ -30,6 +30,7 @@ import { isDesktopAtom, pendingAccountAuthAtom } from '../../../lib/atoms';
 import { useFileChangeListener, useGitWatcher } from '../../../lib/hooks/use-file-change-listener';
 import { changesTabOpenAtomFamily } from '../../../lib/atoms/side-panel-dock';
 import { useBrowserInbox } from '../../../lib/browser/composer-handoff';
+import type { BrowserComposerMessage } from '../../../lib/chat-artifacts';
 import { appStore } from '../../../lib/jotai-store';
 import { api } from '../../../lib/mock-api';
 import { hasActiveTransport, runLiveAtomFamily } from '@/lib/stores/active-transport-registry';
@@ -92,6 +93,7 @@ import { useToggleFocusOnCmdEsc } from '../hooks/use-toggle-focus-on-cmd-esc';
 import { createAgentChat } from '../lib/create-agent-chat';
 import { clearSubChatDraft, getSubChatDraftFull, getSubChatDraftKey } from '../lib/drafts';
 import {
+  browserMessageQueueItem,
   createQueueItem,
   generateQueueId,
   queuedSendMetadata,
@@ -373,12 +375,6 @@ const ChatViewInner = memo(function ChatViewInner({
     addTextContextOriginal,
     addDiffTextContext,
   });
-  useBrowserInbox(
-    parentChatId,
-    isActive && isPaneActive,
-    handleAddAttachments,
-    addTextContextOriginal,
-  );
 
   // Message queue for sending messages while streaming
   const queue = useMessageQueueStore((s) => s.getVisibleQueue(subChatId));
@@ -396,6 +392,18 @@ const ChatViewInner = memo(function ChatViewInner({
       addToQueueStore(targetSubChatId, item),
     [addToQueueStore],
   ) as (subChatId: string, item: unknown) => void;
+  const queueBrowserMessage = useCallback(
+    (message: BrowserComposerMessage) =>
+      addToQueueStore(subChatId, browserMessageQueueItem(message)),
+    [addToQueueStore, subChatId],
+  );
+  useBrowserInbox(
+    parentChatId,
+    isActive && isPaneActive,
+    handleAddAttachments,
+    addTextContextOriginal,
+    queueBrowserMessage,
+  );
 
   // Track chat changes for rename trigger reset
   const chatRef = useRef<Chat<UIMessage> | null>(null);

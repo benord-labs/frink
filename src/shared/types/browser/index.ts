@@ -1,3 +1,4 @@
+import type { EditProperty } from '../../lib/browser/edit-properties';
 import type { BrowserViewportPresetId } from '../../lib/browser/viewport-presets';
 import type { PageIssues } from '../chat-artifacts';
 
@@ -107,11 +108,66 @@ export type PickedElement = {
   cropDataUrl: string | null;
 };
 
-/** The element picker running on one of the chat's pages. */
-export type BrowserPickState = { pageId: string; count: number; max: number };
+/** The part selected in edit mode, as the inspector shows it. */
+export type BrowserEditPart = {
+  id: string;
+  /** Its outline's number on the page. */
+  number: number;
+  label: string;
+  /** `PricingCard · src/components/Card.tsx:12`, or null when no file was found. */
+  source: string | null;
+  /** Each property's longhands as computed and formatted; `words` only when they can change. */
+  values: Partial<Record<EditProperty, string[]>>;
+  layout: 'flex-row' | 'flex-column' | 'grid' | 'other';
+  hasText: boolean;
+  /** It left the page, so it can no longer be changed. */
+  gone: boolean;
+};
 
-/** The picker's state (null when not picking) and, once a pick ends, the parts it picked. */
-export type BrowserPickEvent = { state: BrowserPickState | null; picked?: PickedElement[] };
+/** One pending edit: each longhand's value before it, and what the user set. */
+export type BrowserEditChange = {
+  id: string;
+  part: number;
+  label: string;
+  property: EditProperty;
+  before: string[];
+  after: string;
+  /** The part left the page; the change is still sent. */
+  gone: boolean;
+};
+
+export type BrowserEditState = {
+  selected: BrowserEditPart | null;
+  changes: BrowserEditChange[];
+  confirmingLeave: boolean;
+  notice: 'framed' | 'limit' | 'stuck' | null;
+};
+
+/** What Apply hands to the chat: the changed parts, and the page before and after as JPEGs. */
+export type BrowserEditHandoff = {
+  parts: Array<{ element: PickedElement; changes: BrowserEditChange[] }>;
+  before: string | null;
+  after: string | null;
+  viewport: { width: number; height: number };
+  /** The theme the page measurably showed; null when it could not tell. */
+  appearance: 'light' | 'dark' | null;
+};
+
+/** The element picker running on one of the chat's pages; `edit` only in edit mode. */
+export type BrowserPickState = {
+  pageId: string;
+  count: number;
+  max: number;
+  edit?: BrowserEditState;
+};
+
+/** The picker's state (null when not picking) and, once a pick ends, the parts it picked.
+ * `editLost` counts the changes undone when edit mode ended without Apply. */
+export type BrowserPickEvent = {
+  state: BrowserPickState | null;
+  picked?: PickedElement[];
+  editLost?: number;
+};
 
 /** Raw IPC between the browser slot in the renderer and main. */
 export const BROWSER_CHANNELS = {
