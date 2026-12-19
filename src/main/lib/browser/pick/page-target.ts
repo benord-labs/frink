@@ -5,6 +5,7 @@ import { getChatById } from '../../db/repos/chats';
 import { getProjectById } from '../../db/repos/projects';
 import { handBack, hideDuringCaptures, takeOver, withOverlayHidden } from '../control';
 import { BrowserCdp } from '../driver';
+import { captureFrame, PROOF_SETTLE_MS } from '../proof';
 import type { BrowserPage } from '../types';
 import type { PickTarget } from './pick';
 
@@ -78,6 +79,7 @@ export function pickTargetFor(page: BrowserPage, projectPath: string | null): Pi
     takeControl: () => takeControl(page),
     watchGone: (gone) => watchGone(page, gone),
     capture: () => withOverlayHidden(wc, () => page.screenshot({ format: 'png', overlay: 'hide' })),
+    captureSettled: () => captureFrame(page, { mask: [], waitMs: PROOF_SETTLE_MS }),
     hideDuringCaptures: (hide) => hideDuringCaptures(wc, hide),
     projectPath,
     focus: () => wc.focus(),

@@ -23,7 +23,7 @@ The panel button at the top right of a chat (**Show panel**) opens a side panel 
 
 When no page is open, the tab shows an address field and the dev servers running in the chat's folder. Click one to open it. Each opens at the exact address the server listens on, such as `127.0.0.1:5173` or `localhost:3000`, so you never get another program that uses the same port. You can also type an address, or a search.
 
-The toolbar has back, forward, reload, the address field, a red error count, **Pick elements**, **Screenshot** and a **⋯** menu. **⌘L / Ctrl+L** jumps to the address field and **⌘R / Ctrl+R** reloads the page.
+The toolbar has back, forward, reload, the address field, a red error count, **Pick elements**, **Edit the page**, **Screenshot** and a **⋯** menu. **⌘L / Ctrl+L** jumps to the address field and **⌘R / Ctrl+R** reloads the page.
 
 A chat can have up to 6 pages, shown as tabs above the page once there are two. Open more from **⋯** → **New page**. A page you haven't looked at for a while goes to sleep to save memory, and later closes; it opens again at the same address when you come back to it.
 
@@ -70,6 +70,8 @@ Every agent gets the page as text. Whether it can also look at the picture itsel
 - **Screenshot** (camera button) adds a picture of the page to your message. Shift-click it for the whole page, not just the visible part.
 - **The red error count** adds the page's console and network errors to your message.
 - **Pick elements** lets you click parts of the page to point at them. A dashed box and a label follow your pointer and say what you're on, like `Button “Start free trial” · 160 × 40`. Press **↑** for the bigger part around it and **↓** to go back down; a click then picks that part. Each click adds or removes a part, up to 10, with a numbered outline. Your clicks don't reach the page while picking. Click **Add to message**, or press **Enter** or **Esc**, and each part goes into your message as one numbered chip. Leaving the page keeps what you picked too. Point at a chip, or tab to it, to see its picture and where it is. The numbers are handles you can use: "make 1 match 2". The agent gets each part's picture, text, key styles and, for development builds, the component name and the source file and line. A line number marked "≈", as in `Button.tsx:≈42`, is approximate. Remove a chip to drop a part.
+
+- **Edit the page** (the pencil and ruler) lets you change how a part looks before you ask for it. Click a part, and a panel under the page shows its size, space inside and outside, gap, text size, weight and colour, fill, corners, alignment and, for plain text, its words. **↑** and **↓** in a number field change it by 1, or by 10 with Shift. Each change shows on the page at once. **All changes** lists them by part, each with its own undo, and **Undo all** puts the page back. **Apply** sends the agent one message: what you changed on each part, before and after, with a picture of the page before and after. The agent then changes your code, and the page shows the result when your dev server reloads it; until then it shows what your code draws. Changes are only a preview until you apply them: leaving or reloading the page undoes them, and the strip says so. **Esc** or **Stop editing** asks before undoing them.
 
 The file and line only appear when that file is in the chat's folder. A live, published site gives the element's text, styles and picture, but no source.
 
@@ -126,7 +128,7 @@ In Plan mode the agent can open pages, read them and take screenshots, but it ca
 | GitHub Copilot | Yes | Copilot itself runs on macOS and Linux only |
 | Cursor | Not yet | You can still browse and send screenshots, errors and picked elements yourself |
 
-Browsing yourself, the camera, the error count and the element picker work in every chat, whichever AI tool it uses.
+Browsing yourself, the camera, the error count, the element picker and **Edit the page** work in every chat, whichever AI tool it uses.
 
 On Windows the dev-server list is always empty for now, so dev servers don't appear in the empty page or the address suggestions, and asking the agent to "open the dev server" without an address finds none. Type the address, such as `http://localhost:3000`, or give it to the agent.
 

@@ -3,11 +3,20 @@ import { atomFamily } from 'jotai/utils';
 import { registerChatScopedFamily } from '../atoms/atom-family-factory';
 import { appStore } from '../jotai-store';
 
-/** Something the browser panel hands to the chat's composer: a picture or a block of page context
- * whose `source` says where it came from. */
+/** A whole message the browser panel queues as the user's own turn, never touching the draft. */
+export type BrowserComposerMessage = {
+  kind: 'message';
+  text: string;
+  contexts: Array<{ text: string; source: string }>;
+  images: Array<{ dataUrl: string; filename: string }>;
+};
+
+/** Something the browser panel hands to the chat's composer: a picture, a block of page context
+ * whose `source` says where it came from, or a message to queue. */
 export type BrowserComposerItem =
   | { kind: 'image'; file: File }
-  | { kind: 'context'; text: string; source: string };
+  | { kind: 'context'; text: string; source: string }
+  | BrowserComposerMessage;
 
 /** Per chat: items waiting for that chat's composer to take them. */
 export const browserComposerInboxAtomFamily = registerChatScopedFamily(

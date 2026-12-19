@@ -65,6 +65,11 @@ const SCENARIOS = {
     ],
     answer: 'The type check passes and the build output is all there.',
   },
+  designEdits: {
+    request: 'Make these design changes in the code.',
+    title: 'Design changes',
+    answer: 'Made those changes to the trial button in the page’s code.',
+  },
   browser: {
     request: 'in the browser, click the Add button, then take a screenshot.',
     title: 'Browser check',

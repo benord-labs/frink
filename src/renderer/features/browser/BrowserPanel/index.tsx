@@ -11,7 +11,10 @@ import { useDevServers } from '@/lib/browser/dev-servers';
 import { hasPageProblem } from '@/lib/browser/page-labels';
 import { useRecentBrowserUrls } from '@/lib/browser/recent-urls';
 import { useElementPicker } from '@/lib/browser/use-element-picker';
+import { usePageEditor } from '@/lib/browser/use-page-editor';
 import { BrowserAgentStrip } from '../BrowserAgentStrip';
+import { BrowserEditInspector } from '../BrowserEditInspector';
+import { BrowserEditStrip } from '../BrowserEditStrip';
 import { BrowserEmptyState } from '../BrowserEmptyState';
 import { BrowserNotice } from '../BrowserNotice';
 import { BrowserPageProblem } from '../BrowserPageProblem';
@@ -42,6 +45,7 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
   const recentUrls = useRecentBrowserUrls(cwd, page && !page.loading ? page.url : null);
   const addressRef = useRef<HTMLInputElement>(null);
   const picker = useElementPicker(chatId, actions);
+  const editor = usePageEditor(chatId, picker);
   useBrowserShortcutBridge();
 
   const pageId = page?.pageId;
@@ -78,9 +82,11 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
         recentUrls={recentUrls}
         actions={actions}
         picker={picker}
+        onStopEditing={() => editor.leave(false)}
         addressRef={addressRef}
       />
       <BrowserPickStrip picker={picker} />
+      <BrowserEditStrip editor={editor} />
       <DevicePicker emulation={state.emulation} actions={actions} />
       <BrowserPageTabs
         pages={state.pages}
@@ -94,6 +100,7 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
       ) : (
         <BrowserSurfaceSlot chatId={chatId} refreshKey={`${page.pageId} ${page.url}`} />
       )}
+      <BrowserEditInspector editor={editor} />
       <BrowserAgentStrip page={page} actions={actions} />
     </div>
   );

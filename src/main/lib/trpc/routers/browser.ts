@@ -10,6 +10,7 @@ import {
   resolveAddressBarInput,
   toOrigin,
 } from '../../../../shared/lib/browser/origin';
+import { editOpSchema } from '../../../../shared/lib/browser/edit-properties';
 import type { BrowserPickEvent, BrowserState } from '../../../../shared/types/browser';
 import type { PageIssues } from '../../../../shared/types/chat-artifacts';
 import { type BrowserPage, type BrowserSession, getBrowserRegistry } from '../../browser';
@@ -19,6 +20,7 @@ import { emulate, syncEmulation } from '../../browser/emulation';
 import { zoomPage } from '../../browser/page-status';
 import {
   chatSourceFolder,
+  editPage,
   finishPick,
   onPickState,
   pickTargetFor,
@@ -43,8 +45,8 @@ type BrowserCapture = {
 };
 
 const NO_ISSUES: PageIssues = { console: [], network: [] };
-const PICK_FAILED =
-  'Picking could not start on this page. Wait for it to finish loading, then try again.';
+const START_FAILED = (what: string) =>
+  `${what} could not start on this page. Wait for it to finish loading, then try again.`;
 
 function sessionFor(chatId: string): Promise<BrowserSession> {
   return getBrowserRegistry().ensureSession(chatId);
@@ -152,16 +154,19 @@ function showDownload(session: BrowserSession, downloadId: string): void {
   shell.showItemInFolder(entry.path);
 }
 
-/** Picking is the user's own action: no site permission or agent lease, and it waits for the agent. */
-async function pick(chatId: string, op: 'start' | 'done'): Promise<void> {
+/** Picking and editing are the user's own actions: no site permission or agent lease, and they
+ * wait for the agent. */
+async function pick(chatId: string, op: 'start' | 'edit' | 'done'): Promise<void> {
   if (op === 'done') return finishPick(chatId);
   const page = await userPage(chatId);
   try {
     await page.wake();
-    await startPick(chatId, pickTargetFor(page, await chatSourceFolder(chatId)));
+    const target = pickTargetFor(page, await chatSourceFolder(chatId));
+    await startPick(chatId, target, op === 'edit' ? 'edit' : 'pick');
   } catch (error) {
     log.info('[browser] pick did not start', error);
-    throw new TRPCError({ code: 'PRECONDITION_FAILED', message: PICK_FAILED });
+    const message = START_FAILED(op === 'edit' ? 'Editing' : 'Picking');
+    throw new TRPCError({ code: 'PRECONDITION_FAILED', message });
   }
 }
 
@@ -244,10 +249,14 @@ export const browserRouter = router({
     .mutation(async ({ input }) =>
       capturePage(await userPage(input.chatId, input.pageId), input.fullPage),
     ),
-  /** start picking; done ends it, and the picked parts arrive on pickState. */
+  /** start picking or edit the page; done ends it, and picked parts arrive on pickState. */
   pick: publicProcedure
-    .input(chatInput.extend({ op: z.enum(['start', 'done']) }))
+    .input(chatInput.extend({ op: z.enum(['start', 'edit', 'done']) }))
     .mutation(({ input }) => pick(input.chatId, input.op)),
+  /** One change in edit mode; apply returns the hand-off for the chat. */
+  edit: publicProcedure
+    .input(chatInput.extend({ change: editOpSchema }))
+    .mutation(({ input }) => editPage(input.chatId, input.change)),
   pickState: publicProcedure
     .input(chatInput)
     .subscription(({ input }) =>

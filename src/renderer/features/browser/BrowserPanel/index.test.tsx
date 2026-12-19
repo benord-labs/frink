@@ -61,7 +61,15 @@ function wrap(children: ReactNode) {
 
 function fakePicker(count: number | null = null): ElementPicker {
   const pick = count === null ? null : { pageId: 'p1', count, max: 10 };
-  return { pick, busy: false, start: vi.fn(), done: vi.fn() };
+  return {
+    pick,
+    busy: false,
+    start: vi.fn(),
+    edit: vi.fn(),
+    done: vi.fn(),
+    editLost: null,
+    clearEditLost: vi.fn(),
+  };
 }
 
 function renderToolbar(current: BrowserPageState, actions = fakeActions(), picker = fakePicker()) {
@@ -74,6 +82,7 @@ function renderToolbar(current: BrowserPageState, actions = fakeActions(), picke
       recentUrls={[]}
       actions={actions}
       picker={picker}
+      onStopEditing={vi.fn()}
     />,
   );
   return actions;

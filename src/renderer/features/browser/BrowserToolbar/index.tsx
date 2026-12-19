@@ -1,4 +1,12 @@
-import { ArrowLeft, ArrowRight, Camera, RotateCw, SquareMousePointer, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  PencilRuler,
+  RotateCw,
+  SquareMousePointer,
+  X,
+} from 'lucide-react';
 import type { Ref } from 'react';
 import type {
   BrowserPageState,
@@ -20,29 +28,51 @@ type BrowserToolbarProps = {
   recentUrls: string[];
   actions: BrowserActions;
   picker: ElementPicker;
+  /** Asks to leave edit mode; with changes pending the edit strip asks first. */
+  onStopEditing: () => void;
   addressRef?: Ref<HTMLInputElement>;
 };
 
 /** Point at parts of the page; however picking ends, the picked parts go to the composer. */
 function PickButton({ picker }: { picker: ElementPicker }) {
-  const picking = picker.pick !== null;
+  const picking = picker.pick !== null && !picker.pick.edit;
+  const editing = Boolean(picker.pick?.edit);
+  let hint = picking
+    ? 'Adds what you picked to your message. Enter or Esc in the page does too.'
+    : 'Point at parts of the page to show the agent';
+  if (editing) hint = 'Stop editing to pick parts';
   return (
     <BrowserIconButton
       icon={SquareMousePointer}
       label={picking ? 'Add to message' : 'Pick elements'}
-      hint={
-        picking
-          ? 'Adds what you picked to your message. Enter or Esc in the page does too.'
-          : 'Point at parts of the page to show the agent'
-      }
+      hint={hint}
       pressed={picking}
-      disabled={picker.busy}
+      disabled={picker.busy || editing}
       onClick={picking ? picker.done : picker.start}
     />
   );
 }
 
-/** Back, forward, reload and the address field, then errors, pick, camera and more. */
+/** Change the page's look in place, then hand the changes to the agent to make in the code. */
+function EditButton({ picker, onStop }: { picker: ElementPicker; onStop: () => void }) {
+  const editing = Boolean(picker.pick?.edit);
+  return (
+    <BrowserIconButton
+      icon={PencilRuler}
+      label={editing ? 'Stop editing' : 'Edit the page'}
+      hint={
+        editing
+          ? 'Stop editing. Esc in the page does too.'
+          : 'Change words, spacing and colours here, then have the agent make it real'
+      }
+      pressed={editing}
+      disabled={picker.busy}
+      onClick={editing ? onStop : picker.edit}
+    />
+  );
+}
+
+/** Back, forward, reload and the address field, then errors, pick, edit, camera and more. */
 export function BrowserToolbar({
   page,
   pageCount,
@@ -51,6 +81,7 @@ export function BrowserToolbar({
   recentUrls,
   actions,
   picker,
+  onStopEditing,
   addressRef,
 }: BrowserToolbarProps) {
   const { pageId } = page;
@@ -84,6 +115,7 @@ export function BrowserToolbar({
       </div>
       <ErrorBadge count={page.errorCount} onSend={() => actions.sendErrors(pageId, page.url)} />
       <PickButton picker={picker} />
+      <EditButton picker={picker} onStop={onStopEditing} />
       <BrowserIconButton
         icon={Camera}
         label="Screenshot"

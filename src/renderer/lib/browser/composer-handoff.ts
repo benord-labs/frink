@@ -1,5 +1,6 @@
 import { type PageIssues, requestOutcome } from '../../../shared/types/chat-artifacts';
 import {
+  type BrowserComposerMessage,
   dataUrlToFile,
   pageCaption,
   sendToComposer,
@@ -13,10 +14,12 @@ export function useBrowserInbox(
   isFocusedComposer: boolean,
   addAttachments: (files: File[]) => void,
   addTextContext: (text: string, sourceId: string) => void,
+  queueMessage: (message: BrowserComposerMessage) => void,
 ): void {
   useBrowserComposerInbox(chatId, {
     addAttachments,
     addContext: addTextContext,
+    queueMessage,
     enabled: isFocusedComposer,
   });
 }

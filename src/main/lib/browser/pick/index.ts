@@ -1,4 +1,11 @@
-import type { BrowserPickEvent, PickedElement } from '../../../../shared/types/browser';
+import { type BrowserEditOp, EDIT_ENDED } from '../../../../shared/lib/browser/edit-properties';
+import type {
+  BrowserEditHandoff,
+  BrowserPickEvent,
+  BrowserPickState,
+  PickedElement,
+} from '../../../../shared/types/browser';
+import { EditSession } from './edit-session';
 import { MAX_PICKED, type PickKey, PickSession, type PickTarget } from './pick';
 
 export { MAX_PICKED, type PickTarget } from './pick';
@@ -18,6 +25,8 @@ const listeners = new Map<string, Set<PickListener>>();
 /** Parts from picks that ended while no panel was listening, the latest few; the next listener
  * gets them. */
 const unheard = new Map<string, PickedElement[]>();
+/** Changes undone when edit mode ended with no panel listening; the next listener is told. */
+const unheardLost = new Map<string, number>();
 
 function publish(chatId: string, event: BrowserPickEvent): void {
   if (event.state) states.set(chatId, event.state);
@@ -31,20 +40,29 @@ function deliver(chatId: string, picked: PickedElement[]): void {
   else unheard.set(chatId, [...(unheard.get(chatId) ?? []), ...picked].slice(-MAX_PICKED));
 }
 
-/** Starts picking on `target` for the chat, finishing any pick the chat already had. The new
+function lose(chatId: string, changes: number): void {
+  if (listeners.get(chatId)?.size) {
+    publish(chatId, { state: states.get(chatId) ?? null, editLost: changes });
+  } else unheardLost.set(chatId, (unheardLost.get(chatId) ?? 0) + changes);
+}
+
+/** Starts picking, or editing, on `target` for the chat, ending whatever the chat had. The new
  * session replaces the old one at once but only starts once the old one is entirely off its page. */
-export function startPick(chatId: string, target: PickTarget): Promise<void> {
+export function startPick(
+  chatId: string,
+  target: PickTarget,
+  mode: 'pick' | 'edit' = 'pick',
+): Promise<void> {
   const previous = sessions.get(chatId)?.session.finish();
-  const session: PickSession = new PickSession(
-    target,
-    (state) => {
-      if (sessions.get(chatId)?.session !== session) return;
-      if (!state) sessions.delete(chatId);
-      publish(chatId, { state });
-    },
-    (picked) => deliver(chatId, picked),
-    previous,
-  );
+  const onState = (state: BrowserPickState | null) => {
+    if (sessions.get(chatId)?.session !== session) return;
+    if (!state) sessions.delete(chatId);
+    publish(chatId, { state });
+  };
+  const session: PickSession =
+    mode === 'edit'
+      ? new EditSession(target, onState, (changes) => lose(chatId, changes), previous)
+      : new PickSession(target, onState, (picked) => deliver(chatId, picked), previous);
   const key = (pressed: PickKey) => session.key(pressed);
   sessions.set(chatId, { session, contentsId: target.contentsId, key });
   // A previous pick still handing over its parts no longer counts as the chat's pick.
@@ -57,6 +75,13 @@ export function startPick(chatId: string, target: PickTarget): Promise<void> {
 export async function finishPick(chatId: string, keepPageId?: string): Promise<void> {
   if (keepPageId && states.get(chatId)?.pageId === keepPageId) return;
   await sessions.get(chatId)?.session.finish();
+}
+
+/** One request from the chat's edit inspector; Apply returns what goes to the chat. */
+export function editPage(chatId: string, op: BrowserEditOp): Promise<BrowserEditHandoff | null> {
+  const session = sessions.get(chatId)?.session;
+  if (!(session instanceof EditSession)) return Promise.reject(new Error(EDIT_ENDED));
+  return session.change(op);
 }
 
 /** A key pressed in one of the chat's pages; true when the picker on that page took it. */
@@ -85,7 +110,10 @@ export function onPickState(chatId: string, listener: PickListener): () => void 
   const first: BrowserPickEvent = { state: states.get(chatId) ?? null };
   const picked = unheard.get(chatId);
   if (picked) first.picked = picked;
+  const lost = unheardLost.get(chatId);
+  if (lost) first.editLost = lost;
   unheard.delete(chatId);
+  unheardLost.delete(chatId);
   listener(first);
   const owned = set;
   return () => {
