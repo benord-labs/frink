@@ -28,6 +28,12 @@ function shown({ edit, notice, sending }: PageEditor): Shown | null {
   if (edit.notice === 'framed') {
     return { text: 'This part is inside an embedded frame, so it can’t be changed here.', actions };
   }
+  if (edit.notice === 'stuck') {
+    return {
+      text: 'This page wouldn’t let every change be undone. Reload it to clear them.',
+      actions,
+    };
+  }
   if (edit.notice === 'limit') {
     return {
       text: 'No more parts for now. Apply or undo some first.',

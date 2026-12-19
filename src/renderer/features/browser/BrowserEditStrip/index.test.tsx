@@ -102,6 +102,13 @@ describe('BrowserEditStrip', () => {
     });
   });
 
+  it('says to reload a page that would not let its changes be undone, keeping them listed', () => {
+    const { send } = renderStrip();
+    send(editing({ changes: [change], notice: 'stuck' }));
+    expect(strip()).toHaveTextContent('This page wouldn’t let every change be undone. Reload it');
+    expect(button('Undo all')).toBeInTheDocument();
+  });
+
   it('keeps the lost notice until it is dismissed', () => {
     vi.useFakeTimers();
     try {
@@ -153,7 +160,7 @@ describe('BrowserEditStrip', () => {
     expect(strip()).toHaveTextContent(/^Sent\./);
   });
 
-  it('offers Apply again after a failure that kept the session, and the lost notice when it ended', async () => {
+  it('offers Apply again after a failure that kept the session, the lost notice when it ended, and a fresh start', async () => {
     const mutate = vi.fn(async () => Promise.reject(new Error('busy')));
     const { send } = renderStrip(mutate);
     send(editing({ changes: [change] }));
@@ -165,5 +172,9 @@ describe('BrowserEditStrip', () => {
     send({ state: null });
     expect(strip()).toHaveTextContent('The page changed');
     expect(button('Apply')).not.toBeInTheDocument();
+    send(editing());
+    expect(strip()).toHaveTextContent('Click a part of the page to change it');
+    expect(button('Done')).toBeInTheDocument();
+    expect(button('Dismiss')).not.toBeInTheDocument();
   });
 });

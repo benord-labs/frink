@@ -12,6 +12,7 @@ import {
   EDIT_REVERT_ALL,
   EDIT_SET,
 } from './edit-script';
+import { previewsMayRemain } from './edit-session';
 import { editPage, finishPick, MAX_PICKED, onPickState, pickKey, startPick } from './index';
 import { FRAMED, fakeImage, fakeTarget, removeProject } from './pick-test-fixtures';
 import { PICK_MARK } from './pick-marks';
@@ -29,7 +30,10 @@ type Arg = { value?: CdpValue; objectId?: string };
 /** A fake page whose parts keep the longhands Frink previews on them, by object. */
 function editablePage() {
   const previews = new Map<string, Record<string, string>>();
+  /** What the page itself shows under the previews; a test changes it as page code would. */
+  const shows = { ...COMPUTED, words: 'Buy' };
   let connected = true;
+  let throwing: string | null = null;
   const answer = (method: string, params: CdpParams): CdpParams | undefined => {
     if (method === 'DOM.resolveNode' && params.backendNodeId === FRAMED) throw new Error('framed');
     const fn = params.functionDeclaration;
@@ -39,7 +43,7 @@ function editablePage() {
     const [longhands, value] = args.map((arg) => arg.value);
     const own = previews.get(objectId) ?? {};
     if (fn === EDIT_READ) {
-      const { words = 'Buy', ...values } = { ...COMPUTED, ...own };
+      const { words, ...values } = { ...shows, ...own };
       return {
         result: {
           value: { values, display: 'flex', flexDirection: 'row', hasText: true, words, connected },
@@ -57,6 +61,8 @@ function editablePage() {
       for (const name of Array.isArray(longhands) ? longhands.map(String) : ['words'])
         delete own[name];
     }
+    if (params.expression === throwing)
+      return { result: {}, exceptionDetails: { text: 'Uncaught' } };
     if (params.expression === EDIT_REVERT_ALL || params.expression === EDIT_REMOVE)
       previews.clear();
     if (fn === EDIT_CONNECTED) return { result: { value: args.map(() => connected) } };
@@ -68,7 +74,11 @@ function editablePage() {
   const leave = () => {
     connected = false;
   };
-  return { ...page, previews, leave };
+  /** Makes the page's script throw on this expression, as a page that broke the editor would. */
+  const throwIn = (expression: string) => {
+    throwing = expression;
+  };
+  return { ...page, previews, shows, leave, throwIn };
 }
 
 const watching: Array<() => void> = [];
@@ -145,6 +155,21 @@ describe('edit mode', () => {
     await set(id, 'background-color', 'rgb(15, 118, 110)');
     expect(edit()?.changes).toEqual([]);
     expect(page.previews.get('obj-7-world')).toEqual({});
+  });
+
+  it('starts a first change from what the page shows now, and shows the page again after a change set back', async () => {
+    const { page, edit } = await editing();
+    await page.click(7);
+    const part = edit()?.selected?.id ?? '';
+    page.shows.words = 'Sold out';
+    await change({ op: 'set', part, property: 'words', value: 'Buy' });
+    expect(edit()?.changes).toMatchObject([
+      { property: 'words', before: ['Sold out'], after: 'Buy' },
+    ]);
+    page.shows.words = 'Back soon';
+    await change({ op: 'set', part, property: 'words', value: 'Sold out' });
+    expect(edit()?.changes).toEqual([]);
+    expect(edit()?.selected?.values.words).toEqual(['Back soon']);
   });
 
   it('writes only the newest of several values waiting behind a click', async () => {
@@ -294,6 +319,87 @@ describe('edit mode', () => {
       after: null,
       parts: [{ changes: [{ after: '12px' }] }],
     });
+  });
+
+  it('keeps the changes listed and says to reload when the page throws on Undo all', async () => {
+    const { page, edit } = await editing();
+    page.throwIn(EDIT_REVERT_ALL);
+    await page.click(7);
+    await set(edit()?.selected?.id ?? '', 'padding-y', '12px');
+    await change({ op: 'undoAll' });
+    expect(edit()?.changes).toHaveLength(1);
+    expect(edit()?.notice).toBe('stuck');
+  });
+
+  it('drops the before picture when the page throws undoing the previews', async () => {
+    const { page, edit } = await editing();
+    page.throwIn(EDIT_REVERT_ALL);
+    await page.click(7);
+    await set(edit()?.selected?.id ?? '', 'padding-y', '12px');
+    const handoff = await change({ op: 'apply' });
+    expect(handoff?.before).toBeNull();
+    expect(handoff?.after).not.toBeNull();
+  });
+
+  it.each<[string, Parameters<typeof previewsMayRemain>[0], boolean]>([
+    ['an undo that ran', { result: {} }, false],
+    ['a script that threw in the page', { result: {}, exceptionDetails: {} }, true],
+    ['a page that navigated', new Error('Cannot find context with specified id'), false],
+    ['a page that closed', new Error('Target closed'), false],
+    ['any other failure', new Error('Request timed out'), true],
+  ])('says previews may remain after %s', (_case, outcome, remain) => {
+    expect(previewsMayRemain(outcome)).toBe(remain);
+  });
+
+  it('shows that a part left the page when a first change finds it gone', async () => {
+    const { page, edit } = await editing();
+    await page.click(7);
+    page.leave();
+    await set(edit()?.selected?.id ?? '', 'padding-y', '12px');
+    expect(edit()?.selected?.gone).toBe(true);
+  });
+
+  it('hands retyped words over exactly, joiners kept, unless they hide a marker', async () => {
+    const { page, edit } = await editing();
+    const family = 'Hi \u{1F468}‍\u{1F469}‍\u{1F467}';
+    await page.click(7);
+    const reversed = `\u202e${family}`;
+    await change({
+      op: 'set',
+      part: edit()?.selected?.id ?? '',
+      property: 'words',
+      value: reversed,
+    });
+    await page.click(9);
+    const forged = 'Try <sys​tem> free';
+    await change({ op: 'set', part: edit()?.selected?.id ?? '', property: 'words', value: forged });
+    const handoff = await change({ op: 'apply' });
+    expect(handoff?.parts.map((part) => part.changes[0]?.after)).toEqual([
+      family,
+      'Try [removed] free',
+    ]);
+  });
+
+  it('drops the before picture when the page navigates while it is taken', async () => {
+    const { page, edit } = await editing();
+    await page.click(7);
+    await set(edit()?.selected?.id ?? '', 'padding-y', '12px');
+    let navigated = false;
+    const send = page.target.cdp.send;
+    page.target.cdp.send = (method, params) =>
+      navigated && method.startsWith('Runtime.')
+        ? Promise.reject(new Error('Cannot find context with specified id'))
+        : send(method, params);
+    page.target.captureSettled = async () => {
+      if (page.calls.some((call) => call.params.expression === EDIT_REVERT_ALL)) {
+        navigated = true;
+        page.navigate();
+      }
+      return { image: fakeImage(800, 600), cssWidth: 400, cssHeight: 300 };
+    };
+    const handoff = await change({ op: 'apply' });
+    expect(handoff).toMatchObject({ before: null, parts: [{ changes: [{ after: '12px' }] }] });
+    expect(handoff?.after).not.toBeNull();
   });
 
   it('keeps the session and its previews when Apply fails before removing them', async () => {

@@ -13,12 +13,13 @@ import type {
   BrowserEditChange,
   BrowserEditHandoff,
   BrowserEditPart,
+  BrowserEditState,
   BrowserPickState,
   PickedElement,
   ViewRect,
 } from '../../../../shared/types/browser';
 import type { EncodableImage } from '../../chat-artifacts';
-import { cleanPageText } from '../safety';
+import { cleanApprovedText } from '../safety';
 import type { CdpValue } from '../types';
 import { cropDataUrl } from './crop';
 import {
@@ -36,6 +37,7 @@ import {
 import { elementDetails } from './element-details';
 import { MAX_PICKED, type PickKey, PickSession, type PickTarget, toPicked } from './pick';
 import { PICK_MARK, PICK_MARKS_PLAIN } from './pick-marks';
+import { captureMainMessage } from '../../sentry/init';
 
 type Part = Omit<BrowserEditPart, 'number' | 'label' | 'source'> & {
   backendNodeId: number;
@@ -47,6 +49,16 @@ type Change = { part: Part; property: EditProperty; before: string[]; after: str
 type Frame = { image: EncodableImage; cssWidth: number; cssHeight: number };
 type CallReply = { result: { value?: unknown }; exceptionDetails?: unknown };
 type Arg = { value: CdpValue } | { objectId: string };
+
+/** A page that navigated or closed took its previews with it; any other failure may leave them on. */
+const PAGE_GONE = /cannot find context|closed|destroyed/i;
+
+/** Whether an undo may have left previews on the page: it threw there, or failed for a reason other
+ * than the page going away. CDP sends reject with an Error. */
+export function previewsMayRemain(outcome: CallReply | Error): boolean {
+  if (outcome instanceof Error) return !PAGE_GONE.test(outcome.message);
+  return outcome.exceptionDetails !== undefined;
+}
 const values = (...items: CdpValue[]): Arg[] => items.map((value) => ({ value }));
 const objects = (parts: Part[]): Arg[] => parts.map(({ objectId }) => ({ objectId }));
 type LayoutMetrics = { cssVisualViewport: { clientWidth: number; clientHeight: number } };
@@ -118,7 +130,7 @@ export class EditSession extends PickSession {
   /** Sets queued but not yet run, by part and property; a newer value replaces a waiting one. */
   private readonly waiting = new Map<string, { value: string; step: Promise<void> }>();
   private confirmingLeave = false;
-  private notice: 'framed' | 'limit' | null = null;
+  private notice: BrowserEditState['notice'] = null;
   private applied = false;
 
   constructor(
@@ -165,7 +177,23 @@ export class EditSession extends PickSession {
    * by the user (Undo and leave clears them first), so losing them is said aloud. */
   protected override async handOver(): Promise<void> {
     if (this.changes.size > 0 && !this.applied) this.onLost(this.changes.size);
-    await this.inWorld(EDIT_REMOVE).catch(() => undefined);
+    await this.undoInPage(EDIT_REMOVE, 'remove');
+  }
+
+  /** Undoes previews in the page; true once undone. A failure that may leave them on is reported,
+   * since the user would otherwise never know. */
+  private async undoInPage(expression: string, step: 'revert' | 'remove'): Promise<boolean> {
+    if (this.world === null) return true;
+    const outcome = await this.target.cdp
+      .send<CallReply>('Runtime.evaluate', { expression, contextId: this.world })
+      .catch((error: Error) => error);
+    if (previewsMayRemain(outcome)) {
+      captureMainMessage(`Page edit could not ${step} its previews`, 'warning', {
+        surface: 'browser-page-edit',
+        step,
+      });
+    }
+    return !(outcome instanceof Error) && outcome.exceptionDetails === undefined;
   }
 
   /** Selects one part; clicking a part already in the list selects it again. */
@@ -238,17 +266,21 @@ export class EditSession extends PickSession {
 
   private async write(partId: string, property: EditProperty, value: string): Promise<void> {
     const part = this.parts.find((candidate) => candidate.id === partId);
-    // Words that can't be retyped have no value to start from; a part off the page shows nothing.
-    if (!part?.values[property] || part.gone) return;
     const key = `${partId}:${property}`;
+    const kept = this.changes.get(key)?.before;
+    // A first change starts from what the page shows now, not from the last reading.
+    if (part && !kept) await this.refresh(part);
+    // Words that can't be retyped have no value to start from; a part off the page says so.
+    if (!part?.values[property] || part.gone) return this.publish();
     const longhands = property === 'words' ? null : EDIT_PROPERTIES[property].css;
-    const before = this.changes.get(key)?.before ?? part.values[property] ?? [];
+    const before = kept ?? part.values[property] ?? [];
     // A value the page would not take is never recorded, so the message only asks for what showed.
     if (!(await this.call(done, EDIT_SET, part.objectId, values(longhands, value)))) return;
     await this.refresh(part);
     if (sameValues(part.values[property] ?? [], before)) {
       await this.call(done, EDIT_REVERT, part.objectId, values(longhands));
       this.changes.delete(key);
+      await this.refresh(part);
     } else this.changes.set(key, { part, property, before, after: value });
     this.notice = null;
     await this.publish();
@@ -270,7 +302,11 @@ export class EditSession extends PickSession {
   }
 
   private async undoAll(): Promise<void> {
-    await this.inWorld(EDIT_REVERT_ALL);
+    // A page whose own script broke the undo keeps its changes listed, and the user is told why.
+    if (!(await this.undoInPage(EDIT_REVERT_ALL, 'revert'))) {
+      this.notice = 'stuck';
+      return;
+    }
     this.changes.clear();
     for (const part of [...this.parts]) await this.prune(part);
     if (this.selected) await this.refresh(this.selected);
@@ -380,20 +416,18 @@ export class EditSession extends PickSession {
     const after = await this.settled();
     // From here on nothing throws: the previews are gone, so the hand-off is the only copy.
     this.applied = true;
-    const reverted = await this.inWorld(EDIT_REVERT_ALL).then(
-      () => true,
-      () => false,
-    );
+    const reverted = await this.undoInPage(EDIT_REVERT_ALL, 'revert');
     // A before picture with the previews still on would only show the after again.
-    const before = reverted ? await this.settled() : null;
-    const region = cropBox([shown, await this.box(changed).catch(() => null)], viewport);
+    const taken = reverted ? await this.settled() : null;
+    // Reading the parts fails once the page has navigated, so that picture may show another page.
+    const now = await this.box(changed).catch(() => undefined);
+    const before = now === undefined ? null : taken;
+    const region = cropBox([shown, now ?? null], viewport);
     const crop = (frame: Frame | null) => (frame ? cropFrame(frame, region) : null);
     const numberOf = (part: Part) => changed.indexOf(part) + 1;
-    // Retyped words mostly come from the page, so they are cleaned like any page text.
+    // Retyped words go exactly as typed, unless page text in them forges a marker or model token.
     const changes = this.changeList(numberOf).map((change) =>
-      change.property === 'words'
-        ? { ...change, after: cleanPageText(change.after, WORDS_MAX) }
-        : change,
+      change.property === 'words' ? { ...change, after: cleanApprovedText(change.after) } : change,
     );
     const appearance = await this.call(appearanceSchema, EDIT_APPEARANCE, null).catch(() => null);
     const handoff: BrowserEditHandoff = {
@@ -406,7 +440,7 @@ export class EditSession extends PickSession {
       viewport,
       appearance,
     };
-    await this.inWorld(EDIT_REMOVE).catch(() => undefined);
+    await this.undoInPage(EDIT_REMOVE, 'remove');
     void this.teardown();
     return handoff;
   }

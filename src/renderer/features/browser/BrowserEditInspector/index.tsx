@@ -164,8 +164,11 @@ function FieldShell({
 function NumberField(props: FieldProps & { label: string }) {
   const { part, property, label } = props;
   const shared = sharedValue(part.values[property]);
-  const number = shared === null ? Number.NaN : Number.parseFloat(shared);
+  // Only a px length or a bare weight is a number to nudge; anything else shows as it is.
+  const number =
+    shared !== null && /^-?\d+(\.\d+)?(px)?$/.test(shared) ? Number.parseFloat(shared) : Number.NaN;
   const draft = useDraft(Number.isFinite(number) ? String(Math.round(number * 10) / 10) : '');
+  const hint = shared === 'auto' ? 'Auto' : (shared ?? 'Mixed');
   const { push, flush } = useLiveSet(props);
   const weight = property === 'font-weight';
   const send = (typed: string) => {
@@ -188,7 +191,7 @@ function NumberField(props: FieldProps & { label: string }) {
         inputMode="decimal"
         className="w-16 px-2 tabular-nums"
         value={draft.draft}
-        placeholder={shared === 'auto' ? 'Auto' : shared === null ? 'Mixed' : undefined}
+        placeholder={Number.isFinite(number) ? undefined : hint}
         disabled={shared === 'auto'}
         onFocus={draft.focus}
         onBlur={() => {
@@ -260,16 +263,12 @@ function ChoiceField({ part, property, editor, label }: FieldProps & { label: st
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
-    const from = choices.indexOf(current ?? '');
-    // With none chosen, → starts at the first choice and ← at the last.
-    const at =
-      from < 0
-        ? step > 0
-          ? 0
-          : choices.length - 1
-        : (from + step + choices.length) % choices.length;
+    // From the focused choice; the checked one waits for the page.
+    const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+    const from = buttons.findIndex((button) => button === event.target);
+    const at = (from + step + choices.length) % choices.length;
     pick(choices[at] ?? '');
-    event.currentTarget.querySelectorAll('button')[at]?.focus();
+    buttons[at]?.focus();
   };
   return (
     <div role="radiogroup" aria-label={label} className="flex" onKeyDown={move}>
@@ -425,13 +424,16 @@ export function BrowserEditInspector({ editor }: { editor: PageEditor }) {
           onClick={() => setView('changes')}
         />
       </div>
-      {view === 'changes' ? (
-        <ChangeList changes={edit.changes} labels={FIELD_LABELS} onUndo={editor.undo} />
-      ) : edit.selected ? (
-        <PartView part={edit.selected} editor={editor} />
-      ) : (
-        <p className="text-muted-foreground">Its size, spacing, colours and words show here.</p>
-      )}
+      {/* Locked while Apply sends: the session ends after it, so a later edit would be lost. */}
+      <fieldset disabled={editor.sending} className="min-w-0">
+        {view === 'changes' ? (
+          <ChangeList changes={edit.changes} labels={FIELD_LABELS} onUndo={editor.undo} />
+        ) : edit.selected ? (
+          <PartView part={edit.selected} editor={editor} />
+        ) : (
+          <p className="text-muted-foreground">Its size, spacing, colours and words show here.</p>
+        )}
+      </fieldset>
     </section>
   );
 }

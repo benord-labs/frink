@@ -1,12 +1,11 @@
 import { WORDS_MAX } from '../../../../shared/lib/browser/edit-properties';
 
 type PartEdit = {
-  baseline: string;
-  /** Longhand → the preview value still kept. */
-  values: Map<string, string>;
+  /** The page's own inline style to undo to, each longhand as the page last wrote it. */
+  baseline: CSSStyleDeclaration;
   /** Longhand → the preview as the inline style reads it back, to tell it from a later page write. */
   shown: Map<string, string>;
-  /** Each text node with its words from before the first retype, and what was last written. */
+  /** Each text node with the page's words from before the retype, and what was last written. */
   texts: Array<{ node: Text; original: string; written: string }> | null;
 };
 
@@ -22,15 +21,15 @@ export function installPageEditor(wordsMax: number): boolean {
   const editOf = (el: HTMLElement | SVGElement): PartEdit => {
     const known = edits.get(el);
     if (known) return known;
-    const created = {
-      baseline: el.style.cssText,
-      values: new Map<string, string>(),
-      shown: new Map<string, string>(),
-      texts: null,
-    };
+    const baseline = document.createElement('div').style;
+    baseline.cssText = el.style.cssText;
+    const created = { baseline, shown: new Map<string, string>(), texts: null };
     edits.set(el, created);
     return created;
   };
+  const holds = (el: HTMLElement | SVGElement, edit: PartEdit, longhand: string): boolean =>
+    el.style.getPropertyPriority(longhand) === 'important' &&
+    el.style.getPropertyValue(longhand) === edit.shown.get(longhand);
   // Adapted from an MIT-licensed project; its notice is in THIRD_PARTY_LICENSES.md.
   const longhandsOf = (property: string): string[] => {
     const scratch = document.createElement('div').style;
@@ -40,33 +39,23 @@ export function installPageEditor(wordsMax: number): boolean {
   // Puts the page's own declarations back over the undone longhands. A longhand the page wrote
   // since the preview began is the page's now, so it and every other page value outlive the replay.
   const restore = (el: HTMLElement | SVGElement, edit: PartEdit, undone: string[]): void => {
-    const baseline = document.createElement('div').style;
-    baseline.cssText = edit.baseline;
-    const ours = undone.filter(
-      (longhand) =>
-        el.style.getPropertyPriority(longhand) === 'important' &&
-        el.style.getPropertyValue(longhand) === edit.shown.get(longhand),
-    );
-    for (const longhand of undone) {
-      edit.values.delete(longhand);
-      edit.shown.delete(longhand);
-    }
+    const { baseline } = edit;
+    const ours = undone.filter((longhand) => holds(el, edit, longhand));
+    for (const longhand of undone) edit.shown.delete(longhand);
     for (const longhand of ours) el.style.removeProperty(longhand);
-    const page = Array.from(el.style)
-      .filter((longhand) => !edit.values.has(longhand))
-      .map((longhand) => [
-        longhand,
-        el.style.getPropertyValue(longhand),
-        el.style.getPropertyPriority(longhand),
-      ]);
+    const page = Array.from(el.style).map((longhand) => [
+      longhand,
+      el.style.getPropertyValue(longhand),
+      el.style.getPropertyPriority(longhand),
+    ]);
     for (const [, property = ''] of baseline.cssText.matchAll(/(?:^|;\s*)(-?-?[a-z][\w-]*):/gi)) {
       const value = baseline.getPropertyValue(property);
       if (!value || !longhandsOf(property).some((longhand) => ours.includes(longhand))) continue;
       el.style.setProperty(property, value, baseline.getPropertyPriority(property));
     }
+    // Chromium reads a var() shorthand's longhands as empty; writing that back would delete them.
     for (const [longhand = '', value = '', priority] of page)
-      el.style.setProperty(longhand, value, priority);
-    for (const [longhand, value] of edit.values) el.style.setProperty(longhand, value, 'important');
+      if (value) el.style.setProperty(longhand, value, priority);
   };
   // Transitions jump to their end, so the page, and what is read back, show the change at once.
   const settle = (el: Element): void => {
@@ -128,13 +117,17 @@ export function installPageEditor(wordsMax: number): boolean {
         nodes.forEach((node, index) => {
           let entry = kept.find((known) => known.node === node);
           if (!entry) kept.push((entry = { node, original: node.data, written: '' }));
+          else if (entry.written !== node.data) entry.original = node.data;
           entry.written = node.data = index === 0 ? value : '';
         });
         return true;
       }
       for (const longhand of longhands) {
+        // A longhand the page wrote since it was last taken is undone to what the page wrote.
+        const page = el.style.getPropertyValue(longhand);
+        if (!holds(el, edit, longhand) && page !== edit.baseline.getPropertyValue(longhand))
+          edit.baseline.setProperty(longhand, page, el.style.getPropertyPriority(longhand));
         el.style.setProperty(longhand, value, 'important');
-        edit.values.set(longhand, value);
         edit.shown.set(longhand, el.style.getPropertyValue(longhand));
       }
       settle(el);
@@ -146,12 +139,12 @@ export function installPageEditor(wordsMax: number): boolean {
       if (longhands) restore(el, edit, longhands);
       else restoreWords(edit);
       settle(el);
-      if (edit.values.size === 0 && !edit.texts) edits.delete(el);
+      if (edit.shown.size === 0 && !edit.texts) edits.delete(el);
       return true;
     },
     revertAll() {
       for (const [el, edit] of edits) {
-        restore(el, edit, Array.from(edit.values.keys()));
+        restore(el, edit, Array.from(edit.shown.keys()));
         restoreWords(edit);
         settle(el);
       }

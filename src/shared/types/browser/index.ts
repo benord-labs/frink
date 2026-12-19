@@ -140,7 +140,7 @@ export type BrowserEditState = {
   selected: BrowserEditPart | null;
   changes: BrowserEditChange[];
   confirmingLeave: boolean;
-  notice: 'framed' | 'limit' | null;
+  notice: 'framed' | 'limit' | 'stuck' | null;
 };
 
 /** What Apply hands to the chat: the changed parts, and the page before and after as JPEGs. */

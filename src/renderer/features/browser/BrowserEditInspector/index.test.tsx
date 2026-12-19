@@ -68,12 +68,19 @@ describe('BrowserEditInspector', () => {
     expect(editor.leave).toHaveBeenCalledWith(false);
   });
 
-  it('shows sides that differ as mixed and never nudges them', async () => {
-    const editor = editorFor(part({ values: { 'padding-y': ['8px', '16px'] } }));
+  it('shows sides that differ as mixed, a value not in px as it is, and never nudges them', async () => {
+    const corners = ['50%', '50%', '50%', '50%'];
+    const editor = editorFor(
+      part({ values: { 'padding-y': ['8px', '16px'], 'border-radius': corners } }),
+    );
     render(<BrowserEditInspector editor={editor} />);
     const field = screen.getByRole('textbox', { name: 'Space inside ↕' });
     expect(field).toHaveAttribute('placeholder', 'Mixed');
     fireEvent.keyDown(field, { key: 'ArrowUp' });
+    const round = screen.getByRole('textbox', { name: 'Corners' });
+    expect(round).toHaveValue('');
+    expect(round).toHaveAttribute('placeholder', '50%');
+    fireEvent.keyDown(round, { key: 'ArrowUp' });
     await nextFrame();
     expect(editor.set).not.toHaveBeenCalled();
   });
@@ -94,15 +101,42 @@ describe('BrowserEditInspector', () => {
     expect(screen.getByRole('radiogroup', { name: 'Line up' })).toBeInTheDocument();
   });
 
-  it('marks no alignment for a value it does not offer, and picks one on click', () => {
+  it('marks no alignment for a value it does not offer, picks one on click, and steps from focus', () => {
     const editor = editorFor(part({ layout: 'flex-row', values: { 'align-items': ['normal'] } }));
     render(<BrowserEditInspector editor={editor} />);
     const group = screen.getByRole('radiogroup', { name: 'Line up' });
+    const radio = (name: string) => within(group).getByRole('radio', { name });
     expect(group.querySelector('[aria-checked="true"]')).toBeNull();
-    fireEvent.click(within(group).getByRole('radio', { name: 'Centre' }));
+    fireEvent.click(radio('Centre'));
     expect(editor.set).toHaveBeenCalledWith('p1', 'align-items', 'center');
-    fireEvent.keyDown(group, { key: 'ArrowLeft' });
+    fireEvent.keyDown(radio('Start'), { key: 'ArrowLeft' });
     expect(editor.set).toHaveBeenLastCalledWith('p1', 'align-items', 'stretch');
+    // The page has not reported back, so each step starts from the choice just focused.
+    fireEvent.keyDown(radio('Start'), { key: 'ArrowRight' });
+    fireEvent.keyDown(radio('Centre'), { key: 'ArrowRight' });
+    expect(vi.mocked(editor.set).mock.calls.slice(-2)).toEqual([
+      ['p1', 'align-items', 'center'],
+      ['p1', 'align-items', 'flex-end'],
+    ]);
+  });
+
+  it('locks every control while Apply is sending', () => {
+    const changes = [
+      {
+        id: 'p1:width',
+        part: 1,
+        label: 'Button',
+        property: 'width' as const,
+        before: ['132px'],
+        after: '140px',
+        gone: false,
+      },
+    ];
+    render(<BrowserEditInspector editor={{ ...editorFor(part(), { changes }), sending: true }} />);
+    expect(screen.getByRole('textbox', { name: 'Width' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Undo Width' })).toBeDisabled();
+    const align = screen.getByRole('radiogroup', { name: 'Align' });
+    expect(within(align).getByRole('radio', { name: 'Start' })).toBeDisabled();
   });
 
   it('lists every change by part number, says when a part left the page, and undoes one', () => {

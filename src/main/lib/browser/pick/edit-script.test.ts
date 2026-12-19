@@ -66,6 +66,23 @@ describe('the page editor', () => {
     expect(el.style.getPropertyValue('padding-bottom')).toBe('8px');
   });
 
+  it('undo leaves what the page wrote, before a longhand was previewed or over its preview', () => {
+    const el = render('<div style="width: 100px; height: 100px" data-target>x</div>');
+    editor().set(el, ['height'], '200px');
+    el.style.setProperty('width', '150px');
+    editor().set(el, ['width'], '250px');
+    el.style.setProperty('height', '300px');
+    editor().revert(el, ['width']);
+    expect([el.style.width, el.style.height, el.style.getPropertyPriority('height')]).toEqual([
+      '150px',
+      '300px',
+      '',
+    ]);
+    editor().set(el, ['height'], '220px');
+    editor().revert(el, ['height']);
+    expect(el.style.cssText).toBe('width: 150px; height: 300px;');
+  });
+
   it('keeps the priority of a shorthand the page marked important', () => {
     const el = render('<div style="padding: 8px 12px !important" data-target>x</div>');
     editor().set(el, Y.padding, '20px');
@@ -101,6 +118,17 @@ describe('the page editor', () => {
     const [node] = Array.from(el.childNodes);
     if (!(node instanceof Text)) throw new Error('fixture has no text node');
     node.data = 'Sold out';
+    editor().revert(el, null);
+    expect(el.textContent).toBe('Sold out');
+  });
+
+  it('undoes words to what the page wrote between two retypes', () => {
+    const el = render('<p data-target>£12 a month</p>');
+    editor().set(el, null, '£10 a month');
+    const [node] = Array.from(el.childNodes);
+    if (!(node instanceof Text)) throw new Error('fixture has no text node');
+    node.data = 'Sold out';
+    editor().set(el, null, '£9 a month');
     editor().revert(el, null);
     expect(el.textContent).toBe('Sold out');
   });

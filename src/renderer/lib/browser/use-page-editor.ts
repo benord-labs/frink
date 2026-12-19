@@ -48,6 +48,7 @@ export function usePageEditor(
   client: EditClient = trpcClient.browser,
 ): PageEditor {
   const edit = picker.pick?.edit ?? null;
+  const editing = edit !== null;
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<'sent' | 'failed' | 'lost' | null>(null);
   const waiting = useAtomValue(browserComposerInboxAtomFamily(chatId)).some(
@@ -77,6 +78,11 @@ export function usePageEditor(
       setSending(false);
     }
   }, [chatId, client]);
+
+  // How the last session ended says nothing about a new one.
+  useEffect(() => {
+    if (editing) setResult(null);
+  }, [editing]);
 
   useEffect(() => {
     if (result !== 'sent' || waiting) return;
