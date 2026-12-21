@@ -483,43 +483,41 @@ describe('Opus 4.8 catalog (1M-native, High default)', () => {
   });
 });
 
-describe('Opus 5.5 catalog (1M-native, Medium default, full effort ladder)', () => {
-  const opus55 = () => CLAUDE_CODE_MODELS.filter((m) => m.familyId === 'opus-5.5' && !m.ultra);
+describe.each([
+  { family: 'opus-5.6', cli: 'claude-opus-5-6', below: 'opus-5.5' },
+  { family: 'opus-5.5', cli: 'claude-opus-5-5', below: 'opus-5' },
+])('$family catalog (1M-native, Medium default, full effort ladder)', ({ family, cli, below }) => {
+  const rows = () => CLAUDE_CODE_MODELS.filter((m) => m.familyId === family && !m.ultra);
 
   it('exposes one 1M row per effort: Medium default + low/high/xhigh/max (no 200k, no -1m)', () => {
-    expect(opus55().map((m) => m.id)).toEqual([
-      'opus-5.5',
-      'opus-5.5-low',
-      'opus-5.5-high',
-      'opus-5.5-xhigh',
-      'opus-5.5-max',
-    ]);
-    for (const m of opus55()) {
+    expect(rows().map((m) => m.id)).toEqual(
+      ['', '-low', '-high', '-xhigh', '-max'].map((s) => `${family}${s}`),
+    );
+    for (const m of rows()) {
       expect(m.contextWindow).toBe('1M context');
       expect(claudeModelRequires1M(m.id), m.id).toBe(false);
     }
   });
 
-  it('labels the bare row Medium (the API default for Opus 5.5)', () => {
-    expect(CLAUDE_CODE_MODELS.find((m) => m.id === 'opus-5.5')?.variantLabel).toBe('Medium');
+  it('labels the bare row Medium', () => {
+    expect(CLAUDE_CODE_MODELS.find((m) => m.id === family)?.variantLabel).toBe('Medium');
   });
 
-  it('pins every variant cliValue to claude-opus-5-5', () => {
-    for (const m of opus55()) expect(CLAUDE_MODEL_ID_MAP[m.id], m.id).toBe('claude-opus-5-5');
+  it('pins every variant cliValue to the versioned model id', () => {
+    for (const m of rows()) expect(CLAUDE_MODEL_ID_MAP[m.id], m.id).toBe(cli);
   });
 
-  // `opus-5.5` also starts with `opus-5`, whose bare id resolves to high.
+  // The family id also starts with `opus-5`, whose bare id resolves to high.
   it('resolves effort: bare → medium, not the Opus 5 high default', () => {
-    expect(getClaudeSdkEffort('opus-5.5')).toBe('medium');
-    expect(getClaudeSdkEffort('opus-5.5-low')).toBe('low');
-    expect(getClaudeSdkEffort('opus-5.5-high')).toBe('high');
-    expect(getClaudeSdkEffort('opus-5.5-xhigh')).toBe('xhigh');
-    expect(getClaudeSdkEffort('opus-5.5-max')).toBe('max');
+    expect(getClaudeSdkEffort(family)).toBe('medium');
+    for (const e of ['low', 'high', 'xhigh', 'max']) {
+      expect(getClaudeSdkEffort(`${family}-${e}`)).toBe(e);
+    }
   });
 
-  it('sits directly above Opus 5 in the picker', () => {
+  it('sits directly above the previous Opus in the picker', () => {
     const families = CLAUDE_MODEL_FAMILIES.map((f) => f.id);
-    expect(families.indexOf('opus-5.5')).toBe(families.indexOf('opus-5') - 1);
+    expect(families.indexOf(family)).toBe(families.indexOf(below) - 1);
   });
 });
 
@@ -575,6 +573,7 @@ describe('Opus 5 catalog (1M-native, High default, full effort ladder)', () => {
 describe.each([
   { family: 'sonnet-5', cli: 'claude-sonnet-5' },
   { family: 'sonnet-5.5', cli: 'claude-sonnet-5-5' },
+  { family: 'sonnet-5.6', cli: 'claude-sonnet-5-6' },
 ])('$family catalog (1M-native, High default, full effort ladder)', ({ family, cli }) => {
   const rows = () => CLAUDE_CODE_MODELS.filter((m) => m.familyId === family && !m.ultra);
 
@@ -654,10 +653,12 @@ describe('claudeModelUsesAdaptiveThinking', () => {
       'claude-fable-5-2',
       'claude-fable-5-1',
       'claude-fable-5',
+      'claude-opus-5-6',
       'claude-opus-5-5',
       'claude-opus-5',
       'claude-opus-4-8',
       'claude-opus-4-7',
+      'claude-sonnet-5-6',
       'claude-sonnet-5-5',
       'claude-sonnet-5',
       'claude-haiku-5-5',
@@ -1024,8 +1025,8 @@ describe('splitNewestFamilies', () => {
   it('splits the shipped catalogs as expected', () => {
     expect(names(splitNewestFamilies(CLAUDE_MODEL_FAMILIES).newest)).toEqual([
       'Fable 5.2',
-      'Opus 5.5',
-      'Sonnet 5.5',
+      'Opus 5.6',
+      'Sonnet 5.6',
       'Haiku 5.5',
     ]);
     expect(names(splitNewestFamilies(CODEX_MODEL_FAMILIES).newest)).toEqual([
