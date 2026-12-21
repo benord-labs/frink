@@ -32,7 +32,8 @@ export type WatchState = z.infer<typeof WatchStateSchema>;
 export type WatchNews =
   | { kind: 'checks-failed'; failed: CheckItem[] }
   | { kind: 'conflicting' }
-  | { kind: 'reviews'; reviews: PrReview[] };
+  | { kind: 'reviews'; reviews: PrReview[] }
+  | { kind: 'merged'; prs: Array<{ number: number; url: string }> };
 
 const WATCH_PHASES = [
   'pending',

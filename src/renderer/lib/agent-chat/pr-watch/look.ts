@@ -26,7 +26,7 @@ function phaseLook(snapshot: NonNullable<PrWatch['snapshot']>): Look {
 /** One colour and one line for a watch: why it stopped wins over what the PR is doing. */
 export function describePrWatch(watch: Pick<PrWatch, 'status' | 'snapshot'>): Look {
   const snapshot = watch.snapshot;
-  if (snapshot?.phase === 'merged') return { tone: 'purple', label: 'Merged' };
+  if (snapshot?.phase === 'merged' && !snapshot.note) return { tone: 'purple', label: 'Merged' };
   if (watch.status === 'paused') return { tone: 'red', label: snapshot?.note ?? 'Paused' };
   if (watch.status === 'stopped') return { tone: 'muted', label: 'Not watching' };
   if (snapshot?.phase === 'closed') return { tone: 'muted', label: 'Closed' };

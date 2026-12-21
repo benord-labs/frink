@@ -4,7 +4,7 @@ import { parseChecks } from '../github';
 import { type CheckItem, GHPRResponseSchema } from '../types';
 
 const PR_FIELDS =
-  'number,title,url,state,isDraft,headRefOid,headRefName,baseRefName,mergeable,statusCheckRollup,reviews,author,createdAt';
+  'number,title,url,state,isDraft,headRefOid,headRefName,baseRefName,mergeable,statusCheckRollup,reviews,author,createdAt,mergedAt';
 /** Reviewers whose text may reach the agent: people with write access to the repository. */
 const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
@@ -33,6 +33,7 @@ const PrSchema = GHPRResponseSchema.pick({
   ),
   author: LoginSchema,
   createdAt: z.string(),
+  mergedAt: z.string().nullable(),
 });
 
 export type PrReview = {
@@ -60,6 +61,7 @@ export type PrRead = {
   reviews: PrReview[];
   author: string;
   createdAt: string;
+  mergedAt: string | null;
 };
 
 /** Checks on the base branch's tip: failing ones are not a PR's doing, running ones are unknown. */
@@ -169,6 +171,7 @@ export async function readPullRequest(url: string): Promise<PrRead> {
     })),
     author: raw.author.login,
     createdAt: raw.createdAt,
+    mergedAt: raw.mergedAt,
   };
 }
 

@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron';
+import { app, ipcMain } from 'electron';
 import log from 'electron-log';
 import type { SocketPermissionResponsePayload } from '../../../../shared/types/permissions';
 import { getDatabase } from '../../db';
@@ -161,7 +161,8 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
 
   // Resumes watching the pull requests chats opened; wakes a chat when its PR needs it.
   await step('pr watcher start', async () => {
-    const { startPrWatcher } = await import('../../git/github/pr-watch');
+    const { getPrWatcher, startPrWatcher } = await import('../../git/github/pr-watch');
     startPrWatcher();
+    app.on('browser-window-focus', () => getPrWatcher().noteFocus());
   });
 }
