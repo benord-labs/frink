@@ -239,7 +239,7 @@ function beginSettlingLiveRun(state: LiveRunSyncState, event: EpochEvent): void 
   publishLiveRunState(state, event.subChatId);
 }
 
-/** A provider-retry chunk shows its words until another chunk of the run, or its epoch's end. */
+/** A provider-retry chunk shows its words until its own epoch sends another chunk or ends. */
 function projectRetryChunk(
   state: LiveRunSyncState,
   event: { subChatId: string; streamEpoch?: string; chunk: unknown },
@@ -247,9 +247,13 @@ function projectRetryChunk(
   // SAFETY: only `type` is read before the parse, so ordinary chunks skip the parse entirely.
   const isRetry = (event.chunk as { type?: unknown } | null)?.type === 'provider-retry';
   const retry = isRetry ? providerRetryChunk.safeParse(event.chunk).data : undefined;
-  if (!retry || !event.streamEpoch) return endRetry(state, event.subChatId);
-  state.retryEpochBySubChat.set(event.subChatId, event.streamEpoch);
-  state.dependencies.showRetry(event.subChatId, retry.text);
+  if (!event.streamEpoch) return;
+  if (retry) {
+    state.retryEpochBySubChat.set(event.subChatId, event.streamEpoch);
+    state.dependencies.showRetry(event.subChatId, retry.text);
+  } else if (state.retryEpochBySubChat.get(event.subChatId) === event.streamEpoch) {
+    endRetry(state, event.subChatId);
+  }
 }
 
 function endRetry(state: LiveRunSyncState, subChatId: string): void {
@@ -442,6 +446,8 @@ function disposeLiveRunSync(
   for (const timer of state.seedRetryTimers.values()) clearTimeout(timer);
   state.seedRetryTimers.clear();
   for (const cleanup of listenerCleanups) cleanup?.();
+  // The words live in a shared store, so a sync torn down mid-retry (a reload) must take them along.
+  for (const subChatId of [...state.retryEpochBySubChat.keys()]) endRetry(state, subChatId);
 }
 
 export function startLiveRunSync(dependencies: LiveRunSyncDependencies): () => void {

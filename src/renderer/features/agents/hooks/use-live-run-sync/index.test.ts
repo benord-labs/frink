@@ -218,14 +218,21 @@ describe('useLiveRunSync', () => {
     const current = { ...replaced, streamEpoch: 'epoch-2' };
     const text = 'Claude is busy, trying again (3 of 10)';
 
+    const other = { subChatId: 'sub-1', assistantMessageId: 'assistant-0', streamEpoch: 'epoch-0' };
+
     streamChunkHandler?.(replaced);
     streamChunkHandler?.({ ...current, chunk: { type: 'provider-retry', text } });
     settledHandler?.(replaced);
     errorHandler?.(replaced);
+    streamChunkHandler?.({ ...other, chunk: { type: 'text-delta', id: 't', delta: 'hi' } });
     expect(retryText()).toBe(text);
     errorHandler?.(current);
     expect(retryText()).toBeNull();
+
+    // Torn down mid-retry (a reload): the shared store must not keep the words.
+    streamChunkHandler?.({ ...other, chunk: { type: 'provider-retry', text } });
     hook.unmount();
+    expect(retryText()).toBeNull();
   });
 
   it('publishes settling from a completed turn until it settles or another turn starts', async () => {
