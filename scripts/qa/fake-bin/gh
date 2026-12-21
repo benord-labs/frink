@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+// Scripted stand-in for the GitHub CLI: answers the reads the pull request watch makes from the JSON a
+// recording writes to QA_FAKE_GH_STATE, so a flow can walk a PR through red, green and merged offline.
+// CommonJS on purpose: an extensionless file is only ESM under a "type": "module" package.
+const { readFileSync } = require('node:fs');
+
+const args = process.argv.slice(2);
+const fail = (message) => {
+  process.stderr.write(`fake gh: ${message}\n`);
+  process.exit(1);
+};
+const print = (value) =>
+  process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value)}\n`);
+
+let state;
+try {
+  state = JSON.parse(readFileSync(process.env.QA_FAKE_GH_STATE || '', 'utf8'));
+} catch {
+  fail('no pull request is scripted yet (QA_FAKE_GH_STATE)');
+}
+
+const command = args[0];
+// The first operand after the command: `gh pr view <url>`, `gh api [--paginate] <path>`.
+const target = args.slice(1).find((arg) => !arg.startsWith('-')) ?? '';
+// A paginated `--jq` read prints one JSON object per line.
+const each = (items) => process.stdout.write(items.map((item) => `${JSON.stringify(item)}\n`).join(''));
+if (command === 'pr' && target === 'view') print(state.pr);
+else if (command === 'api' && target === 'user') print(state.pr.author.login);
+else if (command === 'api' && target.includes('/check-runs')) each(state.base?.runs ?? []);
+else if (command === 'api' && target.includes('/status')) each(state.base?.statuses ?? []);
+else if (command === 'api' && target.includes('/reviews')) each(state.bots ?? []);
+else fail(`not scripted: gh ${args.join(' ')}`);

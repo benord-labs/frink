@@ -6,7 +6,7 @@
 
 import { Button } from '@benord-labs/frink-primitives';
 import { Check, ChevronDown, ChevronUp, Copy, Zap } from 'lucide-react';
-import { memo, useState } from 'react';
+import { type MouseEvent, memo, useState } from 'react';
 import { TriggerContentDialog } from '@/features/work-queue/WorkQueue/ActionMenu/TriggerContentDialog';
 import type { TriggerSummary } from '../../../../shared/lib/trigger-summary';
 import type { TriggerContext } from '../../../../shared/types/trigger-context';
@@ -15,7 +15,16 @@ import {
   TriggerSummaryChanges,
   TriggerSummaryFieldRow,
 } from '../../../components/TriggerSummaryFields';
+import { openInChatBrowser } from '../../../lib/browser/links/open-in-chat-browser';
 import { cn } from '../../../lib/utils';
+import { useCurrentChatId } from '../context/current-chat-worktree-context';
+
+/** Inside a chat, the source opens in that chat's Browser tab; elsewhere the link opens normally. */
+function openLinkBesideChat(event: MouseEvent, chatId: string | null, url: string | undefined) {
+  if (!chatId || !url) return;
+  event.preventDefault();
+  void openInChatBrowser(chatId, url);
+}
 
 type TriggerBubbleProps = {
   data: TriggerSummary;
@@ -30,6 +39,7 @@ export const TriggerBubble = memo(function TriggerBubble({
   fullPrompt,
   className,
 }: TriggerBubbleProps) {
+  const chatId = useCurrentChatId();
   const [isExpanded, setIsExpanded] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -178,10 +188,13 @@ export const TriggerBubble = memo(function TriggerBubble({
                   href={data.link}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(event) => openLinkBesideChat(event, chatId, data.link)}
                   className="inline-block text-xs text-blue-400 hover:underline"
                 >
                   Open in {data.provider}
-                  <span className="sr-only"> (opens in new tab)</span>
+                  <span className="sr-only">
+                    {chatId ? " (opens in this chat's browser)" : ' (opens in new tab)'}
+                  </span>
                 </a>
               )}
             </div>

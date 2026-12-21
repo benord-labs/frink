@@ -99,6 +99,7 @@ export function initDatabase() {
 
     // Defensive: ensure chat_linked_projects exists (migration 0116), same skip risk.
     ensureChatLinkedProjectsTable(sqlite);
+    ensurePrWatchesTable(sqlite);
 
     // One-shot sweep: classify legacy OAuth-snapshot rows vs API-key rows.
     // Idempotent (guarded by user_version). Aborts safely on no-keyring / decrypt errors.
@@ -231,6 +232,25 @@ export function ensureChatLinkedProjectsTable(dbInstance: NodeSqliteDatabase): v
       ON chat_linked_projects (chat_id, project_id);
     CREATE INDEX IF NOT EXISTS chat_linked_projects_project_idx
       ON chat_linked_projects (project_id);
+  `);
+}
+
+/** Mirrors migration 0119 for the same skipped-migration risk; the PR watcher reads it at boot. */
+export function ensurePrWatchesTable(dbInstance: NodeSqliteDatabase): void {
+  dbInstance.exec(`
+    CREATE TABLE IF NOT EXISTS pr_watches (
+      id text PRIMARY KEY NOT NULL,
+      chat_id text NOT NULL,
+      sub_chat_id text NOT NULL,
+      pr_url text NOT NULL,
+      status text NOT NULL,
+      state text NOT NULL,
+      snapshot text,
+      FOREIGN KEY (chat_id) REFERENCES chats(id) ON UPDATE no action ON DELETE cascade,
+      FOREIGN KEY (sub_chat_id) REFERENCES sub_chats(id) ON UPDATE no action ON DELETE cascade
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS pr_watches_pr_url_unique ON pr_watches (pr_url);
+    CREATE INDEX IF NOT EXISTS pr_watches_chat_idx ON pr_watches (chat_id);
   `);
 }
 

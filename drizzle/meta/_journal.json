@@ -469,7 +469,7 @@
       "version": "6",
       "when": 1791400000000,
       "tag": "0116_chat_linked_projects",
-            "breakpoints": true
+      "breakpoints": true
     },
     {
       "idx": 67,
@@ -483,6 +483,13 @@
       "version": "6",
       "when": 1791600000000,
       "tag": "0118_ask_before_running",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1791700000000,
+      "tag": "0119_pr_watches",
       "breakpoints": true
     }
   ]
