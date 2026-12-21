@@ -103,6 +103,7 @@ echo "[boot.sh] FRINK_HOME=$QA_FRINK_HOME FRINK_LOG_DIR=$QA_LOG_DIR" >&2
 # worktrees and queue. MAIN_VITE_AUTH_SERVER_PORT is baked into the renderer at build time, but the
 # drain freeze reads it from process.env at runtime, so it must be exported here as well.
 # A blank FRINK_WEBHOOK_BASE_URL keeps the rig local-only; unset, every build dials Frink's public relay.
+# FRINK_GH_PATH runs the scripted gh (fake-bin/gh), whose PR a recording writes to out-qa/fake-gh.json.
 # The entry is given explicitly: package.json's `main` points at out/, which this build never touches.
 # FRINK_QA_BUNDLE marks this as the prebuilt rig bundle: main refuses to boot it with an
 # ELECTRON_RENDERER_URL, so a launch that skipped the scrub above fails loud instead of silently
@@ -114,6 +115,9 @@ env -u ELECTRON_RUN_AS_NODE \
   FRINK_CUSTOM_NODES_DIR="$QA_USER_DATA/nodes" \
   FRINK_HOME="$QA_FRINK_HOME" \
   FRINK_WEBHOOK_BASE_URL= \
+  FRINK_GH_PATH="$PWD/scripts/qa/fake-bin/gh" \
+  QA_FAKE_GH_STATE="$PWD/out-qa/fake-gh.json" \
+  FRINK_PR_WATCH_SWEEP_MS=4000 \
   FRINK_LOG_DIR="$QA_LOG_DIR" \
   FRINK_QA_SKIP_WELCOME=1 \
   FRINK_DISABLE_WORKTREE_RECOVERY=1 \

@@ -6,10 +6,25 @@ import { setChatPrIfChanged } from '../../../db/repos/chat-pr';
 const GITHUB_PR_URL_REGEX = /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/(\d+)\b/g;
 const TEXT_PART = z.object({ type: z.literal('text'), text: z.string() });
 
+/** The prose of a message, one entry per text part that has any. */
+function textParts(parts: unknown[]): string[] {
+  return parts
+    .map((part) => TEXT_PART.safeParse(part).data?.text ?? '')
+    .filter((text) => text.trim() !== '');
+}
+
+const matchPrUrls = (parts: unknown[]) => [
+  ...textParts(parts).join(' ').matchAll(GITHUB_PR_URL_REGEX),
+];
+
+/** Every distinct GitHub PR link in a finalized turn. */
+export function findPrUrls(parts: unknown[]): string[] {
+  return [...new Set(matchPrUrls(parts).map(([url]) => url))];
+}
+
 /** Newest GitHub PR link in a finalized turn: the last match across its persisted text parts. */
 export function findLatestPrUrl(parts: unknown[]): { prUrl: string; prNumber: number } | null {
-  const text = parts.map((part) => TEXT_PART.safeParse(part).data?.text ?? '').join(' ');
-  const last = [...text.matchAll(GITHUB_PR_URL_REGEX)].at(-1);
+  const last = matchPrUrls(parts).at(-1);
   return last ? { prUrl: last[0], prNumber: Number(last[1]) } : null;
 }
 

@@ -1,28 +1,15 @@
 import { z } from 'zod';
 
 // Zod schemas for gh CLI output validation
+// State and conclusion stay open strings: GitHub adds values (STARTUP_FAILURE, STALE, EXPECTED), and
+// rejecting one would hide a red PR's whole rollup. parseChecks maps the ones it knows.
 const GHCheckContextSchema = z.object({
   name: z.string().optional(),
   context: z.string().optional(), // StatusContext uses 'context' instead of 'name'
-  state: z.enum(['SUCCESS', 'FAILURE', 'PENDING', 'ERROR']).optional(),
-  status: z.string().optional(), // CheckRun status: COMPLETED, IN_PROGRESS, etc.
-  conclusion: z
-    .enum([
-      'SUCCESS',
-      'FAILURE',
-      'CANCELLED',
-      'SKIPPED',
-      'TIMED_OUT',
-      'ACTION_REQUIRED',
-      'NEUTRAL',
-      '', // Can be empty string when in progress
-    ])
-    .optional(),
+  state: z.string().optional(),
+  conclusion: z.string().optional(), // CheckRun; empty while it runs
   detailsUrl: z.string().optional(),
   targetUrl: z.string().optional(), // StatusContext uses 'targetUrl' instead of 'detailsUrl'
-  startedAt: z.string().optional(),
-  completedAt: z.string().optional(),
-  workflowName: z.string().optional(),
 });
 
 export const GHPRResponseSchema = z.object({

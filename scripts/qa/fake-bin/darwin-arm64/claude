@@ -141,6 +141,18 @@ const SCENARIOS = {
     ],
   },
 };
+// Plain replies (no background work). The PR watch's update comes first: a resumed turn's text can
+// still carry the earlier request.
+SCENARIOS.prUpdate = {
+  request: 'which Frink is watching for you',
+  title: 'Pull request update',
+  answer: 'Lint failed on an unused import this branch added. Removed it and pushed the fix.',
+};
+SCENARIOS.openPr = {
+  request: 'Open a pull request for this change.',
+  title: 'Open a pull request',
+  answer: 'Opened https://github.com/qa-org/fixture/pull/42 for review.',
+};
 const STEP_MS = 1500;
 const MODEL = 'claude-sonnet-4-6';
 

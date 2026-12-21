@@ -14,6 +14,7 @@ import type { AnsweredQuestion } from '../../../../shared/lib/agent-questions/an
 import { parseMention } from '../../../../shared/lib/mentions/parse-mention';
 import { isHiddenWakeMessage } from '../../../../shared/lib/message-markers/hidden-wake-marker';
 import { parseTriggerBubbleMessage } from '../../../../shared/lib/trigger-bubble-marker';
+import type { TriggerSummary } from '../../../../shared/lib/trigger-summary';
 import { ChatMarkdownRenderer } from '../../../components/chat-markdown-renderer';
 import { useChatMarkdownToggle } from '../../../hooks/use-chat-markdown-toggle';
 import { useOverflowDetection } from '../../../hooks/use-overflow-detection';
@@ -41,6 +42,8 @@ type AgentUserMessageBubbleProps = {
    * questions and renders as a card. Never part of `textContent`, so the model never sees it.
    */
   answeredQuestions?: AnsweredQuestion[];
+  /** Display-only card from `message.metadata` for a message Frink wrote; the text stays the prompt. */
+  triggerSummary?: TriggerSummary | null;
   imageParts?: Array<{
     data?: {
       filename?: string;
@@ -70,6 +73,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
   messageId,
   textContent,
   answeredQuestions,
+  triggerSummary,
   imageParts: messageImages = [],
   skipTextMentionBlocks = false,
   endGutter = false,
@@ -81,12 +85,11 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
   // never render — the user just sees the agent resume.
   const isHiddenWake = isHiddenWakeMessage(textContent);
 
-  // Check for trigger bubble data first
-  const {
-    triggerData,
-    triggerContext,
-    fullPrompt: triggerFullPrompt,
-  } = useMemo(() => parseTriggerBubbleMessage(textContent), [textContent]);
+  // Check for trigger bubble data first: a metadata card, else the in-text marker
+  const parsedTrigger = useMemo(() => parseTriggerBubbleMessage(textContent), [textContent]);
+  const triggerData = triggerSummary ?? parsedTrigger.triggerData;
+  const triggerContext = parsedTrigger.triggerContext;
+  const triggerFullPrompt = triggerSummary ? textContent : parsedTrigger.fullPrompt;
 
   // Check for task bubble data if no trigger data
   const { taskData, fullPrompt: taskFullPrompt } = useMemo(
@@ -220,12 +223,15 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
           <TextMentionBlocks mentions={textMentions} pictures={pictures} />
         )}
         {/* Trigger bubble - clean summary for triggered tasks */}
+        {/* The card stands in for the text, so it carries the search scroll-to-match anchor. */}
         {triggerData && (
-          <TriggerBubble
-            data={triggerData}
-            triggerContext={triggerContext}
-            fullPrompt={triggerFullPrompt}
-          />
+          <div data-message-id={messageId} data-part-index={0} data-part-type="text">
+            <TriggerBubble
+              data={triggerData}
+              triggerContext={triggerContext}
+              fullPrompt={triggerFullPrompt}
+            />
+          </div>
         )}
         {/* Task bubble - show attached task metadata */}
         {taskData && <TaskBubble data={taskData} />}

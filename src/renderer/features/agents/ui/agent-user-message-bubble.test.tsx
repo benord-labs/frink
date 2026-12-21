@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnsweredQuestion } from '../../../../shared/lib/agent-questions/answered-questions';
 import { buildHiddenWakeMessage } from '../../../../shared/lib/message-markers/hidden-wake-marker';
 import type { TriggerBubbleParseResult } from '../../../../shared/lib/trigger-bubble-marker';
+import type { TriggerSummary } from '../../../../shared/lib/trigger-summary';
 import { chatMarkdownModeAtom } from '../atoms';
 import { AgentUserMessageBubble } from './agent-user-message-bubble';
 
@@ -162,6 +163,30 @@ describe('AgentUserMessageBubble', () => {
         triggerContext: expect.objectContaining({ source: 'shortcut' }),
       }),
     );
+    expect(extractTaskBubbleDataMock).not.toHaveBeenCalled();
+  });
+
+  it('renders a card from metadata with the whole text as its prompt, and no plain bubble', () => {
+    const summary: TriggerSummary = {
+      source: 'github',
+      provider: 'GitHub',
+      fields: [],
+      autoStart: true,
+    };
+
+    render(
+      <AgentUserMessageBubble
+        messageId="m-watch"
+        textContent="Update on pull request #7"
+        triggerSummary={summary}
+      />,
+    );
+
+    expect(triggerBubbleMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: summary, fullPrompt: 'Update on pull request #7' }),
+    );
+    // Only the card shows the text; a plain bubble beside it would render it a second time.
+    expect(screen.getAllByText(/Update on pull request #7/)).toHaveLength(1);
     expect(extractTaskBubbleDataMock).not.toHaveBeenCalled();
   });
 

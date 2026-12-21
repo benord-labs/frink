@@ -19,6 +19,7 @@ import { trpc } from '../../../lib/trpc';
 import { Switch } from '../../ui/switch';
 import { FlowConcurrencySettings } from './FlowConcurrencySettings';
 import { MenuBarStatusSetting } from './MenuBarStatusSetting';
+import { PrWatchSetting } from './PrWatchSetting';
 import { SettingsTabHeader } from './SettingsTabHeader';
 import { SETTINGS_TAB_PAGE_CLASS } from './settings-tab-surface';
 
@@ -162,6 +163,7 @@ export function AgentsPreferencesTab() {
               />
             </div>
             <MenuBarStatusSetting />
+            <PrWatchSetting />
           </div>
         </SettingsCard>
       </SettingsSection>

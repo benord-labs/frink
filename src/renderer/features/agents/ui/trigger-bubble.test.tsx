@@ -2,6 +2,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TriggerSummary } from '../../../../shared/lib/trigger-summary';
+import * as chatBrowser from '../../../lib/browser/links/open-in-chat-browser';
+import { CurrentChatWorktreeProvider } from '../context/current-chat-worktree-context';
 import { TriggerBubble } from './trigger-bubble';
 
 afterEach(() => {
@@ -23,6 +25,21 @@ const summary: TriggerSummary = {
 };
 
 describe('TriggerBubble', () => {
+  it('opens its source in the chat’s own browser when shown inside a chat', () => {
+    const openInChatBrowser = vi.spyOn(chatBrowser, 'openInChatBrowser').mockResolvedValue();
+    const link = 'https://github.com/o/r/pull/7';
+    render(
+      <CurrentChatWorktreeProvider chatId="chat-1" worktreePath={null}>
+        <TriggerBubble data={{ ...summary, provider: 'GitHub', link }} />
+      </CurrentChatWorktreeProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /GitHub/ }));
+    fireEvent.click(screen.getByRole('link', { name: /Open in GitHub/ }));
+
+    expect(openInChatBrowser).toHaveBeenCalledWith('chat-1', link);
+  });
+
   it('shows the summary fields, changes, and full prompt when expanded', () => {
     render(
       <TriggerBubble

@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../../db/schema';
 import { freshDb, type TestDb } from '../../../db/test-utils/fresh-db';
-import { findLatestPrUrl, recordPrUrl } from './pr-url';
+import { findLatestPrUrl, findPrUrls, recordPrUrl } from './pr-url';
 
 const OLD_PR = 'https://github.com/o/r/pull/620';
 const NEW_PR = 'https://github.com/o/r/pull/75';
@@ -46,6 +46,13 @@ describe('findLatestPrUrl', () => {
   it('rejects a malformed PR number but accepts a trailing path or fragment', () => {
     expect(findLatestPrUrl([text('https://github.com/o/r/pull/123abc')])).toBeNull();
     expect(findLatestPrUrl([text(`${NEW_PR}/files#r1`)])).toEqual({ prUrl: NEW_PR, prNumber: 75 });
+  });
+});
+
+describe('findPrUrls', () => {
+  it('returns every linked PR once, so a turn that opens several has them all watched', () => {
+    const parts = [text(`Opened ${OLD_PR} and ${NEW_PR}`), text(`${OLD_PR}/files is ready.`)];
+    expect(findPrUrls(parts)).toEqual([OLD_PR, NEW_PR]);
   });
 });
 

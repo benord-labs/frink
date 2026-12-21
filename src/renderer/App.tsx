@@ -28,6 +28,7 @@ import { useComposerSettingsSync } from './hooks/use-composer-settings-sync';
 import { useLinkedProjectsSync } from './hooks/use-linked-projects-sync';
 import { useSubChatModeSync } from './hooks/use-sub-chat-mode-sync';
 import { pendingAccountAuthAtom } from './lib/atoms';
+import { usePrWatchesSync } from './lib/agent-chat/pr-watch/use-pr-watches-sync';
 import { useLeaveGuard } from './lib/code-editor/leave-guard/use-leave-guard';
 import { appStore } from './lib/jotai-store';
 import { useAgentActivitySync } from './lib/stores/use-agent-activity-sync';
@@ -208,6 +209,7 @@ function GlobalEventListeners() {
   useSubChatModeSync();
   useComposerSettingsSync();
   useLinkedProjectsSync();
+  usePrWatchesSync();
   useWakeHoldSync(announceTurnEnd);
   useAgentActivitySync();
   useMcpBackgroundPrefetch();

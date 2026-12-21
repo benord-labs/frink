@@ -118,7 +118,7 @@ async function getPRForBranch(worktreePath: string, branch: string): Promise<Git
       additions: data.additions,
       deletions: data.deletions,
       reviewDecision: mapReviewDecision(data.reviewDecision),
-      checksStatus: computeChecksStatus(data.statusCheckRollup),
+      checksStatus: computeChecksStatus(checks),
       checks,
       mergeable: data.mergeable,
     };
@@ -150,58 +150,28 @@ function mapReviewDecision(
   return 'pending';
 }
 
-function parseChecks(rollup: GHPRResponse['statusCheckRollup']): CheckItem[] {
-  if (!rollup || rollup.length === 0) {
-    return [];
-  }
+const FAILED_STATES = new Set(['FAILURE', 'ERROR', 'TIMED_OUT', 'STARTUP_FAILURE', 'STALE']);
+const SKIPPED_STATES = new Set(['SKIPPED', 'NEUTRAL']);
 
-  return rollup.map((ctx) => {
-    // CheckRun uses 'name', StatusContext uses 'context'
-    const name = ctx.name || ctx.context || 'Unknown check';
-    // CheckRun uses 'detailsUrl', StatusContext uses 'targetUrl'
-    const url = ctx.detailsUrl || ctx.targetUrl;
-    // StatusContext uses 'state', CheckRun uses 'conclusion'
-    const rawStatus = ctx.state || ctx.conclusion;
-
-    let status: CheckItem['status'];
-    if (rawStatus === 'SUCCESS') {
-      status = 'success';
-    } else if (rawStatus === 'FAILURE' || rawStatus === 'ERROR' || rawStatus === 'TIMED_OUT') {
-      status = 'failure';
-    } else if (rawStatus === 'SKIPPED' || rawStatus === 'NEUTRAL') {
-      status = 'skipped';
-    } else if (rawStatus === 'CANCELLED') {
-      status = 'cancelled';
-    } else {
-      status = 'pending';
-    }
-
-    return { name, status, url };
-  });
+/** A CheckRun's conclusion or a StatusContext's state; anything unknown is still running. */
+function checkStatus(raw = ''): CheckItem['status'] {
+  if (raw === 'SUCCESS') return 'success';
+  if (FAILED_STATES.has(raw)) return 'failure';
+  if (SKIPPED_STATES.has(raw)) return 'skipped';
+  return raw === 'CANCELLED' ? 'cancelled' : 'pending';
 }
 
-function computeChecksStatus(
-  rollup: GHPRResponse['statusCheckRollup'],
-): NonNullable<GitHubStatus['pr']>['checksStatus'] {
-  if (!rollup || rollup.length === 0) {
-    return 'none';
-  }
+export function parseChecks(rollup: GHPRResponse['statusCheckRollup']): CheckItem[] {
+  return (rollup ?? []).map((ctx) => ({
+    name: ctx.name || ctx.context || 'Unknown check',
+    status: checkStatus(ctx.state || ctx.conclusion),
+    url: ctx.detailsUrl || ctx.targetUrl,
+  }));
+}
 
-  let hasFailure: boolean = false;
-  let hasPending: boolean = false;
-
-  for (const ctx of rollup) {
-    // StatusContext uses 'state', CheckRun uses 'conclusion'
-    const status = ctx.state || ctx.conclusion;
-
-    if (status === 'FAILURE' || status === 'ERROR' || status === 'TIMED_OUT') {
-      hasFailure = true;
-    } else if (status === 'PENDING' || status === '' || status === null || status === undefined) {
-      hasPending = true;
-    }
-  }
-
-  if (hasFailure) return 'failure';
-  if (hasPending) return 'pending';
+function computeChecksStatus(checks: CheckItem[]): NonNullable<GitHubStatus['pr']>['checksStatus'] {
+  if (checks.length === 0) return 'none';
+  if (checks.some((check) => check.status === 'failure')) return 'failure';
+  if (checks.some((check) => check.status === 'pending')) return 'pending';
   return 'success';
 }

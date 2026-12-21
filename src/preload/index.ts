@@ -33,6 +33,7 @@ type DesktopBroadcastChannel =
   | 'git:status-changed'
   | 'chats:name-updated'
   | 'chats:linked-projects-changed'
+  | 'pr-watch:changed'
   | 'projects:name-updated'
   | 'socket:wake-hold-changed'
   | 'socket:stream-settled'
@@ -49,9 +50,7 @@ contextBridge.exposeInMainWorld('webUtils', {
 });
 
 // Expose desktop-specific APIs
-/**
- * execute-complete payload. `finalParts` is authoritative for the exact main-minted stream epoch.
- */
+/** execute-complete payload: `finalParts` is authoritative for the main-minted stream epoch. */
 type SocketExecuteCompleteData = {
   chatId: string;
   subChatId: string;

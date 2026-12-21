@@ -44,6 +44,7 @@ import {
 import type { ChatItem } from '../types';
 import type { ChatReason } from '../utils';
 import { areChatRowMemoEqual } from '../utils/chat-equality';
+import { PrWatchGlyph } from './PrWatchGlyph';
 
 /**
  * Everything a chat row's wrapper forwards down verbatim. Shared so the draggable wrapper and the
@@ -342,6 +343,7 @@ export const ChatListItem = memo(function ChatListItem({
         )}
       </Button>
 
+      <PrWatchGlyph chatId={chat.id} />
       {splitPaneIndex !== undefined && paneColor && (
         <CompactPaneDigitBadge paneIndex={splitPaneIndex - 1} paneNumber={splitPaneIndex} />
       )}
