@@ -7,6 +7,7 @@
  */
 
 import type { UIMessageChunk } from '../types';
+import type { LimitReset } from './limit-reset';
 import { type FinalPartLike, trailingTextPart } from './trailing-text';
 
 /** Limit messages are one-liners; anything longer is an agent quoting the phrase. */
@@ -56,16 +57,21 @@ function isLimitMessage(text: string): boolean {
   );
 }
 
-/** A usage limit that ends a turn without a throw still reaches the chat as a categorized error. */
-export function usageLimitErrorChunk(errorText: string): UIMessageChunk {
-  return { type: 'error', errorText, debugInfo: { category: 'RATE_LIMIT_SDK' } };
+/** A usage limit that ends a turn without a throw still reaches the chat as a categorized error,
+ * with the epoch ms it resets whenever the provider said, and whether one model's window set it. */
+export function usageLimitErrorChunk(
+  errorText: string,
+  { resetsAt, perModel }: LimitReset = { resetsAt: null, perModel: false },
+): UIMessageChunk {
+  const reset = resetsAt === null ? {} : { resetsAt, ...(perModel && { perModel }) };
+  return { type: 'error', errorText, debugInfo: { category: 'RATE_LIMIT_SDK', ...reset } };
 }
 
 /** A warm Claude session ends a limit-hit turn on a plain result, so its text is classified here. */
-export function usageLimitResultChunks(msg: {
-  type: 'result';
-  result?: unknown;
-}): UIMessageChunk[] {
+export function usageLimitResultChunks(
+  msg: { type: 'result'; result?: unknown },
+  reset?: LimitReset,
+): UIMessageChunk[] {
   const text = typeof msg.result === 'string' ? msg.result : '';
-  return isLimitMessage(text) ? [usageLimitErrorChunk(text)] : [];
+  return isLimitMessage(text) ? [usageLimitErrorChunk(text, reset)] : [];
 }

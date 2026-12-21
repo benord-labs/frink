@@ -33,6 +33,10 @@ describe('QA rig home isolation', () => {
     expect(read('seed.sh')).toContain('rm -rf "$QA_USER_DATA"');
   });
 
+  it("reads a scripted Claude sign-in, so the operator's own account never reaches a capture", () => {
+    expect(boot).toContain('FRINK_CLAUDE_USER_CONFIG="$PWD/out-qa/fake-claude.json"');
+  });
+
   it('keeps the rig local-only, so no run re-mints its bundle against the public relay', () => {
     // Unset resolves Frink's relay in every build, and the re-mint it triggers is written into the
     // shared rig home; a local-only boot afterwards cannot undo it, so the launcher passes blank.

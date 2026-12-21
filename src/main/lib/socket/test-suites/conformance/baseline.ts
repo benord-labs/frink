@@ -20,7 +20,8 @@ export type ScenarioId =
   | 'staged-vs-loaded'
   | 'frink-tool-card'
   | 'frink-tool-error-card'
-  | 'provider-retry';
+  | 'provider-retry'
+  | 'usage-limit-reset';
 export type RowId = `${ScenarioId} x ${AgentRuntime}`;
 
 const NO_DEBUG_SESSION =
@@ -41,6 +42,7 @@ export const EXPECTED_FAILURES: Partial<Record<RowId, string>> = {
 /** The scenarios whose rows decide each feature flag: a provider holds it only where they pass. */
 export const FEATURE_ROWS: Record<Feature, readonly [ScenarioId, ...ScenarioId[]]> = {
   debug: ['debug-session'],
+  limitReset: ['usage-limit-reset'],
 };
 
 /** The parts of the user's setup the canary plants. Every row but the project tier is a capability

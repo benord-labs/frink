@@ -45,7 +45,9 @@ const CLAUDE_KEYCHAIN_SERVICE_PREFIX = 'Claude Code';
 const LEGACY_KEYCHAIN_SERVICE = 'Claude Code-credentials';
 export const CLAUDE_CONFIG_FILE_LINUX = join(homedir(), '.claude', '.credentials.json');
 const CLAUDE_CONFIG_FILE_WINDOWS = join(homedir(), '.claude', '.credentials.json');
-const CLAUDE_USER_CONFIG_FILE = join(homedir(), '.claude.json');
+/** FRINK_CLAUDE_USER_CONFIG gives the QA app a scripted sign-in, never the owner's own. */
+const CLAUDE_USER_CONFIG_FILE =
+  process.env.FRINK_CLAUDE_USER_CONFIG || join(homedir(), '.claude.json');
 
 /**
  * URI scheme tags so `source-readers` can dispatch by platform without re-detecting OS.
@@ -171,6 +173,13 @@ export function readClaudeUserConfig(): {
     log.debug('[detect] readClaudeUserConfig failed:', sanitizeError(error));
     return {};
   }
+}
+
+/** The account and organization behind this computer's Claude login, which an account switcher or a
+ * new sign-in changes under one credential row. Undefined when the CLI's settings name neither. */
+export function claudeAccountKey(config = readClaudeUserConfig()): string | undefined {
+  const { accountUuid, organizationUuid } = config;
+  return accountUuid || organizationUuid ? [accountUuid, organizationUuid].join('/') : undefined;
 }
 
 function detectMacOS(): DetectClaudeAccountResult {

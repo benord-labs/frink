@@ -33,6 +33,7 @@ import { useLeaveGuard } from './lib/code-editor/leave-guard/use-leave-guard';
 import { appStore } from './lib/jotai-store';
 import { useAgentActivitySync } from './lib/stores/use-agent-activity-sync';
 import { useWakeHoldSync } from './lib/stores/use-wake-hold-sync';
+import { useLimitWaitsSync } from './lib/agent-chat/limit-wait/use-limit-waits-sync';
 import { ThemeEffects } from './lib/themes/theme-effects';
 
 // Type for lazy-loaded page components
@@ -211,6 +212,7 @@ function GlobalEventListeners() {
   useLinkedProjectsSync();
   usePrWatchesSync();
   useWakeHoldSync(announceTurnEnd);
+  useLimitWaitsSync();
   useAgentActivitySync();
   useMcpBackgroundPrefetch();
   useMcpImportInvalidation();

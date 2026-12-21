@@ -59,6 +59,20 @@ const SCENARIOS = {
     ],
     answer: 'Fixed: `formatDate` now includes the time zone, and the date tests pass.',
   },
+  // Reach the usage limit mid-turn, `limit` seconds before it resets; Frink then carries it on.
+  limit: {
+    request: 'Pretend the usage limit is reached.',
+    title: 'Usage limit',
+    steps: [{ text: 'Starting on the release notes.' }],
+    limit: 75,
+  },
+  longLimit: {
+    request: 'Pretend the usage limit is reached for three hours.',
+    title: 'Long usage limit',
+    steps: [{ text: 'Starting on the release notes.' }],
+    limit: 3 * 60 * 60,
+  },
+  carryOn: { request: 'There is usage available again', answer: 'Picked up where I left off.' },
   // Worded as long as Claude often writes, so the work rows show their shortened phrases.
   wordy: {
     request: 'Check the release notes cover every change.',
@@ -424,10 +438,14 @@ const STARTERS = { shell: startShell, workflow: startWorkflow, agent: startAgent
 
 async function runTurn(text) {
   send({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Workflow'], mcp_servers: [], model: MODEL, permissionMode: 'default', slash_commands: [], apiKeySource: 'none', output_style: 'default', ...base() });
-  const scenario = Object.values(SCENARIOS).find((s) => text.includes(s.request));
+  // A fresh session is handed the history too, so the request asked last decides the scenario.
+  const scenario = Object.values(SCENARIOS)
+    .filter((s) => text.includes(s.request))
+    .sort((a, b) => text.lastIndexOf(b.request) - text.lastIndexOf(a.request))[0];
   // A one-shot caller (chat naming) registers no Stop hook: it only wants a title back.
   const live = scenario && stopHookId;
   if (live && scenario.steps) await runSteps(scenario.steps);
+  if (live && scenario.limit) return hitLimit(scenario.limit);
   if (live && scenario.careful) await runCarefulAgent();
   const backgroundTasks = live ? (scenario.tasks ?? []).map((t) => STARTERS[t.kind](t)) : [];
   if (live && scenario.tasks) sendRoster();
@@ -444,6 +462,28 @@ async function runTurn(text) {
   }
   send({
     type: 'result', subtype: 'success', is_error: false, duration_ms: 400, duration_api_ms: 0, num_turns: 1, result: reply,
+    total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+    modelUsage: {}, permission_denials: [], ...base(),
+  });
+}
+
+/** As the CLI reports a limit: the rejected window, the blocked reply naming it, an error result. */
+function hitLimit(resetsInSeconds) {
+  const resetsAt = Math.ceil(Date.now() / 1000) + resetsInSeconds;
+  const time = new Date(resetsAt * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const text = `You've hit your limit · resets ${time}`;
+  const info = { status: 'rejected', rateLimitType: 'five_hour', utilization: 1, resetsAt };
+  send({ type: 'rate_limit_event', rate_limit_info: info, ...base() });
+  send({
+    type: 'assistant',
+    message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model: MODEL, content: [{ type: 'text', text }], stop_reason: 'stop_sequence', stop_sequence: '', usage: { input_tokens: 0, output_tokens: 0 } },
+    error: 'rate_limit',
+    api_error_params: { rate_limit_info: info },
+    parent_tool_use_id: null,
+    ...base(),
+  });
+  send({
+    type: 'result', subtype: 'success', is_error: true, duration_ms: 400, duration_api_ms: 0, num_turns: 1, result: text,
     total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
     modelUsage: {}, permission_denials: [], ...base(),
   });

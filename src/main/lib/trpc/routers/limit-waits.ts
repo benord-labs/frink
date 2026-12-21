@@ -1,0 +1,24 @@
+import { z } from 'zod';
+import {
+  armLimitWait,
+  carryOnNow,
+  getCarryOnEnabled,
+  listLimitWaits,
+  saveCarryOnSetting,
+} from '../../limit-waits';
+import { publicProcedure, router } from '../index';
+
+const tab = z.object({ subChatId: z.string().min(1) });
+
+/** Chats stopped at their AI plan's usage limit, and the "Carry on after usage limits" setting. */
+export const limitWaitsRouter = router({
+  list: publicProcedure.query(() => listLimitWaits()),
+  setting: publicProcedure.query(() => ({ enabled: getCarryOnEnabled() })),
+  setSetting: publicProcedure
+    .input(z.object({ enabled: z.boolean() }))
+    .mutation(({ input }) => saveCarryOnSetting(input.enabled)),
+  setArmed: publicProcedure
+    .input(tab.extend({ armed: z.boolean() }))
+    .mutation(({ input }) => armLimitWait(input.subChatId, input.armed)),
+  carryOnNow: publicProcedure.input(tab).mutation(({ input }) => carryOnNow(input.subChatId)),
+});

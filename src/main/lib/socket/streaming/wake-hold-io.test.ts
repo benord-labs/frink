@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT } from '../../../../shared/types/plan';
 import * as signalPersist from '../../trpc/routers/frink-task-signal-persist';
 import type { UIMessageChunk } from '../../claude/types';
+import * as disposition from '../../tasks/stream-error-disposition';
 import type { MessagePart } from '../client';
 import { ChatBusyError, DuplicateMessageError } from '../execution/send-admission';
 import * as turnUsage from '../execution/turn-usage';
@@ -241,6 +242,16 @@ describe('buildWakeHoldIo — burst context usage', () => {
       parts,
       true,
     );
+  });
+
+  it("settles the tab's usage-limit wait from the burst, with the turn's plan reset to fall back on", async () => {
+    vi.spyOn(turnUsage, 'stampTurnUsage').mockResolvedValue();
+    const settle = vi.spyOn(disposition, 'settleBurstLimitWait').mockReturnValue();
+    const turnPlan = { account: null, reset: async () => 1_000 };
+    const { io } = ioWithSpy((params) => buildWakeHoldIo({ ...params, turnPlan }));
+    const chunks: UIMessageChunk[] = [{ type: 'finish' }];
+    await io.completeBurst('assistant', chunks, true);
+    expect(settle).toHaveBeenCalledWith('sc1', { messageId: 'assistant', plan: turnPlan }, chunks);
   });
 
   it('stamps nothing for an all-dropped burst', async () => {

@@ -58,8 +58,11 @@ no OpenAI credentials and makes no model calls on its own account.
 
 Frink adapts T3 Code's rules for recognising file paths in chat markdown
 (`src/renderer/lib/file-links/`), the proportions of its context chip
-(`src/renderer/lib/mentions/mention-chip-class.ts`), and the way an inline style
-edit is undone (`src/main/lib/browser/pick/edit-script.ts`).
+(`src/renderer/lib/mentions/mention-chip-class.ts`), the way an inline style
+edit is undone (`src/main/lib/browser/pick/edit-script.ts`), and its rules for
+when a usage limit resets and when a stopped chat may carry on by itself
+(`src/main/lib/limit-waits/`, `src/main/lib/claude/stream-classifiers/limit-reset.ts`,
+`src/shared/types/rate-limit/`).
 
 ```text
 MIT License

@@ -163,6 +163,19 @@ Below that, the same tab shows how much of your Claude and OpenAI (ChatGPT) plan
 - **Each window shows what's left.** The bar's fill is the share of the window you have left. A thin line marks where you'd be if you spent evenly, and an icon shows whether you're ahead of, on, or under that pace. Per-model weekly limits (for example Fable) get their own row.
 - **The logins you're signed in to.** Each group names the plan and email it belongs to: the login Claude Code or Codex is using right now, even when the other provider is your overall default. If you switch Claude logins, including with an account-switcher app, the tab reads the new login straight away and never shows the old one's bars.
 
+### When a chat hits its limit
+
+When a Claude or Codex chat runs out of plan usage, it doesn't just stop. It says when the limit resets ("Claude usage limit reached. Carries on by itself at 3:05 PM.") and carries on by itself about a minute after that, picking up where it left off, or sending your message again if the AI never got to answer it. The chat then notes "Carried on by itself at …" above the reply.
+
+- **Carry on now** tries straight away, and **Don't carry on** cancels it. After you cancel, **Carry on at reset** turns it back on for that chat.
+- **Several chats on one login** take turns, about one a minute, so they don't all hit the limit again at once. If a chat is still limited after 3 tries, Frink stops and says so.
+- **Signing in to another Claude account** under the same login, in your terminal or with an account-switcher app, carries the chat on within a minute instead of waiting for the reset. If that account is out of usage too, the chat waits for that account's reset. Codex chats always wait for the reset.
+- **Moving the chat to another login** leaves carrying on to you: the buttons stay, but Frink won't carry it on by itself. Move it back and the wait returns.
+- **Frink needs to be open.** While a chat is waiting and the reset is less than 6 hours away, Frink keeps your computer awake. If Frink was closed or your computer was asleep at the reset, the chat carries on as soon as Frink is back, unless the reset was more than a day ago.
+- **Turn it off** in **Settings → Preferences → Carry on after usage limits**. It's on by default.
+- **Claude and Codex only.** OpenCode, GitHub Copilot and Cursor don't tell Frink when their limit resets, so their chats keep the manual buttons. Chats inside a Flow keep their own recovery.
+- Waiting spends nothing. Carrying on uses your plan like any other message.
+
 ## When things go wrong
 
 - **"Sign back in to keep chatting"** (or **"… was signed out"** in an open chat) — the account exists but its sign-in is missing. Click **Sign in again**, then **Sign in with Claude** or **Sign in with ChatGPT**. For an API-key account, paste a fresh key under Settings → AI providers.
