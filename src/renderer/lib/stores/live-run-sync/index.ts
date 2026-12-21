@@ -47,7 +47,7 @@ export type LiveRunSyncDependencies = {
   socket: LiveRunSocketClient | undefined;
   publish: (subChatId: string, live: boolean, settling: boolean) => void;
   applyQuestionChunk: ApplyQuestionChunk;
-  /** The live run's provider-retry words, or null once any other chunk shows it moved on. */
+  /** The live run's provider-retry words, or null once the run moves on or ends. */
   showRetry: (subChatId: string, text: string | null) => void;
   completeHydration: () => void;
 };
@@ -59,6 +59,8 @@ type LiveRunSyncState = {
   /** Epochs parked between wake bursts: not terminal (a tagged burst may resume them), but a
    * header snapshot pulled before the park must not mark them live again. */
   heldEpochs: Set<string>;
+  /** The epoch whose provider-retry words are showing, per sub-chat; they last only while it streams. */
+  retryEpochBySubChat: Map<string, string>;
   liveEpochByPresentation: Map<string, { subChatId: string; streamEpoch: string }>;
   provisionalSubChatByPresentation: Map<string, string>;
   knownQuestionKeys: Set<string>;
@@ -100,6 +102,7 @@ function createLiveRunSyncState(dependencies: LiveRunSyncDependencies): LiveRunS
     epochsBySubChat: new Map(),
     terminalEpochs: new Set(),
     heldEpochs: new Set(),
+    retryEpochBySubChat: new Map(),
     liveEpochByPresentation: new Map(),
     provisionalSubChatByPresentation: new Map(),
     knownQuestionKeys: new Set(),
@@ -127,7 +130,17 @@ function publishLiveRunState(state: LiveRunSyncState, subChatId: string): void {
   // A live epoch already fenced as terminal is one beginSettlingLiveRun keeps live until it settles.
   const settling =
     !starting && epochs.length > 0 && epochs.every((epoch) => state.terminalEpochs.has(epoch));
+  endStaleRetry(state, subChatId, epochs);
   state.dependencies.publish(subChatId, starting || epochs.length > 0, settling);
+}
+
+/** Every lifecycle change publishes, so this is where a retry ends when its own epoch stops streaming:
+ * an event for another epoch of the sub-chat leaves it alone. */
+function endStaleRetry(state: LiveRunSyncState, subChatId: string, liveEpochs: string[]): void {
+  const epoch = state.retryEpochBySubChat.get(subChatId);
+  if (epoch && (!liveEpochs.includes(epoch) || state.terminalEpochs.has(epoch))) {
+    endRetry(state, subChatId);
+  }
 }
 
 function removeLiveEpoch(state: LiveRunSyncState, subChatId: string, streamEpoch: string): void {
@@ -226,6 +239,23 @@ function beginSettlingLiveRun(state: LiveRunSyncState, event: EpochEvent): void 
   publishLiveRunState(state, event.subChatId);
 }
 
+/** A provider-retry chunk shows its words until another chunk of the run, or its epoch's end. */
+function projectRetryChunk(
+  state: LiveRunSyncState,
+  event: { subChatId: string; streamEpoch?: string; chunk: unknown },
+): void {
+  // SAFETY: only `type` is read before the parse, so ordinary chunks skip the parse entirely.
+  const isRetry = (event.chunk as { type?: unknown } | null)?.type === 'provider-retry';
+  const retry = isRetry ? providerRetryChunk.safeParse(event.chunk).data : undefined;
+  if (!retry || !event.streamEpoch) return endRetry(state, event.subChatId);
+  state.retryEpochBySubChat.set(event.subChatId, event.streamEpoch);
+  state.dependencies.showRetry(event.subChatId, retry.text);
+}
+
+function endRetry(state: LiveRunSyncState, subChatId: string): void {
+  if (state.retryEpochBySubChat.delete(subChatId)) state.dependencies.showRetry(subChatId, null);
+}
+
 function attachLiveRunListeners(state: LiveRunSyncState): Array<(() => void) | undefined> {
   const { desktopApi } = state.dependencies;
   const cleanupExecuteStart = desktopApi.onSocketExecuteStart?.((event) =>
@@ -240,10 +270,7 @@ function attachLiveRunListeners(state: LiveRunSyncState): Array<(() => void) | u
     );
     // A live chunk for a parked epoch is the tagged wake burst resuming it.
     if (typeof payload.streamEpoch === 'string') state.heldEpochs.delete(payload.streamEpoch);
-    if (addLiveEpoch(state, payload)) {
-      const retry = providerRetryChunk.safeParse(payload.chunk);
-      state.dependencies.showRetry(payload.subChatId, retry.success ? retry.data.text : null);
-    }
+    if (addLiveEpoch(state, payload)) projectRetryChunk(state, payload);
   });
   const cleanupComplete = desktopApi.onSocketExecuteComplete?.((payload) => {
     const event = payload as EpochEvent & { continuesWakeHold?: boolean };

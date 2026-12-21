@@ -25,8 +25,6 @@ function showProviderRetry(subChatId: string, text: string | null): void {
 function publishLiveRunState(subChatId: string, live: boolean, settling: boolean): void {
   appStore.set(runLiveAtomFamily(subChatId), live);
   appStore.set(runSettlingAtomFamily(subChatId), settling);
-  // A run can end mid-retry (Stop, an error, the provider giving up) with no chunk to clear it.
-  if (!live) showProviderRetry(subChatId, null);
   // A transport this window owns is the status owner for its own turn; only observed runs
   // (no local transport) take their presentation status from this lane.
   if (hasActiveTransport(subChatId)) {

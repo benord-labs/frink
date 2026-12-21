@@ -48,7 +48,10 @@ describe('codexRetryChunk', () => {
       "Can't reach Codex, trying again (2 of 5)",
     ],
     [
-      { message: 'Reconnecting... waiting for network', codexErrorInfo: 'serverOverloaded' },
+      {
+        message: 'Dropped after 12/100 events. Reconnecting... waiting for network',
+        codexErrorInfo: 'serverOverloaded',
+      },
       'Codex is busy, trying again',
     ],
     [{ message: 'Reconnecting... 1/5' }, 'Codex is having trouble, trying again (1 of 5)'],

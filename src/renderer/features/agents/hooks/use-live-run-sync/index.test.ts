@@ -34,6 +34,7 @@ let executeStartHandler: ((payload: EpochEvent) => void) | null = null;
 let streamChunkHandler: ((payload: EpochEvent) => void) | null = null;
 let completeHandler: ((payload: EpochEvent) => void) | null = null;
 let settledHandler: ((payload: EpochEvent) => void) | null = null;
+let errorHandler: ((payload: EpochEvent) => void) | null = null;
 
 vi.mock('../../../../lib/jotai-store', () => ({
   appStore: { set: (...args: unknown[]) => mocks.appStoreSet(...args) },
@@ -87,6 +88,7 @@ function installDesktopApi(): void {
   streamChunkHandler = null;
   completeHandler = null;
   settledHandler = null;
+  errorHandler = null;
   (window as unknown as { desktopApi: unknown }).desktopApi = {
     onSocketExecuteStart: (handler: (payload: EpochEvent) => void) => {
       mocks.order.push('listen:start');
@@ -103,8 +105,9 @@ function installDesktopApi(): void {
       completeHandler = handler;
       return vi.fn();
     },
-    onSocketError: () => {
+    onSocketError: (handler: (payload: EpochEvent) => void) => {
       mocks.order.push('listen:error');
+      errorHandler = handler;
       return vi.fn();
     },
     on: (channel: string, handler: (payload: EpochEvent) => void) => {
@@ -179,17 +182,48 @@ describe('useLiveRunSync', () => {
     const text = 'Claude is busy, trying again (1 of 10)';
     const retrying = { ...run, chunk: { type: 'provider-retry', text } };
 
+    const textChunk = { ...run, chunk: { type: 'text-delta', id: 't', delta: 'hi' } };
+    const retryWrites = () =>
+      mocks.appStoreSet.mock.calls.filter(([atom]) => atom === 'retry:sub-1').length;
+    streamChunkHandler?.(textChunk);
+    expect(retryWrites()).toBe(0);
     streamChunkHandler?.(retrying);
     expect(retryText()).toBe(text);
-    streamChunkHandler?.({ ...run, chunk: { type: 'text-delta', id: 't', delta: 'hi' } });
+    streamChunkHandler?.(textChunk);
+    streamChunkHandler?.(textChunk);
     expect(retryText()).toBeNull();
+    expect(retryWrites()).toBe(2);
 
     // Stopped mid-retry: no further chunk comes to clear the line, so the run's end must.
     streamChunkHandler?.(retrying);
     completeHandler?.(run);
-    settledHandler?.(run);
     expect(retryText()).toBeNull();
+    settledHandler?.(run);
     streamChunkHandler?.(retrying);
+    expect(retryText()).toBeNull();
+    hook.unmount();
+  });
+
+  it("ends a retry line with its own epoch, never with a replaced epoch's settle or error", async () => {
+    mocks.listHeaders.mockResolvedValue([]);
+    const hook = renderHook(() => useLiveRunSync());
+    await waitFor(() => expect(isLiveRunHydrationComplete()).toBe(true));
+    const retryText = () =>
+      mocks.appStoreSet.mock.calls.filter(([atom]) => atom === 'retry:sub-1').at(-1)?.[1];
+    const replaced = {
+      subChatId: 'sub-1',
+      assistantMessageId: 'assistant-1',
+      streamEpoch: 'epoch-1',
+    };
+    const current = { ...replaced, streamEpoch: 'epoch-2' };
+    const text = 'Claude is busy, trying again (3 of 10)';
+
+    streamChunkHandler?.(replaced);
+    streamChunkHandler?.({ ...current, chunk: { type: 'provider-retry', text } });
+    settledHandler?.(replaced);
+    errorHandler?.(replaced);
+    expect(retryText()).toBe(text);
+    errorHandler?.(current);
     expect(retryText()).toBeNull();
     hook.unmount();
   });
@@ -625,8 +659,7 @@ describe('useLiveRunSync', () => {
       streamEpoch: 'epoch-1',
     });
 
-    const observed = mocks.appStoreSet.mock.calls.filter(([atom]) => atom === 'observed:sub-1');
-    expect(observed.at(-1)).toEqual(['observed:sub-1', true]);
+    expect(mocks.appStoreSet).toHaveBeenLastCalledWith('observed:sub-1', true);
     expect(mocks.setStatus).toHaveBeenLastCalledWith('sub-1', 'streaming');
     hook.unmount();
   });

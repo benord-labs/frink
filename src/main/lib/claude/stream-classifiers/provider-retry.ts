@@ -17,10 +17,9 @@ const CAUSE_WORDS: Record<RetryCause, (provider: string) => string> = {
 function providerRetryChunk(
   provider: 'Claude' | 'Codex',
   cause: RetryCause,
-  attempt?: number,
-  maxAttempts?: number,
+  tries?: readonly [attempt: number, max: number],
 ): UIMessageChunk {
-  const count = attempt && maxAttempts ? ` (${attempt} of ${maxAttempts})` : '';
+  const count = tries ? ` (${tries[0]} of ${tries[1]})` : '';
   return { type: 'provider-retry', text: `${CAUSE_WORDS[cause](provider)}, trying again${count}` };
 }
 
@@ -36,7 +35,7 @@ export function claudeApiRetryChunks(frame: SDKMessage): UIMessageChunk[] {
     frame.error_status === null || frame.no_response
       ? 'unreachable'
       : (CLAUDE_CAUSES[frame.error] ?? 'trouble');
-  return [providerRetryChunk('Claude', cause, frame.attempt, frame.max_retries)];
+  return [providerRetryChunk('Claude', cause, [frame.attempt, frame.max_retries])];
 }
 
 const codexCauseName = z.enum([
@@ -78,7 +77,11 @@ export const codexRetryNotification = z.object({
 });
 
 export function codexRetryChunk({ error }: z.infer<typeof codexRetryNotification>): UIMessageChunk {
-  const counts = /(\d+)\/(\d+)/.exec(error.message);
+  const counts = /Reconnecting\.\.\. (\d+)\/(\d+)/.exec(error.message);
   const cause = error.codexErrorInfo ? CODEX_CAUSES[error.codexErrorInfo] : 'trouble';
-  return providerRetryChunk('Codex', cause, Number(counts?.[1]), Number(counts?.[2]));
+  return providerRetryChunk(
+    'Codex',
+    cause,
+    counts ? [Number(counts[1]), Number(counts[2])] : undefined,
+  );
 }
