@@ -390,12 +390,7 @@ export function persistPlanFlipThenNotify(subChatId: string, notify: () => void)
 }
 
 type ArmableSession = {
-  query: { setPermissionMode: (mode: 'auto') => Promise<void> };
-  currentTurn?: { autoReviewTools: boolean } | null;
-};
-
-type PlanArmableSession = {
-  query: { setPermissionMode: (mode: 'default' | 'plan') => Promise<void> };
+  query: Pick<Query, 'setPermissionMode'>;
   currentTurn?: { autoReviewTools: boolean } | null;
 };
 
@@ -418,7 +413,7 @@ type PlanArmableSession = {
  * ask-bucket tool that reaches `canUseTool` proves the classifier did not handle it, and is denied
  * rather than blanket-allowed.
  */
-export async function armAutoDuringPlan(session: PlanArmableSession): Promise<void> {
+export async function armAutoDuringPlan(session: ArmableSession): Promise<void> {
   const turn = session.currentTurn;
   if (!turn || turn.autoReviewTools) return;
   // Tracks whether the 'default' leg resolved — i.e. the query has LEFT the read-only 'plan' and, if

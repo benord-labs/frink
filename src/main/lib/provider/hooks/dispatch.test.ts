@@ -216,6 +216,7 @@ describe('hookTimeoutSec', () => {
   it('lowers the default on the events Claude lowers it on', () => {
     const plain = hook('UserPromptSubmit', 'x');
     expect(hookTimeoutSec('UserPromptSubmit', plain, ENV)).toBe(30);
+    expect(hookTimeoutSec('Interrupt', plain, ENV)).toBe(30);
     expect(hookTimeoutSec('PreModelSwitch', plain, ENV)).toBe(30);
     expect(hookTimeoutSec('PostModelSwitch', plain, ENV)).toBe(30);
     expect(hookTimeoutSec('MessageDisplay', plain, ENV)).toBe(10);

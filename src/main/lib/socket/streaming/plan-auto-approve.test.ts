@@ -31,10 +31,12 @@ function session(
   } = {},
 ) {
   let release: (() => void) | undefined;
-  const setPermissionMode = vi.fn(async (_mode: 'auto' | 'default' | 'plan') => {
-    if (over.reject) throw new Error('Cannot set permission mode to auto: gate is not enabled');
-    if (over.defer) await new Promise<void>((resolve) => (release = resolve));
-  });
+  const setPermissionMode = vi.fn(
+    async (_mode: 'auto' | 'default' | 'plan'): Promise<undefined> => {
+      if (over.reject) throw new Error('Cannot set permission mode to auto: gate is not enabled');
+      if (over.defer) await new Promise<void>((resolve) => (release = resolve));
+    },
+  );
   const setModel = vi.fn(async (_model?: string) => {
     if (over.rejectModel) throw new Error('set_model failed');
   });
@@ -101,7 +103,7 @@ describe('armAutoReview', () => {
   });
 
   it('tolerates a session with no current turn', async () => {
-    const setPermissionMode = vi.fn(async () => {});
+    const setPermissionMode = vi.fn(async () => undefined);
     await armAutoReview({ query: { setPermissionMode }, currentTurn: null }, true);
     expect(setPermissionMode).not.toHaveBeenCalled();
   });
@@ -123,7 +125,7 @@ function planSession(
     if (over.rejectFlag) throw new Error('flag settings rejected');
     if (over.deferFlag) await new Promise<void>((resolve) => (release = resolve));
   });
-  const setPermissionMode = vi.fn(async (mode: 'default' | 'plan') => {
+  const setPermissionMode = vi.fn(async (mode: 'default' | 'plan'): Promise<undefined> => {
     if (over.rejectMode) throw new Error('Cannot set permission mode: gate is not enabled');
     // Simulate the 'default' leg resolving but the plan re-entry rejecting.
     if (over.rejectPlanLeg && mode === 'plan') throw new Error('plan re-entry rejected');

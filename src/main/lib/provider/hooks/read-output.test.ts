@@ -15,7 +15,7 @@ function names(list: string): string[] {
 const EXIT_2_BLOCKS = names(
   'PreToolUse UserPromptSubmit UserPromptExpansion Stop SubagentStop TeammateIdle TaskCreated ' +
     'TaskCompleted ConfigChange PostToolBatch PreCompact PreModelSwitch Elicitation ' +
-    'ElicitationResult WorktreeCreate WorktreeRemove',
+    'ElicitationResult WorktreeCreate WorktreeRemove PreSkillShellCommand',
 );
 const EXIT_2_TELLS_CLAUDE = names('PostToolUse PostToolUseFailure');
 const EXIT_2_TELLS_USER = names(
@@ -26,16 +26,18 @@ const PLAIN_STDOUT_IS_CONTEXT = names(
 );
 const TOP_LEVEL_BLOCK = names(
   'UserPromptSubmit UserPromptExpansion PostToolUse PostToolUseFailure PostToolBatch Stop ' +
-    'SubagentStop ConfigChange PreCompact TaskCreated PreToolUse PreModelSwitch',
+    'SubagentStop ConfigChange PreCompact TaskCreated PreToolUse PreModelSwitch ' +
+    'PreSkillShellCommand',
 );
 const KEEPS_ONLY_SYSTEM_MESSAGE = names('CwdChanged FileChanged DirectoryAdded TaskCreated');
 const IGNORES_FAILURE = names(
-  'Notification StopFailure PermissionDenied Setup InstructionsLoaded DirectoryAdded MessageDisplay',
+  'Notification StopFailure PermissionDenied Setup InstructionsLoaded DirectoryAdded ' +
+    'MessageDisplay Interrupt',
 );
 const DROPS_COMMON_FIELDS = names(
   'Notification InstructionsLoaded Setup MessageDisplay ConfigChange WorktreeCreate ' +
     'WorktreeRemove PreCompact PostCompact SessionEnd Elicitation ElicitationResult StopFailure ' +
-    'PermissionDenied',
+    'PermissionDenied Interrupt',
 );
 
 /** Reads the outcome of a hook named `check.sh`, which exits 0 in silence unless told otherwise. */

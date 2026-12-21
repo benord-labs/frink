@@ -24,6 +24,7 @@ describe('HOOK_EVENT_RULES', () => {
       'SessionEnd: reason',
       'Stop: always fires',
       'StopFailure: error',
+      'Interrupt: source',
       'SubagentStart: agent_type',
       'SubagentStop: agent_type',
       'PreCompact: trigger',
@@ -46,6 +47,7 @@ describe('HOOK_EVENT_RULES', () => {
       'FileChanged: file_path',
       'DirectoryAdded: source',
       'MessageDisplay: always fires',
+      'PreSkillShellCommand: tool_name',
     ]);
   });
 
@@ -57,7 +59,7 @@ describe('HOOK_EVENT_RULES', () => {
       'blocks',
       'PreToolUse UserPromptSubmit UserPromptExpansion Stop SubagentStop TeammateIdle TaskCreated ' +
         'TaskCompleted ConfigChange PostToolBatch PreCompact PreModelSwitch Elicitation ' +
-        'ElicitationResult WorktreeCreate WorktreeRemove',
+        'ElicitationResult WorktreeCreate WorktreeRemove PreSkillShellCommand',
     ],
     ['exit2', 'tells-claude', 'PostToolUse PostToolUseFailure'],
     [
@@ -70,7 +72,7 @@ describe('HOOK_EVENT_RULES', () => {
       'exit2',
       'ignored',
       'Notification StopFailure PermissionDenied Setup InstructionsLoaded DirectoryAdded ' +
-        'MessageDisplay',
+        'MessageDisplay Interrupt',
     ],
     ['exit2DropsSpecific', true, 'Elicitation ElicitationResult MessageDisplay'],
     ['alsoBlocksOn', 'timeout', 'PreModelSwitch'],
@@ -81,7 +83,8 @@ describe('HOOK_EVENT_RULES', () => {
       'decision',
       true,
       'UserPromptSubmit UserPromptExpansion PostToolUse PostToolUseFailure PostToolBatch Stop ' +
-        'SubagentStop ConfigChange PreCompact TaskCreated PreToolUse PreModelSwitch',
+        'SubagentStop ConfigChange PreCompact TaskCreated PreToolUse PreModelSwitch ' +
+        'PreSkillShellCommand',
     ],
     ['discards', 'continue', 'CwdChanged FileChanged DirectoryAdded TaskCreated'],
     [
@@ -90,7 +93,11 @@ describe('HOOK_EVENT_RULES', () => {
       'Notification MessageDisplay ConfigChange WorktreeCreate PreCompact PostCompact Elicitation ' +
         'ElicitationResult PermissionDenied',
     ],
-    ['discards', 'output', 'SessionEnd StopFailure Setup InstructionsLoaded WorktreeRemove'],
+    [
+      'discards',
+      'output',
+      'SessionEnd StopFailure Setup InstructionsLoaded WorktreeRemove Interrupt',
+    ],
   ])('sets %s to %j on exactly the events the reference names', (column, value, events) => {
     const set = HOOK_EVENTS.filter((event) => HOOK_EVENT_RULES[event][column] === value);
     expect(set.sort()).toEqual(events.split(' ').sort());

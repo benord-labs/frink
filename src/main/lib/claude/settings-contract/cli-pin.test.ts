@@ -18,8 +18,8 @@ const SDK_CLI: string = readJson(
 // The settings contract only knows the keys of the SDK's paired CLI. 25 leaves room for the
 // 7-day package age rule, which can hold the SDK a few releases behind a fresh CLI.
 const MAX_CLI_AHEAD_OF_SDK = 25;
-// The first CLI that ships `claude-fable-5-2`, the newest model the catalog offers.
-const CATALOG_MODEL_FLOOR = '2.1.321';
+// The first CLI that ships `claude-opus-5-6` and `claude-sonnet-5-6`, the newest catalog models.
+const CATALOG_MODEL_FLOOR = '2.1.354';
 
 function patchParts(version: string): [string, number] {
   const match = /^(\d+\.\d+)\.(\d+)$/.exec(version);
@@ -58,8 +58,8 @@ describe('pinned Claude CLI', () => {
   });
 
   it('compares the catalog floor by whole version, so a new release line still meets it', () => {
-    expect(meetsCatalogFloor('2.1.321')).toBe(true);
-    expect(meetsCatalogFloor('2.1.320')).toBe(false);
+    expect(meetsCatalogFloor('2.1.354')).toBe(true);
+    expect(meetsCatalogFloor('2.1.353')).toBe(false);
     expect(meetsCatalogFloor('2.2.0')).toBe(true);
     expect(meetsCatalogFloor('3.0.0')).toBe(true);
     expect(meetsCatalogFloor('2.0.999')).toBe(false);
