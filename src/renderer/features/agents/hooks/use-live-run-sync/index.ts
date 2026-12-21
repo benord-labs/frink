@@ -3,6 +3,7 @@ import { appStore } from '../../../../lib/jotai-store';
 import {
   hasActiveTransport,
   observedRunAtomFamily,
+  providerRetryTextAtomFamily,
   runLiveAtomFamily,
   runSettlingAtomFamily,
   wakeHoldAdoptedAtomFamily,
@@ -16,6 +17,10 @@ import { trpcClient } from '../../../../lib/trpc';
 import { isDesktopApp } from '../../../../lib/utils/platform';
 import { applyAskUserQuestionChunk } from '../../lib/ask-user-question-chunks';
 import { useStreamingStatusStore } from '../../stores/streaming-status-store';
+
+function showProviderRetry(subChatId: string, text: string | null): void {
+  appStore.set(providerRetryTextAtomFamily(subChatId), text);
+}
 
 function publishLiveRunState(subChatId: string, live: boolean, settling: boolean): void {
   appStore.set(runLiveAtomFamily(subChatId), live);
@@ -51,6 +56,7 @@ export function useLiveRunSync(): void {
       publish: publishLiveRunState,
       applyQuestionChunk: (input) =>
         applyAskUserQuestionChunk(input as Parameters<typeof applyAskUserQuestionChunk>[0]),
+      showRetry: showProviderRetry,
       completeHydration: completeLiveRunHydration,
     });
   }, []);

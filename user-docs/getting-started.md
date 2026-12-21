@@ -41,7 +41,7 @@ The picker under the message box decides where files live:
 ### While the agent works
 
 - **Steps fold into one line each.** Between the agent's messages, each stretch of work (reading files, searching, running commands) shows as one line saying what the agent is doing, in its own words when it gives them, such as "Checking the date tests". The line still in progress shimmers. Click a line to see every step in it.
-- **A timer runs under the reply.** It reads "Working for 12s", "Waiting for you" while the agent has a question for you, or "Compacting…" while the conversation is being shortened.
+- **A timer runs under the reply.** It reads "Working for 12s", "Waiting for you" while the agent has a question for you, or "Compacting…" while the conversation is being shortened. If Claude or Codex turns a request away and tries again, the line says why and counts the tries, such as "Working for 43s · Claude is limiting this login, trying again (3 of 10)". If the count keeps climbing, stop the chat and switch it to another login, or wait and try again later.
 - **A finished reply folds its steps away.** They sit behind one "Worked for 2m 5s" line above the answer; click it to open them.
 - **Some things always stay visible:** questions, plans, images, Flow changes and runs, HTML previews, and subagents that are still running.
 

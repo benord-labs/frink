@@ -72,6 +72,18 @@ const SCENARIOS = {
     ],
     answer: 'The notes miss the offline mode entry; everything else is covered.',
   },
+  // The API refuses the first calls (as a spend cap or rate limit does), so the live line shows the retries.
+  retry: {
+    request: 'Reply once the API lets you through.',
+    title: 'Retried reply',
+    drive: async () => {
+      for (const attempt of [1, 2, 3]) {
+        send({ type: 'system', subtype: 'api_retry', attempt, max_retries: 10, retry_delay_ms: 2500, error_status: 429, error: 'rate_limit', ...base() });
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+      }
+    },
+    answer: 'The API let the fourth try through.',
+  },
   buildCheck: {
     request: 'Check that the build still passes.',
     title: 'Check the build',

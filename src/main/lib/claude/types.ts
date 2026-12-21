@@ -106,7 +106,9 @@ export type UIMessageChunk =
       mcpServers: MCPServer[];
       plugins: { name: string; path: string }[];
       skills: string[];
-    };
+    }
+  /** The provider is retrying a failed model call; live-only, so it leaves no part behind. */
+  | { type: 'provider-retry'; text: string };
 
 export type MCPServerStatus = 'connected' | 'failed' | 'pending' | 'needs-auth';
 
