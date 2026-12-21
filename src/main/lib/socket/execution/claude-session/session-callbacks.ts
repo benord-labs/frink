@@ -84,7 +84,7 @@ const REGISTER_NODE_TOOL = frinkToolPartName('frink_register_node');
 
 /** The CLI version whose wording below was checked: Auto's classifier gives up after repeated
  * blocks and asks the host instead, saying only this in the ask's free-text reason. */
-export const CLASSIFIER_FALLBACK_VERIFIED_CLI = '2.1.321';
+export const CLASSIFIER_FALLBACK_VERIFIED_CLI = '2.1.354';
 const CLASSIFIER_FALLBACK_WORDING = [
   'actions were blocked',
   'Please review the transcript before continuing',

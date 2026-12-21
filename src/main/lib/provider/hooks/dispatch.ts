@@ -49,6 +49,7 @@ export type HookDispatch = {
 /** Claude's lower default timeouts, in seconds, where the event sets one. */
 const EVENT_TIMEOUT_SEC = new Map<HookEvent, number>([
   ['UserPromptSubmit', 30],
+  ['Interrupt', 30],
   ['PreModelSwitch', 30],
   ['PostModelSwitch', 30],
   ['MessageDisplay', 10],

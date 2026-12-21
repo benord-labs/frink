@@ -105,6 +105,11 @@ const SPECIFIC_OUTPUTS = {
     updatedInput: record,
     ...CONTEXT,
   }),
+  PreSkillShellCommand: specific('PreSkillShellCommand', {
+    permissionDecision: z.enum(['allow', 'deny', 'ask', 'defer']).optional(),
+    permissionDecisionReason: text,
+    updatedInput: record,
+  }),
   PostToolUse: specific('PostToolUse', {
     ...CONTEXT,
     classifierContext: text,
@@ -189,6 +194,7 @@ export const HOOK_EVENT_RULES: HookEventRules = {
   SessionEnd: { matcher: 'reason', exit2: 'tells-user', discards: 'output' },
   Stop: { exit2: 'blocks', decision: true },
   StopFailure: { matcher: 'error', narrowMatcher: true, exit2: 'ignored', discards: 'output' },
+  Interrupt: { matcher: 'source', exit2: 'ignored', discards: 'output' },
   SubagentStart: { matcher: 'agent_type', exit2: 'tells-user' },
   SubagentStop: { matcher: 'agent_type', exit2: 'blocks', decision: true },
   PreCompact: { matcher: 'trigger', exit2: 'blocks', decision: true, discards: 'common' },
@@ -230,4 +236,5 @@ export const HOOK_EVENT_RULES: HookEventRules = {
   },
   DirectoryAdded: { matcher: 'source', exit2: 'ignored', discards: 'continue' },
   MessageDisplay: { exit2: 'ignored', exit2DropsSpecific: true, discards: 'common' },
+  PreSkillShellCommand: { matcher: 'tool_name', exit2: 'blocks', decision: true },
 };
