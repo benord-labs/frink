@@ -68,6 +68,7 @@ vi.mock('../../stores/streaming-status-store', () => ({
 vi.mock('../../../../lib/stores/active-transport-registry', () => ({
   hasActiveTransport: () => mocks.hasActiveTransport(),
   observedRunAtomFamily: (subChatId: string) => `observed:${subChatId}`,
+  providerRetryTextAtomFamily: (subChatId: string) => `retry:${subChatId}`,
   runLiveAtomFamily: (subChatId: string) => `runLive:${subChatId}`,
   runSettlingAtomFamily: (subChatId: string) => `settling:${subChatId}`,
   wakeHoldAdoptedAtomFamily: (subChatId: string) => `adopted:${subChatId}`,
@@ -165,6 +166,31 @@ describe('useLiveRunSync', () => {
     expect(mocks.appStoreSet).not.toHaveBeenCalledWith('adopted:sub-obs', false);
     settledHandler?.(run);
     expect(mocks.appStoreSet).toHaveBeenCalledWith('adopted:sub-obs', false);
+    hook.unmount();
+  });
+
+  it('shows a provider retry until the run moves on, and drops one that arrives after it ended', async () => {
+    mocks.listHeaders.mockResolvedValue([]);
+    const hook = renderHook(() => useLiveRunSync());
+    await waitFor(() => expect(isLiveRunHydrationComplete()).toBe(true));
+    const retryText = () =>
+      mocks.appStoreSet.mock.calls.filter(([atom]) => atom === 'retry:sub-1').at(-1)?.[1];
+    const run = { subChatId: 'sub-1', assistantMessageId: 'assistant-1', streamEpoch: 'epoch-1' };
+    const text = 'Claude is busy, trying again (1 of 10)';
+    const retrying = { ...run, chunk: { type: 'provider-retry', text } };
+
+    streamChunkHandler?.(retrying);
+    expect(retryText()).toBe(text);
+    streamChunkHandler?.({ ...run, chunk: { type: 'text-delta', id: 't', delta: 'hi' } });
+    expect(retryText()).toBeNull();
+
+    // Stopped mid-retry: no further chunk comes to clear the line, so the run's end must.
+    streamChunkHandler?.(retrying);
+    completeHandler?.(run);
+    settledHandler?.(run);
+    expect(retryText()).toBeNull();
+    streamChunkHandler?.(retrying);
+    expect(retryText()).toBeNull();
     hook.unmount();
   });
 
@@ -599,7 +625,8 @@ describe('useLiveRunSync', () => {
       streamEpoch: 'epoch-1',
     });
 
-    expect(mocks.appStoreSet).toHaveBeenLastCalledWith('observed:sub-1', true);
+    const observed = mocks.appStoreSet.mock.calls.filter(([atom]) => atom === 'observed:sub-1');
+    expect(observed.at(-1)).toEqual(['observed:sub-1', true]);
     expect(mocks.setStatus).toHaveBeenLastCalledWith('sub-1', 'streaming');
     hook.unmount();
   });

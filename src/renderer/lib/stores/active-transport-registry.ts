@@ -55,6 +55,12 @@ export const observedRunAtomFamily = atomFamily((_subChatId: string) => atom<boo
  * whoever started it). Terminal task writes key on this, not on the multi-writer status store. */
 export const runLiveAtomFamily = atomFamily((_subChatId: string) => atom<boolean>(false));
 
+/** The provider's live "retrying" words for a sub-chat's run, else null. Written only by live-run
+ * sync: set by a provider-retry chunk, cleared by the next chunk or the run ending. */
+export const providerRetryTextAtomFamily = atomFamily((_subChatId: string) =>
+  atom<string | null>(null),
+);
+
 /** Main has completed every run it still holds for a sub-chat and is only settling them
  * (execute-complete → stream-settled): nothing is left to steer. */
 export const runSettlingAtomFamily = atomFamily((_subChatId: string) => atom<boolean>(false));

@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/electron/renderer';
+import { z } from 'zod';
 import type { TranscriptTerminalDurability } from '../../../../shared/types/assistant-message';
 import { rememberBounded } from '../../utils/bounded-set';
 import {
@@ -46,6 +47,8 @@ export type LiveRunSyncDependencies = {
   socket: LiveRunSocketClient | undefined;
   publish: (subChatId: string, live: boolean, settling: boolean) => void;
   applyQuestionChunk: ApplyQuestionChunk;
+  /** The live run's provider-retry words, or null once any other chunk shows it moved on. */
+  showRetry: (subChatId: string, text: string | null) => void;
   completeHydration: () => void;
 };
 
@@ -65,6 +68,8 @@ type LiveRunSyncState = {
   disposed: boolean;
   headerRetryTimer: ReturnType<typeof setTimeout> | null;
 };
+
+const providerRetryChunk = z.object({ type: z.literal('provider-retry'), text: z.string() });
 
 const RETRY_DELAY_MS = 500;
 const EPOCH_FENCE_LIMIT = 64;
@@ -235,7 +240,10 @@ function attachLiveRunListeners(state: LiveRunSyncState): Array<(() => void) | u
     );
     // A live chunk for a parked epoch is the tagged wake burst resuming it.
     if (typeof payload.streamEpoch === 'string') state.heldEpochs.delete(payload.streamEpoch);
-    addLiveEpoch(state, payload);
+    if (addLiveEpoch(state, payload)) {
+      const retry = providerRetryChunk.safeParse(payload.chunk);
+      state.dependencies.showRetry(payload.subChatId, retry.success ? retry.data.text : null);
+    }
   });
   const cleanupComplete = desktopApi.onSocketExecuteComplete?.((payload) => {
     const event = payload as EpochEvent & { continuesWakeHold?: boolean };

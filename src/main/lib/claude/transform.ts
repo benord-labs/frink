@@ -4,7 +4,7 @@ import log from 'electron-log';
 import { SUBAGENT_TEXT_TOOL_NAME } from '../../../shared/subagent-parts';
 import { createCompactionMapper, createContextUsageTracker } from './compaction';
 import { createGoalMapper } from './goal';
-import { peerMessageOf, usageLimitResultChunks } from './stream-classifiers';
+import { claudeApiRetryChunks, peerMessageOf, usageLimitResultChunks } from './stream-classifiers';
 import { createThinkingEmitter } from './thinking-emitter';
 import type { MCPServer, MCPServerStatus, MessageMetadata, UIMessageChunk } from './types';
 
@@ -306,7 +306,7 @@ export function createTransformer(defersGoalCheck?: () => boolean) {
       yield { type: 'start-step' };
     }
 
-    yield* [...mapCompaction(msg), ...mapGoal(frame)];
+    yield* [...mapCompaction(msg), ...mapGoal(frame), ...claudeApiRetryChunks(frame)];
 
     // Reset thinking state on new message start to prevent memory leaks
     if (isStreamEventMessage(msg) && msg.event?.type === 'message_start') {

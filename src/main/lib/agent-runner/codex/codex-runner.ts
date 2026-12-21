@@ -26,6 +26,7 @@ import type {
   CodexServiceTier,
 } from '../../../../shared/lib/codex-cli-models';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
+import { codexRetryChunk, codexRetryNotification } from '../../claude/stream-classifiers';
 import type { UIMessageChunk } from '../../claude/types';
 import { recordCodexTurnStart } from '../../diagnostics/provider-topology';
 import { createTurnStream, frameTurn, type TurnSession, type TurnStream } from '../turn-stream';
@@ -171,11 +172,11 @@ function registerStreamHandlers(
         const fileChange = extractFileChangeItem(raw);
         if (fileChange) fileChangeCache.set(fileChange.itemId, fileChange.changes);
       }
-      const willRetry = method === 'error' && (raw as { willRetry?: boolean }).willRetry === true;
-      // A transient (willRetry) error is auto-retried server-side: don't surface
-      // a scary error chunk and don't end Frink's stream early.
-      if (!willRetry) for (const chunk of mapNotificationToChunks(method, raw)) onChunk(chunk);
-      if (method === 'turn/completed' || (method === 'error' && !willRetry)) queue.finish();
+      const retry = method === 'error' && codexRetryNotification.safeParse(raw).data;
+      // Codex retries this error itself: show the retry, and don't end Frink's stream early.
+      const chunks = retry ? [codexRetryChunk(retry)] : mapNotificationToChunks(method, raw);
+      for (const chunk of chunks) onChunk(chunk);
+      if (method === 'turn/completed' || (method === 'error' && !retry)) queue.finish();
     });
   }
 }

@@ -33,6 +33,7 @@ import {
   FRINK_TOOL_FAILED,
   LINKED_PROJECT,
   REPLY,
+  RETRIED_TURN,
   type ScenarioFixtures,
   SIMPLE_TURN,
   WORKTREE,
@@ -110,6 +111,15 @@ function expectFrinkToolErrorCard(seen: Observed): void {
     (chunk) => chunk.type === 'tool-output-available' && cardIds.includes(chunk.toolCallId),
   );
   expect(shownAsDone).toBe(false);
+}
+
+/** A retried model call shows as a retry with its attempt count, and the turn still replies. */
+function expectRetryShown(seen: Observed): void {
+  expect(seen.chunks).toContainEqual({
+    type: 'provider-retry',
+    text: expect.stringMatching(/, trying again \(1 of \d+\)$/),
+  });
+  expectCleanReply(seen);
 }
 
 function expectFileChanged(seen: Observed): void {
@@ -219,6 +229,16 @@ const SCENARIOS: Scenario[] = [
     id: 'frink-tool-error-card',
     play: once(FRINK_TOOL_FAILED),
     check: expectFrinkToolErrorCard,
+  },
+  {
+    id: 'provider-retry',
+    appliesTo: {
+      runtimes: ['claude', 'codex'],
+      otherwise:
+        'Its SDK sends no notice while it retries a model call (Copilot ends the turn with the error).',
+    },
+    play: once(RETRIED_TURN),
+    check: expectRetryShown,
   },
   ...SESSION_SCENARIOS,
   ...APPROVAL_SCENARIOS,

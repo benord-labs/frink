@@ -138,6 +138,47 @@ export const SIMPLE_TURN: ScenarioFixtures = {
   cursor: { source: 'SCRIPTED', turn: [cursor.says(REPLY)] },
 };
 
+/** A model call that failed once and was retried before the reply. The other runtimes send no
+ * notice of a retry, so their cells replay the plain turn. Claude's frame copies CLI 2.1.321's. */
+export const RETRIED_TURN: ScenarioFixtures = {
+  ...SIMPLE_TURN,
+  claude: {
+    source: 'SCRIPTED',
+    turn: [
+      {
+        type: 'system',
+        subtype: 'api_retry',
+        attempt: 1,
+        max_retries: 10,
+        retry_delay_ms: 598,
+        error_status: 429,
+        error: 'rate_limit',
+        session_id: SESSION_ID,
+        uuid: 'af30572a-dc84-4eb9-8b30-881e8ce73928',
+      },
+      ...CLAUDE_REPLY,
+    ],
+  },
+  codex: {
+    source: 'SCRIPTED',
+    turn: {
+      notifications: [
+        [
+          'error',
+          {
+            error: {
+              message: 'Reconnecting... 1/5',
+              codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } },
+            },
+            willRetry: true,
+          },
+        ],
+        ...SIMPLE_TURN.codex.turn.notifications,
+      ],
+    },
+  },
+};
+
 /** The agent writes one file. Every recorded ACP write was rejected, so ACP's is scripted. */
 export const WRITE_FILE: ScenarioFixtures = {
   claude: { source: 'SCRIPTED', turn: CLAUDE_WRITE },

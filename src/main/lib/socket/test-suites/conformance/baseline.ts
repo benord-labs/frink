@@ -19,7 +19,8 @@ export type ScenarioId =
   | 'debug-session'
   | 'staged-vs-loaded'
   | 'frink-tool-card'
-  | 'frink-tool-error-card';
+  | 'frink-tool-error-card'
+  | 'provider-retry';
 export type RowId = `${ScenarioId} x ${AgentRuntime}`;
 
 const NO_DEBUG_SESSION =

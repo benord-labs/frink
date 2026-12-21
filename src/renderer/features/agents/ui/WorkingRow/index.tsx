@@ -2,6 +2,7 @@ import { atom, useAtomValue } from 'jotai';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { formatWorkingLabel } from '../../../../lib/agent-chat/elapsed-time/format-elapsed-time';
 import { tickTextContent } from '../../../../lib/agent-chat/work-log/second-tick';
+import { providerRetryTextAtomFamily } from '../../../../lib/stores/active-transport-registry';
 import {
   useStableStreaming,
   useStreamingStretch,
@@ -17,6 +18,7 @@ type WorkingRowProps = {
 function WorkingLine({ subChatId }: { subChatId: string }) {
   const [startedAt] = useState(Date.now);
   const isCompacting = useAtomValue(compactingForSubChatAtomFamily(subChatId));
+  const retryText = useAtomValue(providerRetryTextAtomFamily(subChatId));
   const isWaiting = useAtomValue(
     useMemo(
       () =>
@@ -35,7 +37,12 @@ function WorkingLine({ subChatId }: { subChatId: string }) {
   );
   if (isWaiting) return <span>Waiting for you</span>;
   if (isCompacting) return <span>Compacting…</span>;
-  return <span ref={timerRef} />;
+  return (
+    <span>
+      <span ref={timerRef} />
+      {retryText && ` · ${retryText}`}
+    </span>
+  );
 }
 
 /** The one "Working for 12s" line under a streaming turn; its timer ticks without re-rendering. */
