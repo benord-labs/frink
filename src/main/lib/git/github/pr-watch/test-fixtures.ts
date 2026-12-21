@@ -34,5 +34,6 @@ export const prRead = (overrides: Partial<PrRead> = {}): PrRead => ({
   reviews: [],
   author: 'me',
   createdAt: '2026-12-16T11:59:00Z',
+  mergedAt: null,
   ...overrides,
 });

@@ -25,6 +25,7 @@ const ghPr = {
   mergeable: 'CONFLICTING',
   author: { login: 'me' },
   createdAt: '2026-12-16T11:59:00Z',
+  mergedAt: null,
   reviews: [
     {
       id: 'PRR_1',

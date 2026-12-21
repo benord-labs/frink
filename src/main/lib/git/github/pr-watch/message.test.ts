@@ -68,6 +68,14 @@ describe('buildWakeMessage', () => {
     ]);
   });
 
+  it('asks a chat to carry on after a merge instead of telling it to fix and push', () => {
+    const prs = [7, 8].map((number) => ({ number, url: `https://github.com/o/r/pull/${number}` }));
+    const { text } = buildWakeMessage(prRead({ state: 'MERGED' }), [{ kind: 'merged', prs }], []);
+    expect(text).toContain('- Merged: https://github.com/o/r/pull/8');
+    expect(text).toContain('what you would do after this merge');
+    expect(text).not.toContain('commit and push');
+  });
+
   it('lists at most ten failures and says how many more there are', () => {
     const failed = Array.from({ length: 12 }, (_, index) => check(`job-${index}`, 'failure'));
     const { text } = buildWakeMessage(prRead(), [{ kind: 'checks-failed', failed }], []);

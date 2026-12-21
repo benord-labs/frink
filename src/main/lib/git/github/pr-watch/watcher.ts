@@ -12,11 +12,13 @@ import {
   updatePrWatch,
   updatePrWatchIfUnchanged,
 } from '../../../db/repos/pr-watches';
+import { readTranscriptTail } from '../../../db/repos/sub-chat-messages';
 import { broadcastToRenderer, sendMessage } from '../../../socket/client';
 import {
   subscribePrLinked,
   subscribeSessionCompletions,
 } from '../../../socket/streaming/live-stream/completion-events';
+import { continuationAfterMerge, prNumberOf, promisesAfterMerge } from './continuation';
 import { type DeliverDeps, type Delivery, deliverWake } from './deliver';
 import { isChatsOwnPr, projectRepo } from './eligibility';
 import {
@@ -45,6 +47,10 @@ export const AUTO_WATCH_PREFERENCE = 'prWatch.autoWatch';
 const SWEEP_MS = Number(process.env.FRINK_PR_WATCH_SWEEP_MS) || 2 * 60_000;
 /** After a watched chat's turn ends, look again once it has had time to go quiet. */
 const RECHECK_MS = Math.min(15_000, SWEEP_MS);
+/** Coming back to Frink's window looks for merges at most this often. */
+const FOCUS_GAP_MS = 10_000;
+/** Enough of the transcript to hold the last reply, what it answered and any unread updates. */
+const TAIL_MESSAGES = 8;
 const NO_BASE_CHECKS: BaseChecks = { failing: [], pending: [] };
 /** A reply in a shape Frink does not recognise, e.g. after a gh upgrade. */
 const UNREADABLE = "Frink couldn't read this pull request's details from GitHub.";
@@ -103,9 +109,14 @@ export function parseSnapshot(raw: string | null): WatchSnapshot | null {
 }
 
 function withNote(row: PrWatchRow, note: string): string {
-  const number = Number(row.prUrl.match(/\/pull\/(\d+)/)?.[1] ?? 0);
   const previous = parseSnapshot(row.snapshot);
-  const base = previous ?? { number, title: '', phase: 'pending', failing: [], ignored: [] };
+  const base = previous ?? {
+    number: prNumberOf(row.prUrl),
+    title: '',
+    phase: 'pending',
+    failing: [],
+    ignored: [],
+  };
   return JSON.stringify({ ...base, note });
 }
 
@@ -122,12 +133,14 @@ function hasUnvettedReview(read: PrRead, state: WatchState, viewer: string): boo
 
 type Fetched = { read: PrRead; base: BaseChecks } | { error: string };
 
-/** Watches PRs that chats opened and wakes the chat, idle, when CI fails, it conflicts or a review lands. */
+/** Watches PRs that chats opened and wakes the chat, idle, when CI fails, it conflicts, a review
+ * lands, or a merge the chat said it was waiting for happens. */
 export class PrWatcher {
   private timer: NodeJS.Timeout | null = null;
   private sweeping: Promise<void> | null = null;
   private again = false;
   private unsubscribers: Array<() => void> = [];
+  private lastFocusLook = 0;
   /** Links a read showed are not the chat's own, so later turns repeating them cost no read. */
   private readonly notOwn = new Set<string>();
   private readonly lastCompletion = new Map<string, number>();
@@ -165,6 +178,18 @@ export class PrWatcher {
     if (listPrWatchRows(this.deps.db(), ['watching']).some(watched)) {
       setTimeout(() => void this.sweep(watched), RECHECK_MS).unref();
     }
+  }
+
+  /** Back in Frink's window, often from merging on GitHub: chats waiting on a merge look now. */
+  noteFocus(): void {
+    if (this.deps.now() - this.lastFocusLook < FOCUS_GAP_MS) return;
+    this.lastFocusLook = this.deps.now();
+    const waiting = (row: PrWatchRow) => promisesAfterMerge(this.lastMessages(row));
+    if (listPrWatchRows(this.deps.db(), ['watching']).some(waiting)) void this.sweep(waiting);
+  }
+
+  private lastMessages(row: PrWatchRow) {
+    return readTranscriptTail(this.deps.db(), row.subChatId, TAIL_MESSAGES)?.messages ?? [];
   }
 
   /** One sweep at a time; a request during one runs a full sweep after it. */
@@ -319,7 +344,9 @@ export class PrWatcher {
     const result = evaluateWatch(state, read, base, viewer, this.deps.now());
     const snapshot = (note?: string) =>
       JSON.stringify(note ? { ...result.snapshot, note } : result.snapshot);
-    if (result.end) {
+    if (result.end === 'merged') {
+      await this.applyMerge(row, state, read, result, readAt);
+    } else if (result.end) {
       const note = result.end === 'stale' ? NOTES.stale : undefined;
       this.save(row, {
         status: 'ended',
@@ -335,6 +362,50 @@ export class PrWatcher {
       const patch = AFTER_DELIVERY[delivery](result, snapshot);
       if (patch) this.save(row, patch);
     }
+  }
+
+  /** A merge ends the watch, after telling a chat whose last reply was waiting for it. */
+  private async applyMerge(
+    row: PrWatchRow,
+    state: WatchState,
+    read: PrRead,
+    result: Evaluation,
+    readAt: number,
+  ): Promise<void> {
+    const db = this.deps.db();
+    const snapshot = JSON.stringify(result.snapshot);
+    const age = read.mergedAt
+      ? this.deps.now() - Date.parse(read.mergedAt)
+      : Number.POSITIVE_INFINITY;
+    if (age > STALE_MS) return this.save(row, { status: 'ended', snapshot });
+    // A running turn's saved reply is unfinished, so only an idle chat shows what it waits for.
+    if (await this.deps.isBusy(row.subChatId)) return this.save(row, { snapshot });
+    const chatRows = listPrWatchRows(db).filter((other) => other.subChatId === row.subChatId);
+    const plan = continuationAfterMerge(this.lastMessages(row), row, chatRows);
+    if (plan === null) return this.save(row, { status: 'ended', snapshot });
+    const merged = (other: PrWatchRow) =>
+      other.id === row.id || parseSnapshot(other.snapshot)?.phase === 'merged';
+    if (plan === 'wait' || !plan.awaits.every(merged)) return this.save(row, { snapshot });
+    const prs = plan.awaits
+      .map(({ prUrl }) => ({ number: prNumberOf(prUrl), url: prUrl }))
+      .sort((a, b) => a.number - b.number);
+    const news: Evaluation = { ...result, news: [{ kind: 'merged', prs }] };
+    const delivery = await deliverWake(this.deliverDeps, row, state, read, news, readAt);
+    const patch =
+      delivery === 'delivered'
+        ? { status: 'ended' as const, snapshot }
+        : AFTER_DELIVERY[delivery](news, (note) => JSON.stringify({ ...result.snapshot, note }));
+    if (!patch) return;
+    // One message speaks for every PR it names, so none of them may send it again.
+    if (patch.status) {
+      for (const other of plan.awaits.filter(({ id }) => id !== row.id)) {
+        updatePrWatch(db, other.id, ['watching'], {
+          status: patch.status,
+          ...(patch.status === 'paused' && { snapshot: withNote(other, NOTES.notStarted) }),
+        });
+      }
+    }
+    this.save(row, patch);
   }
 
   /** Writes only over the row this sweep read, so a Stop or Resume since then always wins. */

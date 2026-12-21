@@ -141,8 +141,13 @@ const SCENARIOS = {
     ],
   },
 };
-// Plain replies (no background work). The PR watch's update comes first: a resumed turn's text can
+// Plain replies (no background work). The PR watch's updates come first: a resumed turn's text can
 // still carry the earlier request.
+SCENARIOS.prMerged = {
+  request: 'what you would do after this merge',
+  title: 'Pull request merged',
+  answer: 'Updated the changelog entry on main now that the pull request is in.',
+};
 SCENARIOS.prUpdate = {
   request: 'which Frink is watching for you',
   title: 'Pull request update',
@@ -152,6 +157,11 @@ SCENARIOS.openPr = {
   request: 'Open a pull request for this change.',
   title: 'Open a pull request',
   answer: 'Opened https://github.com/qa-org/fixture/pull/42 for review.',
+};
+SCENARIOS.openPrThenContinue = {
+  request: 'Open a pull request, then update the changelog.',
+  title: 'Pull request and changelog',
+  answer: "Opened https://github.com/qa-org/fixture/pull/43 for review. Once it merges, I'll update the changelog on main.",
 };
 const STEP_MS = 1500;
 const MODEL = 'claude-sonnet-4-6';

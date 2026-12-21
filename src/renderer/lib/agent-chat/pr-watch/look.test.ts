@@ -27,6 +27,11 @@ describe('describePrWatch', () => {
     [watch('watching', { phase: 'ready' }), 'green', 'Ready to merge'],
     [watch('ended', { phase: 'merged' }), 'purple', 'Merged'],
     [
+      watch('paused', { phase: 'merged', note: "The agent didn't start" }),
+      'red',
+      "The agent didn't start",
+    ],
+    [
       watch('paused', { phase: 'failing', note: 'CI is still red after 3 fix rounds' }),
       'red',
       'CI is still red after 3 fix rounds',

@@ -7,7 +7,7 @@ const GITHUB_PR_URL_REGEX = /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/(\d+
 const TEXT_PART = z.object({ type: z.literal('text'), text: z.string() });
 
 /** The prose of a message, one entry per text part that has any. */
-function textParts(parts: unknown[]): string[] {
+export function textParts(parts: unknown[]): string[] {
   return parts
     .map((part) => TEXT_PART.safeParse(part).data?.text ?? '')
     .filter((text) => text.trim() !== '');

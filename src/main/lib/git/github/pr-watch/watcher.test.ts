@@ -37,10 +37,14 @@ function transcript(): string[] {
     .map((row) => JSON.parse(row.message).id);
 }
 
-function persist(id: string, role = 'user') {
+function persist(id: string, role = 'user', text = '') {
   const seq = transcript().length;
   db.insert(schema.subChatMessages)
-    .values({ subChatId: 'sub-1', seq, message: JSON.stringify({ id, role, parts: [] }) })
+    .values({
+      subChatId: 'sub-1',
+      seq,
+      message: JSON.stringify({ id, role, parts: [{ type: 'text', text }] }),
+    })
     .run();
 }
 
@@ -304,6 +308,121 @@ describe('PrWatcher delivery', () => {
     await watcher.sweep();
 
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('PrWatcher after a merge', () => {
+  const NEXT = 'https://github.com/o/r/pull/8';
+  const merged = (overrides: Partial<PrRead> = {}) =>
+    prRead({ state: 'MERGED', mergedAt: '2026-12-16T11:59:00Z', ...overrides });
+  const promise = (text = "Opened it. Once it merges, I'll tag the release.") =>
+    persist('reply', 'assistant', text);
+
+  it('tells the chat to carry on once, then ends the watch', async () => {
+    const { id } = watch();
+    promise();
+    current = merged();
+
+    await watcher.sweep();
+    await watcher.sweep();
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0].userMessage.parts[0].text).toContain(`- Merged: ${URL}`);
+    expect(row(id)?.status).toBe('ended');
+  });
+
+  it('ends quietly when the last reply promised nothing, or the merge is days old', async () => {
+    const { id } = watch();
+    promise('Opened it. All done.');
+    current = merged();
+    await watcher.sweep();
+    expect(row(id)?.status).toBe('ended');
+
+    promise();
+    const old = watch({ prUrl: NEXT });
+    current = merged({ mergedAt: '2026-12-10T12:00:00Z' });
+    await watcher.sweep();
+    expect(row(old.id)?.status).toBe('ended');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('waits out a running turn, and stays quiet if that turn already did the work', async () => {
+    const { id } = watch();
+    promise();
+    current = merged();
+    busy = true;
+    await watcher.sweep();
+    expect(row(id)?.status).toBe('watching');
+
+    persist('asked', 'user', 'merged');
+    persist('answered', 'assistant', 'Tagged the release.');
+    busy = false;
+    await watcher.sweep();
+
+    expect(sent).toHaveLength(0);
+    expect(row(id)?.status).toBe('ended');
+  });
+
+  it('waits for every PR the reply named, then sends one message for all of them', async () => {
+    const rows = [watch(), watch({ prUrl: NEXT })];
+    promise("Once #7 and #8 are merged I'll tag the release.");
+    const open = new Set([NEXT]);
+    const watcherDeps = deps();
+    watcherDeps.readPullRequest = vi.fn(async (url: string) => {
+      const pr = { url, number: Number(url.at(-1)) };
+      return open.has(url) ? prRead(pr) : merged(pr);
+    });
+    watcher = new PrWatcher(watcherDeps);
+
+    await watcher.sweep();
+    expect(sent).toHaveLength(0);
+    expect(rows.map(({ id }) => row(id)?.status)).toEqual(['watching', 'watching']);
+
+    open.clear();
+    await watcher.sweep();
+    await watcher.sweep();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].userMessage.metadata?.triggerSummary).toMatchObject({
+      title: 'PR #7, #8 merged',
+    });
+    expect(rows.map(({ id }) => row(id)?.status)).toEqual(['ended', 'ended']);
+  });
+
+  it('pauses with a reason when the agent never started, and Resume sends it again', async () => {
+    const { id } = watch();
+    promise();
+    current = merged();
+    sendMessage.mockImplementationOnce(async (...args) => {
+      await admit(...args);
+      throw new Error('Could not start chat.');
+    });
+    await watcher.sweep();
+    await watcher.sweep();
+    expect(row(id)?.status).toBe('paused');
+    expect(row(id)?.snapshot).toContain("didn't start");
+
+    now += 1;
+    await watcher.setWatching(id, true);
+    expect(sent).toHaveLength(2);
+    expect(row(id)?.status).toBe('ended');
+  });
+
+  it('looks on window focus only for a chat waiting on a merge, at most every ten seconds', async () => {
+    const watcherDeps = deps();
+    watcher = new PrWatcher(watcherDeps);
+    watch();
+    watcher.noteFocus();
+    expect(watcherDeps.readViewer).not.toHaveBeenCalled();
+
+    promise();
+    now += 9_000;
+    watcher.noteFocus();
+    expect(watcherDeps.readViewer).not.toHaveBeenCalled();
+
+    now += 1_000;
+    current = merged();
+    watcher.noteFocus();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
   });
 });
 
