@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { type Query, query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CLAUDE_API_KEY_FD_ENV } from '../../../claude/credential-fd-spawn';
 import * as sessionPlanPaths from '../../../claude/session-plan-paths';
@@ -44,7 +44,21 @@ function ambientKeys(env: Record<string, string>): string[] {
   return Object.keys(env).filter((key) => AMBIENT.test(key) && !OWN_KEYS.has(key));
 }
 
-async function* oneUserMessageThenEnd(text: string): AsyncGenerator<SDKUserMessage> {
+/** A chat never waits for a user's MCP server, so its tools can miss the only request made here.
+ * A server that never connects still lets the turn run, and fails the mcp row alone. */
+async function canaryServerSettled(session: Query): Promise<void> {
+  const connected = async () => {
+    const servers = await session.mcpServerStatus();
+    expect(servers.find(({ name }) => name === 'frink-canary')?.status).toBe('connected');
+  };
+  await vi.waitFor(connected, { timeout: 30_000, interval: 100 }).catch(() => {});
+}
+
+async function* oneUserMessageThenEnd(
+  text: string,
+  ready: Promise<void>,
+): AsyncGenerator<SDKUserMessage> {
+  await ready;
   yield { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null };
 }
 
@@ -108,9 +122,13 @@ describe.runIf(BIN)('Claude setup canary', () => {
 
     // The canonical keychain item stays out of the run; the credential still travels on fd 3.
     const env = { ...built.options.env, CLAUDE_SECURESTORAGE_CONFIG_DIR: built.configDir };
-    const prompt = oneUserMessageThenEnd('Say done. case:canary');
+    let send = () => {};
+    const ready = new Promise<void>((resolve) => (send = resolve));
+    const prompt = oneUserMessageThenEnd('Say done. case:canary', ready);
+    const session = query({ prompt, options: { ...built.options, env } });
+    void canaryServerSettled(session).then(send);
     turn = (async () => {
-      for await (const message of query({ prompt, options: { ...built.options, env } })) {
+      for await (const message of session) {
         if (message.type === 'result') break;
       }
       return model.requests;
