@@ -214,7 +214,10 @@ describe('evaluateWatch lifecycle', () => {
 
   it('ends on merge, close, or three days without a push, and never wakes a draft', () => {
     expect(run(watching(), pr({ state: 'MERGED' })).end).toBe('merged');
-    expect(run(watching(), pr({ state: 'CLOSED' })).end).toBe('closed');
+    expect(run(watching(), pr({ state: 'CLOSED' }))).toMatchObject({
+      end: 'closed',
+      snapshot: { phase: 'closed', endedAt: NOW },
+    });
     expect(run(watching({ headSeenAt: NOW - 4 * 24 * 60 * MIN }), pr()).end).toBe('stale');
     expect(run(watching(), pr({ isDraft: true, checks: [check('lint', 'failure')] })).news).toEqual(
       [],

@@ -8,6 +8,8 @@ import { chats, subChats } from '../db/schema';
 
 const ROWS_KEY = 'brief.rows';
 const CLOSED_KEY = 'brief.closedAt';
+const NOT_NEEDED_KEY = 'brief.unfinishedNotNeeded';
+const AGENT_WORKTREES_KEY = 'brief.agentWorktrees';
 const PLAIN_WORDS_KEY = 'brief.plainWords';
 
 /** A row's plain-words text. */
@@ -50,6 +52,18 @@ export function storeRows(updates: Array<StoredRow & { subChatId: string }>): vo
 
 export const readClosedAt = () => getPreference<number>(getDatabase(), CLOSED_KEY);
 export const saveClosedAt = (at: number) => setPreference(getDatabase(), CLOSED_KEY, at);
+
+/** Unfinished work the person does not need, by its row key: the state it was in when they said so. */
+export const readNotNeeded = () =>
+  getPreference<Record<string, string>>(getDatabase(), NOT_NEEDED_KEY) ?? {};
+export const saveNotNeeded = (key: string, state: string) =>
+  setPreference(getDatabase(), NOT_NEEDED_KEY, { ...readNotNeeded(), [key]: state });
+
+/** Worktrees agents made with their own git commands: each path, and the chat that made it. */
+export const readAgentWorktrees = () =>
+  getPreference<Record<string, string>>(getDatabase(), AGENT_WORKTREES_KEY) ?? {};
+export const saveAgentWorktrees = (worktrees: Record<string, string>) =>
+  setPreference(getDatabase(), AGENT_WORKTREES_KEY, worktrees);
 
 export const readPlainWords = () => getPreference<boolean>(getDatabase(), PLAIN_WORDS_KEY) ?? true;
 export const savePlainWords = (on: boolean) => setPreference(getDatabase(), PLAIN_WORDS_KEY, on);

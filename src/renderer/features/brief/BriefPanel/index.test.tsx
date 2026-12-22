@@ -46,6 +46,11 @@ const MERGE = row('merge', 'Pull request #7 is ready to merge', [], {
   kind: 'review',
   reply: null,
 });
+const FINISH = 'There is unfinished work in /shop-limits. Say what is left, then finish it.';
+const LIMITS = row('limits', '72 changed files, untouched for 2 days', [FINISH], {
+  key: 'unfinished:/shop-limits',
+  kind: 'unfinished',
+});
 
 let brief: Brief;
 let older: BriefRow[];
@@ -103,7 +108,15 @@ const rowButton = (title: string) => screen.getByRole('button', { name: new RegE
 const sentAnswers = () => calls.filter(([path]) => path === 'brief.answer').map(([, sent]) => sent);
 
 beforeEach(() => {
-  brief = { needs: [SHOP, REPOS], older: [], working: [], finished: [], quiet: [], writing: false };
+  brief = {
+    needs: [SHOP, REPOS],
+    older: [],
+    working: [],
+    finished: [],
+    unfinished: [],
+    quiet: [],
+    writing: false,
+  };
   older = [];
   answers = [];
   refusal = null;
@@ -265,6 +278,57 @@ describe('BriefPanel', () => {
     await user.keyboard('{Enter}');
 
     expect(calls).toEqual([['brief.openTarget', MERGE.target]]);
+  });
+
+  it('asks a chat to finish the work it left, and takes that back', async () => {
+    brief.needs = [];
+    brief.unfinished = [LIMITS];
+    const user = await openPanel();
+    expect(headline()).toHaveTextContent('You’re clear.');
+    expect(screen.getByText(LIMITS.title)).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(sentAnswers()).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: 'Ask it to finish: limits chat' }));
+    expect(sentAnswers()).toEqual([{ rowKey: LIMITS.key, reply: LIMITS.reply, text: FINISH }]);
+    await user.click(await screen.findByRole('button', { name: `Undo: ${LIMITS.title}` }));
+    expect(
+      await screen.findByRole('button', { name: 'Ask it to finish: limits chat' }),
+    ).toBeInTheDocument();
+    expect(box()).toHaveValue('');
+  });
+
+  it('keeps a refused request to finish in view until the panel is shown again', async () => {
+    brief.unfinished = [LIMITS];
+    refusal = 'This chat has moved on.';
+    const user = await openPanel();
+    await user.click(screen.getByRole('button', { name: 'Ask it to finish: limits chat' }));
+
+    expect(
+      await screen.findByText('Not sent. This chat has moved on.', { selector: 'li p' }),
+    ).toBeInTheDocument();
+    expect(rowButton(SHOP.title)).toHaveAttribute('aria-expanded', 'true');
+    expect(preload.setPending).toHaveBeenLastCalledWith(true);
+
+    answers = answers.map((sent) => ({ ...sent, sendsAt: Date.now() - 1 }));
+    broadcast(BRIEF_SHOWN);
+    await waitFor(() => expect(preload.setPending).toHaveBeenLastCalledWith(false));
+  });
+
+  it('opens the chat that left work, or drops the work as not needed', async () => {
+    brief.unfinished = [LIMITS];
+    const user = await openPanel();
+    await user.click(
+      screen.getByRole('button', { name: `Open chat: limits chat, ${LIMITS.title}` }),
+    );
+    brief = { ...brief, unfinished: [] };
+    await user.click(screen.getByRole('button', { name: 'Not needed: limits chat' }));
+
+    expect(calls).toEqual([
+      ['brief.openTarget', LIMITS.target],
+      ['brief.dismiss', { rowKey: LIMITS.key, reply: LIMITS.reply }],
+    ]);
+    expect(screen.queryByText(LIMITS.title)).toBeNull();
   });
 
   it('shows the chat’s own words under a rewritten question', async () => {

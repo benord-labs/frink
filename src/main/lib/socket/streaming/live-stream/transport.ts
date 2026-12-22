@@ -9,7 +9,7 @@ import {
   recordStreamChunk,
 } from '../assistant-chunk-checkpoint';
 import { withDeclaredRunIdentity } from '../run-identity';
-import { publishPrLinked } from './completion-events';
+import { publishPrLinked, publishTurnFinalized } from './completion-events';
 import { findPrUrls, recordPrUrl } from './pr-url';
 import {
   beginLiveStreamCompletion,
@@ -118,6 +118,7 @@ export function createLiveStreamTransport(input: { broadcast: Broadcast }) {
       for (const prUrl of findPrUrls(finalized.message.parts)) {
         publishPrLinked({ chatId: payload.chatId, subChatId: payload.subChatId, prUrl });
       }
+      publishTurnFinalized({ chatId: payload.chatId, parts: finalized.message.parts });
       return { durability: 'committed' };
     } catch (err) {
       log.error('[Socket] Local finalize failed:', err);

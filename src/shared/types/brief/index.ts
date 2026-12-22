@@ -3,8 +3,9 @@ import type { TrayTarget } from '../tray';
 /** Which last reply a row answers, so an answer never lands on a newer one. */
 export type BriefReplyKey = { messageId: string; textHash: string };
 
-/** `ask`: an idle chat whose last reply asked for something. `review`: opens Frink to be answered. */
-type BriefRowKind = 'ask' | 'question' | 'plan' | 'review';
+/** `ask`: an idle chat whose last reply asked for something. `review`: opens Frink to be answered.
+ * `unfinished`: a quiet chat with work that never landed; its one option asks the chat to finish. */
+type BriefRowKind = 'ask' | 'question' | 'plan' | 'review' | 'unfinished';
 
 export type BriefRow = {
   key: string;
@@ -36,6 +37,8 @@ export type Brief = {
   working: BriefLine[];
   /** Finished since the brief was last closed. */
   finished: BriefLine[];
+  /** Work left behind by chats that have been quiet for a day or more, a few at most. */
+  unfinished: BriefRow[];
   /** Repeated runs of one scheduled chat that asked for nothing, folded into one line each. */
   quiet: BriefLine[];
   /** Plain-words lines are still being written and will arrive as `brief:changed`. */

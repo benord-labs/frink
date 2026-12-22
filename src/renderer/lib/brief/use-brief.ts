@@ -68,7 +68,13 @@ export function useBrief(includeOlder: boolean) {
       const without = (rows: BriefRow[]) => rows.filter(({ key }) => key !== rowKey);
       utils.brief.get.setData(
         asked,
-        (brief) => brief && { ...brief, needs: without(brief.needs), older: without(brief.older) },
+        (brief) =>
+          brief && {
+            ...brief,
+            needs: without(brief.needs),
+            older: without(brief.older),
+            unfinished: without(brief.unfinished),
+          },
       );
     },
     onSettled: () => void utils.brief.invalidate(),

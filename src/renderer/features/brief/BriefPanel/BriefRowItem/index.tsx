@@ -10,13 +10,26 @@ import type { BriefAnswer, BriefRow } from '../../../../../shared/types/brief';
 
 type BriefRowItemProps = { row: BriefRow; panel: BriefPanelState; writing: boolean };
 
+type AnsweredRowProps = {
+  row: BriefRow;
+  panel: BriefPanelState;
+  children: (reason: string | null) => ReactElement;
+};
+
+/** A line saying what was sent, or the row still waiting, with why its last answer was refused. */
+export function AnsweredRow({ row, panel, children }: AnsweredRowProps): ReactElement {
+  const answer = panel.answerOf.get(row.key);
+  if (!answer || answer.state === 'refused') return children(answer?.reason ?? null);
+  return <SentRow row={row} answer={answer} onUndo={() => panel.undoAnswer(answer)} />;
+}
+
 /** One thing that needs the person: open to answer it, or a line saying what was sent. */
 export function BriefRowItem({ row, panel, writing }: BriefRowItemProps): ReactElement {
-  const answer = panel.answerOf.get(row.key);
-  if (answer && answer.state !== 'refused') {
-    return <SentRow row={row} answer={answer} onUndo={() => panel.undoAnswer(answer)} />;
-  }
-  return <WaitingRow row={row} panel={panel} writing={writing} reason={answer?.reason ?? null} />;
+  return (
+    <AnsweredRow row={row} panel={panel}>
+      {(reason) => <WaitingRow row={row} panel={panel} writing={writing} reason={reason} />}
+    </AnsweredRow>
+  );
 }
 
 type SentRowProps = { row: BriefRow; answer: BriefAnswer; onUndo: () => void };

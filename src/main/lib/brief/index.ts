@@ -14,8 +14,11 @@ import {
 } from '../../windows/brief';
 import { showFrinkAt } from '../../windows/tray';
 import { broadcastToRenderer } from '../socket/client';
+import { subscribeTurnFinalized } from '../socket/streaming/live-stream/completion-events';
 import { assertCurrent, createBriefAnswers, deliverAnswer } from './answer';
 import { type GatheredRow, gatherBrief } from './gather';
+import { createLooseEnds } from './loose-ends';
+import { noteAgentWorktrees } from './loose-ends/agent-worktrees';
 import { readPlainWords, savePlainWords, storeRows } from './store';
 import { createLineWriter } from './summarise';
 
@@ -32,6 +35,7 @@ type BriefHost = {
 /** What the panel shows and the answers it sends. */
 export function createBriefService({ isVisible, changed, notify }: BriefHost) {
   const writer = createLineWriter(changed);
+  const looseEnds = createLooseEnds(changed);
   const answers = createBriefAnswers({
     check: assertCurrent,
     deliver: (entry, text, requestId) => deliverAnswer(entry, text, requestId, showFrinkAt),
@@ -45,13 +49,24 @@ export function createBriefService({ isVisible, changed, notify }: BriefHost) {
   const shown = new Map<string, GatheredRow>();
 
   return {
+    /** Starts looking for unfinished work, so it is ready before the brief opens. */
+    startLooseEnds(): void {
+      subscribeTurnFinalized(noteAgentWorktrees);
+      looseEnds.start();
+    },
     async readBrief(includeOlder: boolean): Promise<Brief> {
       const { brief, needs, older } = await gatherBrief(includeOlder);
       const rows = [...needs, ...older];
-      for (const entry of rows) shown.set(entry.row.key, entry);
+      const unfinished = looseEnds.read(new Set(rows.map(({ row }) => row.chatId)));
+      const leftBehind = new Set(unfinished.map(({ row }) => row.chatId));
+      for (const entry of [...rows, ...unfinished]) shown.set(entry.row.key, entry);
       writer.start(rows);
       return {
         ...brief,
+        finished: brief.finished.filter(
+          ({ target }) => !target || !('chatId' in target) || !leftBehind.has(target.chatId),
+        ),
+        unfinished: unfinished.map(({ row }) => row),
         needs: needs.map(({ row }) => row),
         older: older.map(({ row }) => row),
         writing: writer.isWriting(),
@@ -61,8 +76,9 @@ export function createBriefService({ isVisible, changed, notify }: BriefHost) {
       answers.answer(shown.get(input.rowKey), input),
     undoAnswer: answers.undo,
     listAnswers: answers.list,
-    /** "Not needed": hides the row until its chat says something new. */
+    /** "Not needed": hides the row until its chat says something new, or its unfinished work changes. */
     dismissRow({ rowKey, reply }: RowReply): void {
+      if (looseEnds.dismiss(rowKey)) return;
       const subChatId = shown.get(rowKey)?.row.subChatId;
       if (subChatId && reply) storeRows([{ subChatId, textHash: reply.textHash, dismissed: true }]);
     },
@@ -75,11 +91,12 @@ function notify(title: string, body: string): void {
   notification.show();
 }
 
-export const { answerRow, dismissRow, listAnswers, readBrief, undoAnswer } = createBriefService({
-  isVisible: isBriefVisible,
-  changed: () => broadcastToRenderer(BRIEF_CHANGED, {}),
-  notify,
-});
+export const { answerRow, dismissRow, listAnswers, readBrief, startLooseEnds, undoAnswer } =
+  createBriefService({
+    isVisible: isBriefVisible,
+    changed: () => broadcastToRenderer(BRIEF_CHANGED, {}),
+    notify,
+  });
 
 export function readBriefSettings(): BriefSettings {
   const { shortcut, taken } = getBriefShortcut();

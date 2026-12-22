@@ -13,6 +13,7 @@ import { isMacOS } from '@/lib/utils/platform';
 import type { Brief, BriefRow } from '../../../../shared/types/brief';
 import { BriefLines } from './BriefLines';
 import { BriefRowItem } from './BriefRowItem';
+import { UnfinishedRows } from './UnfinishedRows';
 
 /** What needs the person, answered in place. Fills its own small window. */
 export function BriefPanel(): ReactElement {
@@ -102,6 +103,7 @@ function BriefBody({ brief, panel }: { brief: Brief; panel: BriefPanelState }): 
       )}
       {waitingCount === 0 && <BriefLines label="Working" lines={brief.working} onOpen={open} />}
       <BriefLines label="Finished" lines={brief.finished} onOpen={open} />
+      <UnfinishedRows panel={panel} />
       <BriefLines label="Nothing new" lines={brief.quiet} onOpen={open} />
     </>
   );
