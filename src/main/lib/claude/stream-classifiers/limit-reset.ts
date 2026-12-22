@@ -83,15 +83,15 @@ export function limitResetTracker() {
     /** The latest reset of the blocked windows that meter this chat's model, since all must clear;
      * null when one is unknown. Another model's weekly window never holds this chat. */
     reset(): LimitReset {
-      let latest: { at: number; window: string } | null = null;
+      let latest = { at: 0, shared: true };
       for (const [window, at] of rejected) {
         if (!metersModel(window, model)) continue;
         if (at === null) return { resetsAt: null, perModel: false };
-        if (at > (latest?.at ?? 0)) latest = { at, window };
+        // A window that meters no model in particular is shared by the whole login, and wins a tie.
+        const shared = metersModel(window, null);
+        if (at > latest.at || (shared && at === latest.at)) latest = { at, shared };
       }
-      // A window that meters no model in particular is shared by the whole login.
-      const perModel = latest !== null && !metersModel(latest.window, null);
-      return { resetsAt: latest?.at ?? null, perModel };
+      return { resetsAt: latest.at || null, perModel: !latest.shared };
     },
   };
 }

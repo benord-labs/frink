@@ -19,7 +19,7 @@ export function LimitCarryOnSetting() {
         <span className="text-xs text-muted-foreground leading-relaxed">
           When a chat reaches its AI plan's usage limit, Frink waits for the limit to reset and
           carries on by itself. Frink needs to be open then; if it's closed or your computer is
-          asleep, it carries on as soon as it's back
+          asleep, it carries on once it's back, unless that is over a day later
         </span>
       </div>
       <Switch

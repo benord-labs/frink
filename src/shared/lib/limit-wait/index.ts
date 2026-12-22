@@ -39,7 +39,7 @@ function waitingCopy(
   const computer = isMac ? 'Mac' : 'computer';
   const detail = keepsAwake
     ? `Frink keeps your ${computer} awake until then.`
-    : `If Frink is closed or your ${computer} is asleep then, it carries on as soon as it's back.`;
+    : `If Frink is closed or your ${computer} is asleep then, it carries on once it's back, unless that is over a day later.`;
   return { line: `${reached} Carries on by itself ${formatCarryOnTime(resumeAt, now)}.`, detail };
 }
 

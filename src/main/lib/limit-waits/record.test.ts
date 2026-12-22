@@ -303,6 +303,24 @@ describe('tabAwaitsLimit', () => {
 });
 
 describe('setCarryOnEnabled', () => {
+  it('leaves a chat you cancelled cancelled when you carry it on yourself and it hits the limit again', async () => {
+    const { world, deps, hit } = await limitedTab();
+    await hit(NOW + HOUR);
+    setLimitWaitArmed('tab', false, deps);
+    await appendUserMessage(world.db, 'tab', {
+      id: 'limit-carry-on:a-tab:0',
+      role: 'user',
+      parts: [],
+    });
+    const again = { subChatId: 'tab', messageId: 'a-again', limit: limit(NOW + 2 * HOUR) };
+    await settleWait(again, deps);
+    expect(getWaitRow(world.db, 'tab')).toMatchObject({
+      messageId: 'a-again',
+      armed: false,
+      resumeAt: null,
+    });
+  });
+
   it('leaves a chat you cancelled cancelled when the setting goes off and on again', async () => {
     const { world, deps, hit } = await limitedTab();
     await hit(NOW + HOUR);

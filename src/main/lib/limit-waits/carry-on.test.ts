@@ -214,6 +214,24 @@ describe('carryOn', () => {
     ]);
   });
 
+  it('waits for a later reset that another chat on the login reports before the send is admitted, using no try', async () => {
+    const { world, deps, tab } = await dueTabs([['tab', NOTICE_ONLY]]);
+    await tab('other', { answer: WORKED });
+    const later = world.clock + HOUR;
+    const send: typeof deps.send = async (payload, options) => {
+      const limit = { resetsAt: later };
+      await settleWait({ subChatId: 'other', messageId: 'a-other', limit }, deps);
+      await deps.send(payload, options);
+    };
+    await carryOn('tab', true, { ...deps, send });
+    expect(world.sent).toEqual([]);
+    expect(getWaitRow(world.db, 'tab')).toMatchObject({
+      armed: true,
+      attempts: 0,
+      resumeAt: later + MINUTE,
+    });
+  });
+
   it('fires once when two passes claim the same due wait', async () => {
     const { world, deps } = await dueTabs([['tab', WORKED]]);
     await Promise.all([carryOn('tab', true, deps), carryOn('tab', true, deps)]);

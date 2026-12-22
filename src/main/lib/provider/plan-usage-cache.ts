@@ -15,6 +15,8 @@ type Entry<S> = {
   snapshot: S | null;
   pull: Promise<void>;
   inFlight: boolean;
+  /** The last read threw, so `snapshot` is an older one. */
+  failed: boolean;
 };
 
 type PlanUsageProbe<C, S> = (credential: C, login: string | null) => Promise<S>;
@@ -40,9 +42,11 @@ export function createPlanUsageCache<C, S extends RateLimitSnapshot = RateLimitS
     entry.pull = probe(credential, entry.login)
       .then((snapshot) => {
         entry.snapshot = snapshot;
+        entry.failed = false;
         if (retrySoon?.incomplete(snapshot)) scheduleRetrySoon(entry);
       })
       .catch((err) => {
+        entry.failed = true;
         captureMainException(err, { surface: sentrySurface });
         scheduleRetrySoon(entry);
       })
@@ -55,7 +59,14 @@ export function createPlanUsageCache<C, S extends RateLimitSnapshot = RateLimitS
   function entryFor(credential: C, login: string | null, maxAgeMs: number): Entry<S> {
     const now = planUsageClock.now();
     if (current === null || current.login !== login) {
-      current = { login, at: now, snapshot: null, pull: Promise.resolve(), inFlight: false };
+      current = {
+        login,
+        at: now,
+        snapshot: null,
+        failed: false,
+        pull: Promise.resolve(),
+        inFlight: false,
+      };
       startPull(current, credential);
     } else if (!current.inFlight && now - current.at >= maxAgeMs) {
       current.at = now;
@@ -70,7 +81,8 @@ export function createPlanUsageCache<C, S extends RateLimitSnapshot = RateLimitS
       if (!entry.snapshot) await entry.pull;
       return entry.snapshot;
     },
-    /** A read started within `maxAgeMs`, shared by every caller asking at the same time. */
+    /** A read started within `maxAgeMs`, shared by every caller asking at the same time; null when
+     * it failed, never an older one. */
     async fresh(credential: C, login: string | null, maxAgeMs: number): Promise<S | null> {
       let entry = entryFor(credential, login, maxAgeMs);
       // A slow read still running may have started too long ago: let it finish, then read again.
@@ -79,7 +91,7 @@ export function createPlanUsageCache<C, S extends RateLimitSnapshot = RateLimitS
         entry = entryFor(credential, login, maxAgeMs);
       }
       await entry.pull;
-      return entry.snapshot;
+      return entry.failed ? null : entry.snapshot;
     },
     /** Forget the cached read, so the next `get` probes again (an account change, or between tests). */
     reset(): void {

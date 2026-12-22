@@ -34,6 +34,21 @@ describe('claudePlanLimitReset', () => {
     expect(claudeTurnPlan({ token: 'k', isApiKey: true, label: null }, null).account).toBeNull();
   });
 
+  it("gives no reset once another account is signed in: the read is that account's plan", async () => {
+    planUsageClock.now = () => NOW;
+    vi.spyOn(claudeUsageDeps, 'probe').mockResolvedValue({
+      subscription_type: 'max',
+      rate_limits_available: true,
+      rate_limits: { five_hour: full('2026-12-19T13:00:00Z') },
+    });
+    const login = { token: null, isApiKey: false, label: 'Claude', login: 'first/org' };
+    const resetWith = (live?: string) => claudeTurnPlan(login, null, () => live).reset();
+    expect(await resetWith('second/org')).toBeNull();
+    // A sign-in that cannot be read counts as unchanged.
+    for (const live of ['first/org', undefined])
+      expect(await resetWith(live)).toBe(Date.parse('2026-12-19T13:00:00Z'));
+  });
+
   it('never probes for an API key, which has no plan windows', async () => {
     const probe = vi.spyOn(claudeUsageDeps, 'probe');
     expect(

@@ -60,6 +60,11 @@ describe('limitResetTracker', () => {
       resetsAt: 900_000,
       perModel: false,
     });
+    // Both windows hold the chat until then, in whichever order they were reported.
+    const tied = { resetsAt: 900_000, perModel: false };
+    const [shared, scoped] = [blocked('five_hour', 900), blocked('seven_day_opus', 900)];
+    expect(limitAfter(opus, shared, scoped)).toEqual(tied);
+    expect(limitAfter(opus, scoped, shared)).toEqual(tied);
   });
 
   it('forgets a window the provider allows again', () => {

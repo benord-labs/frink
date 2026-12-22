@@ -41,10 +41,15 @@ const deps = {
 export const settleLimitWait = (turn: SettledTurn): Promise<void> =>
   settleWait(turn, deps).then(tickNow);
 export const carryOnNow = (subChatId: string): Promise<void> => carryOn(subChatId, false, deps);
-export const armLimitWait = (subChatId: string, armed: boolean): void =>
+export function armLimitWait(subChatId: string, armed: boolean): void {
   setLimitWaitArmed(subChatId, armed, deps);
+  tickNow();
+}
 export const getCarryOnEnabled = (): boolean => carryOnEnabled(deps.db());
-export const saveCarryOnSetting = (enabled: boolean): void => setCarryOnEnabled(enabled, deps);
+export function saveCarryOnSetting(enabled: boolean): void {
+  setCarryOnEnabled(enabled, deps);
+  tickNow();
+}
 export const listLimitWaits = () => listWaits(deps, getKeepAwakeEnabled());
 export const awaitsLimit = (subChatId: string, queuedAt?: number): Promise<boolean> =>
   tabAwaitsLimit(subChatId, deps, queuedAt);

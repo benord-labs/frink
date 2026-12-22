@@ -41,12 +41,13 @@ function claim(subChatId: string, automatic: boolean, deps: CarryOnDeps): Claime
   return { row, attempts: lease.attempts, automatic, lease };
 }
 
-/** The wait as checked, while it is still the one claimed (for an automatic try, still armed by its
- * lease and on its own login: a login the person switched to is theirs to carry on with). */
-function stillWanted({ row, attempts, automatic }: Claimed, deps: CarryOnDeps) {
+/** The wait as checked, while it is still the one claimed (for an automatic try, its lease as
+ * written and on its own login: a login the person switched to is theirs to carry on with). */
+function stillWanted({ row, automatic, lease }: Claimed, deps: CarryOnDeps) {
   const current = getWaitRow(deps.db(), row.subChatId);
   if (current?.messageId !== row.messageId) return null;
-  if (automatic && !(current.armed && current.attempts === attempts)) return null;
+  const { armed, attempts, resumeAt } = current;
+  if (lease && !(armed && attempts === lease.attempts && resumeAt === lease.resumeAt)) return null;
   const wait = checkWait(current, deps);
   return wait && (wait.ownLogin || !automatic) ? wait : null;
 }
@@ -97,10 +98,13 @@ function newNudge({ row, attempts, automatic }: Claimed, deps: CarryOnDeps) {
  * passing reason tries again shortly if a try is left. A wait that changed meanwhile is left alone. */
 function afterFailedStart({ lease }: Claimed, cancelled: boolean, deps: CarryOnDeps): void {
   if (!lease) return;
+  const db = deps.db();
+  // Another chat's limit may have moved the time later; the try is still this one's to settle.
+  const resumeAt = getWaitRow(db, lease.subChatId)?.resumeAt ?? lease.resumeAt;
   const changes = cancelled
     ? { attempts: lease.attempts - 1 }
     : { armed: lease.attempts < MAX_AUTO_CARRY_ONS };
-  claimWaitRow(deps.db(), lease, changes);
+  claimWaitRow(db, { ...lease, resumeAt }, changes);
 }
 
 /** Carries a tab on as a person would: Continue nudges a session that answered, Retry re-sends a

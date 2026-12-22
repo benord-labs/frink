@@ -117,8 +117,10 @@ async function recordLimitHit(
   // Read again: a try claimed, or a cancel made, while the plan was read must not be undone.
   const held = getWaitRow(db, subChatId) ?? previous;
   const sameTurn = held?.messageId === messageId;
-  const attempts = carriesOn(held, limitKey, afterId) ? triesUsed(held, messageId, db) : 0;
-  const cancelled = sameTurn && held.resetsAt !== null && held.resumeAt === null;
+  const chained = carriesOn(held, limitKey, afterId);
+  const attempts = chained ? triesUsed(held, messageId, db) : 0;
+  // Carrying a cancelled chat on by hand leaves it cancelled.
+  const cancelled = (sameTurn || chained) && held.resetsAt !== null && held.resumeAt === null;
   const resumeAt = resetsAt === null || cancelled ? null : resetsAt + RESUME_DELAY_MS;
   const armed = resumeAt !== null && attempts < MAX_AUTO_CARRY_ONS && carryOnEnabled(db);
   const login = { limitKey, account: turn.plan?.account ?? null };

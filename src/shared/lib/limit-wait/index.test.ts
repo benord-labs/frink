@@ -41,7 +41,7 @@ describe('limitWaitCopy', () => {
       wait('waiting', { resumeAt: at(0, 15, 1) }),
       true,
       `OpenAI usage limit reached. Carries on by itself ${when}.`,
-      "If Frink is closed or your Mac is asleep then, it carries on as soon as it's back.",
+      "If Frink is closed or your Mac is asleep then, it carries on once it's back, unless that is over a day later.",
     ],
     [wait('waiting', { resumeAt: at(0, 9) }), true, 'Carrying on now…', null],
     [wait('off'), true, `OpenAI usage limit reached. It resets at ${clock(at(0, 15))}.`, null],

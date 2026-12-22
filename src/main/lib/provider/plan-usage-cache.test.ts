@@ -3,8 +3,9 @@ import type { RateLimitSnapshot } from '../../../shared/types/rate-limit';
 import { createPlanUsageCache, planUsageClock } from './plan-usage-cache';
 
 function countingCache() {
-  const probe = { reads: 0 };
+  const probe = { reads: 0, failing: false };
   const cache = createPlanUsageCache<void>(async (): Promise<RateLimitSnapshot> => {
+    if (probe.failing) throw new Error('offline');
     probe.reads += 1;
     return {
       windows: {},
@@ -43,5 +44,15 @@ describe('createPlanUsageCache fresh', () => {
     await slow;
     expect((await fresh)?.updatedAt).toBe(2);
     expect(probe.reads).toBe(2);
+  });
+
+  it('has no answer when its read fails, while get still shows the last one', async () => {
+    const { cache, probe } = countingCache();
+    planUsageClock.now = () => 0;
+    await cache.get(undefined, 'me');
+    planUsageClock.now = () => 61_000;
+    probe.failing = true;
+    expect(await cache.fresh(undefined, 'me', 60_000)).toBeNull();
+    expect((await cache.get(undefined, 'me'))?.updatedAt).toBe(1);
   });
 });
