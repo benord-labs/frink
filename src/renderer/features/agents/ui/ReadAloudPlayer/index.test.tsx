@@ -7,7 +7,7 @@ import { VOICE_CHUNK, VOICE_END, type VoiceSettings } from '../../../../../share
 import { FakeAudioContext } from '../../../../lib/test-utils/fake-audio-context';
 import { renderWithTrpc } from '../../../../lib/test-utils/render-with-trpc';
 import { stopReading, useChatReading } from '../../../../lib/voice/read-aloud';
-import { ReadAloudButton } from '../message-action-buttons';
+import { ReadAloudButton } from './ReadAloudButton';
 import { ReadAloudPlayer } from './index';
 
 const main = await vi.hoisted(async () => {

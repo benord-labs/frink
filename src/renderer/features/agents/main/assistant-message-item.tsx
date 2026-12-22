@@ -58,11 +58,11 @@ import {
 } from '../ui/agent-tool-registry';
 import { AgentWebFetchTool } from '../ui/agent-web-fetch-tool';
 import { AgentWebSearchCollapsible } from '../ui/agent-web-search-collapsible';
+import { ReadAloudButton } from '../ui/ReadAloudPlayer/ReadAloudButton';
 import {
   CopyButton,
   getMessageTextContent,
   MarkdownToggleButton,
-  ReadAloudButton,
 } from '../ui/message-action-buttons';
 import { MessageJsonDisplay } from '../ui/message-json-display';
 import { WorkLog } from '../ui/WorkLog';
