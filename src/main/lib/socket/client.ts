@@ -58,6 +58,8 @@ type Message = {
     answeredQuestions?: Array<{ label: string; answer: string }>;
     /** A card the transcript shows for a message Frink wrote, e.g. a pull request update. */
     triggerSummary?: TriggerSummary;
+    /** Frink carried the tab on by itself after a usage limit, at this epoch ms. */
+    limitCarryOn?: { at: number };
   };
 };
 
@@ -217,8 +219,8 @@ function notifyListeners<P>(listeners: Set<(payload: P) => void>, payload: P): v
 // ============ Outgoing Events ============
 
 /**
- * Persists the user message (and any plan approval) before dispatching the executor: the writes
- * are awaited so the renderer's read-after-send sees the new row.
+ * Persists the user message (and any plan approval) before dispatching, awaited so the renderer's
+ * read-after-send sees the new row. A regenerate is already saved: it skips the duplicate check.
  */
 export async function sendMessage(
   payload: MessageSendPayload,
@@ -239,7 +241,7 @@ export async function sendMessage(
         throw error;
       }
     },
-    options?.rejectIfBusy
+    options?.rejectIfBusy && payload.trigger !== 'regenerate-message'
       ? async () => !!transcriptHasMessage(getDatabase(), payload.subChatId, payload.userMessage.id)
       : undefined,
   );

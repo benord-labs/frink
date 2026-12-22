@@ -39,9 +39,9 @@ worktree, because they share its `out-qa` build, and don't re-seed an instance w
   into the rig home, so the composer stays available without a Claude login on the machine. Because it
   always resolves, `boot.sh` runs the scripted fake `claude` by default: sends cost nothing. To run the
   real CLI on your own Claude login (and spend its quota), boot with `QA_REAL_CLAUDE=1 bash
-  scripts/qa/boot.sh`. Either way, the first time the account resolves the app reads your
-  `~/.claude.json` and stores that email on the fixture row, where Settings → Models shows it — keep
-  that page out of screenshots you share.
+  scripts/qa/boot.sh`. Either way, the app reads who is signed in from `out-qa/fake-claude.json`
+  (`FRINK_CLAUDE_USER_CONFIG`), never your `~/.claude.json`, so a recording can switch accounts and
+  your email stays out of screenshots.
 - `use-fake-claude.sh` / `fake-bin/` — swaps the QA build's `claude` for a scripted fake that speaks the
   SDK protocol and answers fixed requests with no model call. `boot.sh` applies it on every boot.
 - `fake-bin/gh` — a scripted GitHub CLI for the pull request watch. `boot.sh` points the app at it

@@ -4,7 +4,12 @@ import log from 'electron-log';
 import { SUBAGENT_TEXT_TOOL_NAME } from '../../../shared/subagent-parts';
 import { createCompactionMapper, createContextUsageTracker } from './compaction';
 import { createGoalMapper } from './goal';
-import { claudeApiRetryChunks, peerMessageOf, usageLimitResultChunks } from './stream-classifiers';
+import {
+  claudeApiRetryChunks,
+  limitResetTracker,
+  peerMessageOf,
+  usageLimitResultChunks,
+} from './stream-classifiers';
 import { createThinkingEmitter } from './thinking-emitter';
 import type { MCPServer, MCPServerStatus, MessageMetadata, UIMessageChunk } from './types';
 
@@ -194,8 +199,7 @@ export function createTransformer(defersGoalCheck?: () => boolean) {
 
   // Session-scoped SDK state: compaction and goal cards, and context-window occupancy
   const [mapCompaction, mapGoal] = [createCompactionMapper(), createGoalMapper(defersGoalCheck)];
-  const contextUsage = createContextUsageTracker();
-
+  const [contextUsage, limitReset] = [createContextUsageTracker(), limitResetTracker()];
   const thinking = createThinkingEmitter();
   // Tracks whether we already received streaming thinking deltas for the current message.
   // Some providers can deliver assistant final content before thinking content_block_stop.
@@ -281,6 +285,7 @@ export function createTransformer(defersGoalCheck?: () => boolean) {
   return function* transform(msg: unknown): Generator<UIMessageChunk> {
     const frame = /* SAFETY: both callers feed raw SDK frames */ msg as SDKMessage;
     contextUsage.observe(frame);
+    limitReset.note(frame);
     // Track parent_tool_use_id for nested tools.
     // Subagent messages always carry parent_tool_use_id; root messages never do.
     // Reset per turn-level message so root tools emitted after a subagent finishes
@@ -579,21 +584,7 @@ export function createTransformer(defersGoalCheck?: () => boolean) {
       if (msg.subtype === 'init') {
         // Map MCP servers with validated status type and additional info
         const mcpServers: MCPServer[] = (msg.mcp_servers || []).map(
-          (s: {
-            name: string;
-            status: string;
-            serverInfo?: {
-              name: string;
-              version: string;
-              icons?: {
-                src: string;
-                mimeType?: string;
-                sizes?: string[];
-                theme?: 'light' | 'dark';
-              }[];
-            };
-            error?: string;
-          }) => ({
+          (s: Omit<MCPServer, 'status'> & { status: string }) => ({
             name: s.name,
             status: (['connected', 'failed', 'pending', 'needs-auth'].includes(s.status)
               ? s.status
@@ -650,7 +641,7 @@ export function createTransformer(defersGoalCheck?: () => boolean) {
       yield { type: 'message-metadata', messageMetadata: metadata };
       yield { type: 'finish-step' };
       yield { type: 'finish', messageMetadata: metadata };
-      yield* usageLimitResultChunks(msg);
+      yield* usageLimitResultChunks(msg, limitReset.reset());
     }
   };
 }

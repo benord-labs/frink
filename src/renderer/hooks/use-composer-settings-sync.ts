@@ -79,6 +79,8 @@ export function useComposerSettingsSync(): void {
         void utils.claudeCode.listAccounts.invalidate();
         // A chat switched to another provider in any window carries it on its row.
         void utils.chats.get.invalidate();
+        // A switched chat's usage-limit wait is now the person's, or theirs no longer.
+        void utils.limitWaits.list.invalidate();
       }
     });
 

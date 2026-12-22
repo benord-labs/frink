@@ -31,7 +31,7 @@ vi.mock('electron-log', () => ({
   error: vi.fn(),
 }));
 
-import { _internal, detectClaudeAccount, sanitizeError } from './detect';
+import { _internal, claudeAccountKey, detectClaudeAccount, sanitizeError } from './detect';
 
 describe('detect.ts logging hygiene', () => {
   it('scrubs sk-ant-oat tokens out of plain Error messages', () => {
@@ -271,5 +271,16 @@ describe('detectClaudeAccount on macOS', () => {
     // No dump-keychain, and no probe of anything but the canonical service.
     expect(execFileSyncMock.mock.calls.filter(isWorkspaceDump)).toHaveLength(0);
     expect(execFileSyncMock.mock.calls.every(isCanonicalProbe)).toBe(true);
+  });
+});
+
+describe('claudeAccountKey', () => {
+  it('names the account and organization signed in, and nothing when the settings are unreadable', () => {
+    existsSyncMock.mockReturnValue(true);
+    const oauthAccount = { accountUuid: 'account', organizationUuid: 'org' };
+    readFileSyncMock.mockReturnValue(JSON.stringify({ oauthAccount }));
+    expect(claudeAccountKey()).toBe('account/org');
+    readFileSyncMock.mockReturnValue('{"oauthAcc');
+    expect(claudeAccountKey()).toBeUndefined();
   });
 });
