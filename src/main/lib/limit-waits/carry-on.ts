@@ -96,15 +96,16 @@ function newNudge({ row, attempts, automatic }: Claimed, deps: CarryOnDeps) {
 
 /** An automatic start that never sent: a cancelled try is given back, and one that failed for a
  * passing reason tries again shortly if a try is left. A wait that changed meanwhile is left alone. */
-function afterFailedStart({ lease }: Claimed, cancelled: boolean, deps: CarryOnDeps): void {
+function afterFailedStart({ row, lease }: Claimed, cancelled: boolean, deps: CarryOnDeps): void {
   if (!lease) return;
   const db = deps.db();
-  // Another chat's limit may have moved the time later; the try is still this one's to settle.
-  const resumeAt = getWaitRow(db, lease.subChatId)?.resumeAt ?? lease.resumeAt;
+  const current = getWaitRow(db, lease.subChatId);
+  if (current?.messageId !== row.messageId) return;
   const changes = cancelled
     ? { attempts: lease.attempts - 1 }
     : { armed: lease.attempts < MAX_AUTO_CARRY_ONS };
-  claimWaitRow(db, { ...lease, resumeAt }, changes);
+  // Another chat's limit may have moved the time later; the try is still this one's to settle.
+  claimWaitRow(db, { ...lease, resumeAt: current.resumeAt }, changes);
 }
 
 /** Carries a tab on as a person would: Continue nudges a session that answered, Retry re-sends a

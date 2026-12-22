@@ -232,6 +232,20 @@ describe('carryOn', () => {
     });
   });
 
+  it('leaves the tries of a newer limit alone when the try it overtook is cancelled', async () => {
+    const { world, deps } = await dueTabs([['tab', WORKED]]);
+    const send: typeof deps.send = async (payload, options) => {
+      const nudge = { id: 'limit-carry-on:a-tab:1', role: 'user' as const, parts: [] };
+      await appendUserMessage(world.db, 'tab', nudge);
+      const limit = { resetsAt: world.clock + HOUR };
+      await settleWait({ subChatId: 'tab', messageId: 'a-newer', limit }, deps);
+      await deps.send(payload, options);
+    };
+    await carryOn('tab', true, { ...deps, send });
+    expect(world.sent).toEqual([]);
+    expect(getWaitRow(world.db, 'tab')).toMatchObject({ messageId: 'a-newer', attempts: 1 });
+  });
+
   it('fires once when two passes claim the same due wait', async () => {
     const { world, deps } = await dueTabs([['tab', WORKED]]);
     await Promise.all([carryOn('tab', true, deps), carryOn('tab', true, deps)]);
