@@ -39,7 +39,15 @@ describe('hidden QA app', () => {
 
   it('never raises a window, while telling the app it is being watched', () => {
     const window = { setOpacity: vi.fn() };
-    const raising = ['show', 'focus', 'restore', 'minimize', 'maximize', 'setFullScreen'];
+    const raising = [
+      'show',
+      'showInactive',
+      'focus',
+      'restore',
+      'minimize',
+      'maximize',
+      'setFullScreen',
+    ];
     for (const name of raising) window[name] = native;
     electron.app.emit('browser-window-created', {}, window);
 
@@ -49,6 +57,17 @@ describe('hidden QA app', () => {
     expect(native).not.toHaveBeenCalled();
     expect(window.setOpacity).toHaveBeenCalledWith(0);
     expect([window.isVisible(), window.isFocused()]).toEqual([true, true]);
+  });
+
+  it('counts a window the app hid as unseen until the app shows it again', () => {
+    const window = { setOpacity: vi.fn(), show: native, hide: native };
+    electron.app.emit('browser-window-created', {}, window);
+
+    window.hide();
+    expect([window.isVisible(), window.isFocused()]).toEqual([false, false]);
+    window.show();
+    expect([window.isVisible(), window.isFocused()]).toEqual([true, true]);
+    expect(native).not.toHaveBeenCalled();
   });
 
   it('opens no DevTools window, notification, sound, link, file or folder', async () => {

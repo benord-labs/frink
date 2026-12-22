@@ -18,16 +18,25 @@ Notification.prototype.show = noop;
 app.on('browser-window-created', (_event, window) => {
   // A second lock: whatever still raises the window raises a transparent one.
   window.setOpacity(0);
+  let shown = true;
+  const raise = () => {
+    shown = true;
+  };
   Object.assign(window, {
-    show: noop,
+    show: raise,
+    showInactive: raise,
+    hide: () => {
+      shown = false;
+    },
     focus: noop,
     restore: noop,
     minimize: noop,
     maximize: noop,
     setFullScreen: noop,
-    // The app pauses previews in a window nobody is looking at; a recording is looking at it.
-    isVisible: () => true,
-    isFocused: () => true,
+    // The app pauses previews in a window nobody is looking at; a recording is looking at it. Only a
+    // window the app itself hid, such as a panel it closed, counts as unseen until it is shown again.
+    isVisible: () => shown,
+    isFocused: () => shown,
   });
 });
 app.on('web-contents-created', (_event, contents) => {
