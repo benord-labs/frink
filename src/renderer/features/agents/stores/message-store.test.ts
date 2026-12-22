@@ -1060,4 +1060,13 @@ describe('readLoadedChatTexts', () => {
     expect(readLoadedChatTexts('chat-a')).toEqual(['On screen']);
     expect([...perSubChatMessageIdsAtomFamily.getParams()]).not.toContain('texts-closed');
   });
+
+  it('keeps an image sent from the phone in the form the chat draws', () => {
+    const image = { type: 'file', mimeType: 'image/jpeg', data: 'AAAA' };
+    sync('phone', [{ id: 'from-phone', role: 'user', parts: [image, { type: 'file' }] }]);
+    expect(appStore.get(messageAtomFamily('from-phone'))?.parts).toEqual([
+      { type: 'data-image', data: { base64Data: 'AAAA', mediaType: 'image/jpeg' } },
+      { type: 'file' },
+    ]);
+  });
 });
