@@ -132,7 +132,7 @@ describe('createTrayController', () => {
       { chatId: 'a', subChatId: 'a1', requestId: 'r', command: 'bun test' },
       true,
     );
-    expect(h.statuses.at(-1)?.summary).toBe('All quiet');
+    expect(h.statuses.at(-1)?.summary).toBe('No chats running');
   });
 
   it('opens the chat when the answer cannot be given from the menu', async () => {
@@ -182,7 +182,7 @@ describe('createTrayController', () => {
     h.scheduled[0]();
     await flush();
 
-    expect(h.statuses.at(-1)?.summary).toBe('All quiet');
+    expect(h.statuses.at(-1)?.summary).toBe('No chats running');
   });
 
   it('leaves the tray alone once removed, even for timers and reads already in flight', async () => {

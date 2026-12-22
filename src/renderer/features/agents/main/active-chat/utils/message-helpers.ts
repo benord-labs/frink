@@ -1,4 +1,5 @@
 import type { UIMessage } from 'ai';
+import { isLimitNotice } from '../../../../../../shared/lib/limit-wait/notice';
 import { stripMessageMarkers } from '../../../../../../shared/lib/message-markers/strip-message-markers';
 import { SUBAGENT_TEXT_PART_TYPE } from '../../../../../../shared/subagent-parts';
 import {
@@ -27,6 +28,14 @@ export const getMessageTextContent = (msg: Message): string => {
       .filter((text): text is string => text !== undefined && text.trim() !== '')
       .join('\n') || ''
   );
+};
+
+/** The text Read aloud speaks: only the last is the answer, as any before it narrates the steps.
+ * A usage limit's notice is not an answer, so the text it cut off is read instead. */
+export const getAnswerText = (msg: Message): string => {
+  const texts = msg.parts?.flatMap((p) => (p.type === 'text' && p.text?.trim() ? [p.text] : []));
+  const last = texts?.at(-1) ?? '';
+  return isLimitNotice(last) ? (texts?.at(-2) ?? last) : last;
 };
 
 /**

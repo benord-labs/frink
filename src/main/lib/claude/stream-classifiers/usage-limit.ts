@@ -6,17 +6,14 @@
  * regardless of whether the chat UI is mounted.
  */
 
+import {
+  isLimitNotice,
+  MAX_LIMIT_TEXT_LENGTH,
+  normalizeLimitText,
+} from '../../../../shared/lib/limit-wait/notice';
 import type { UIMessageChunk } from '../types';
 import type { LimitReset } from './limit-reset';
 import { type FinalPartLike, trailingTextPart } from './trailing-text';
-
-/** Limit messages are one-liners; anything longer is an agent quoting the phrase. */
-const MAX_LIMIT_TEXT_LENGTH = 300;
-
-/** CLI copy may use a typographic apostrophe (U+2019) — normalize before phrase matching. */
-function normalizeLimitText(text: string): string {
-  return text.toLowerCase().replace(/’/g, "'");
-}
 
 export function isUsageLimitText(text: string): boolean {
   if (text.length > MAX_LIMIT_TEXT_LENGTH) return false;
@@ -31,15 +28,6 @@ export function isUsageLimitText(text: string): boolean {
 }
 
 /**
- * The clean-stream limit message is the ENTIRE final text part (e.g. "You've hit your
- * limit · resets 2:20pm"), so the part must START with a limit phrase. A bare `includes`
- * is too loose here: consecutive text deltas merge into one part, so an agent quoting the
- * phrase mid-sentence would otherwise match.
- */
-const TRAILING_LIMIT_PATTERN =
-  /^\s*(you've hit your limit|you've hit the claude code usage limit|claude ai usage limit reached|usage limit reached|\d+-hour limit reached)/i;
-
-/**
  * Returns the usage-limit text when it is the FINAL meaningful part of an assistant
  * message, else null. Only the trailing text part is inspected — the limit phrase can
  * legitimately appear inside earlier text or tool outputs (e.g. an agent writing tests
@@ -47,14 +35,7 @@ const TRAILING_LIMIT_PATTERN =
  */
 export function extractTrailingUsageLimitText(parts: ReadonlyArray<FinalPartLike>): string | null {
   const text = trailingTextPart(parts);
-  return text !== null && isLimitMessage(text) ? text : null;
-}
-
-/** True when the whole text IS a limit message, not an agent quoting one. */
-function isLimitMessage(text: string): boolean {
-  return (
-    text.length <= MAX_LIMIT_TEXT_LENGTH && TRAILING_LIMIT_PATTERN.test(normalizeLimitText(text))
-  );
+  return text !== null && isLimitNotice(text) ? text : null;
 }
 
 /** A usage limit that ends a turn without a throw still reaches the chat as a categorized error,
@@ -73,5 +54,5 @@ export function usageLimitResultChunks(
   reset?: LimitReset,
 ): UIMessageChunk[] {
   const text = typeof msg.result === 'string' ? msg.result : '';
-  return isLimitMessage(text) ? [usageLimitErrorChunk(text, reset)] : [];
+  return isLimitNotice(text) ? [usageLimitErrorChunk(text, reset)] : [];
 }

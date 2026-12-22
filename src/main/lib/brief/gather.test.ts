@@ -15,10 +15,12 @@ import {
 } from '../db/schema';
 import { prWatches } from '../db/schema/pr-watches';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
+import * as limitWaits from '../limit-waits';
 import {
   _clearActiveExecutionsForTests,
   setActiveExecution,
 } from '../socket/streaming/execution-registry';
+import type { LimitWait } from '../../../shared/types/limit-wait';
 import { gatherBrief } from './gather';
 import { hashText, readStoredRows, saveClosedAt, storeRows } from './store';
 
@@ -26,8 +28,10 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const DONE = 'Fixed the login bug. All tests pass.';
 const ASK = 'Want me to open the pull request?';
+const NOTICE = "You've hit your limit · resets 3pm";
 
 let db: TestDb;
+let waits: LimitWait[];
 
 type Seed = {
   name?: string;
@@ -61,11 +65,54 @@ function seedChat(id: string, text: string, seed: Seed = {}) {
     .run();
 }
 
+/** Adds a later message to a seeded chat. */
+function say(id: string, seq: number, role: string, text: string) {
+  const parts = [{ type: 'text', text }];
+  db.insert(subChatMessages)
+    .values({
+      subChatId: `${id}-1`,
+      seq,
+      message: JSON.stringify({ id: `${id}-m${seq}`, role, parts }),
+    })
+    .run();
+}
+
+function waitForLimit(id: string, state: LimitWait['state']) {
+  const at = Date.now() + HOUR;
+  waits.push({
+    chatId: id,
+    subChatId: `${id}-1`,
+    provider: 'claude-code',
+    state,
+    kind: 'continue',
+    resetsAt: state === 'unknown' ? null : at,
+    resumeAt: state === 'waiting' ? at : null,
+    keepsAwake: false,
+  });
+}
+
+/** Stops a chat at its usage limit, the way its last turn leaves it. */
+function stopAtLimit(id: string, state: LimitWait['state'], seed: Seed = {}) {
+  seedChat(id, NOTICE, seed);
+  waitForLimit(id, state);
+}
+
+const watch = (id: string, phase: string) => ({
+  chatId: id,
+  subChatId: `${id}-1`,
+  prUrl: `https://github.com/o/r/pull/${id}`,
+  status: 'watching' as const,
+  state: '{}',
+  snapshot: JSON.stringify({ number: 7, title: 'Fix login', phase, failing: [], ignored: [] }),
+});
+
 const keys = (rows: Array<{ row: { key: string } }>) => rows.map(({ row }) => row.key);
 
 beforeEach(() => {
   db = freshDb();
   vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+  waits = [];
+  vi.spyOn(limitWaits, 'listLimitWaits').mockImplementation(() => waits);
   db.insert(projects).values({ id: 'p', name: 'Shop', path: '/shop' }).run();
   db.insert(claudeCodeCredentials).values({ id: 'login', type: 'claude-code' }).run();
 });
@@ -228,14 +275,6 @@ describe('gatherBrief', () => {
   it('lists a watched pull request once it is ready, opening its chat', async () => {
     seedChat('a', DONE);
     seedChat('b', DONE);
-    const watch = (id: string, phase: string) => ({
-      chatId: id,
-      subChatId: `${id}-1`,
-      prUrl: `https://github.com/o/r/pull/${id}`,
-      status: 'watching' as const,
-      state: '{}',
-      snapshot: JSON.stringify({ number: 7, title: 'Fix login', phase, failing: [], ignored: [] }),
-    });
     db.insert(prWatches)
       .values([watch('a', 'ready'), watch('b', 'pending')])
       .run();
@@ -261,6 +300,79 @@ describe('gatherBrief', () => {
     ]);
   });
 
+  it('lists a chat Frink will carry on after its limit as working, however long it waits', async () => {
+    stopAtLimit('a', 'waiting');
+    stopAtLimit('run', 'waiting', { name: 'Watch 2026-12-21T09:00:00.000Z' });
+    stopAtLimit('weekly', 'waiting', { ago: 8 * DAY });
+    db.insert(prWatches).values(watch('a', 'ready')).run();
+
+    const { needs, brief } = await gatherBrief(false);
+    expect(needs).toEqual([]);
+    expect(brief).toMatchObject({ finished: [], quiet: [] });
+    expect(brief.working.map(({ target }) => target)).toEqual([
+      { chatId: 'a', subChatId: 'a-1' },
+      { chatId: 'run', subChatId: 'run-1' },
+      { chatId: 'weekly', subChatId: 'weekly-1' },
+    ]);
+    expect(brief.working[0]).toMatchObject({
+      title: 'Chat a',
+      detail: expect.stringMatching(/^Claude usage limit reached\. Carries on by itself /),
+    });
+    expect(limitWaits.listLimitWaits).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['unknown', /couldn't tell when it resets, so it won't carry on by itself/],
+    ['stopped', /after 3 tries, so Frink stopped/],
+    ['off', /^Claude usage limit reached\. It resets /],
+    ['moved', /on another login now, so it won't carry on by itself/],
+  ] as const)(
+    'asks for the person when a limited chat stays stopped: %s',
+    async (state, reason) => {
+      stopAtLimit('a', state);
+
+      const { needs, brief } = await gatherBrief(false);
+      expect(needs).toMatchObject([
+        {
+          row: { kind: 'review', chatId: 'a', title: expect.stringMatching(reason), options: [] },
+          action: { kind: 'open' },
+        },
+      ]);
+      expect(brief).toMatchObject({ finished: [], working: [] });
+
+      const { reply } = needs[0].row;
+      storeRows([{ subChatId: 'a-1', textHash: reply?.textHash ?? '', dismissed: true }]);
+      expect((await gatherBrief(false)).needs).toEqual([]);
+      // The next limit can say exactly the same words, and is news.
+      say('a', 1, 'assistant', NOTICE);
+      expect((await gatherBrief(false)).needs).toHaveLength(1);
+    },
+  );
+
+  it('never offers a plan for approval while the change asked of it waits for a limit', async () => {
+    const input = { planId: 'plan', status: 'awaiting_approval', planText: '# Faster search' };
+    for (const id of ['a', 'queued']) {
+      const parts = [{ type: 'tool-frink-plan', input }];
+      seedChat(id, 'Here is the plan.', { mode: 'plan', parts });
+      say(id, 1, 'user', 'Use Postgres instead');
+      say(id, 2, 'assistant', NOTICE);
+      waitForLimit(id, 'waiting');
+    }
+    // The Work Queue lists this one too, through the chat its task names.
+    db.insert(tasks)
+      .values({
+        description: 'Search',
+        source: 'manual',
+        status: 'plan_ready',
+        result: { chatId: 'queued' },
+      })
+      .run();
+
+    const { needs, brief } = await gatherBrief(false);
+    expect(needs.map(({ row, action }) => [row.chatId, action.kind])).toEqual([['queued', 'open']]);
+    expect(brief.working.map(({ title }) => title)).toEqual(['Chat a']);
+  });
+
   it('uses the words written for a reply and hides a dismissed one, until the chat says more', async () => {
     seedChat('a', ASK);
     seedChat('codex', ASK, { provider: 'codex' });
@@ -277,14 +389,7 @@ describe('gatherBrief', () => {
     expect(readStoredRows()['a-1']).toMatchObject({ line, dismissed: true });
     expect(keys((await gatherBrief(false)).needs)).toEqual(['ask:codex-1']);
 
-    const parts = [{ type: 'text', text: 'Should I also merge it?' }];
-    db.insert(subChatMessages)
-      .values({
-        subChatId: 'a-1',
-        seq: 1,
-        message: JSON.stringify({ id: 'a-m2', role: 'assistant', parts }),
-      })
-      .run();
+    say('a', 1, 'assistant', 'Should I also merge it?');
     expect(keys((await gatherBrief(false)).needs)).toContain('ask:a-1');
   });
 

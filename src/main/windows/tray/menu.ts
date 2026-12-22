@@ -16,13 +16,14 @@ function clip(text: string): string {
   return text.length > MAX_LABEL ? `${text.slice(0, MAX_LABEL - 1).trimEnd()}…` : text;
 }
 
-/** The one-line summary for the menu's first line and the icon's tooltip. */
+/** The one-line summary for the menu's first line and the icon's tooltip. The brief can list more
+ * that needs the person, so with nothing here it speaks only of what is running. */
 export function traySummary(model: TrayModel): string {
   const parts = [];
   if (model.working.length) parts.push(`${model.working.length} working`);
   if (model.needs.length)
     parts.push(`${model.needs.length} need${model.needs.length === 1 ? 's' : ''} you`);
-  return parts.length ? parts.join(' · ') : 'All quiet';
+  return parts.length ? parts.join(' · ') : 'No chats running';
 }
 
 function rowItem(

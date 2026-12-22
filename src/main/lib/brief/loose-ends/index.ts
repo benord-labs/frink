@@ -37,8 +37,9 @@ export function createLooseEnds(changed: () => void, scan = () => scanLooseEnds(
 
   return {
     start: () => void setInterval(() => void refresh(), HOUR_MS).unref(),
-    /** What to show now, one row per chat, leaving out chats the brief already asks about. */
-    read(asking: Set<string | null>): GatheredRow[] {
+    /** What to show now, one row per chat, leaving out chats the brief already lists as asking
+     * or working. */
+    read(listed: Set<string | null>): GatheredRow[] {
       void refresh();
       if (found.length === 0) return [];
       const db = getDatabase();
@@ -49,7 +50,7 @@ export function createLooseEnds(changed: () => void, scan = () => scanLooseEnds(
       for (const end of found) {
         if (rows.size === MAX_SHOWN) break;
         const tab = quiet.get(end.chatId);
-        if (!tab || asking.has(end.chatId) || rows.has(end.chatId)) continue;
+        if (!tab || listed.has(end.chatId) || rows.has(end.chatId)) continue;
         if (notNeeded[end.key] === end.state) continue;
         const [read] = withReplies(db, [tab]);
         if (!read) continue;

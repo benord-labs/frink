@@ -63,16 +63,24 @@ function seedChat(id: string, { days = 2, ...chat }: Seed = {}) {
     .run();
 }
 
-function seedPr(chatId: string, phase: string, headSha: string | null, endedDaysAgo = 5) {
-  const endedAt = phase === 'ready' ? undefined : Date.now() - endedDaysAgo * DAY;
-  const loop = { headSeenAt: 0, toldFailed: [], toldConflict: false, pendingSince: null };
+/** `endedDaysAgo` null: the watch ended without keeping when its pull request did. */
+function seedPr(
+  chatId: string,
+  phase: string,
+  headSha: string | null,
+  endedDaysAgo: number | null = 5,
+  { headSeenAt = 0 } = {},
+) {
+  const isOpen = phase === 'ready' || endedDaysAgo === null;
+  const endedAt = isOpen ? undefined : Date.now() - endedDaysAgo * DAY;
+  const loop = { headSeenAt, toldFailed: [], toldConflict: false, pendingSince: null };
   const counts = { reviewsThrough: '', reviewIds: [], commentWakes: 0, fixRounds: 0 };
   db.insert(prWatches)
     .values({
       chatId,
       subChatId: `${chatId}-1`,
       prUrl: `https://github.com/o/shop/pull/${chatId}`,
-      status: endedAt ? 'ended' : 'watching',
+      status: endedAt || endedDaysAgo === null ? 'ended' : 'watching',
       state: JSON.stringify({ startedAt: 0, headSha, ...loop, ...counts, baseline: false }),
       snapshot: JSON.stringify({ number: 7, title: '', phase, failing: [], ignored: [], endedAt }),
     })
@@ -140,6 +148,30 @@ it('leaves out what a merged pull request carried, but not work done since', asy
   db.delete(prWatches).run();
   seedPr('a', 'merged', null, 3);
   expect(await titles()).toHaveLength(1);
+});
+
+it('finds work beside a pull request that ended before Frink kept when, but not what it carried', async () => {
+  for (const [id, days] of [
+    ['closed', 2],
+    ['later', 2],
+    ['carried', 4],
+    ['stale', 2],
+  ] as const) {
+    const path = addWorktree(id);
+    leave(path, id, days);
+    seedChat(id, { worktreePath: path });
+  }
+  const pushed = { headSeenAt: Date.now() - 3 * DAY };
+  seedPr('closed', 'closed', null, null, pushed);
+  seedPr('later', 'merged', null, null, pushed);
+  seedPr('carried', 'merged', null, null, pushed);
+  // Frink stopped watching this one while it was still open.
+  seedPr('stale', 'ready', null, null, pushed);
+
+  expect((await titles()).sort()).toEqual([
+    ['closed', '1 changed file, untouched for N days'],
+    ['later', '1 changed file, untouched for N days'],
+  ]);
 });
 
 it('lists a pull request closed in the last two weeks, unless its work landed anyway', async () => {

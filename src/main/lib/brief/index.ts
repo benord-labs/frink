@@ -65,7 +65,13 @@ export function createBriefService({ isVisible, changed, notify }: BriefHost) {
     async readBrief(includeOlder: boolean): Promise<Brief> {
       const { brief, needs, older } = await gatherBrief(includeOlder);
       const rows = [...needs, ...older];
-      const unfinished = looseEnds.read(new Set(rows.map(({ row }) => row.chatId)));
+      // A chat still at work, or due to carry on after its usage limit, left nothing behind.
+      const working = brief.working.map(({ target }) =>
+        target && 'chatId' in target ? target.chatId : null,
+      );
+      const unfinished = looseEnds.read(
+        new Set([...rows.map(({ row }) => row.chatId), ...working]),
+      );
       const leftBehind = new Set(unfinished.map(({ row }) => row.chatId));
       for (const entry of [...rows, ...unfinished]) shown.set(entry.row.key, entry);
       writer.start(rows);

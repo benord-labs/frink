@@ -9,6 +9,7 @@ import {
   agentActivityAtomFamily,
   heldSubChatsAtom,
 } from '../../../lib/stores/active-transport-registry';
+import * as readAloud from '../../../lib/voice/read-aloud';
 import { HtmlArtifactPaneProvider } from '../HtmlArtifactPane';
 import type { AssistantMessageMetadata } from '../../../../shared/types/assistant-message';
 import type { Message, MessagePart } from '../stores/message-store';
@@ -76,6 +77,7 @@ function renderWithQueries(ui: React.ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
+const LIMIT_NOTICE = "You've hit your limit · resets 3pm";
 const WORKED_BAR = /^Worked/;
 const APPROVE_AND_RUN_LABEL_REGEX = /Approve & Run/;
 const UNKNOWN_TOOL_PART: MessagePart = {
@@ -1598,6 +1600,28 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
       />,
     );
     expect(screen.getByRole('button', { name: /copy/i })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the answer a usage limit cut off', ['Use one queue.', LIMIT_NOTICE], 'Use one queue.'],
+    ['the limit notice when it is all there is', [LIMIT_NOTICE], LIMIT_NOTICE],
+    ['the last text of any other reply', ['Looking.', 'Use one queue.'], 'Use one queue.'],
+  ])('reads aloud %s, and copies all of it', (_label, texts, spoken) => {
+    const read = vi.spyOn(readAloud, 'startReading').mockImplementation(() => undefined);
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    render(
+      <AssistantMessageItem
+        {...baseProps}
+        message={buildAssistantMessage('msg-limited', texts.map(textPart))}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Read aloud' }));
+    expect(read.mock.calls[0]?.[1]).toBe(spoken);
+    fireEvent.click(screen.getByRole('button', { name: /copy/i }));
+    expect(writeText).toHaveBeenCalledWith(texts.join('\n'));
+    vi.unstubAllGlobals();
+    read.mockRestore();
   });
 
   // The matching error is IPC-only and the window that would receive it is the one that went away,
