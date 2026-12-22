@@ -3,6 +3,7 @@ export {
   classifyApiErrorText,
   extractTrailingApiError,
 } from './api-error';
+export { limitResetTracker } from './limit-reset';
 export { peerMessageOf } from './peer-origin';
 export { claudeApiRetryChunks, codexRetryChunk, codexRetryNotification } from './provider-retry';
 export { isResumeFailureText } from './resume-failure';

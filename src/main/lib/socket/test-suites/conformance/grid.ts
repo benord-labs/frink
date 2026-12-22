@@ -31,11 +31,13 @@ import {
   FRINK_TOOL_CALL,
   FRINK_TOOL_ERROR,
   FRINK_TOOL_FAILED,
+  LIMIT_RESET_MS,
   LINKED_PROJECT,
   REPLY,
   RETRIED_TURN,
   type ScenarioFixtures,
   SIMPLE_TURN,
+  USAGE_LIMIT,
   WORKTREE,
   WRITE_CARDS,
   WRITE_FILE,
@@ -160,6 +162,12 @@ function expectDebugTurnRan(seen: Observed, runtime: AgentRuntime): void {
   else expect(seen.inputs).toHaveLength(1);
 }
 
+/** The adapter's usage-limit signal says when the plan resets, which is all a wait reads. */
+function expectLimitReset(seen: Observed): void {
+  const debugInfo = { category: 'RATE_LIMIT_SDK', resetsAt: LIMIT_RESET_MS };
+  expect(seen.chunks).toContainEqual(expect.objectContaining({ type: 'error', debugInfo }));
+}
+
 function expectDebugSession(seen: Observed): void {
   expect(seen.debugSessions).toBe(1);
 }
@@ -239,6 +247,17 @@ const SCENARIOS: Scenario[] = [
     },
     play: once(RETRIED_TURN),
     check: expectRetryShown,
+  },
+  {
+    id: 'usage-limit-reset',
+    appliesTo: {
+      runtimes: ['claude', 'codex'],
+      otherwise: 'No usage limit, or no time it resets, reaches Frink from this agent.',
+    },
+    // SAFETY: appliesTo plays this only on the runtimes USAGE_LIMIT has a turn for.
+    play: (h, runtime) =>
+      runConformanceTurn(h, runtime, USAGE_LIMIT[runtime as keyof typeof USAGE_LIMIT]),
+    check: expectLimitReset,
   },
   ...SESSION_SCENARIOS,
   ...APPROVAL_SCENARIOS,

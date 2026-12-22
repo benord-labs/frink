@@ -21,8 +21,9 @@ export type Delivery = {
 
 export type CapabilityCategory = keyof Delivery;
 
-/** Frink features a provider may run. Each flag is set only by the grid rows that verify it. */
-export const FEATURES = ['debug'] as const;
+/** Frink features a provider may run. Each flag is set only by the grid rows that verify it.
+ * `limitReset`: a usage limit ends the turn with the time the plan resets. */
+export const FEATURES = ['debug', 'limitReset'] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** What Frink gives one provider, and which of its features run there. */

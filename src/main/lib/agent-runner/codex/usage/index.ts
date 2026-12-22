@@ -1,1 +1,7 @@
-export { codexCatalogForModel, codexPlanUsage, codexUsageDeps } from './codex-usage';
+export {
+  codexCatalogForModel,
+  codexPlanUsage,
+  codexUsageDeps,
+  type CodexLimitSnapshot,
+  withCodexLimitReset,
+} from './codex-usage';

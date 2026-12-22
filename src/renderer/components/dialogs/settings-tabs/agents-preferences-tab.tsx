@@ -19,6 +19,7 @@ import { trpc } from '../../../lib/trpc';
 import { Switch } from '../../ui/switch';
 import { BriefSettings } from './BriefSettings';
 import { FlowConcurrencySettings } from './FlowConcurrencySettings';
+import { LimitCarryOnSetting } from './LimitCarryOnSetting';
 import { MenuBarStatusSetting } from './MenuBarStatusSetting';
 import { PrWatchSetting } from './PrWatchSetting';
 import { SettingsTabHeader } from './SettingsTabHeader';
@@ -152,8 +153,8 @@ export function AgentsPreferencesTab() {
                 <span className="text-sm font-medium text-foreground">{keepAwakeLabel}</span>
                 <span className="text-xs text-muted-foreground leading-relaxed">
                   {isMac
-                    ? 'Stops your Mac from going to sleep while an agent is working, including chats waiting on background work. It still sleeps when you close the lid, and this turns off when the battery is low'
-                    : 'Stops your computer from going to sleep while an agent is working, including chats waiting on background work'}
+                    ? 'Stops your Mac from going to sleep while an agent is working, including chats waiting on background work or on a usage limit that resets within 6 hours. It still sleeps when you close the lid, and this turns off when the battery is low'
+                    : 'Stops your computer from going to sleep while an agent is working, including chats waiting on background work or on a usage limit that resets within 6 hours'}
                 </span>
               </div>
               <Switch
@@ -163,6 +164,7 @@ export function AgentsPreferencesTab() {
                 className="shrink-0"
               />
             </div>
+            <LimitCarryOnSetting />
             <MenuBarStatusSetting />
             <PrWatchSetting />
           </div>

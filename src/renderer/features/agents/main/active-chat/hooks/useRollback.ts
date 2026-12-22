@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { stripMessageMarkers } from '../../../../../../shared/lib/message-markers/strip-message-markers';
 import { appStore } from '../../../../../lib/jotai-store';
-import { trpcClient } from '../../../../../lib/trpc';
+import { trpc, trpcClient } from '../../../../../lib/trpc';
 import { pendingChatRetryAtomFamily, taskExecutionErrorAtomFamily } from '../../../atoms';
 import { detectExternalSideEffects } from '../../../lib/detect-external-side-effects';
 import type { AgentsMentionsEditorHandle } from '../../../mentions/agents-mentions-editor';
@@ -36,6 +36,7 @@ export function useRollback({
   refreshDiff,
   editorRef,
 }: Props) {
+  const utils = trpc.useUtils();
   const [isRollingBack, setIsRollingBack] = useState(false);
   const [rollbackConfirm, setRollbackConfirm] = useState<PendingRollbackConfirm | null>(null);
 
@@ -121,6 +122,7 @@ export function useRollback({
           // otherwise persist over a fresh history.
           appStore.set(taskExecutionErrorAtomFamily(subChatId), null);
           appStore.set(pendingChatRetryAtomFamily(subChatId), null);
+          void utils.limitWaits.list.invalidate();
 
           recomputeChangedFilesRef.current(result.messages as Message[]);
           refreshDiffRef.current?.();
@@ -157,7 +159,7 @@ export function useRollback({
 
       void proceed();
     },
-    [subChatId, editorRef],
+    [subChatId, editorRef, utils],
   );
 
   return {

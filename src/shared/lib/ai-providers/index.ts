@@ -55,7 +55,7 @@ export const AI_PROVIDERS = {
         // Each launch points the CLI at the project's own auto-memory folder.
         memory: 'inject',
       },
-      features: { debug: true },
+      features: { debug: true, limitReset: true },
     },
   },
   codex: {
@@ -80,7 +80,7 @@ export const AI_PROVIDERS = {
         instructions: 'none',
         memory: 'none',
       },
-      features: { debug: false },
+      features: { debug: false, limitReset: true },
     },
   },
   opencode: {
@@ -98,7 +98,7 @@ export const AI_PROVIDERS = {
     // The launch hands OpenCode the user's instructions files and skill folders in memory.
     capabilities: {
       delivery: { ...NOTHING_DELIVERED, skills: 'inject', instructions: 'inject' },
-      features: { debug: false },
+      features: { debug: false, limitReset: false },
     },
   },
   copilot: {
@@ -112,7 +112,7 @@ export const AI_PROVIDERS = {
     installHint: 'npm install -g @github/copilot',
     signInHint: 'copilot login',
     platforms: ['darwin', 'linux'],
-    capabilities: { delivery: NOTHING_DELIVERED, features: { debug: false } },
+    capabilities: { delivery: NOTHING_DELIVERED, features: { debug: false, limitReset: false } },
   },
   cursor: {
     runtime: 'cursor',
@@ -126,7 +126,7 @@ export const AI_PROVIDERS = {
     signInHint: 'Sign in to Cursor',
     platforms: ['darwin', 'linux'],
     // Frink hands Cursor only the turn, which runs on its own settings in a Frink-owned home.
-    capabilities: { delivery: NOTHING_DELIVERED, features: { debug: false } },
+    capabilities: { delivery: NOTHING_DELIVERED, features: { debug: false, limitReset: false } },
   },
   grok: {
     runtime: 'acp',
@@ -137,7 +137,7 @@ export const AI_PROVIDERS = {
     installHint: 'curl -fsSL https://x.ai/cli/install.sh | bash',
     signInHint: 'grok login',
     platforms: ['darwin'],
-    capabilities: { delivery: NOTHING_DELIVERED, features: { debug: false } },
+    capabilities: { delivery: NOTHING_DELIVERED, features: { debug: false, limitReset: false } },
   },
 } as const satisfies Record<string, AiProviderRow>;
 

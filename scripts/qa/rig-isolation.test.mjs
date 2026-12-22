@@ -33,6 +33,10 @@ describe('QA rig home isolation', () => {
     expect(read('seed.sh')).toContain('rm -rf "$QA_USER_DATA"');
   });
 
+  it("reads a scripted Claude sign-in, so the operator's own account never reaches a capture", () => {
+    expect(boot).toContain('FRINK_CLAUDE_USER_CONFIG="$PWD/out-qa/fake-claude.json"');
+  });
+
   it('keeps the rig local-only, so no run re-mints its bundle against the public relay', () => {
     // Unset resolves Frink's relay in every build, and the re-mint it triggers is written into the
     // shared rig home; a local-only boot afterwards cannot undo it, so the launcher passes blank.
@@ -187,7 +191,7 @@ describe('QA rig host dev-env isolation', () => {
     const scrubAt = boot.search(scrubCall);
     expect(scrubAt).toBeGreaterThan(-1);
     expect(scrubAt).toBeLessThan(boot.indexOf('if [ -f .env ]'));
-    expect(scrubAt).toBeLessThan(boot.indexOf('node_modules/.bin/electron out-qa/main/index.js'));
+    expect(scrubAt).toBeLessThan(boot.indexOf('node_modules/.bin/electron "$@"'));
   });
 
   it('marks the launch as the rig bundle, so main refuses a leaked dev-server URL', () => {
@@ -199,6 +203,13 @@ describe('QA rig host dev-env isolation', () => {
     const src = (path) => readFileSync(join(qaDir, '../../src/main', path), 'utf-8');
     expect(src('lib/platform/rig-renderer.ts')).toContain('process.env.FRINK_QA_BUNDLE');
     expect(src('index.ts')).toMatch(/^assertRigRendererBundled\(\);$/m);
+  });
+
+  it('seeds the setting the menu bar icon reads, turned off', () => {
+    const tray = readFileSync(join(qaDir, '../../src/main/windows/tray/index.ts'), 'utf-8');
+    const seed = readFileSync(join(qaDir, 'fixtures/index.ts'), 'utf-8');
+    expect(tray).toContain("const SHOW_TRAY_KEY = 'tray.showStatus';");
+    expect(seed).toContain("{ key: 'tray.showStatus', value: 'false'");
   });
 });
 

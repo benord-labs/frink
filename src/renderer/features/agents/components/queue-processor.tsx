@@ -3,6 +3,7 @@ import { hashKey, useQueryClient } from '@tanstack/react-query';
 import { getQueryKey } from '@trpc/react-query';
 import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
+import { createQueueLimitHold } from '@/lib/agent-chat/limit-wait/queue-hold';
 import { buildQueuedMessageText } from '@/lib/mentions/queued-message-text';
 import { runLiveAtomFamily } from '@/lib/stores/active-transport-registry';
 import {
@@ -42,11 +43,6 @@ export const ACCOUNT_FETCH_TIMEOUT_MS = 30_000;
 
 const accountRetryDelay = (tries: number): number =>
   Math.min(ACCOUNT_REFETCH_COOLDOWN_MS * 2 ** Math.max(tries - 1, 0), ACCOUNT_REFETCH_MAX_DELAY_MS);
-
-type GenericDesktopListener = (
-  channel: string,
-  callback: (payload?: unknown) => void,
-) => (() => void) | undefined;
 
 function armPlanApproval(subChatId: string, item: AgentQueueItem): void {
   const context = item.approvedPlanContext;
@@ -100,8 +96,7 @@ export function QueueProcessor() {
     const cleanupComplete = desktopApi.onSocketExecuteComplete(invalidateCompletedChat);
     // execute-complete intentionally precedes the durable DB finalize. A renderer that seeds a
     // `settling` stream missed that event, so the post-finalize edge is its authoritative refetch.
-    const onGeneric = desktopApi.on as unknown as GenericDesktopListener | undefined;
-    const cleanupSettled = onGeneric?.('socket:stream-settled', (value) => {
+    const cleanupSettled = desktopApi.on?.('socket:stream-settled', (value) => {
       const payload = value as { chatId?: string };
       if (typeof payload.chatId === 'string') invalidateCompletedChat({ chatId: payload.chatId });
     });
@@ -147,6 +142,8 @@ export function QueueProcessor() {
 
     let checkAllQueues: () => void = () => {};
 
+    const limitHold = createQueueLimitHold(trpcUtilsRef, () => checkAllQueues());
+
     // One-shot runLive watchers for sub-chats held on main's liveness gate, keyed by sub-chat.
     const settleWatchers = new Map<string, () => void>();
 
@@ -189,7 +186,9 @@ export function QueueProcessor() {
       const timer = setTimeout(
         () => {
           timersRef.current.delete(subChatId);
-          void processQueue(subChatId);
+          const next = useMessageQueueStore.getState().queues[subChatId]?.[0];
+          if (next)
+            void limitHold.sendUnlessHeld(subChatId, next.timestamp, () => processQueue(subChatId));
         },
         head?.sendOnSettle ? 0 : QUEUE_PROCESS_DELAY_MS,
       );
@@ -474,6 +473,7 @@ export function QueueProcessor() {
     // Cleanup
     return () => {
       activeRef.current = false;
+      limitHold.dispose();
       unsubCache();
       unsubscribeQueue();
       unsubscribeEditing();

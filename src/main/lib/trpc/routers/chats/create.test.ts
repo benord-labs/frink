@@ -54,9 +54,6 @@ vi.mock('../../../db/repos/sub-chats', () => ({
 async function insertedRow(_db: never, row: { id?: string; messages: string }) {
   return { ...makeLocalSubChat({ id: row.id, chatId: 'c1' }), messages: JSON.parse(row.messages) };
 }
-vi.mock('../../../db/schema', () => ({
-  projects: { id: 'projects.id' },
-}));
 vi.mock('../../../git', () => ({
   createWorktreeForChat: vi.fn(),
   detectBaseBranch: vi.fn(),

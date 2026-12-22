@@ -19,3 +19,7 @@ export function isHiddenWakeMessage(text: string): boolean {
 export function stripHiddenWakeMarker(text: string): string {
   return isHiddenWakeMessage(text) ? text.slice(HIDDEN_WAKE_MARKER.length) : text;
 }
+
+/** How a hidden Continue nudge asks a resumed session to pick its work back up. */
+export const CONTINUE_NUDGE =
+  'The session has been resumed. Re-read the conversation and your todo state, work out what remains, and continue from there.';

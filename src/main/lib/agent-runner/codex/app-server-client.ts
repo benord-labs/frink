@@ -388,7 +388,12 @@ export class CodexAppServerClient {
 
   /** Fan a notification out to every subscription on its thread bound to its turn. */
   private dispatchNotification(method: string, params: unknown): void {
-    const subs = this.subsByThread.get(readThreadId(params));
+    const threadId = readThreadId(params);
+    // An account notification names no thread: every turn on this login hears it.
+    const subs =
+      method.startsWith('account/') && !threadId
+        ? new Set([...this.subsByThread.values()].flatMap((set) => [...set]))
+        : this.subsByThread.get(threadId);
     if (!subs) return; // no live consumer for this thread → drop
     const turnId = readTurnId(params);
     bindStartedTurn(subs, method, turnId);
