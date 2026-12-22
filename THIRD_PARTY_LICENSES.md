@@ -58,8 +58,13 @@ no OpenAI credentials and makes no model calls on its own account.
 
 Frink adapts T3 Code's rules for recognising file paths in chat markdown
 (`src/renderer/lib/file-links/`), the proportions of its context chip
-(`src/renderer/lib/mentions/mention-chip-class.ts`), and the way an inline style
-edit is undone (`src/main/lib/browser/pick/edit-script.ts`).
+(`src/renderer/lib/mentions/mention-chip-class.ts`), the way an inline style
+edit is undone (`src/main/lib/browser/pick/edit-script.ts`), its rules for
+when a usage limit resets and when a stopped chat may carry on by itself
+(`src/main/lib/limit-waits/`, `src/main/lib/claude/stream-classifiers/limit-reset.ts`,
+`src/shared/types/rate-limit/`), its audio.cpp bindings and
+download table (`src/main/lib/voice/local/audio-cpp.ts` and `files.ts`), and the way text too
+long for a voice is halved (`src/shared/lib/voice/halve-text.ts`).
 
 ```text
 MIT License
@@ -84,6 +89,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Downloaded voice (not bundled)
+
+Settings → Voice can download a voice that runs on the computer. None of it is in Frink's
+installer; it is fetched only when asked for, and runs in a process of its own.
+
+- **audio.cpp** (the engine): Apache License 2.0, https://github.com/pingdotgg/audio.cpp. It
+  contains **eSpeak NG**, GNU General Public License v3, https://github.com/espeak-ng/espeak-ng.
+  The download holds both licenses; the engine's release page has the eSpeak NG source.
+- **Kokoro 82M** (the voice model): Apache License 2.0, https://huggingface.co/hexgrad/Kokoro-82M.
 
 ## Shiki
 

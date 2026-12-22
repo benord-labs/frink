@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron';
+import { windowManager } from '../../../windows/window-manager';
 import { chatsRouter } from '../../trpc/routers/chats';
 import { claudeCodeRouter } from '../../trpc/routers/claude-code';
 import { flowsRouter } from '../../trpc/routers/flows';
@@ -17,14 +17,15 @@ export const mobileCallers = {
 };
 
 export function executionReady(): boolean {
-  return BrowserWindow.getAllWindows().some(
-    (window) =>
-      !window.isDestroyed() &&
-      !window.webContents.isDestroyed() &&
-      !window.webContents.isCrashed() &&
-      !window.webContents.isLoadingMainFrame() &&
-      Boolean(window.webContents.getURL()),
-  );
+  return windowManager
+    .getAll()
+    .some(
+      (window) =>
+        !window.webContents.isDestroyed() &&
+        !window.webContents.isCrashed() &&
+        !window.webContents.isLoadingMainFrame() &&
+        Boolean(window.webContents.getURL()),
+    );
 }
 
 export function requireExecutionReady(): void {

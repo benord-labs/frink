@@ -1,4 +1,5 @@
-import { BrowserWindow, dialog, type MessageBoxOptions } from 'electron';
+import { type Dialog, dialog, type MessageBoxOptions } from 'electron';
+import { windowManager } from '../../../windows/window-manager';
 
 /** A yes/no question in a native dialog; true when the person picked the first button. */
 export type AskUser = (options: MessageBoxOptions) => Promise<boolean>;
@@ -6,14 +7,18 @@ export type AskUser = (options: MessageBoxOptions) => Promise<boolean>;
 /** Answers kept for this app run, keyed by whatever the caller remembers per (origin, kind). */
 export type RememberedAnswers = Map<string, boolean | Promise<boolean>>;
 
-export const askUserNatively: AskUser = async (options) => {
+export async function askUserNatively(
+  options: MessageBoxOptions,
+  box: Pick<Dialog, 'showMessageBox'> = dialog,
+): Promise<boolean> {
   // On Windows a box owned by another window can block all mouse input until it closes.
-  const parent = process.platform === 'win32' ? null : BrowserWindow.getFocusedWindow();
+  const parent =
+    process.platform === 'win32' ? null : windowManager.getAll().find((win) => win.isFocused());
   const { response } = parent
-    ? await dialog.showMessageBox(parent, options)
-    : await dialog.showMessageBox(options);
+    ? await box.showMessageBox(parent, options)
+    : await box.showMessageBox(options);
   return response === 0;
-};
+}
 
 /**
  * Ask once per key: concurrent requests share the open dialog, and the answer is reused for the

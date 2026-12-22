@@ -1,0 +1,127 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { BRIEF_UNDO_MS } from '../../../shared/types/brief';
+import * as database from '../db';
+import { chats, claudeCodeCredentials, subChatMessages, subChats } from '../db/schema';
+import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
+import * as mobileChat from '../mobile/domain/chat';
+import { MobileApiError } from '../mobile/domain/errors';
+import { createBriefService } from '.';
+import * as looseEnds from './loose-ends/scan';
+import * as routing from './route';
+import { saveClosedAt, savePlainWords } from './store';
+
+const isVisible = vi.fn(() => false);
+const notify = vi.fn<(title: string, body: string) => void>();
+const { answerRow, dismissRow, listAnswers, readBrief, routeAnswer } = createBriefService({
+  isVisible,
+  changed: vi.fn(),
+  notify,
+});
+
+let db: TestDb;
+
+function seedAsk(id: string, text: string, updatedAt = new Date()) {
+  db.insert(chats)
+    .values({ id, name: `Chat ${id}`, accountId: 'login' })
+    .run();
+  db.insert(subChats)
+    .values({ id: `${id}-1`, chatId: id, updatedAt })
+    .run();
+  const message = JSON.stringify({ id: 'm', role: 'assistant', parts: [{ type: 'text', text }] });
+  db.insert(subChatMessages)
+    .values({ subChatId: `${id}-1`, seq: 0, message })
+    .run();
+}
+
+beforeEach(() => {
+  db = freshDb();
+  vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+  db.insert(claudeCodeCredentials).values({ id: 'login', type: 'claude-code' }).run();
+  savePlainWords(false);
+  seedAsk('a', 'Should I merge it?');
+  seedAsk('b', 'Should I delete it?');
+  isVisible.mockReset().mockReturnValue(false);
+  notify.mockReset();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+async function answerAndWait(rowKey: string) {
+  const row = (await readBrief(false)).needs.find(({ key }) => key === rowKey);
+  vi.useFakeTimers();
+  await answerRow({ rowKey, reply: row?.reply ?? null, text: 'Yes' });
+  await vi.advanceTimersByTimeAsync(BRIEF_UNDO_MS);
+}
+
+it('sends an answer to the chat whose row was answered, and to no other', async () => {
+  const send = vi.spyOn(mobileChat, 'sendMobileMessage').mockResolvedValue({ ok: true });
+  await answerAndWait('ask:b-1');
+
+  expect(send).toHaveBeenCalledOnce();
+  expect(send.mock.calls[0]?.[0]).toMatchObject({ chatId: 'b', subChatId: 'b-1', text: 'Yes' });
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it('says an answer was not sent only while the panel is hidden', async () => {
+  const busy = new MobileApiError(409, 'This chat is already running.');
+  vi.spyOn(mobileChat, 'sendMobileMessage').mockRejectedValue(busy);
+  isVisible.mockReturnValue(true);
+  await answerAndWait('ask:a-1');
+  expect(listAnswers().at(-1)).toMatchObject({ rowKey: 'ask:a-1', state: 'refused' });
+  expect(notify).not.toHaveBeenCalled();
+
+  vi.useRealTimers();
+  isVisible.mockReturnValue(false);
+  await answerAndWait('ask:a-1');
+  expect(notify.mock.calls).toEqual([['Not sent to Chat a', 'This chat is already running.']]);
+});
+
+it('sends a sorted message by itself only while the panel is open to show it', async () => {
+  await readBrief(false);
+  const answers = [{ rowKey: 'ask:b-1', text: 'yes' }];
+  const ask = vi
+    .spyOn(routing, 'askForRoute')
+    .mockResolvedValue({ answers, unmatched: '', sure: true });
+  isVisible.mockReturnValue(true);
+  const input = { text: 'yes to b', openKey: 'ask:a-1', rowKeys: ['ask:a-1', 'ask:b-1', 'gone'] };
+
+  expect(await routeAnswer(input)).toEqual({ answers, unmatched: '', sure: true });
+  expect(ask.mock.calls[0]?.[2].map(({ chat }) => chat)).toEqual(['Chat a', 'Chat b']);
+  isVisible.mockReturnValue(false);
+  expect(await routeAnswer(input)).toMatchObject({ sure: false });
+});
+
+it('hides a question that is not needed, and leaves the others', async () => {
+  const [row] = (await readBrief(false)).needs.filter(({ chatId }) => chatId === 'a');
+  dismissRow({ rowKey: 'ask:a-1', reply: row?.reply ?? null });
+  expect((await readBrief(false)).needs.map(({ chatId }) => chatId)).toEqual(['b']);
+});
+
+it('lists unfinished work in place of Finished, sends its request, and hides it when not needed', async () => {
+  // The last scan is an hour old by now, so the next read starts another.
+  vi.setSystemTime(Date.now() + 2 * 3_600_000);
+  const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000);
+  seedAsk('left', 'Built it.', twoDaysAgo);
+  saveClosedAt(twoDaysAgo.getTime() - 60_000);
+  const key = 'unfinished:/left';
+  const title = () => '2 changed files, untouched for 2 days';
+  const end = { key, chatId: 'left', state: 's', since: 0, title, toChat: 'Work is left.' };
+  vi.spyOn(looseEnds, 'scanLooseEnds').mockResolvedValue([end]);
+  const send = vi.spyOn(mobileChat, 'sendMobileMessage').mockResolvedValue({ ok: true });
+
+  expect((await readBrief(false)).finished).toMatchObject([{ title: 'Chat left' }]);
+  const { finished, unfinished } = await readBrief(false);
+  expect(finished).toEqual([]);
+  const [row] = unfinished;
+  const answer = { rowKey: key, reply: row?.reply ?? null, text: row?.options[0] ?? '' };
+  vi.useFakeTimers();
+  await answerRow(answer);
+  await vi.advanceTimersByTimeAsync(BRIEF_UNDO_MS);
+  expect(send.mock.calls[0]?.[0]).toMatchObject({ subChatId: 'left-1', text: answer.text });
+
+  dismissRow(answer);
+  expect((await readBrief(false)).unfinished).toEqual([]);
+});

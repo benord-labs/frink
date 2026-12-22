@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, gte, inArray, lt, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gte, inArray, lt, max, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { getDatabase } from '../../index';
 import { subChatMessages, subChats } from '../../schema';
@@ -117,6 +117,36 @@ export function readTranscripts(db: Db, subChatIds: string[]): Map<string, Messa
     rowsById.set(id, stored);
   }
   return new Map([...rowsById].map(([id, stored]) => [id, parseRows(id, stored)]));
+}
+
+export type NewestReply = { messageId: string; role: string; text: string };
+
+/** Each sub-chat's newest message and the last prose in it, read in SQL because the whole message
+ * can hold megabytes. A sub-chat with no messages, or a corrupt newest one, is absent. */
+export function newestReplies(db: Db, subChatIds: string[]): Map<string, NewestReply> {
+  const { subChatId, seq, message } = subChatMessages;
+  const newest = alias(subChatMessages, 'newest');
+  const newestSeq = db
+    .select({ seq: max(newest.seq) })
+    .from(newest)
+    .where(eq(newest.subChatId, subChats.id));
+  const rows = db
+    .select({
+      id: subChats.id,
+      messageId: sql<string>`json_extract(${message}, '$.id')`,
+      role: sql<string>`json_extract(${message}, '$.role')`,
+      text: sql<string>`coalesce((
+        SELECT json_extract(part.value, '$.text') FROM json_each(${message}, '$.parts') part
+        WHERE json_extract(part.value, '$.type') = 'text'
+          AND trim(json_extract(part.value, '$.text')) <> ''
+        ORDER BY part.key DESC LIMIT 1), '')`,
+    })
+    // Driven from sub_chats, so SQLite seeks to each newest row instead of reading every message.
+    .from(subChats)
+    .innerJoin(subChatMessages, and(eq(subChatId, subChats.id), eq(seq, newestSeq)))
+    .where(and(inArray(subChats.id, subChatIds), sql`json_valid(${message})`))
+    .all();
+  return new Map(rows.map(({ id, ...reply }) => [id, reply]));
 }
 
 /** Small, because one row can hold megabytes and a page is read whole. */

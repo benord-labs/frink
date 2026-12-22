@@ -4,6 +4,7 @@ import { router } from '../index';
 import { agentAccountsRouter } from './agent-accounts';
 import { agentsRouter } from './agents';
 import { analyticsRouter } from './analytics';
+import { briefRouter } from './brief';
 import { browserRouter } from './browser';
 import { chatsRouter } from './chats';
 import { claudeRouter } from './claude';
@@ -17,6 +18,7 @@ import { filesRouter } from './files';
 import { flowsRouter } from './flows';
 import { hooksRouter } from './hooks';
 import { integrationsRouter } from './integrations';
+import { limitWaitsRouter } from './limit-waits';
 import { mcpRouter } from './mcp';
 import { mobileRouter } from './mobile';
 import { permissionsRouter } from './permissions';
@@ -34,6 +36,7 @@ import { triggerRulesRouter } from './trigger-rules';
 import { triggerSetupRouter } from './trigger-setup';
 import { usageRouter } from './usage';
 import { usageHistoryRouter } from './usage-history';
+import { voiceRouter } from './voice';
 import { worktreeConfigRouter } from './worktree-config';
 
 /**
@@ -48,6 +51,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     claudeCode: claudeCodeRouter,
     claudeSettings: claudeSettingsRouter,
     terminal: terminalRouter,
+    brief: briefRouter,
     browser: browserRouter,
     external: externalRouter,
     files: filesRouter,
@@ -66,6 +70,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     permissions: permissionsRouter,
     plugins: pluginsRouter,
     power: powerRouter,
+    limitWaits: limitWaitsRouter,
     tray: trayRouter,
     tasks: tasksRouter,
     integrations: integrationsRouter,
@@ -76,6 +81,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     socket: socketRouter,
     usage: usageRouter,
     usageHistory: usageHistoryRouter,
+    voice: voiceRouter,
     // Git operations - named "changes" to match Superset API
     changes: createGitRouter(),
   });

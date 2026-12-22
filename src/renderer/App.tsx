@@ -32,6 +32,7 @@ import { usePrWatchesSync } from './lib/agent-chat/pr-watch/use-pr-watches-sync'
 import { useLeaveGuard } from './lib/code-editor/leave-guard/use-leave-guard';
 import { appStore } from './lib/jotai-store';
 import { useAgentActivitySync } from './lib/stores/use-agent-activity-sync';
+import { useLimitWaitsSync } from './lib/agent-chat/limit-wait/use-limit-waits-sync';
 import { ThemeEffects } from './lib/themes/theme-effects';
 
 // Type for lazy-loaded page components
@@ -210,6 +211,7 @@ function GlobalEventListeners() {
   useLinkedProjectsSync();
   usePrWatchesSync();
   useTurnEndAnnouncements();
+  useLimitWaitsSync();
   useAgentActivitySync();
   useMcpBackgroundPrefetch();
   useMcpImportInvalidation();

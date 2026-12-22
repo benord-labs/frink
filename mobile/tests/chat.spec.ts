@@ -577,8 +577,11 @@ test.describe('sending and steering', () => {
     const waiting = page.getByText('Frink reads this at its next step', { exact: true });
     await expect(waiting).toBeVisible();
     const copies = requestsOf(state, 'watchChat').length;
-    await page.clock.fastForward(16_000);
-    await expect.poll(() => requestsOf(state, 'watchChat').length).toBeGreaterThan(copies);
+    // The wait for the next copy starts once the last one has arrived, which may be after a jump.
+    await expect(async () => {
+      await page.clock.fastForward(16_000);
+      expect(requestsOf(state, 'watchChat').length).toBeGreaterThan(copies);
+    }).toPass();
     await expect(waiting).toBeVisible();
     // The computer shows the steer inside the running reply, never as a message of its own.
     // SAFETY: this test opened the app with a chat.

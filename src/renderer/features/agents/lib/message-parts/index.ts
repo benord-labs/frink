@@ -62,6 +62,14 @@ export function extractImages(message: UIMessage | undefined): ExtractedImage[] 
   return images;
 }
 
+/** The part as the chat draws it: an image sent from the phone is saved as a `file` part. */
+export function toDisplayPart(part: UIMessage['parts'][number]): UIMessage['parts'][number] {
+  if (part.type !== 'file') return part;
+  const [image] = extractImages({ id: '', role: 'user', parts: [part] });
+  if (!image) return part;
+  return { type: 'data-image', data: { base64Data: image.data, mediaType: image.mimeType } };
+}
+
 /** Display src for a persisted `data-image` part: its `url` is a session-scoped `blob:` URL (dead
  * after reload, empty for task dispatches), so the always-persisted inline base64 wins. */
 export function dataImageSrc(

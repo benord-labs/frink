@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { extractTrailingUsageLimitText, isUsageLimitText } from './usage-limit';
+import {
+  extractTrailingUsageLimitText,
+  isUsageLimitText,
+  usageLimitResultChunks,
+} from './usage-limit';
 
 const LIMIT_TEXT = "You've hit your limit · resets 2:20pm (Europe/London)";
 
@@ -85,5 +89,19 @@ describe('extractTrailingUsageLimitText', () => {
     ['empty parts', [], null],
   ])('%s', (_label, parts, expected) => {
     expect(extractTrailingUsageLimitText(parts)).toBe(expected);
+  });
+});
+
+describe('usageLimitResultChunks', () => {
+  it("carries the reset, and says when one model's own window set it", () => {
+    const result = { type: 'result' as const, result: LIMIT_TEXT };
+    const debugInfo = (perModel: boolean) =>
+      usageLimitResultChunks(result, { resetsAt: 9_000, perModel }).map((chunk) =>
+        chunk.type === 'error' ? chunk.debugInfo : null,
+      );
+    expect(debugInfo(true)).toEqual([
+      { category: 'RATE_LIMIT_SDK', resetsAt: 9_000, perModel: true },
+    ]);
+    expect(debugInfo(false)).toEqual([{ category: 'RATE_LIMIT_SDK', resetsAt: 9_000 }]);
   });
 });

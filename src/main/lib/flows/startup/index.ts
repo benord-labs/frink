@@ -1,4 +1,4 @@
-import { app, ipcMain } from 'electron';
+import { app, ipcMain, powerMonitor } from 'electron';
 import log from 'electron-log';
 import type { SocketPermissionResponsePayload } from '../../../../shared/types/permissions';
 import { getDatabase } from '../../db';
@@ -125,6 +125,12 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
     startScheduleTriggerLoop();
   });
 
+  // Carries chats stopped at a usage limit on once it resets.
+  await step('limit waits loop start', async () => {
+    const { startLimitWaitLoop } = await import('../../limit-waits');
+    startLimitWaitLoop((listener) => powerMonitor.on('resume', listener));
+  });
+
   // Forward flowEventBus events to every BrowserWindow on socket:flow-execution-event.
   await step('flows event bridge start', async () => {
     const { startFlowEventBridge } = await import('../event-bridge');
@@ -164,5 +170,11 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
     const { getPrWatcher, startPrWatcher } = await import('../../git/github/pr-watch');
     startPrWatcher();
     app.on('browser-window-focus', () => getPrWatcher().noteFocus());
+  });
+
+  // Checks hourly for work that chats built and never landed, for the brief.
+  await step('loose ends start', async () => {
+    const { startLooseEnds } = await import('../../brief');
+    startLooseEnds();
   });
 }

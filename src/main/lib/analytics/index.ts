@@ -15,6 +15,7 @@ import type {
   AccountConnectKind,
   MessageSentEvent,
 } from '../../../shared/types/analytics';
+import { windowManager } from '../../windows/window-manager';
 import { subscribeSessionCompletions } from '../socket/streaming/live-stream/completion-events';
 
 const INSTALL_ID_FILE = '.install_id';
@@ -31,7 +32,7 @@ export type AnalyticsHost = {
   /** FRINK_DISABLE_USAGE_ANALYTICS as set for this launch */
   disableUsageAnalytics: string | undefined;
   createClient: (key: string) => AnalyticsClient;
-  /** Electron's app-wide window events */
+  /** Electron's app-wide window events, without the brief's floating panel */
   appEvents: Pick<EventEmitter, 'on'>;
 };
 
@@ -66,7 +67,7 @@ function electronHost(): AnalyticsHost {
         flushAt: 20,
         flushInterval: 30000,
       }),
-    appEvents: app,
+    appEvents: windowManager.events,
   };
 }
 

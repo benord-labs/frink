@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.jsdelivr.net; worker-src 'self' blob:; frame-src 'self' blob:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:* http://127.0.0.1:* https://unpkg.com https://cdn.jsdelivr.net https://data.jsdelivr.com; img-src 'self' data: blob: https: frink-attachment:; media-src 'self' blob:;" />
+    <title>What needs me?</title>
+    <!-- Prevent theme flash: detect system/stored theme before render -->
+    <script>
+      (() => {
+        var stored = localStorage.getItem('theme');
+        var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = stored === 'light' ? 'light' : stored === 'dark' ? 'dark' : (prefersDark ? 'dark' : 'light');
+        document.documentElement.classList.add(theme);
+      })();
+    </script>
+  </head>
+  <!-- The window is transparent; only the panel itself is painted. -->
+  <body style="margin: 0; background: transparent">
+    <div id="root"></div>
+    <script type="module" src="./brief-main.tsx"></script>
+  </body>
+</html>

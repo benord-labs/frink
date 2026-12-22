@@ -19,6 +19,8 @@ export const RENDERER_LIB_DOMAINS = [
   'analytics',
   'atoms',
   'audio',
+  // The brief panel: which rows show, the answer being written, and its keyboard.
+  'brief',
   // The in-app browser panel: page state, the native view slot, picker handoff to the composer.
   'browser',
   // Chat artifacts in the renderer: browser images and picked elements bound for the composer.
@@ -48,6 +50,8 @@ export const RENDERER_LIB_DOMAINS = [
   'themes',
   'tree-navigation',
   'utils',
+  // Reading replies aloud: the players, what is being read, and the voice settings.
+  'voice',
   'webgl',
   'work-queue',
   'workspace-context',
@@ -67,6 +71,8 @@ export const MAIN_LIB_DOMAINS = [
   'agent-runner',
   'agents',
   'analytics',
+  // What needs the person across every chat, and sending back their answers.
+  'brief',
   // The in-app browser: one native page view per tab, its CDP driver, tiers and safety policy.
   'browser',
   // Files and chat parts for images Frink tools publish into chats.
@@ -90,6 +96,8 @@ export const MAIN_LIB_DOMAINS = [
   'flows',
   'git',
   'integrations',
+  // Chats waiting for an AI plan's usage limit to reset, and carrying them on.
+  'limit-waits',
   'mcp',
   'mobile',
   'permissions',
@@ -107,6 +115,8 @@ export const MAIN_LIB_DOMAINS = [
   'terminal',
   'test-utils',
   'trpc',
+  // Speech for replies: the downloaded voice and its process, ElevenLabs, and the voice settings.
+  'voice',
   'webhooks',
   'worktree',
 ];

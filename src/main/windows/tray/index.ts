@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeImage, Tray } from 'electron';
+import { app, type BrowserWindow, Menu, nativeImage, Tray } from 'electron';
 import { getDatabase } from '../../lib/db';
 import { getPreference, setPreference } from '../../lib/db/repos/composer-settings';
 import { subscribeFlowEvents } from '../../lib/flows/events';
@@ -7,11 +7,13 @@ import { resolveElectronResourcePath } from '../../lib/platform/electron-resourc
 import { onPermissionRequest, onPermissionResponse } from '../../lib/socket/client';
 import { subscribeSessionCompletions } from '../../lib/socket/streaming/live-stream/completion-events';
 import { bringToFront } from '../../lib/window';
+import { showBrief } from '../brief';
+import { windowManager } from '../window-manager';
 import { createTrayController, type TrayStatus } from './controller';
 import type { TrayTarget } from './model';
 import { answerTrayRequest, readTraySaved, readTrayLive } from './sources';
 
-type OpenWindow = (search?: URLSearchParams) => BrowserWindow;
+type OpenWindow = (search?: URLSearchParams) => void;
 
 const SHOW_TRAY_KEY = 'tray.showStatus';
 const TICK_MS = 5_000;
@@ -36,10 +38,17 @@ function icon(alert: boolean) {
 
 /** Brings Frink's window forward and returns it; a window closed on macOS reopens at `search`. */
 function showFrink(search?: URLSearchParams): BrowserWindow | undefined {
-  const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
+  const window = windowManager.getAll()[0];
   if (!window) return void openWindow?.(search);
   bringToFront(window);
   return window;
+}
+
+/** Opens Frink at a chat or the Work Queue, from outside its window. */
+export function showFrinkAt(target: TrayTarget): void {
+  showFrink(
+    new URLSearchParams('chatId' in target ? { chat: target.chatId } : { view: target.view }),
+  )?.webContents.send('tray:open', target);
 }
 
 function createTray(): () => void {
@@ -68,10 +77,8 @@ function createTray(): () => void {
     readSaved: readTraySaved,
     respond: answerTrayRequest,
     actions: {
-      open: (target: TrayTarget) =>
-        showFrink(
-          new URLSearchParams('chatId' in target ? { chat: target.chatId } : { view: target.view }),
-        )?.webContents.send('tray:open', target),
+      open: showFrinkAt,
+      brief: showBrief,
       newChat: () =>
         showFrink(new URLSearchParams({ newChat: '1' }))?.webContents.send('shortcut:new-agent'),
       openFrink: () => void showFrink(),

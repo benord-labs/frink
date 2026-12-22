@@ -24,6 +24,7 @@ let now: number;
 let current: PrRead;
 let base: BaseChecks;
 let busy: boolean;
+let limited: boolean;
 let sent: Payload[];
 let sendMessage: Mock<PrWatcherDeps['sendMessage']>;
 let watcher: PrWatcher;
@@ -65,6 +66,7 @@ function deps(): PrWatcherDeps {
     readViewer: vi.fn(async () => 'me'),
     sendMessage,
     isBusy: vi.fn(async () => busy),
+    awaitsLimit: vi.fn(async () => limited),
     broadcast: vi.fn(),
     now: () => now,
   };
@@ -92,6 +94,7 @@ beforeEach(async () => {
   current = prRead();
   base = { failing: [], pending: [] };
   busy = false;
+  limited = false;
   sent = [];
   sendMessage = vi.fn(admit);
   watcher = new PrWatcher(deps());
@@ -186,6 +189,18 @@ describe('PrWatcher delivery', () => {
     expect(told(id).toldFailed).toEqual(['lint']);
   });
 
+  it('leaves a chat waiting for its usage limit alone, then tells it once the wait is over', async () => {
+    const { id } = watch();
+    current = prRead({ checks: RED });
+    limited = true;
+    await watcher.sweep();
+    expect([transcript(), told(id).toldFailed, row(id)?.status]).toEqual([[], [], 'watching']);
+
+    limited = false;
+    await watcher.sweep();
+    expect(sent).toHaveLength(1);
+  });
+
   it('pauses with a reason when a saved wake never started the agent', async () => {
     const { id } = watch();
     current = prRead({ checks: RED });
@@ -199,6 +214,18 @@ describe('PrWatcher delivery', () => {
 
     expect(row(id)?.status).toBe('paused');
     expect(row(id)?.snapshot).toContain("didn't start");
+  });
+
+  it('never takes a usage-limit wait as proof that the agent started on a saved wake', async () => {
+    const { id } = watch();
+    current = prRead({ checks: RED });
+    limited = true;
+    sendMessage.mockImplementationOnce(async ({ userMessage }) => {
+      persist(userMessage.id);
+      throw new DuplicateMessageError();
+    });
+    await watcher.sweep();
+    expect(row(id)?.status).toBe('paused');
   });
 
   it('holds the wake, unsaved, while the chat has no login', async () => {
@@ -360,6 +387,21 @@ describe('PrWatcher after a merge', () => {
     await watcher.sweep();
 
     expect(sent).toHaveLength(0);
+    expect(row(id)?.status).toBe('ended');
+  });
+
+  it('keeps the promise of a chat whose pull request merged while it waited for its usage limit', async () => {
+    const { id } = watch();
+    persist('limited', 'assistant', "You've hit your limit · resets 3pm");
+    current = merged();
+    limited = true;
+    await watcher.sweep();
+    expect(row(id)?.status).toBe('watching');
+
+    promise();
+    limited = false;
+    await watcher.sweep();
+    expect(sent).toHaveLength(1);
     expect(row(id)?.status).toBe('ended');
   });
 

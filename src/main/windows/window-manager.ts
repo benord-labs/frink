@@ -1,25 +1,32 @@
-import { BrowserWindow } from 'electron';
+import { EventEmitter } from 'node:events';
+import type { BrowserWindow } from 'electron';
 import { refreshLoginShellEnvInBackground } from '../lib/platform/login-shell-env';
 import { startKeepAwake } from '../lib/power';
 
 /**
  * Tracks the application's windows (Frink is single-window) for focus resolution and lookup.
+ * The brief's floating panel never registers, so "Frink's window" is never the panel.
  */
 class WindowManager {
   private windows: Map<number, BrowserWindow> = new Map();
   private focusedWindowId: number | null = null;
+  /** Electron's app-wide window events, for app windows only */
+  readonly events = new EventEmitter();
 
   /** Register a window with the manager so it can be focused / looked up. */
   register(window: BrowserWindow): void {
     const electronId = window.id;
     this.windows.set(electronId, window);
+    this.events.emit('browser-window-created');
 
     // Track focus
     window.on('focus', () => {
       this.focusedWindowId = electronId;
       // The user may have installed a tool in a terminal meanwhile.
       refreshLoginShellEnvInBackground();
+      this.events.emit('browser-window-focus');
     });
+    window.on('blur', () => this.events.emit('browser-window-blur'));
 
     // Clean up on close
     window.on('closed', () => {
@@ -27,6 +34,7 @@ class WindowManager {
       if (this.focusedWindowId === electronId) {
         this.focusedWindowId = null;
       }
+      if (this.windows.size === 0) this.events.emit('window-all-closed');
     });
 
     if (this.windows.size === 1) {
@@ -49,17 +57,13 @@ class WindowManager {
     return this.windows.get(id);
   }
 
-  /** Get the currently focused window */
+  /** The app window focused last, if it still exists */
   getFocused(): BrowserWindow | null {
     if (this.focusedWindowId !== null) {
       const win = this.windows.get(this.focusedWindowId);
       if (win && !win.isDestroyed()) {
         return win;
       }
-    }
-    const focusedWin = BrowserWindow.getFocusedWindow();
-    if (focusedWin && !focusedWin.isDestroyed()) {
-      return focusedWin;
     }
     return null;
   }

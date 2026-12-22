@@ -19,7 +19,6 @@
  * and a build project keeps its placeholder.
  */
 
-import { tmpdir } from 'node:os';
 import { BrowserWindow } from 'electron';
 import log from 'electron-log';
 import { runtimeFor } from '../../../../../../shared/lib/ai-providers';
@@ -30,8 +29,7 @@ import {
 import { stripMessageMarkers } from '../../../../../../shared/lib/message-markers/strip-message-markers';
 import { parseTriggerBubbleMessage } from '../../../../../../shared/lib/trigger-bubble-marker';
 import { BUILD_PROJECT_PLACEHOLDER, isManagedBuildPath } from '../../../../builds-path';
-import { buildOneShotClaudeLaunch, getBundledClaudeBinaryPath } from '../../../../claude/env';
-import { claudeErrorText } from '../../../../claude/stream-classifiers';
+import { askClaudeOnce } from '../../../../claude/one-shot';
 import {
   type CredentialResult,
   getClaudeCodeTokenById,
@@ -225,73 +223,14 @@ async function generateWithClaudeSdk(
   prompt: string = buildPrompt(userMessage),
   model = 'haiku',
 ): Promise<string | null> {
-  if (!isResolvedCredential(credential)) return null;
-
-  const abortController = new AbortController();
-  const timer = setTimeout(() => abortController.abort(), NAME_GEN_TIMEOUT_MS);
-
-  try {
-    const sdk = await import('@anthropic-ai/claude-agent-sdk');
-    const launch = buildOneShotClaudeLaunch(credential);
-
-    const stream = sdk.query({
-      prompt,
-      options: {
-        abortController,
-        // Never the project folder: the CLI would hand the model its git status and recent
-        // commits, and the title then names a commit instead of the user's message.
-        cwd: tmpdir(),
-        ...launch,
-        // Same binary the executor spawns — and the only one download-claude-binary.mjs
-        // asserts CLAUDE_SECURESTORAGE_CONFIG_DIR support on. Without this the SDK picks
-        // its own bundled CLI, where the pin above could silently be a no-op.
-        pathToClaudeCodeExecutable: getBundledClaudeBinaryPath(),
-        // Naming is a one-shot completion, not an agent run. These keep it fast:
-        // a small model, no filesystem settings/CLAUDE.md discovery, and the
-        // preset prompt, whose per-user dynamic sections the SDK re-sends as the first message.
-        // (excludeDynamicSections has no effect unless the preset is used, so we
-        // keep the preset rather than a fully custom string — also preserves the
-        // build-intent abstention the project-name path relies on.)
-        model,
-        settingSources: [],
-        // Ephemeral + isolated: no transcript on disk (keeps throwaway naming runs out of the user's ~/.claude/projects session
-        // picker), and no hooks fire for a background naming call.
-        persistSession: false,
-        settings: { disableAllHooks: true },
-        systemPrompt: { type: 'preset', preset: 'claude_code', excludeDynamicSections: true },
-        permissionMode: 'default' as const,
-        includePartialMessages: false,
-        canUseTool: async () => ({ behavior: 'deny', message: 'Tools disabled for naming.' }),
-      },
-    });
-
-    let accumulated = '';
-    for await (const msg of stream) {
-      if (abortController.signal.aborted) break;
-      const m = msg as Record<string, unknown>;
-      if (m.message && typeof m.message === 'object') {
-        const content = (m.message as Record<string, unknown>).content;
-        if (Array.isArray(content)) {
-          for (const block of content) {
-            if (
-              block &&
-              typeof block === 'object' &&
-              'text' in block &&
-              typeof (block as { text: unknown }).text === 'string'
-            ) {
-              accumulated += (block as { text: string }).text;
-            }
-          }
-        }
-      }
-    }
-    clearTimeout(timer);
-    return cleanGeneratedName(accumulated);
-  } catch (err) {
-    clearTimeout(timer);
-    log.warn('[chat-name] Claude SDK failed', claudeErrorText(err));
-    return null;
-  }
+  const answer = await askClaudeOnce(credential, prompt, {
+    model,
+    timeoutMs: NAME_GEN_TIMEOUT_MS,
+    // The preset's per-user dynamic sections go in the first message. Keep the preset: the
+    // build-intent abstention the project-name path relies on was tuned on it.
+    systemPrompt: { type: 'preset', preset: 'claude_code', excludeDynamicSections: true },
+  });
+  return answer && cleanGeneratedName(answer.text);
 }
 
 type ResolveChatNameInput = {

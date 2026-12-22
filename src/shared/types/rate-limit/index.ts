@@ -92,3 +92,28 @@ export function paceOf(key: string, window: RateLimitWindow, now: number): Limit
   if (gap < -5) return 'under';
   return 'on';
 }
+
+/** Whether a window meters this model: per-model windows (`seven_day_opus`, `model_scoped:Fable`)
+ * meter only their own model. Model filter adapted from T3 Code (packages/shared/src/usageLimits.ts), MIT licence. */
+export function metersModel(key: string, model: string | null): boolean {
+  const scope = key.startsWith(MODEL_SCOPED_WINDOW_PREFIX)
+    ? key.slice(MODEL_SCOPED_WINDOW_PREFIX.length)
+    : /^seven_day_(opus|sonnet)$/.exec(key)?.[1];
+  return scope === undefined || (model ?? '').toLowerCase().includes(scope.toLowerCase());
+}
+
+/** When a full plan lets `model` run again: the latest future reset of its full windows, since all
+ * must clear. Null when none is full, or one gives no reset. */
+export function exhaustedWindowsReset(
+  windows: RateLimitSnapshot['windows'],
+  now: number,
+  model: string | null,
+): number | null {
+  let latest: number | null = null;
+  for (const [key, window] of Object.entries(windows)) {
+    if (window.utilization < 100 || !metersModel(key, model)) continue;
+    if (window.resetsAt === null) return null;
+    if (window.resetsAt > now) latest = Math.max(latest ?? 0, window.resetsAt);
+  }
+  return latest;
+}

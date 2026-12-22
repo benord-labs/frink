@@ -1,5 +1,5 @@
 /**
- * Electron-ABI smoke: prove the SHIPPED native modules (node-pty; sqlite is Node's
+ * Electron-ABI smoke: prove the SHIPPED native modules (node-pty, koffi; sqlite is Node's
  * built-in `node:sqlite`, ABI-free by construction) load and run under Electron's ABI.
  *
  * Run via Electron's bundled Node — `ELECTRON_RUN_AS_NODE=1 electron scripts/smoke-native.cjs`.
@@ -91,11 +91,17 @@ async function importPacked(root, name) {
   return import(pathToFileURL(entry).href);
 }
 
+/** koffi loads its own native binary, which the voice engine is called through. */
+function checkKoffi(root) {
+  const koffi = require(join(packedModulesRoot(root), 'koffi'));
+  if (koffi.sizeof('int') !== 4) throw new Error('koffi cannot describe an int');
+}
+
 async function checkAgentSdks(root) {
   const { PROTOCOL_VERSION } = await importPacked(root, '@agentclientprotocol/sdk');
   if (!Number.isInteger(PROTOCOL_VERSION)) throw new Error('ACP SDK has no PROTOCOL_VERSION');
   console.log(`[smoke-native] ACP SDK OK (protocol ${PROTOCOL_VERSION})`);
-  // Its platform runtime and FFI module are left out of the build; the client must load without them.
+  // Its platform runtime is left out of the build; the client must load without it.
   const { CopilotClient } = await importPacked(root, '@github/copilot-sdk');
   if (!CopilotClient) throw new Error('GitHub Copilot SDK has no CopilotClient');
   console.log('[smoke-native] GitHub Copilot SDK OK');
@@ -172,6 +178,8 @@ async function main() {
   console.log('[smoke-native] node:sqlite OK');
   await checkNodePty(root);
   console.log('[smoke-native] node-pty OK');
+  checkKoffi(root);
+  console.log('[smoke-native] koffi OK');
   await checkAgentSdks(root);
   const cursor = cursorPlatformDir(root);
   if (cursor) checkCursorHost(dirname(dirname(root)), cursor);

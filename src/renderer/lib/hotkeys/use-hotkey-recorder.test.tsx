@@ -2,6 +2,7 @@
 
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { matchesHotkey } from './match-hotkey';
 import { useHotkeyRecorder } from './use-hotkey-recorder';
 
 type HarnessProps = {
@@ -174,5 +175,29 @@ describe('useHotkeyRecorder — live display', () => {
       );
     });
     expect(screen.getByTestId('display').textContent).toBe('⌃⌥⇧');
+  });
+});
+
+describe('useHotkeyRecorder — macOS symbols', () => {
+  it.each([
+    ['\u00a0', 'Space', 'opt+space'],
+    ['˚', 'KeyK', 'opt+k'],
+    ['Dead', 'KeyE', 'opt+e'],
+    ['¡', 'Digit1', 'opt+1'],
+    ['≥', 'Period', 'opt+.'],
+    ['Enter', 'Enter', 'opt+enter'],
+    // A letter the layout moved keeps the name printed on the key.
+    ['a', 'KeyQ', 'opt+a'],
+  ])('records Option and the key typing %j as %s → %s', (key, code, expected) => {
+    const onRecord = vi.fn();
+    render(<HotkeyRecorderHarness onRecord={onRecord} />);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, code, altKey: true }));
+    window.dispatchEvent(new KeyboardEvent('keyup', { key, code, altKey: true }));
+
+    expect(onRecord).toHaveBeenCalledWith(expected);
+    expect(matchesHotkey(new KeyboardEvent('keydown', { key, code, altKey: true }), expected)).toBe(
+      true,
+    );
   });
 });

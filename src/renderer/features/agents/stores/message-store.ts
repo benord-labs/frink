@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/types/plan';
 import { appStore } from '../../../lib/jotai-store';
 import { approvedPlanIdsAtomFamily } from '../atoms';
+import { toDisplayPart } from '../lib/message-parts';
 import { selectSubChatsForChat, useAgentSubChatStore } from './sub-chat-store';
 
 // Types
@@ -50,50 +51,28 @@ export type Message = {
   createdAt?: Date;
 };
 
-// Helper to convert UIMessage to Message (extracts compatible fields)
+function asFields<T>(value: T): MessagePart['data'] {
+  // SAFETY: the check leaves only objects, whose fields are read as unknown.
+  return typeof value === 'object' && value ? (value as MessagePart['data']) : undefined;
+}
+
 function toMessage(uiMsg: UIMessage): Message {
   return {
     id: uiMsg.id,
     role: uiMsg.role,
-    parts: uiMsg.parts?.map((part) => {
+    parts: uiMsg.parts?.map(toDisplayPart).map((part) => {
       const basePart: MessagePart = { type: normalizeFrinkPlanMessagePartType(part.type) };
-      if (part.type === 'text' && 'text' in part) {
-        basePart.text = part.text;
-      }
-      if ('toolCallId' in part && part.toolCallId !== undefined) {
+      if (part.type === 'text' && 'text' in part) basePart.text = part.text;
+      if ('toolCallId' in part && part.toolCallId !== undefined)
         basePart.toolCallId = part.toolCallId;
-      }
       if ('state' in part && part.state !== undefined) basePart.state = part.state;
-      if ('input' in part && part.input !== undefined) {
-        basePart.input =
-          typeof part.input === 'object' && part.input !== null
-            ? (part.input as Record<string, unknown>)
-            : undefined;
-      }
-      if ('output' in part && part.output !== undefined) {
-        basePart.output =
-          typeof part.output === 'object' && part.output !== null
-            ? (part.output as Record<string, unknown>)
-            : undefined;
-      }
-      if ('result' in part && part.result !== undefined) {
-        basePart.result = part.result;
-      }
-      if ('error' in part && part.error !== undefined) {
-        basePart.error = part.error;
-      }
-      if ('errorText' in part && part.errorText !== undefined) {
-        basePart.errorText = part.errorText;
-      }
-      if ('toolName' in part && part.toolName !== undefined) {
-        basePart.toolName = part.toolName;
-      }
-      if ('data' in part && part.data !== undefined) {
-        basePart.data =
-          typeof part.data === 'object' && part.data !== null
-            ? (part.data as Record<string, unknown>)
-            : undefined;
-      }
+      if ('input' in part && part.input !== undefined) basePart.input = asFields(part.input);
+      if ('output' in part && part.output !== undefined) basePart.output = asFields(part.output);
+      if ('result' in part && part.result !== undefined) basePart.result = part.result;
+      if ('error' in part && part.error !== undefined) basePart.error = part.error;
+      if ('errorText' in part && part.errorText !== undefined) basePart.errorText = part.errorText;
+      if ('toolName' in part && part.toolName !== undefined) basePart.toolName = part.toolName;
+      if ('data' in part && part.data !== undefined) basePart.data = asFields(part.data);
       return basePart;
     }),
     metadata: uiMsg.metadata as MessageMetadata | undefined,

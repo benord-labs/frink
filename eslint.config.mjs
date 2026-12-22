@@ -198,6 +198,8 @@ const folderStructure = createFolderStructure({
       { name: 'main.tsx' },
       { name: 'wdyr.ts' },
       { name: 'index.html' },
+      { name: 'brief-main.tsx' },
+      { name: 'brief.html' },
       {
         name: 'components',
         children: [{ ruleId: 'componentFolder' }, { ruleId: 'groupingFolder' }],

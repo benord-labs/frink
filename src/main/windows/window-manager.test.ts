@@ -68,4 +68,29 @@ describe('windowManager', () => {
     expect(startKeepAwake).toHaveBeenCalledTimes(1);
     windowManager.unregister(window);
   });
+
+  it('reports app windows opening, taking focus and all closing', () => {
+    const seen: string[] = [];
+    for (const name of [
+      'browser-window-created',
+      'browser-window-focus',
+      'browser-window-blur',
+      'window-all-closed',
+    ])
+      windowManager.events.on(name, () => seen.push(name));
+    const window = fakeWindow(1);
+    windowManager.register(window);
+    window.emit('focus');
+    window.emit('blur');
+    window.emit('closed');
+    windowManager.events.removeAllListeners();
+
+    expect(seen).toEqual([
+      'browser-window-created',
+      'browser-window-focus',
+      'browser-window-blur',
+      'window-all-closed',
+    ]);
+    expect(windowManager.getAll()).toEqual([]);
+  });
 });

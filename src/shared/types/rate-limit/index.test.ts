@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { elapsedShare, orderedWindowKeys, paceOf, windowDurationMins, windowLabel } from './index';
+import {
+  elapsedShare,
+  exhaustedWindowsReset,
+  orderedWindowKeys,
+  paceOf,
+  windowDurationMins,
+  windowLabel,
+} from './index';
 
 describe('windowLabel', () => {
   it('uses the friendly label for a known window key', () => {
@@ -61,5 +68,36 @@ describe('rate-limit window helpers', () => {
     expect(paceOf('five_hour', at(53), NOW)).toBe('on');
     expect(paceOf('five_hour', at(20), NOW)).toBe('under');
     expect(paceOf('five_hour', { ...at(20), resetsAt: null }, NOW)).toBeNull();
+  });
+});
+
+describe('exhaustedWindowsReset', () => {
+  const full = (resetsAt: number | null) => ({ utilization: 100, resetsAt });
+
+  it('waits for the latest full window ahead, ignoring spent and part-used ones', () => {
+    const windows = {
+      five_hour: full(5_000),
+      seven_day: full(9_000),
+      monthly: { utilization: 80, resetsAt: 20_000 },
+      overage: full(500),
+    };
+    expect(exhaustedWindowsReset(windows, 1_000, 'claude-sonnet-4-6')).toBe(9_000);
+  });
+
+  it("never waits for another model's weekly window", () => {
+    const windows = {
+      five_hour: full(5_000),
+      seven_day_opus: full(90_000),
+      'model_scoped:Fable': full(80_000),
+    };
+    expect(exhaustedWindowsReset(windows, 1_000, 'claude-sonnet-4-6')).toBe(5_000);
+    expect(exhaustedWindowsReset(windows, 1_000, 'claude-opus-4-6')).toBe(90_000);
+    expect(exhaustedWindowsReset(windows, 1_000, 'fable')).toBe(80_000);
+  });
+
+  it('gives no time when a full window does not say when it resets', () => {
+    expect(
+      exhaustedWindowsReset({ five_hour: full(5_000), seven_day: full(null) }, 0, null),
+    ).toBeNull();
   });
 });
