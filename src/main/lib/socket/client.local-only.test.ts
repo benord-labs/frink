@@ -71,8 +71,10 @@ import {
   finishHeldLiveStreams,
   getLiveStreamSeed,
   recordLiveStreamStart,
+  releaseLiveStreamOwnershipForWebContents,
   resolveLiveStreamEpoch,
 } from './streaming/live-stream';
+import { createExecutionSenders } from './streaming/live-stream/execution-senders';
 
 /** Registers the fence the executor records before every stream; a fence-less checkpoint
  * lazily imports sentry/init, which must settle before the test file ends. */
@@ -83,6 +85,14 @@ const startStream = (subChatId: string, streamEpoch?: string) =>
     assistantMessageId: 'a1',
     streamEpoch: streamEpoch ?? resolveLiveStreamEpoch(subChatId, 'a1'),
   });
+
+const captureBroadcasts = () => {
+  const send = vi.fn();
+  vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([
+    { isDestroyed: () => false, webContents: { isCrashed: () => false, id: 1, send } },
+  ] as unknown as ReturnType<typeof BrowserWindow.getAllWindows>);
+  return send;
+};
 
 describe('socket client', () => {
   it('sendPermissionRequest delivers payload to local listeners', () => {
@@ -156,14 +166,6 @@ describe('socket client', () => {
  * `parts`. Main retains snapshots only for bounded recovery seeds and SQLite checkpoints.
  */
 describe('stream chunk parts cadence', () => {
-  const captureBroadcasts = () => {
-    const send = vi.fn();
-    vi.mocked(BrowserWindow.getAllWindows).mockReturnValue([
-      { isDestroyed: () => false, webContents: { isCrashed: () => false, id: 1, send } },
-    ] as unknown as ReturnType<typeof BrowserWindow.getAllWindows>);
-    return send;
-  };
-
   const chunkAt = (subChatId: string, messageIndex: number, type = 'tool-input-delta') => ({
     chatId: 'c1',
     subChatId,
@@ -943,5 +945,85 @@ describe('stream chunk ownership gating', () => {
     ).resolves.toBeUndefined();
 
     expect(finalizeAssistantMessageLocalMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('telling the window how a turn it did not stream ended', () => {
+  const turn = { chatId: 'c1', subChatId: 'ended', assistantMessageId: 'a1' };
+  const ending = { ...turn, finalParts: [{ type: 'text', text: 'done' }] };
+  const told = { chatId: 'c1', subChatId: 'ended', held: false, failed: false, flow: false };
+  let send: ReturnType<typeof vi.fn>;
+
+  /** Registers a run as the executor does; `owner` is the window that started it, if one did. */
+  const startRun = (owner?: number, flow = false) => {
+    const run = new AbortController();
+    setActiveExecution('ended', run, owner, turn);
+    const streamEpoch = getExecutionStreamEpoch('ended', 'a1');
+    startStream('ended', streamEpoch);
+    const senders = createExecutionSenders(() => ({
+      streamEpoch,
+      signal: run.signal,
+      failed: flow,
+      flow,
+    }));
+    return { run, senders };
+  };
+  const endings = () =>
+    send.mock.calls.filter(([channel]) => channel === 'socket:turn-ended').map(([, sent]) => sent);
+
+  beforeEach(() => {
+    finalizeAssistantMessageLocalMock.mockReset();
+    finalizeAssistantMessageLocalMock.mockResolvedValue({ message: { parts: [] } });
+    _clearActiveExecutionsForTests();
+    _clearLiveStreamRegistryForTests();
+    send = captureBroadcasts();
+  });
+
+  it('tells it once when a turn main started completes', async () => {
+    const { senders } = startRun();
+    await senders.complete(ending);
+    await senders.complete(ending);
+    expect(endings()).toEqual([told]);
+  });
+
+  it('says nothing about a turn the window streams, which it sees end or fail by itself', async () => {
+    const completed = startRun(1);
+    await completed.senders.complete(ending);
+    const failing = startRun(1);
+    await failing.senders.error({ ...turn, error: 'provider failed' }, ending);
+    failing.senders.error({ ...turn, error: 'provider failed' });
+    expect(endings()).toEqual([]);
+  });
+
+  it('tells it about a turn whose window reloaded before the turn ended', async () => {
+    const { senders } = startRun(1);
+    releaseExecutionOwnershipForWebContents(1);
+    releaseLiveStreamOwnershipForWebContents(1);
+    await senders.complete(ending);
+    expect(endings()).toEqual([told]);
+  });
+
+  it('says nothing about a turn the person stopped', async () => {
+    const { run, senders } = startRun();
+    run.abort();
+    await senders.complete(ending);
+    expect(endings()).toEqual([]);
+  });
+
+  it('marks a turn that leaves background work running as held, and never repeats it per wake', async () => {
+    const { senders } = startRun();
+    await senders.complete({ ...ending, continuesWakeHold: true });
+    await senders.complete({ ...ending, wakeBurst: true, continuesWakeHold: true });
+    await senders.complete({ ...ending, wakeBurst: true });
+    expect(endings()).toEqual([{ ...told, held: true }]);
+  });
+
+  it('marks a failed turn and a Flow step as what they are', async () => {
+    await startRun().senders.error({ ...turn, error: 'provider failed' }, ending);
+    await startRun(undefined, true).senders.complete(ending);
+    expect(endings()).toEqual([
+      { ...told, failed: true },
+      { ...told, flow: true },
+    ]);
   });
 });

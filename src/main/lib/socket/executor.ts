@@ -427,6 +427,7 @@ export async function handleRemoteExecute(
     streamEpoch: executionStreamEpoch,
     signal: executionAbortController?.signal,
     failed: isFlowExecutionTurn || executionFailed || completionHasProviderError || !!signalFailure,
+    flow: isFlowExecutionTurn,
   }));
   let linkedTaskSignalFinalization: Promise<void> | null = null;
   let claudeMcpConfig: ReturnType<typeof createClaudeMcpConfigTransport> = null;

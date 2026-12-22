@@ -112,6 +112,8 @@ type AnnouncedTurn = {
   wasManuallyAborted?: boolean;
   /** onError already signalled it, so a success sound or notification would misreport it. */
   errored?: boolean;
+  /** Main says it was a Flow step; this window may never have dispatched the Flow itself. */
+  flow?: boolean;
   notifyComplete?: (subChatId: string) => void;
 };
 
@@ -129,7 +131,7 @@ export function announceTurnEnd(turn: AnnouncedTurn, failed = false): void {
     selectedChatId: appStore.get(selectedAgentChatIdAtom),
     isWindowFocused: document.hasFocus(),
     wasManuallyAborted: Boolean(turn.wasManuallyAborted),
-    isFlowDriven: isFlowDrivenNow(chatId, subChatId),
+    isFlowDriven: turn.flow || isFlowDrivenNow(chatId, subChatId),
   });
   markTurnUnseen(chatId, subChatId, effects);
   if (!effects.notifyCompletion || turn.errored) return;

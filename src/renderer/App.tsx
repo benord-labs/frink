@@ -18,7 +18,7 @@ import { WelcomeSplash } from './components/WelcomeSplash';
 import { TRPCProvider } from './contexts/TRPCProvider';
 import { splitViewChatIdsAtom } from './features/agents/atoms';
 import { useLiveRunSync } from './features/agents/hooks/use-live-run-sync';
-import { announceTurnEnd } from './features/agents/lib/create-agent-chat';
+import { useTurnEndAnnouncements } from './features/agents/hooks/use-turn-end-announcements';
 import { CopyAcrossPrompt } from './features/provider-config/CopyAcrossPrompt';
 import { useFlowChatReplySync } from './hooks/use-flow-chat-reply-sync';
 import { useFlowExecutionEvents } from './hooks/use-flow-execution-events';
@@ -32,7 +32,6 @@ import { usePrWatchesSync } from './lib/agent-chat/pr-watch/use-pr-watches-sync'
 import { useLeaveGuard } from './lib/code-editor/leave-guard/use-leave-guard';
 import { appStore } from './lib/jotai-store';
 import { useAgentActivitySync } from './lib/stores/use-agent-activity-sync';
-import { useWakeHoldSync } from './lib/stores/use-wake-hold-sync';
 import { useLimitWaitsSync } from './lib/agent-chat/limit-wait/use-limit-waits-sync';
 import { ThemeEffects } from './lib/themes/theme-effects';
 
@@ -211,7 +210,7 @@ function GlobalEventListeners() {
   useComposerSettingsSync();
   useLinkedProjectsSync();
   usePrWatchesSync();
-  useWakeHoldSync(announceTurnEnd);
+  useTurnEndAnnouncements();
   useLimitWaitsSync();
   useAgentActivitySync();
   useMcpBackgroundPrefetch();

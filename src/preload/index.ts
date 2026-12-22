@@ -40,6 +40,7 @@ type DesktopBroadcastChannel =
   | 'socket:wake-hold-changed'
   | 'limit-waits:changed'
   | 'socket:stream-settled'
+  | 'socket:turn-ended'
   | 'socket:agent-activity-changed'
   | 'composer:changed'
   | VoiceChannel
