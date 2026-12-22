@@ -1,6 +1,6 @@
 import { TRPCError } from '@trpc/server';
 import { eq, inArray } from 'drizzle-orm';
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, type BrowserWindow, dialog } from 'electron';
 import log from 'electron-log';
 import { z } from 'zod';
 import { trackProjectOpened, trackWorkspaceDeleted } from '../../analytics';
@@ -34,6 +34,7 @@ import { abortActiveExecutionsForSubChats, clearCodexSession } from '../../socke
 import { publicProcedure, router } from '../index';
 import { removeProjectWorktrees } from './chats/teardown-worktree';
 import { frinkUserHome } from '../../platform/frink-home';
+import { windowManager } from '../../../windows/window-manager';
 
 /** `chatIds`: the caller's snapshot of the project's chats, so the answer covers all of them. */
 const deleteInput = z.object({ id: z.string(), chatIds: z.array(z.string()).optional() });
@@ -121,11 +122,11 @@ const liveProjectDeps = {
 const cloneGitHubRepo = createGitHubCloner(liveProjectDeps);
 
 function resolvePickerWindow(ctxWindow: BrowserWindow | null): BrowserWindow {
-  const window = ctxWindow ?? BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  const window = ctxWindow ?? windowManager.getAll()[0];
   if (window) return window;
   log.error('[projects.openFolder] No window available for folder picker', {
     isPackaged: app.isPackaged,
-    windowCount: BrowserWindow.getAllWindows().length,
+    windowCount: windowManager.count(),
   });
   throw new Error('No app window available to open folder picker');
 }

@@ -13,6 +13,27 @@ export type HotkeyEventLike = Pick<
 > &
   Partial<Pick<KeyboardEvent, 'getModifierState'>>;
 
+const KEY_BY_CODE = new Map([
+  ['Space', 'space'],
+  ['Equal', 'plus'],
+  ['Minus', 'minus'],
+  ['Slash', '/'],
+  ['Backslash', '\\'],
+  ['Comma', ','],
+  ['Period', '.'],
+  ['Semicolon', ';'],
+  ['Quote', "'"],
+  ['Backquote', '`'],
+  ['BracketLeft', '['],
+  ['BracketRight', ']'],
+]);
+
+/** The hotkey name of the key pressed with Alt, which macOS turns into a symbol (⌥Space, ⌥K → ˚). */
+export function altKeyName({ key, code }: Pick<HotkeyEventLike, 'key' | 'code'>): string | null {
+  if (/^[a-z]$/i.test(key)) return key.toLowerCase();
+  return KEY_BY_CODE.get(code) ?? /^(?:Key|Digit)(\w)$/.exec(code)?.[1].toLowerCase() ?? null;
+}
+
 export function matchesHotkey(e: HotkeyEventLike, hotkey: string): boolean {
   const parts = hotkey.toLowerCase().split('+');
   const key = parts[parts.length - 1];
@@ -58,6 +79,7 @@ export function matchesHotkey(e: HotkeyEventLike, hotkey: string): boolean {
   if (needsShift !== e.shiftKey) return false;
 
   if (eventKey === key) return true;
+  if (e.altKey && altKeyName(e) === key) return true;
   // macOS: Option+digit produces special chars (e.g. Option+0 → °), so match by physical key (code)
   if (key.length === 1 && key >= '0' && key <= '9' && eventCode === `digit${key}`) return true;
   if (key === '?' && eventKey === '?') return true;

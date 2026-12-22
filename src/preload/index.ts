@@ -15,6 +15,7 @@ import type { TaskChatReadyData } from '../shared/types/task-chat-ready';
 import type { TrayTarget } from '../shared/types/tray';
 import type { VoiceChannel } from '../shared/types/voice';
 import { type ArtifactPreviewApi, artifactPreviewApi } from './artifact-preview';
+import { type BriefApi, type BriefChannel, createBriefApi } from './brief';
 import { browserBridge } from './browser';
 import { type LeaveGuardApi, leaveGuardApi } from './leave-guard';
 import { initPreloadSentry } from './sentry';
@@ -41,7 +42,8 @@ type DesktopBroadcastChannel =
   | 'socket:stream-settled'
   | 'socket:agent-activity-changed'
   | 'composer:changed'
-  | VoiceChannel;
+  | VoiceChannel
+  | BriefChannel;
 
 type MoveChatRequest = Omit<PendingMoveChatProjection, 'operation'>;
 
@@ -52,7 +54,6 @@ contextBridge.exposeInMainWorld('webUtils', {
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
 });
 
-// Expose desktop-specific APIs
 /** execute-complete payload: `finalParts` is authoritative for the main-minted stream epoch. */
 type SocketExecuteCompleteData = {
   chatId: string;
@@ -172,6 +173,7 @@ contextBridge.exposeInMainWorld('desktopApi', {
   windowToggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
   windowIsFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
   artifactPreview: artifactPreviewApi,
+  brief: createBriefApi(ipcRenderer),
   browser: browserBridge,
   setWindowFramePreference: (useNativeFrame: boolean) =>
     ipcRenderer.invoke('window:set-frame-preference', useNativeFrame),
@@ -639,6 +641,7 @@ export type DesktopApi = LeaveGuardApi & {
   windowToggleFullscreen: () => Promise<void>;
   windowIsFullscreen: () => Promise<boolean>;
   artifactPreview: ArtifactPreviewApi;
+  brief: BriefApi;
   browser: typeof browserBridge;
   setWindowFramePreference: (useNativeFrame: boolean) => Promise<boolean>;
   getWindowFrameState: () => Promise<boolean>;

@@ -177,6 +177,17 @@ SCENARIOS.openPrThenContinue = {
   title: 'Pull request and changelog',
   answer: "Opened https://github.com/qa-org/fixture/pull/43 for review. Once it merges, I'll update the changelog on main.",
 };
+// Replies that end by asking, so a new chat shows in the brief.
+SCENARIOS.askColour = {
+  request: 'Ask me which colour to use for the button.',
+  title: 'Button colour',
+  answer: 'The button is grey and the header is blue. Do you want the button to match the header?',
+};
+SCENARIOS.askTests = {
+  request: 'Ask me before the slow tests.',
+  title: 'Slow tests',
+  answer: 'The quick tests pass. Should I run the slow ones too?',
+};
 const STEP_MS = 1500;
 const MODEL = 'claude-sonnet-4-6';
 

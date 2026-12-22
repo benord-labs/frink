@@ -70,6 +70,7 @@ export function createTrayController(deps: TrayControllerDeps) {
   const actions: TrayMenuActions = {
     open: (target) => safely(() => deps.actions.open(target)),
     respond: (approval, approved) => safely(() => answer(approval, approved)),
+    brief: () => safely(deps.actions.brief),
     newChat: () => safely(deps.actions.newChat),
     openFrink: () => safely(deps.actions.openFrink),
     quit: () => safely(deps.actions.quit),

@@ -4,7 +4,14 @@ import { buildTrayMenu, type TrayMenuActions, traySummary } from './menu';
 import type { TrayModel, TrayRow } from './model';
 
 function actions(): TrayMenuActions {
-  return { open: vi.fn(), respond: vi.fn(), newChat: vi.fn(), openFrink: vi.fn(), quit: vi.fn() };
+  return {
+    open: vi.fn(),
+    brief: vi.fn(),
+    respond: vi.fn(),
+    newChat: vi.fn(),
+    openFrink: vi.fn(),
+    quit: vi.fn(),
+  };
 }
 
 const approvalRow: TrayRow = {
@@ -64,6 +71,7 @@ describe('buildTrayMenu', () => {
       'Working',
       'Add dark mode — running a command',
       'separator',
+      'What needs me?',
       'New chat',
       'Open Frink',
       'separator',

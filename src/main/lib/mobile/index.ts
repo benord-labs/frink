@@ -1,8 +1,9 @@
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { Mutex } from 'async-mutex';
-import { app, BrowserWindow, powerMonitor } from 'electron';
+import { app, type PowerMonitor, powerMonitor } from 'electron';
 import { encodeKey } from '../../../shared/lib/mobile-channel';
+import { windowManager } from '../../windows/window-manager';
 import { onLiveChatEvent } from '../socket/streaming/live-stream/events';
 import { FRINK_RELAY_BASE_URL } from '../webhooks/base-url';
 import { executeMobileRequest, storeMobileAttachment, subChatBusy } from './domain-api';
@@ -47,10 +48,13 @@ function getStore(): Promise<MobilePairingStore> {
 
 /** Whether Frink is the app in front on an unlocked screen, and seconds since the last input
  * anywhere. An unknown state reads as out of view, so a wrong read costs an extra alert. */
-export function desktopPresence(): { inView: boolean; idle: number } {
-  const state = powerMonitor.getSystemIdleState(1);
-  const inView = !!BrowserWindow.getFocusedWindow() && (state === 'active' || state === 'idle');
-  return { inView, idle: powerMonitor.getSystemIdleTime() };
+export function desktopPresence(
+  power: Pick<PowerMonitor, 'getSystemIdleState' | 'getSystemIdleTime'> = powerMonitor,
+): { inView: boolean; idle: number } {
+  const state = power.getSystemIdleState(1);
+  const focused = windowManager.getAll().some((window) => window.isFocused());
+  const inView = focused && (state === 'active' || state === 'idle');
+  return { inView, idle: power.getSystemIdleTime() };
 }
 
 /** Frink's relay unless FRINK_MOBILE_RELAY_URL names a self-hosted one. Webhook ingress may be a

@@ -12,7 +12,10 @@ import { MobileApiError, mobileCallers, requireChat } from './context';
  * carrying the plan, so the send saves the mode, marks the plan approved, hands its text to the
  * turn and starts a reviewed task, as the desktop Work Queue's Start execution does.
  */
-export async function approveMobilePlan(input: Extract<MobileRequest, { type: 'approvePlan' }>) {
+export async function approveMobilePlan(
+  input: Extract<MobileRequest, { type: 'approvePlan' }>,
+  confirm?: () => void | Promise<void>,
+) {
   const { subChat } = await requireChat(input.chatId, input.subChatId);
   const { messages } = await mobileCallers.chats.getSubChatMessages({
     subChatId: subChat.id,
@@ -23,6 +26,6 @@ export async function approveMobilePlan(input: Extract<MobileRequest, { type: 'a
     throw new MobileApiError(409, 'This plan changed. Refresh to see the latest one.');
   return sendMobileMessage(
     { ...input, text: PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT },
-    { mode: 'agent', approvedPlanContext: plan },
+    { mode: 'agent', approvedPlanContext: plan, confirm },
   );
 }

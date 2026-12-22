@@ -1,27 +1,29 @@
 /* eslint-disable max-lines, max-lines-per-function */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, ipcMain, nativeImage, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, nativeImage, nativeTheme } from 'electron';
 import log from 'electron-log';
 import { createIPCHandler, ELECTRON_TRPC_CHANNEL } from 'trpc-electron/main';
 import { LAUNCH_FLAGS } from '../../shared/launch-flags';
-import { isAllowedShellOpenExternalUrl } from '../../shared/shell-external-url';
 import { registerBrowserIpc } from '../lib/browser';
 import { registerGitWatcherIPC } from '../lib/git/watcher';
 import { shellOpenExternalGuarded } from '../lib/open-external-guarded';
 import { createAppRouter } from '../lib/trpc/routers';
 import { registerArtifactPreviewIpc } from '.';
+import { startBrief } from './brief';
 import { getLeaveGuard } from './leave-guard';
 import { attachAgentAbortOnRendererLifecycle } from './navigation-abort';
-import { attachMainWindowNavigationGuard, resolveRendererEntryUrl } from './navigation-guard';
+import { loadRendererPage, RENDERER_WEB_PREFERENCES } from './renderer-window';
 import { revealWhenReady } from './reveal';
 import { startTray } from './tray';
 import { windowManager } from './window-manager';
+import {
+  DEFAULT_ZOOM_FACTOR,
+  getPersistedZoomFactor,
+  readWindowSettings,
+  writeWindowSettings,
+} from './window-settings';
 import { keepAppZoom } from './zoom';
-
-// Default zoom factor — the app was designed at this zoom level
-// The design was accidental and will be re-designed over time
-export const DEFAULT_ZOOM_FACTOR = 0.9;
 
 // Register IPC handlers for window operations (only once)
 let ipcHandlersRegistered: boolean = false;
@@ -128,13 +130,7 @@ function registerIpcHandlers(getWindow: () => BrowserWindow | null): void {
   // Zoom controls (persisted to window-settings.json). Cmd+Shift+Plus/Minus handled by renderer (zoom + grow/shrink pane).
   ipcMain.handle('window:zoom-in', doZoomIn);
   ipcMain.handle('window:zoom-out', doZoomOut);
-  ipcMain.handle('window:zoom-reset', () => {
-    const win = getWindow();
-    if (win) {
-      win.webContents.setZoomFactor(DEFAULT_ZOOM_FACTOR);
-      writeWindowSettings({ zoomFactor: DEFAULT_ZOOM_FACTOR });
-    }
-  });
+  ipcMain.handle('window:zoom-reset', doZoomReset);
   ipcMain.handle(
     'window:get-zoom',
     () => getWindow()?.webContents.getZoomFactor() ?? DEFAULT_ZOOM_FACTOR,
@@ -195,30 +191,13 @@ export function getWindow(): BrowserWindow | null {
   return currentWindow;
 }
 
-/**
- * Read all window settings from disk.
- */
-function readWindowSettings(): Record<string, unknown> {
-  try {
-    const settingsPath = join(app.getPath('userData'), 'window-settings.json');
-    if (existsSync(settingsPath)) {
-      return JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    }
-  } catch {
-    // Ignore read errors
+/** Back to the designed size (menu and IPC). */
+export function doZoomReset(): void {
+  const win = getWindow();
+  if (win) {
+    win.webContents.setZoomFactor(DEFAULT_ZOOM_FACTOR);
+    writeWindowSettings({ zoomFactor: DEFAULT_ZOOM_FACTOR });
   }
-  return {};
-}
-
-/**
- * Merge and persist window settings to disk.
- */
-export function writeWindowSettings(updates: Record<string, unknown>): void {
-  const settingsPath = join(app.getPath('userData'), 'window-settings.json');
-  const settingsDir = app.getPath('userData');
-  mkdirSync(settingsDir, { recursive: true });
-  const current = readWindowSettings();
-  writeFileSync(settingsPath, JSON.stringify({ ...current, ...updates }, null, 2));
 }
 
 /** Zoom in (menu and IPC). Cmd+Shift+Plus is reserved for renderer: zoom + grow pane. */
@@ -251,37 +230,6 @@ function getUseNativeFramePreference(): boolean {
   return settings.useNativeFrame === true;
 }
 
-/**
- * Read persisted zoom factor, falling back to the designed default.
- */
-function getPersistedZoomFactor(): number {
-  const settings = readWindowSettings();
-  if (
-    typeof settings.zoomFactor === 'number' &&
-    settings.zoomFactor >= 0.5 &&
-    settings.zoomFactor <= 3
-  ) {
-    return settings.zoomFactor;
-  }
-  return DEFAULT_ZOOM_FACTOR;
-}
-
-/** Loads the app with `search` (e.g. the chat to open). Signing in is not a precondition. */
-function loadRenderer(window: BrowserWindow, search: URLSearchParams): void {
-  const devServerUrl = process.env.ELECTRON_RENDERER_URL;
-  const indexHtmlPath = join(__dirname, '../renderer/index.html');
-  attachMainWindowNavigationGuard(
-    window.webContents,
-    resolveRendererEntryUrl(devServerUrl, indexHtmlPath),
-  );
-  if (!devServerUrl) return void window.loadFile(indexHtmlPath, { search: search.toString() });
-  const url = new URL(devServerUrl);
-  url.search = search.toString();
-  window.loadURL(url.toString());
-  // Only open DevTools automatically in development
-  if (!app.isPackaged) window.webContents.openDevTools();
-}
-
 /** Create the main application window; `search` opens it somewhere, as the menu bar does. */
 export function createMainWindow(search = new URLSearchParams()): BrowserWindow {
   // Register IPC handlers before creating window
@@ -307,16 +255,7 @@ export function createMainWindow(search = new URLSearchParams()): BrowserWindow 
       frame: useNativeFrame,
       autoHideMenuBar: true,
     }),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: false, // Required for electron-trpc
-      webSecurity: true,
-      partition: 'persist:main', // Use persistent session for cookies
-      plugins: true, // Required for Chromium PDF viewer in iframe
-      backgroundThrottling: !process.env.FRINK_CDP_PORT, // QA instances are driven unfocused
-    },
+    webPreferences: RENDERER_WEB_PREFERENCES,
   });
 
   // Update current window reference and register with window manager
@@ -377,30 +316,20 @@ export function createMainWindow(search = new URLSearchParams()): BrowserWindow 
     window.webContents.send('window:focus-change', false);
   });
 
-  // Handle external links (deny new window; same allowlist as shell:open-external)
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (!isAllowedShellOpenExternalUrl(url)) {
-      return { action: 'deny' };
-    }
-    void shell.openExternal(url);
-    return { action: 'deny' };
-  });
-
   // Handle window close
   window.on('closed', () => {
     currentWindow = null;
   });
 
-  loadRenderer(window, search);
+  loadRendererPage(window, 'index', search);
+  // Only open DevTools automatically in development
+  if (process.env.ELECTRON_RENDERER_URL && !app.isPackaged) window.webContents.openDevTools();
 
   // Ensure traffic lights are visible after page load (covers reload/Cmd+R case)
   window.webContents.on('did-finish-load', () => {
     if (process.platform === 'darwin') {
       window.setWindowButtonVisibility(true);
     }
-  });
-  window.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
-    log.error('[Window] Failed to load:', { errorCode, errorDescription, validatedURL });
   });
 
   // Renderer crash / hard navigation (cmd+shift+r): tear down window-scoped agents only.
@@ -413,5 +342,6 @@ export function createMainWindow(search = new URLSearchParams()): BrowserWindow 
   });
 
   startTray(createMainWindow);
+  startBrief(window, (panel) => ipcHandler?.attachWindow(panel));
   return window;
 }

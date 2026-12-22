@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { altKeyName } from './match-hotkey';
 import { keyToDisplay } from './shortcut-registry';
 
 /**
@@ -88,7 +89,7 @@ function isModifier(key: string): boolean {
  * Convert KeyboardEvent to our internal key representation
  */
 function eventKeyToInternal(e: KeyboardEvent): string {
-  const mapped = KEY_MAP[e.key];
+  const mapped = KEY_MAP[e.key] ?? (e.altKey ? altKeyName(e) : null);
   if (mapped) return mapped;
 
   // For single characters, use uppercase

@@ -1,7 +1,11 @@
-import { app, BrowserWindow } from 'electron';
+import { app, type BrowserWindow } from 'electron';
+import { windowManager } from '../windows/window-manager';
 
-export function bringToFront(win?: BrowserWindow | null) {
-  const w = win ?? BrowserWindow.getAllWindows().find((x) => !x.isDestroyed());
+export function bringToFront(
+  win?: BrowserWindow | null,
+  activateApp = () => app.focus({ steal: true }),
+) {
+  const w = win ?? windowManager.getAll()[0];
   if (!w || w.isDestroyed()) return;
 
   // If you hide to tray / not visible, focus() alone won't show it
@@ -11,7 +15,7 @@ export function bringToFront(win?: BrowserWindow | null) {
 
   // Helps on macOS (activates the app)
   if (process.platform === 'darwin') {
-    app.focus({ steal: true });
+    activateApp();
   }
 
   // Normal attempt

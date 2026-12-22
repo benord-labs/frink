@@ -84,10 +84,10 @@ const baseInput = {
   isFirstSubChat: true,
 };
 
-function sdkYields(text: string): void {
+function sdkYields(text: string, error?: string): void {
   mocks.sdkQuery.mockReturnValue(
     (async function* () {
-      yield { message: { content: [{ text }] } };
+      yield { type: 'assistant', error, message: { content: [{ text }] } };
     })(),
   );
 }
@@ -267,6 +267,7 @@ describe('autoNameSubChat', () => {
     // Ephemeral + hook-free: no transcript in ~/.claude/projects (out of the user's session picker),
     // and no hooks fire for the background naming call.
     expect(opts.persistSession).toBe(false);
+    expect(opts.tools).toEqual([]);
     expect(opts.settings).toEqual({ disableAllHooks: true });
     expect(opts.systemPrompt).toEqual({
       type: 'preset',
@@ -293,6 +294,25 @@ describe('autoNameSubChat', () => {
       expect.anything(),
       's1',
       baseInput.rawUserMessage,
+    );
+  });
+
+  it('never names a chat after a usage-limit notice', async () => {
+    mocks.getProjectAiAccount.mockResolvedValue(null);
+    mocks.getDefaultClaudeCodeToken.mockResolvedValue({
+      token: 'default-token',
+      type: 'claude-code',
+      isApiKey: false,
+      label: 'default',
+    });
+    sdkYields("You've hit your limit", 'rate_limit');
+
+    await autoNameSubChat({ ...baseInput, rawUserMessage: 'fix the login bug' });
+
+    expect(mocks.renameSubChatLocal).toHaveBeenCalledWith(
+      expect.anything(),
+      's1',
+      'fix the login bug',
     );
   });
 

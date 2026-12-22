@@ -17,6 +17,7 @@ import {
 } from '../../../lib/atoms';
 import { trpc } from '../../../lib/trpc';
 import { Switch } from '../../ui/switch';
+import { BriefSettings } from './BriefSettings';
 import { FlowConcurrencySettings } from './FlowConcurrencySettings';
 import { LimitCarryOnSetting } from './LimitCarryOnSetting';
 import { MenuBarStatusSetting } from './MenuBarStatusSetting';
@@ -169,6 +170,8 @@ export function AgentsPreferencesTab() {
           </div>
         </SettingsCard>
       </SettingsSection>
+
+      <BriefSettings />
 
       <FlowConcurrencySettings />
 

@@ -1,0 +1,36 @@
+# The brief
+
+The brief is a small window that lists the chats waiting for you, so you can answer them in one place. It opens over whatever app you are in.
+
+## Open it
+
+- **Shortcut:** **Option+Space** on macOS, **Ctrl+Alt+Space** on Windows and Linux. Press it again to close.
+- **Menus:** **What needs me?** in the menu under the Frink icon in your menu bar or system tray. On macOS it is also in the Frink menu.
+- **Settings:** Settings → Preferences → The brief → **Open the brief**.
+
+Change the shortcut, or turn it off, in the same place in Settings. If another app already uses it, Settings says so.
+
+On some Linux desktops (Wayland) your system may ask you to allow the shortcut, and it decides where the window appears.
+
+## What it shows
+
+- **Needs you:** questions, plans to approve, and chats whose last reply asks you something. Watched pull requests that are ready to merge show here too. Questions older than a week are behind **Show older questions**.
+- **Finished:** chats that finished since you last closed the brief.
+- **Nothing new:** scheduled chats that ran and need nothing.
+- **Working:** what is still running, shown when nothing needs you.
+
+Frink spots a question by its wording, in English only, so it can miss one. It then shows under Finished.
+
+## Answer
+
+Pick a row with **↑** and **↓**. Then choose a suggested answer with **←** and **→**, or type your own, and press **Enter**.
+
+Each answer waits five seconds, so you can **Undo** it. If the chat has moved on in the meantime, nothing is sent: your words stay on the row with the reason, and you get a notification if the brief is closed. If you quit Frink within the five seconds, the answer is not sent.
+
+- **Open chat** (**⌘Enter**, or **Ctrl+Enter** on Windows and Linux) shows the whole chat in Frink.
+- **Not needed** hides a question until its chat says something new.
+- Permission requests, approvals and several questions at once are answered in Frink, so those rows open it.
+
+## Plain words
+
+For Claude chats, Claude writes one short line and a few suggested answers for each question, using the chat's own login. The chat's own question stays under the short line. This sends the end of the chat's last reply to Claude and uses a little of your allowance. To stop it, turn off **Put each question in plain words** in Settings → Preferences → The brief. Other chats always show their own words.

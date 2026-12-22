@@ -61,6 +61,7 @@ Once you're chatting:
 
 - [Projects & general chat](./projects.md): folders versus general chat, and how the picker works.
 - [Files](./files.md): how the agent sees and edits your files.
+- [The brief](./brief.md): see every chat that is waiting for you, and answer them from one small window.
 - [Changes](./changes.md): review what the agent changed, and ask it to commit or open a pull request.
 - [The in-app browser](./browser.md): let the agent open, click through and screenshot your app beside the chat.
 - [Task lifecycle](./task-lifecycle.md): what happens while an agent runs.
