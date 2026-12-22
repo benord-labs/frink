@@ -65,6 +65,11 @@ import { seedBatchGroupFixture, seedQueuedAdmissionFixture } from './queue';
  * never at a real agents.db.
  */
 export function seedFixtures(db: SqliteDb, projectPath: string, claudeSourcePath: string): void {
+  // The QA app stays out of the menu bar; Settings can still turn the icon on.
+  db.delete(schema.appPreferences).run();
+  db.insert(schema.appPreferences)
+    .values({ key: 'tray.showStatus', value: 'false', updatedAt: T0 })
+    .run();
   db.delete(schema.tasks).run();
   db.delete(schema.subChatMessages).run();
   db.delete(schema.subChats).run();

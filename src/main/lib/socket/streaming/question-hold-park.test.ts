@@ -24,7 +24,10 @@ vi.mock('../../trpc/routers/frink-task-signal-persist', async (importOriginal) =
   ...(await importOriginal<typeof import('../../trpc/routers/frink-task-signal-persist')>()),
   persistLinkedTaskSignal: persistLinkedTaskSignalMock,
 }));
-vi.mock('../../db', () => ({ getDatabase: () => ({}) }));
+vi.mock('../../db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../db')>()),
+  getDatabase: () => ({}),
+}));
 vi.mock('../../db/repos/task-parking/held-question-marker', () => ({
   setHeldQuestionMarker: markHeldQuestionMock,
   removeHeldQuestionMarker: clearHeldQuestionMock,

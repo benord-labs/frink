@@ -92,6 +92,8 @@ export const MAIN_LIB_DOMAINS = [
   'flows',
   'git',
   'integrations',
+  // Chats waiting for an AI plan's usage limit to reset, and carrying them on.
+  'limit-waits',
   'mcp',
   'mobile',
   'permissions',

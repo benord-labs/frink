@@ -54,6 +54,7 @@ import {
   type MessageProvenance,
 } from '../../../../shared/lib/message-markers/message-provenance';
 import * as provenanceRule from './provenance-rule';
+import { type CodexLimitSnapshot, withCodexLimitReset } from './usage';
 
 /**
  * Approval policy that makes the server ask the host on each privileged action.
@@ -159,6 +160,11 @@ function registerStreamHandlers(
   commandOutputs: CodexCommandOutputs,
   onCompaction: () => void,
 ): void {
+  let limits: CodexLimitSnapshot | undefined;
+  sub.onNotification('account/rateLimits/updated', (raw) => {
+    // SAFETY: the v2 notification is { rateLimits: RateLimitSnapshot }; its windows are read field by field.
+    limits = (raw as { rateLimits?: CodexLimitSnapshot }).rateLimits ?? limits;
+  });
   for (const method of STREAM_METHODS) {
     sub.onNotification(method, (raw) => {
       traceNotification(method, raw);
@@ -175,7 +181,7 @@ function registerStreamHandlers(
       const retry = method === 'error' && codexRetryNotification.safeParse(raw).data;
       // Codex retries this error itself: show the retry, and don't end Frink's stream early.
       const chunks = retry ? [codexRetryChunk(retry)] : mapNotificationToChunks(method, raw);
-      for (const chunk of chunks) onChunk(chunk);
+      for (const chunk of chunks) onChunk(withCodexLimitReset(chunk, limits));
       if (method === 'turn/completed' || (method === 'error' && !retry)) queue.finish();
     });
   }

@@ -37,6 +37,7 @@ type DesktopBroadcastChannel =
   | 'pr-watch:changed'
   | 'projects:name-updated'
   | 'socket:wake-hold-changed'
+  | 'limit-waits:changed'
   | 'socket:stream-settled'
   | 'socket:agent-activity-changed'
   | 'composer:changed'

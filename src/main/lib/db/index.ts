@@ -100,6 +100,7 @@ export function initDatabase() {
     // Defensive: ensure chat_linked_projects exists (migration 0116), same skip risk.
     ensureChatLinkedProjectsTable(sqlite);
     ensurePrWatchesTable(sqlite);
+    ensureLimitWaitsTable(sqlite);
 
     // One-shot sweep: classify legacy OAuth-snapshot rows vs API-key rows.
     // Idempotent (guarded by user_version). Aborts safely on no-keyring / decrypt errors.
@@ -251,6 +252,27 @@ export function ensurePrWatchesTable(dbInstance: NodeSqliteDatabase): void {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS pr_watches_pr_url_unique ON pr_watches (pr_url);
     CREATE INDEX IF NOT EXISTS pr_watches_chat_idx ON pr_watches (chat_id);
+  `);
+}
+
+/** Mirrors migration 0120 for the same risk; every turn's end and the limit-wait loop read it. */
+export function ensureLimitWaitsTable(dbInstance: NodeSqliteDatabase): void {
+  dbInstance.exec(`
+    CREATE TABLE IF NOT EXISTS limit_waits (
+      sub_chat_id text PRIMARY KEY NOT NULL,
+      provider text NOT NULL,
+      limit_key text NOT NULL,
+      account text,
+      message_id text NOT NULL,
+      after_id text NOT NULL,
+      resets_at integer,
+      resume_at integer,
+      armed integer DEFAULT false NOT NULL,
+      attempts integer DEFAULT 0 NOT NULL,
+      updated_at integer NOT NULL,
+      FOREIGN KEY (sub_chat_id) REFERENCES sub_chats(id) ON UPDATE no action ON DELETE cascade
+    );
+    CREATE INDEX IF NOT EXISTS limit_waits_resume_idx ON limit_waits (armed, resume_at);
   `);
 }
 

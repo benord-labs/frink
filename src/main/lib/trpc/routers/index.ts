@@ -17,6 +17,7 @@ import { filesRouter } from './files';
 import { flowsRouter } from './flows';
 import { hooksRouter } from './hooks';
 import { integrationsRouter } from './integrations';
+import { limitWaitsRouter } from './limit-waits';
 import { mcpRouter } from './mcp';
 import { mobileRouter } from './mobile';
 import { permissionsRouter } from './permissions';
@@ -67,6 +68,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     permissions: permissionsRouter,
     plugins: pluginsRouter,
     power: powerRouter,
+    limitWaits: limitWaitsRouter,
     tray: trayRouter,
     tasks: tasksRouter,
     integrations: integrationsRouter,

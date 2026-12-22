@@ -9,6 +9,7 @@ import { act, render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LIMIT_HOLD_RECHECK_MS } from '@/lib/agent-chat/limit-wait/queue-hold';
 import { runLiveAtomFamily, runSettlingAtomFamily } from '@/lib/stores/active-transport-registry';
 import { createQueueItem, FLOW_DISPATCH_SOURCE } from '../lib/queue-utils';
 import { toast } from 'sonner';
@@ -17,6 +18,7 @@ import { useStreamingStatusStore } from '../stores/streaming-status-store';
 import { QUEUE_PROCESS_DELAY_MS, QueueProcessor } from './queue-processor';
 
 const SUB_CHAT_ID = 'sub-chat-queue-drain';
+type HoldsInput = { subChatId: string; queuedAt: number };
 
 const {
   mockAppStoreGet,
@@ -28,6 +30,7 @@ const {
   mockSendMessage,
   mockArmApprovedPlanState,
   mockUpdateSubChatMode,
+  mockHoldsQueued,
   chatRegistrations,
 } = vi.hoisted(() => ({
   mockAppStoreGet: vi.fn(),
@@ -39,6 +42,7 @@ const {
   mockSendMessage: vi.fn(),
   mockArmApprovedPlanState: vi.fn(),
   mockUpdateSubChatMode: vi.fn(),
+  mockHoldsQueued: vi.fn(async (_input: HoldsInput) => false),
   chatRegistrations: new Set<(subChatId: string) => void>(),
 }));
 
@@ -47,6 +51,7 @@ vi.mock('../../../lib/trpc', () => ({
 }));
 
 const mockTrpcUtils = {
+  client: { limitWaits: { holdsQueued: { query: (input: HoldsInput) => mockHoldsQueued(input) } } },
   tasks: {
     getById: { setData: vi.fn(), invalidate: vi.fn() },
     listPaginated: { invalidate: vi.fn() },
@@ -163,6 +168,7 @@ describe('QueueProcessor — multi-item queue drain', () => {
       mockUpdateSubChatMode(subChatId, 'agent');
     });
     mockUpdateSubChatMode.mockReset();
+    mockHoldsQueued.mockReset().mockResolvedValue(false);
     mockGetParentChatId.mockReset();
     mockGetParentChatId.mockReturnValue(null);
     chatRegistrations.clear();
@@ -247,6 +253,59 @@ describe('QueueProcessor — multi-item queue drain', () => {
     });
 
     expect(mockSendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  describe('while the chat waits for its usage limit', () => {
+    let limitWaitsChanged: () => void;
+
+    /** One message queued on a chat main says is held, once the queue has tried to send it. */
+    async function heldQueue() {
+      Object.assign(window.desktopApi ?? {}, {
+        on: (channel: string, listener: () => void) => {
+          if (channel === 'limit-waits:changed') limitWaitsChanged = listener;
+          return () => {};
+        },
+      });
+      mockHoldsQueued.mockResolvedValue(true);
+      const item = createQueueItem('q-a', 'first');
+      useMessageQueueStore.setState({ queues: { [SUB_CHAT_ID]: [item] } });
+      useStreamingStatusStore.getState().setStatus(SUB_CHAT_ID, 'ready');
+      const view = renderQueueProcessor();
+      await act(() => vi.advanceTimersByTimeAsync(QUEUE_PROCESS_DELAY_MS));
+      expect(mockHoldsQueued).toHaveBeenCalledWith({
+        subChatId: SUB_CHAT_ID,
+        queuedAt: item.timestamp.getTime(),
+      });
+      expect(mockSendMessage).not.toHaveBeenCalled();
+      expect(useMessageQueueStore.getState().queues[SUB_CHAT_ID]).toHaveLength(1);
+      return view;
+    }
+
+    it('keeps the queue, then sends as soon as the wait changes to let it go', async () => {
+      await heldQueue();
+      mockHoldsQueued.mockResolvedValue(false);
+      limitWaitsChanged();
+      await act(() => vi.advanceTimersByTimeAsync(QUEUE_PROCESS_DELAY_MS));
+      expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends within a minute of a reset nothing announces, after a failed look too', async () => {
+      await heldQueue();
+      mockHoldsQueued.mockRejectedValueOnce(new Error('database is locked'));
+      await act(() => vi.advanceTimersByTimeAsync(LIMIT_HOLD_RECHECK_MS + QUEUE_PROCESS_DELAY_MS));
+      expect(mockSendMessage).not.toHaveBeenCalled();
+      mockHoldsQueued.mockResolvedValue(false);
+      await act(() => vi.advanceTimersByTimeAsync(LIMIT_HOLD_RECHECK_MS + QUEUE_PROCESS_DELAY_MS));
+      expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops looking once unmounted', async () => {
+      const { unmount } = await heldQueue();
+      unmount();
+      mockHoldsQueued.mockClear();
+      await vi.advanceTimersByTimeAsync(LIMIT_HOLD_RECHECK_MS * 2);
+      expect(mockHoldsQueued).not.toHaveBeenCalled();
+    });
   });
 
   it('processes two queued items: sendMessage called twice after debounce delays', async () => {
