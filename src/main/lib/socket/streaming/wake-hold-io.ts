@@ -19,8 +19,10 @@ import { PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT } from '../../../../shared/types/p
 import type { TaskSignalPayload } from '../../../../shared/types/task-signal';
 import type { WakeHoldChangedPayload } from '../../../../shared/types/wake-hold';
 import type { UIMessageChunk } from '../../claude/types';
+import type { TurnPlan } from '../../limit-waits';
 import { reportWork } from '../../power/work-activity';
 import { captureMainException } from '../../sentry/init';
+import { settleBurstLimitWait } from '../../tasks/stream-error-disposition';
 import { persistLinkedTaskSignal } from '../../trpc/routers/frink-task-signal-persist';
 import type { WakeHoldIo } from '../claude-wake-hold';
 import type {
@@ -130,6 +132,8 @@ export function buildWakeHoldIo(params: {
   planAutoApproval: PlanAutoApproval | null;
   /** The burst's shared stream index — a plan card must continue it, never restart. */
   nextMessageIndex: () => number;
+  /** The arming turn's plan, for a burst that ends on a usage limit. */
+  turnPlan?: TurnPlan;
   send: BurstSenders;
   clearPendingApprovals: (reason: string, subChatId: string) => void;
   getLatestTaskSignal: (executionContextId: string) => TaskSignalPayload | null | undefined;
@@ -172,6 +176,7 @@ export function buildWakeHoldIo(params: {
         // Before the caller settles the burst's signal, which may flip the task terminal.
         const metadata = lastFinishMetadata(chunks);
         await stampTurnUsage(params.usageTaskId, msgId, metadata, finalParts, true);
+        settleBurstLimitWait(subChatId, { messageId: msgId, plan: params.turnPlan }, chunks);
       }
       const planText = approvedPlanText;
       approvedPlanText = null;

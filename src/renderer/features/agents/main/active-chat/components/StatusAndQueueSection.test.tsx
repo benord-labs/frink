@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Chat } from '@ai-sdk/react';
 import type { UIMessage } from 'ai';
 import { createStore, Provider } from 'jotai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { wakeHeldAtomFamily } from '../../../../../lib/stores/active-transport-registry';
+import { startReading, stopReading } from '../../../../../lib/voice/read-aloud';
 import type { SubChatFileChange } from '../../../atoms';
 import type { AgentQueueItem } from '../../../lib/queue-utils';
 import { agentChatStore } from '../../../stores/agent-chat-store';
@@ -183,6 +184,21 @@ describe('StatusAndQueueSection', () => {
     const column = screen.getByTestId('queue-indicator').parentElement;
     expect(column).toHaveClass('w-full', 'max-w-2xl', 'mx-auto');
     expect(column?.className).not.toMatch(/(^|\s)p[xlr]?-/);
+  });
+});
+
+describe('StatusAndQueueSection read aloud', () => {
+  it('stacks the player in the chat being read, and in no other', async () => {
+    const { container, rerender } = render(<StatusAndQueueSection {...baseProps()} />);
+    // A reply that is only code has nothing to say, which the player reports without an engine.
+    const codeOnly = '```\nls\n```';
+    await act(async () => startReading({ messageId: 'm1', subChatId: 'sub-1' }, codeOnly));
+    expect(screen.getByRole('group', { name: 'Read aloud' })).toBeInTheDocument();
+    expect(container.firstElementChild).toHaveAttribute('data-stacked-cards');
+
+    rerender(<StatusAndQueueSection {...baseProps()} subChatId="sub-2" />);
+    expect(screen.queryByRole('group', { name: 'Read aloud' })).toBeNull();
+    act(stopReading);
   });
 });
 

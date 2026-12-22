@@ -3,7 +3,12 @@ import {
   type CodexAccountTiers,
   isCodexModelUnavailable,
 } from '../../../../../shared/lib/codex-cli-models';
-import type { RateLimitSnapshot, RateLimitWindow } from '../../../../../shared/types/rate-limit';
+import {
+  exhaustedWindowsReset,
+  type RateLimitSnapshot,
+  type RateLimitWindow,
+} from '../../../../../shared/types/rate-limit';
+import type { UIMessageChunk } from '../../../claude/types';
 import { createPlanUsageCache, planUsageClock } from '../../../provider/plan-usage-cache';
 import { withTimeout } from '../../../platform/with-timeout';
 import { captureMainException } from '../../../sentry/init';
@@ -22,7 +27,7 @@ type CodexWindow = {
   resetsAt?: number | null;
 } | null;
 
-type CodexLimitSnapshot = {
+export type CodexLimitSnapshot = {
   limitId?: string | null;
   planType?: string | null;
   primary?: CodexWindow;
@@ -109,6 +114,17 @@ function codexWindows(snapshot: CodexLimitSnapshot | undefined): RateLimitSnapsh
     if ((windows.get(key)?.utilization ?? -1) < next.utilization) windows.set(key, next);
   }
   return Object.fromEntries(windows);
+}
+
+/** A usage-limit error carries the reset of the full windows Codex reported just before it. */
+export function withCodexLimitReset(
+  chunk: UIMessageChunk,
+  limits: CodexLimitSnapshot | undefined,
+  now = Date.now(),
+): UIMessageChunk {
+  if (chunk.type !== 'error' || chunk.debugInfo?.category !== 'RATE_LIMIT_SDK') return chunk;
+  const resetsAt = limits ? exhaustedWindowsReset(codexWindows(limits), now, null) : null;
+  return resetsAt === null ? chunk : { ...chunk, debugInfo: { ...chunk.debugInfo, resetsAt } };
 }
 
 /** One Codex read as the whole snapshot for the login it came from. */

@@ -12,6 +12,7 @@ import { filterCanonicalPlanParts } from '../../../shared/plan-parts-filter';
 import type { ToolPartState } from '../../../shared/types/assistant-message';
 import { buildFrinkPlanChunks } from '../agent-runner/plan-document';
 import type { UIMessageChunk } from '../claude/types';
+import type { TurnPlan } from '../limit-waits';
 import type { RecordedTaskSignal } from '../mcp/task-signal-tool';
 import type { TurnHooks } from '../provider/hooks/dispatch';
 import type { MessagePart } from './client';
@@ -66,6 +67,8 @@ export interface ClaudeTurnContext {
   lastCollectedChunks: UIMessageChunk[];
   /** Assistant message id this turn's chunks stream and persist under. */
   msgId: string;
+  /** The plan this turn started on, for a usage limit it may end on. */
+  plan?: TurnPlan;
   /** Monotonic stream index for this turn's `sendStreamChunkDirect` emissions from SDK closures. */
   nextMessageIndex: () => number;
   /** THIS turn's abort probe — per-turn, because the session-level controller outlives turns. */

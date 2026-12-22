@@ -1,4 +1,5 @@
 /* eslint-disable max-lines, max-lines-per-function */
+import { useLimitWait } from '@/lib/agent-chat/limit-wait/use-limit-wait';
 import { isPrimaryChord } from '@/lib/hotkeys';
 import { type Chat, useChat } from '@ai-sdk/react';
 import type { UIMessage } from 'ai';
@@ -17,7 +18,10 @@ import { buildQueuedMessageText, pastedTextMention } from '@/lib/mentions/queued
 // SplitViewContainer moved to agents-content.tsx for top-level chat splitting
 import { buildAnswerMessage } from '../../../../shared/lib/agent-questions/answered-questions';
 import type { AiProviderId } from '../../../../shared/lib/ai-providers';
-import { buildHiddenWakeMessage } from '../../../../shared/lib/message-markers/hidden-wake-marker';
+import {
+  buildHiddenWakeMessage,
+  CONTINUE_NUDGE,
+} from '../../../../shared/lib/message-markers/hidden-wake-marker';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
 import { deriveFlowChatBottomSurface } from '../../../lib/agent-chat/flow-chat-surface-state';
 import { useClaudePrewarm } from '../../../lib/agent-chat/prewarm/use-claude-prewarm';
@@ -610,6 +614,7 @@ const ChatViewInner = memo(function ChatViewInner({
     pendingBuildPlanSubChatIdAtom,
   );
   const [pendingChatRetry, setPendingChatRetry] = useAtom(pendingChatRetryAtomFamily(subChatId));
+  const hasLimitWait = useLimitWait(subChatId) !== null;
   const [retryInFlight, setRetryInFlight] = useAtom(retryInFlightAtomFamily(subChatId));
 
   // Track whether chat input has content (for custom text with questions)
@@ -748,9 +753,7 @@ const ChatViewInner = memo(function ChatViewInner({
         parts: [
           {
             type: 'text',
-            text: buildHiddenWakeMessage(
-              `${stopReason}\n\nThe session has been resumed. Re-read the conversation and your todo state, work out what remains, and continue from there.`,
-            ),
+            text: buildHiddenWakeMessage(`${stopReason}\n\n${CONTINUE_NUDGE}`),
           },
         ],
       }),
@@ -1447,7 +1450,7 @@ const ChatViewInner = memo(function ChatViewInner({
                     ToolCallComponent={AgentToolCall}
                     MessageGroupWrapper={MessageGroup}
                     toolRegistry={AgentToolRegistry}
-                    showChatRetryControl={!taskId && !!pendingChatRetry}
+                    showChatRetryControl={!taskId && (!!pendingChatRetry || hasLimitWait)}
                     retryInFlight={retryInFlight}
                     onRetryChat={handleRetryChat}
                     onCarryOnChat={hasExistingSession ? handleCarryOnChat : null}

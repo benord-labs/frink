@@ -13,6 +13,7 @@ import type {
 } from '../shared/types/permissions';
 import type { TaskChatReadyData } from '../shared/types/task-chat-ready';
 import type { TrayTarget } from '../shared/types/tray';
+import type { VoiceChannel } from '../shared/types/voice';
 import { type ArtifactPreviewApi, artifactPreviewApi } from './artifact-preview';
 import { type BriefApi, type BriefChannel, createBriefApi } from './brief';
 import { browserBridge } from './browser';
@@ -37,9 +38,11 @@ type DesktopBroadcastChannel =
   | 'pr-watch:changed'
   | 'projects:name-updated'
   | 'socket:wake-hold-changed'
+  | 'limit-waits:changed'
   | 'socket:stream-settled'
   | 'socket:agent-activity-changed'
   | 'composer:changed'
+  | VoiceChannel
   | BriefChannel;
 
 type MoveChatRequest = Omit<PendingMoveChatProjection, 'operation'>;

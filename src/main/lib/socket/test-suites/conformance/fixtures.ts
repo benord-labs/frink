@@ -288,6 +288,49 @@ export const STOPPED_TURN: ScenarioFixtures = {
   cursor: { source: 'SCRIPTED', turn: [cursor.says(PARTIAL), WRITE_FILE.cursor.turn[0]] },
 };
 
+/** When USAGE_LIMIT's limit resets: epoch seconds on each wire, epoch ms once Frink has it. */
+export const LIMIT_RESET_MS = 1_900_000_000_000;
+const LIMIT = "You've hit your limit · resets 3pm";
+
+/** A usage limit that names its reset, on the runtimes whose agents report one. */
+export const USAGE_LIMIT = {
+  // SAFETY: the transformer and the Claude session loop read only these fields of an SDK frame.
+  claude: [
+    {
+      type: 'rate_limit_event',
+      rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1_900_000_000 },
+    },
+    {
+      type: 'assistant',
+      parent_tool_use_id: null,
+      error: 'rate_limit',
+      message: { content: [{ type: 'text', text: LIMIT }] },
+    },
+    { type: 'result', subtype: 'success', is_error: true, result: LIMIT, session_id: SESSION_ID },
+  ] as SDKMessage[],
+  codex: {
+    notifications: [
+      [
+        'account/rateLimits/updated',
+        {
+          rateLimits: {
+            primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_900_000_000 },
+          },
+        },
+      ],
+      [
+        'turn/completed',
+        {
+          turn: {
+            status: 'failed',
+            error: { message: LIMIT, codexErrorInfo: 'usageLimitExceeded' },
+          },
+        },
+      ],
+    ],
+  } satisfies CodexTurn,
+};
+
 /** The Frink tool every runtime's fixture calls, and a word its text result carries. */
 export const FRINK_TOOL = { tool: 'searchProjects', resultWord: 'projects' };
 const FRINK_CALL = 'call-frink';
