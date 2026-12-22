@@ -6,7 +6,8 @@ import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import * as mobileChat from '../mobile/domain/chat';
 import { MobileApiError } from '../mobile/domain/errors';
 import { createBriefService } from '.';
-import { savePlainWords } from './store';
+import * as looseEnds from './loose-ends/scan';
+import { saveClosedAt, savePlainWords } from './store';
 
 const isVisible = vi.fn(() => false);
 const notify = vi.fn<(title: string, body: string) => void>();
@@ -18,12 +19,12 @@ const { answerRow, dismissRow, listAnswers, readBrief } = createBriefService({
 
 let db: TestDb;
 
-function seedAsk(id: string, text: string) {
+function seedAsk(id: string, text: string, updatedAt = new Date()) {
   db.insert(chats)
     .values({ id, name: `Chat ${id}`, accountId: 'login' })
     .run();
   db.insert(subChats)
-    .values({ id: `${id}-1`, chatId: id, updatedAt: new Date() })
+    .values({ id: `${id}-1`, chatId: id, updatedAt })
     .run();
   const message = JSON.stringify({ id: 'm', role: 'assistant', parts: [{ type: 'text', text }] });
   db.insert(subChatMessages)
@@ -81,4 +82,30 @@ it('hides a question that is not needed, and leaves the others', async () => {
   const [row] = (await readBrief(false)).needs.filter(({ chatId }) => chatId === 'a');
   dismissRow({ rowKey: 'ask:a-1', reply: row?.reply ?? null });
   expect((await readBrief(false)).needs.map(({ chatId }) => chatId)).toEqual(['b']);
+});
+
+it('lists unfinished work in place of Finished, sends its request, and hides it when not needed', async () => {
+  // The last scan is an hour old by now, so the next read starts another.
+  vi.setSystemTime(Date.now() + 2 * 3_600_000);
+  const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000);
+  seedAsk('left', 'Built it.', twoDaysAgo);
+  saveClosedAt(twoDaysAgo.getTime() - 60_000);
+  const key = 'unfinished:/left';
+  const title = () => '2 changed files, untouched for 2 days';
+  const end = { key, chatId: 'left', state: 's', since: 0, title, toChat: 'Work is left.' };
+  vi.spyOn(looseEnds, 'scanLooseEnds').mockResolvedValue([end]);
+  const send = vi.spyOn(mobileChat, 'sendMobileMessage').mockResolvedValue({ ok: true });
+
+  expect((await readBrief(false)).finished).toMatchObject([{ title: 'Chat left' }]);
+  const { finished, unfinished } = await readBrief(false);
+  expect(finished).toEqual([]);
+  const [row] = unfinished;
+  const answer = { rowKey: key, reply: row?.reply ?? null, text: row?.options[0] ?? '' };
+  vi.useFakeTimers();
+  await answerRow(answer);
+  await vi.advanceTimersByTimeAsync(BRIEF_UNDO_MS);
+  expect(send.mock.calls[0]?.[0]).toMatchObject({ subChatId: 'left-1', text: answer.text });
+
+  dismissRow(answer);
+  expect((await readBrief(false)).unfinished).toEqual([]);
 });

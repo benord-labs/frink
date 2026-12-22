@@ -16,10 +16,22 @@ On some Linux desktops (Wayland) your system may ask you to allow the shortcut, 
 
 - **Needs you:** questions, plans to approve, and chats whose last reply asks you something. Watched pull requests that are ready to merge show here too. Questions older than a week are behind **Show older questions**.
 - **Finished:** chats that finished since you last closed the brief.
+- **Not finished:** work that chats built and never landed, three at most. See below.
 - **Nothing new:** scheduled chats that ran and need nothing.
 - **Working:** what is still running, shown when nothing needs you.
 
 Frink spots a question by its wording, in English only, so it can miss one. It then shows under Finished.
+
+## Not finished
+
+A chat shows here when nothing has happened in it for a day and it left work behind:
+
+- its own worktree holds changes that are not on your main branch, and it has no open pull request, or
+- a pull request it opened was closed without merging in the last two weeks.
+
+Click a line to open its chat. **Ask it to finish** asks the chat to say what is left and finish it, without opening or merging a pull request; you can undo it for five seconds. **Not needed** hides the line until the work changes. Frink never deletes anything here.
+
+Frink checks at most once an hour, using what is already on your computer. If your main branch here is behind, work that has already merged can still show. Work in the project's own folder is never listed. Worktrees an agent makes itself, in the chat's project, are included from the turn that made them.
 
 ## Answer
 

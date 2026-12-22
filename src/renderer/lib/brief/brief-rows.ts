@@ -1,7 +1,7 @@
 import type { BriefAnswer, BriefRow } from '../../../shared/types/brief';
 
 /** Each row's answer while it still shows. An undone one is over, and so is a sent one once the
- * panel is shown again or its chat asks something new. */
+ * panel is shown again or its chat asks something new. Unfinished work keeps no refused words. */
 export function currentAnswers(
   answers: BriefAnswer[],
   rows: BriefRow[],
@@ -9,10 +9,12 @@ export function currentAnswers(
 ): Map<string, BriefAnswer> {
   const current = new Map<string, BriefAnswer>();
   for (const answer of answers) {
-    const askedAt = rows.find(({ key }) => key === answer.rowKey)?.since ?? 0;
+    const row = rows.find(({ key }) => key === answer.rowKey);
+    const settled =
+      answer.state === 'sent' || (answer.state === 'refused' && row?.kind === 'unfinished');
     const over =
       answer.state === 'undone' ||
-      (answer.state === 'sent' && answer.sendsAt <= Math.max(shownAt, askedAt));
+      (settled && answer.sendsAt <= Math.max(shownAt, row?.since ?? 0));
     current.delete(answer.rowKey);
     if (!over) current.set(answer.rowKey, answer);
   }

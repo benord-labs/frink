@@ -54,6 +54,8 @@ export const WatchSnapshotSchema = z.object({
   failing: z.array(z.string()),
   ignored: z.array(z.string()),
   note: z.string().optional(),
+  /** When it merged, or when Frink saw it closed. */
+  endedAt: z.number().optional(),
 });
 export type WatchSnapshot = z.infer<typeof WatchSnapshotSchema>;
 
@@ -220,13 +222,14 @@ function withReviews(
   };
 }
 
-function snapshotOf(read: PrRead, view: CheckView): WatchSnapshot {
+function snapshotOf(read: PrRead, view: CheckView, now: number): WatchSnapshot {
   return {
     number: read.number,
     title: read.title,
     phase: phaseOf(read, view),
     failing: view.failing.map((check) => check.name),
     ignored: view.ignored,
+    ...(read.state !== 'OPEN' && { endedAt: read.mergedAt ? Date.parse(read.mergedAt) : now }),
   };
 }
 
@@ -241,7 +244,7 @@ export function evaluateWatch(
   now: number,
 ): Evaluation {
   const view = classifyChecks(read.checks, base);
-  const outcome = { snapshot: snapshotOf(read, view), ignored: view.ignored, news: [] };
+  const outcome = { snapshot: snapshotOf(read, view, now), ignored: view.ignored, news: [] };
   if (read.state !== 'OPEN') {
     const end = read.state === 'MERGED' ? 'merged' : 'closed';
     return { ...outcome, next: state, progress: state, end };

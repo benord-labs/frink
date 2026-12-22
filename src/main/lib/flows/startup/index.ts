@@ -165,4 +165,10 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
     startPrWatcher();
     app.on('browser-window-focus', () => getPrWatcher().noteFocus());
   });
+
+  // Checks hourly for work that chats built and never landed, for the brief.
+  await step('loose ends start', async () => {
+    const { startLooseEnds } = await import('../../brief');
+    startLooseEnds();
+  });
 }

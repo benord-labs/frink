@@ -47,12 +47,12 @@ export type GatheredRow = {
 };
 
 type Db = ReturnType<typeof getDatabase>;
-type OpenTab = ReturnType<typeof listOpenTabs>[number];
+export type OpenTab = ReturnType<typeof listOpenTabs>[number];
 type Tab = OpenTab & { reply: NewestReply };
 type Stored = Record<string, StoredRow>;
 
 /** Every tab of every chat that is not archived, newest first. */
-function listOpenTabs(db: Db) {
+export function listOpenTabs(db: Db) {
   return db
     .select({
       id: subChats.id,
@@ -63,7 +63,12 @@ function listOpenTabs(db: Db) {
       taskId: chats.taskId,
       accountId: chats.accountId,
       provider: chats.provider,
+      worktreePath: chats.worktreePath,
+      worktreeHistory: chats.worktreeHistory,
+      baseBranch: chats.baseBranch,
+      prUrl: chats.prUrl,
       project: projects.name,
+      projectPath: projects.path,
     })
     .from(subChats)
     .innerJoin(chats, eq(chats.id, subChats.chatId))
@@ -78,7 +83,7 @@ function listOpenTabs(db: Db) {
     }));
 }
 
-function withReplies(db: Db, tabs: OpenTab[]): Tab[] {
+export function withReplies(db: Db, tabs: OpenTab[]): Tab[] {
   const replies = newestReplies(
     db,
     tabs.map((tab) => tab.id),
@@ -95,7 +100,7 @@ export function questionKey(pending: MobileQuestion) {
   return { messageId: pending.id, textHash };
 }
 
-function rowOf(tab: OpenTab) {
+export function rowOf(tab: OpenTab) {
   return {
     chatId: tab.chatId,
     subChatId: tab.id,
@@ -288,7 +293,7 @@ async function readTabs(db: Db, tabs: Tab[], stored: Stored) {
 const chatsOf = (rows: GatheredRow[]) => new Set(rows.map(({ row }) => row.chatId));
 
 type Gathered = {
-  brief: Omit<Brief, 'needs' | 'older' | 'writing'>;
+  brief: Omit<Brief, 'needs' | 'older' | 'unfinished' | 'writing'>;
   needs: GatheredRow[];
   older: GatheredRow[];
 };

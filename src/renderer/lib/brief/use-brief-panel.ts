@@ -17,7 +17,7 @@ export function useBriefPanel() {
   const [returned, setReturned] = useState<string[]>([]);
 
   const shown = useBriefRows({ brief, answers, drafts, shownAt, showOlder });
-  const { rows, waiting, answerOf } = shown;
+  const { rows, unfinished, waiting, answerOf } = shown;
   const selection = useRowSelection(waiting);
   const { selected, option, select } = selection;
   const draft = selected ? (drafts[selected.key] ?? '') : '';
@@ -30,7 +30,10 @@ export function useBriefPanel() {
     giveBack(refused);
   }
   const held = [...answerOf.values()].filter(({ state }) => state === 'held');
-  const isPending = held.length > 0 || waiting.some(({ key }) => drafts[key]?.trim());
+  const isPending =
+    held.length > 0 ||
+    waiting.some(({ key }) => drafts[key]?.trim()) ||
+    unfinished.some(({ key }) => answerOf.get(key)?.state === 'refused');
 
   function setDraft(key: string, text: string) {
     setDrafts((current) => ({ ...current, [key]: text }));
@@ -38,6 +41,8 @@ export function useBriefPanel() {
 
   /** The words go back to the row they were for, ready to change and send again. */
   function giveBack({ rowKey, text }: BriefAnswer) {
+    // Nobody typed the words sent about unfinished work, so there are none to give back.
+    if (unfinished.some(({ key }) => key === rowKey)) return;
     setDrafts((current) => (current[rowKey]?.trim() ? current : { ...current, [rowKey]: text }));
     if (!draft.trim()) select(rowKey);
   }
@@ -48,6 +53,11 @@ export function useBriefPanel() {
     const index = waiting.indexOf(row);
     const next = waiting[index + 1] ?? waiting[0];
     if (next !== row) select(next.key);
+  }
+
+  /** Asks the chat that left this work to finish it, leaving the open question open. */
+  function askToFinish(row: BriefRow) {
+    send.mutate({ rowKey: row.key, reply: row.reply, text: row.options[0] });
   }
 
   /** Sends the typed words, or the highlighted answer when nothing is typed. */
@@ -107,6 +117,7 @@ export function useBriefPanel() {
     setDraft: (text: string) => selected && setDraft(selected.key, text),
     submit,
     sendAnswer,
+    askToFinish,
     undoAnswer,
     dismissRow,
     open,

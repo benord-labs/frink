@@ -11,6 +11,7 @@ import {
   getLiveStreamSeed,
   recordLiveStreamStart,
 } from './index';
+import { subscribeTurnFinalized } from './completion-events';
 import { createLiveStreamTransport } from './transport';
 
 // Real repo + registry + transport over an in-memory DB: the terminal write and what the renderer
@@ -89,7 +90,7 @@ describe('a turn completing through the live-stream transport', () => {
     expect(terminal?.parts).toBeUndefined();
   });
 
-  it("records the PR link from a contentless turn's checkpointed parts", async () => {
+  it("records the PR link from a contentless turn's checkpointed parts, and hands them on", async () => {
     // finalize keeps the checkpoint and the transport reads the PR from what finalize returns, so
     // a wrong returned message would drop the link even though the row is right.
     vi.spyOn(analytics, 'trackPRCreated').mockImplementation(() => {});
@@ -110,6 +111,8 @@ describe('a turn completing through the live-stream transport', () => {
       streamEpoch: 'epoch-1',
     });
 
+    const finalized = vi.fn();
+    const stop = subscribeTurnFinalized(finalized);
     await createLiveStreamTransport({ broadcast: vi.fn() }).sendExecuteCompleteDirect({
       chatId: 'chat-1',
       subChatId: row.id,
@@ -118,6 +121,8 @@ describe('a turn completing through the live-stream transport', () => {
       finalParts: [{ type: 'step-start' }],
     });
 
+    stop();
+    expect(finalized).toHaveBeenCalledExactlyOnceWith({ chatId: 'chat-1', parts: checkpointed });
     const chat = db.select().from(schema.chats).where(eq(schema.chats.id, 'chat-1')).get();
     expect(chat?.prUrl).toBe(prUrl);
     expect((await getSubChatById(db, row.id))?.messages[1]?.parts).toEqual(checkpointed);
