@@ -5,6 +5,8 @@ import { type Speech, VoiceError } from './speech';
 
 /** George, a voice every account has. */
 const DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb';
+/** Their most natural model that starts at once, not their cheapest. */
+const MODEL = 'eleven_v4_turbo';
 const SAMPLE_RATE = 24_000;
 /** The slowest and fastest ElevenLabs reads. */
 const SPEEDS = { min: 0.7, max: 1.2 };
@@ -30,9 +32,13 @@ async function plainFailure(response: Response): Promise<VoiceError> {
     return new VoiceError(
       'Your ElevenLabs credits are used up. Add more at elevenlabs.io, or pick another voice in Settings, Voice.',
     );
-  if (response.status === 401 || response.status === 403)
+  if (response.status === 401)
     return new VoiceError(
       'ElevenLabs did not accept your key. Check it at elevenlabs.io, then save it again in Settings, Voice.',
+    );
+  if (response.status === 403)
+    return new VoiceError(
+      'Your ElevenLabs plan or key does not allow this voice. Pick another in Settings, Voice.',
     );
   if (response.status === 429)
     return new VoiceError(
@@ -91,7 +97,7 @@ export function createElevenLabs(apiUrl = 'https://api.elevenlabs.io') {
         signal,
         body: JSON.stringify({
           text: job.text,
-          model_id: 'eleven_flash_v2_5',
+          model_id: MODEL,
           voice_settings: { speed },
         }),
       },

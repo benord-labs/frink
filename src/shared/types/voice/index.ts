@@ -1,4 +1,5 @@
-export const VOICE_ENGINES = ['system', 'local', 'elevenlabs'] as const;
+/** Best sounding first, as Settings lists them. */
+export const VOICE_ENGINES = ['elevenlabs', 'local', 'system'] as const;
 export type VoiceEngine = (typeof VOICE_ENGINES)[number];
 
 export type Voice = { id: string; name: string; detail: string | null };

@@ -14,7 +14,7 @@ type Encryption = {
 const SETTINGS = 'voice.settings';
 const ELEVENLABS_KEY = 'voice.elevenLabsKey';
 const DEFAULTS: VoiceSettings = {
-  engine: 'system',
+  engine: 'elevenlabs',
   voices: { system: null, local: null, elevenlabs: null },
   speed: 1,
 };

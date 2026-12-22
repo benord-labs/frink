@@ -20,7 +20,10 @@ export function createVoiceService({ settings, local, elevenLabs }: VoiceDeps) {
 
   function elevenLabsKey(): string {
     const key = settings.key();
-    if (!key) throw new VoiceError('Add your ElevenLabs key in Settings, Voice first.');
+    if (!key)
+      throw new VoiceError(
+        'Choose a voice first: ElevenLabs with your own key, or a free one on this computer.',
+      );
     return key;
   }
 

@@ -1,7 +1,6 @@
 import type { ReactElement } from 'react';
 import { SettingsCard } from '@/components/settings/SettingsCard';
 import { SettingsSection } from '@/components/settings/SettingsSection';
-import { rememberNaturalVoiceOffer } from '@/lib/voice/offer';
 import { trpc } from '@/lib/trpc';
 import { useVoiceSettings } from '@/lib/voice/use-voice-settings';
 import { VOICE_ENGINES, type VoiceEngine } from '../../../../../shared/types/voice';
@@ -13,14 +12,15 @@ import { LocalVoice } from './LocalVoice';
 import { VoicePicker } from './VoicePicker';
 
 const ENGINES: Record<VoiceEngine, { name: string; detail: string }> = {
-  system: { name: "Your computer's voices", detail: 'Ready now, a little robotic.' },
+  system: { name: "Your computer's voices", detail: 'Free and ready now, but robotic.' },
   local: {
     name: 'Natural voice',
     detail: 'Free, after a one-time download. The text stays on your computer.',
   },
   elevenlabs: {
     name: 'ElevenLabs',
-    detail: 'Your own account and key. The text you play is sent to them.',
+    detail:
+      'Sounds the most like a person. Needs your own account and key. The text you play is sent to them.',
   },
 };
 
@@ -62,10 +62,6 @@ function useEngineReady(engine: VoiceEngine | undefined): boolean {
 export function VoiceSettingsTab(): ReactElement {
   const { settings, save } = useVoiceSettings();
   const ready = useEngineReady(settings?.engine);
-  const pick = (engine: VoiceEngine) => {
-    rememberNaturalVoiceOffer();
-    save({ engine });
-  };
   return (
     <div className={SETTINGS_TAB_PAGE_CLASS}>
       <SettingsTabHeader
@@ -82,7 +78,7 @@ export function VoiceSettingsTab(): ReactElement {
                     key={engine}
                     engine={engine}
                     checked={settings.engine === engine}
-                    onPick={() => pick(engine)}
+                    onPick={() => save({ engine })}
                   />
                 ))}
               </div>

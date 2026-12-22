@@ -2,6 +2,8 @@ import { Button, Input } from '@benord-labs/frink-primitives';
 import { type FormEvent, type ReactElement, useState } from 'react';
 import { trpc } from '@/lib/trpc';
 
+const KEYS_PAGE = 'https://elevenlabs.io/app/settings/api-keys';
+
 /** The person's own ElevenLabs key: saved here, never shown again. */
 export function ElevenLabsKey(): ReactElement | null {
   const utils = trpc.useUtils();
@@ -56,6 +58,15 @@ export function ElevenLabsKey(): ReactElement | null {
             disabled={save.isPending || !key.trim()}
           >
             {save.isPending ? 'Saving…' : 'Save key'}
+          </Button>
+          <Button
+            variant="ghost"
+            type="button"
+            size="sm"
+            className="text-xs"
+            onClick={() => void window.desktopApi.openExternal(KEYS_PAGE)}
+          >
+            Get a key
           </Button>
         </form>
       )}

@@ -49,11 +49,11 @@ The picker under the message box decides where files live:
 
 Click the speaker button under a finished reply. Code, tables and file paths are skipped. A small player above the message box pauses, stops and changes the speed; leaving the chat stops it too.
 
-Settings → Voice has three choices:
+The first time, Frink asks you to choose a voice. **Settings → Voice** has three:
 
-- **Your computer's voices.** Ready now, a little robotic. On Linux, your system needs speech voices installed.
+- **ElevenLabs.** Sounds the most like a person. Uses your own ElevenLabs account and key. The text you play is sent to ElevenLabs and uses your credits. The key is stored encrypted on your computer.
 - **Natural voice.** Free, after a one-time download of 225 to 260 MB. It runs on your computer, so the text stays there. Frink downloads it only when you click **Download**, and **Remove** deletes it. It includes eSpeak NG, which has its own license (GPLv3).
-- **ElevenLabs.** Uses your own ElevenLabs account and key. The text you play is sent to ElevenLabs and uses your credits. The key is stored encrypted on your computer.
+- **Your computer's voices.** Free and ready now, but robotic. On Linux, your system needs speech voices installed.
 
 ## Where to go next
 

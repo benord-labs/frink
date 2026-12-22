@@ -97,21 +97,21 @@ describe('voice service', () => {
 
   it('refuses system voices, which speak in the window', () => {
     const { service } = setup();
+    service.settings.save({ engine: 'system' });
     expect(() => service.speak({ id: 'a', text }, listen().listener)).toThrow('System voices');
   });
 
-  it('says to download the voice, or to add a key, before reading', async () => {
+  it('asks for a voice the first time, and to download the natural one, before reading', async () => {
     const { service } = setup(null);
-    service.settings.save({ engine: 'local' });
     const first = listen();
     service.speak({ id: 'a', text }, first.listener);
-    expect((await first.ended).error).toContain('Download the voice');
+    expect((await first.ended).error).toContain('Choose a voice first');
+    await expect(service.voices('elevenlabs')).rejects.toThrow('Choose a voice first');
 
-    service.settings.save({ engine: 'elevenlabs' });
+    service.settings.save({ engine: 'local' });
     const second = listen();
     service.speak({ id: 'b', text }, second.listener);
-    expect((await second.ended).error).toContain('Add your ElevenLabs key');
-    await expect(service.voices('elevenlabs')).rejects.toThrow('Add your ElevenLabs key');
+    expect((await second.ended).error).toContain('Download the voice');
   });
 
   it('stores the ElevenLabs key encrypted and uses it until it is removed', async () => {
