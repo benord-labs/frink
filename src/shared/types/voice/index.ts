@@ -1,5 +1,5 @@
-/** Best sounding first, as Settings lists them. */
-export const VOICE_ENGINES = ['elevenlabs', 'local', 'system'] as const;
+/** As Settings lists them. The first is the default, so it must need no account. */
+export const VOICE_ENGINES = ['local', 'elevenlabs', 'system'] as const;
 export type VoiceEngine = (typeof VOICE_ENGINES)[number];
 
 export type Voice = { id: string; name: string; detail: string | null };

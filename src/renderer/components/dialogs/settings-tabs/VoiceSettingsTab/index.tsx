@@ -15,12 +15,11 @@ const ENGINES: Record<VoiceEngine, { name: string; detail: string }> = {
   system: { name: "Your computer's voices", detail: 'Free and ready now, but robotic.' },
   local: {
     name: 'Natural voice',
-    detail: 'Free, after a one-time download. The text stays on your computer.',
+    detail: 'Free, with no account, after a one-time download. The text stays on your computer.',
   },
   elevenlabs: {
     name: 'ElevenLabs',
-    detail:
-      'Sounds the most like a person. Needs your own account and key. The text you play is sent to them.',
+    detail: 'Optional. Needs your own account and key. The text you play is sent to them.',
   },
 };
 

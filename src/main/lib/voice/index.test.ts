@@ -89,7 +89,7 @@ describe('voice service', () => {
     expect(local.engine.speak.mock.calls.map(([job]) => job)).toEqual(
       ['One.', 'Two.', 'Three.'].map((sentence) => ({
         text: sentence,
-        voice: 'af_heart',
+        voice: 'bf_emma',
         speed: 1.2,
       })),
     );
@@ -101,17 +101,17 @@ describe('voice service', () => {
     expect(() => service.speak({ id: 'a', text }, listen().listener)).toThrow('System voices');
   });
 
-  it('asks for a voice the first time, and to download the natural one, before reading', async () => {
+  it('offers the free voice the first time, and asks for a key only once ElevenLabs is chosen', async () => {
     const { service } = setup(null);
     const first = listen();
     service.speak({ id: 'a', text }, first.listener);
-    expect((await first.ended).error).toContain('Choose a voice first');
-    await expect(service.voices('elevenlabs')).rejects.toThrow('Choose a voice first');
+    expect((await first.ended).error).toContain('free and downloads once');
 
-    service.settings.save({ engine: 'local' });
+    service.settings.save({ engine: 'elevenlabs' });
     const second = listen();
     service.speak({ id: 'b', text }, second.listener);
-    expect((await second.ended).error).toContain('Download the voice');
+    expect((await second.ended).error).toContain('Add your ElevenLabs key');
+    await expect(service.voices('elevenlabs')).rejects.toThrow('Add your ElevenLabs key');
   });
 
   it('stores the ElevenLabs key encrypted and uses it until it is removed', async () => {

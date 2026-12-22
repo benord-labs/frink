@@ -44,9 +44,9 @@ describe('LOCAL_VOICES', () => {
   it('names each of the model’s 41 voices once', () => {
     expect(new Set(LOCAL_VOICES.map(({ id }) => id)).size).toBe(41);
     expect(LOCAL_VOICES[0]).toEqual({
-      id: 'af_heart',
-      name: 'Heart',
-      detail: 'American English, female',
+      id: 'bf_emma',
+      name: 'Emma',
+      detail: 'British English, female',
     });
   });
 });

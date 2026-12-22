@@ -20,10 +20,7 @@ export function createVoiceService({ settings, local, elevenLabs }: VoiceDeps) {
 
   function elevenLabsKey(): string {
     const key = settings.key();
-    if (!key)
-      throw new VoiceError(
-        'Choose a voice first: ElevenLabs with your own key, or a free one on this computer.',
-      );
+    if (!key) throw new VoiceError('Add your ElevenLabs key in Settings, Voice first.');
     return key;
   }
 
@@ -37,7 +34,10 @@ export function createVoiceService({ settings, local, elevenLabs }: VoiceDeps) {
     const voice = voices.local ?? LOCAL_VOICES[0].id;
     return async (text, signal) => {
       const files = local.install.installed();
-      if (!files) throw new VoiceError('Download the voice in Settings, Voice first.');
+      if (!files)
+        throw new VoiceError(
+          "Frink's voice is free and downloads once. Get it in Settings, Voice.",
+        );
       return local.engine.speak({ text, voice, speed }, files, signal);
     };
   }
