@@ -56,7 +56,7 @@ function existingRecord(
   return key ? records.get(key) : undefined;
 }
 
-function exactRecord(
+export function exactRecord(
   subChatId: string,
   assistantMessageId: string,
   streamEpoch: string,

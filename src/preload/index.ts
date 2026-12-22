@@ -37,6 +37,7 @@ type DesktopBroadcastChannel =
   | 'projects:name-updated'
   | 'socket:wake-hold-changed'
   | 'socket:stream-settled'
+  | 'socket:turn-ended'
   | 'socket:agent-activity-changed'
   | 'composer:changed';
 

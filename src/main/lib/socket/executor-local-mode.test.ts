@@ -867,12 +867,12 @@ describe('local-only dispatch with unresolved machineId', () => {
         })(),
         { interrupt: vi.fn() },
       );
-    const run = async (message: string) => {
+    const run = async (message: string, sourceWebContentsId?: number) => {
       // An earlier test's completion is deferred a tick; drain it before this run is observed.
       await new Promise((resolve) => setImmediate(resolve));
       vi.mocked(socketClient.sendExecuteCompleteDirect).mockClear();
       try {
-        await handleRemoteExecute({ ...basePayload, message });
+        await handleRemoteExecute({ ...basePayload, message, sourceWebContentsId });
         await new Promise((resolve) => setImmediate(resolve));
       } finally {
         sessionLoopOverride.runTurn = null;
@@ -912,6 +912,21 @@ describe('local-only dispatch with unresolved machineId', () => {
         expect.any(AbortSignal),
       );
     });
+
+    it.each([
+      ['main started', undefined, 1],
+      ['a window started', 7, 0],
+    ])(
+      'for a turn %s (window %s), tells the window it ended %d times',
+      async (_starter, windowId, times) => {
+        claudeQueryMock.mockImplementationOnce(finishOnly);
+
+        await run('hello', windowId);
+
+        const sent = vi.mocked(socketClient.broadcastToRenderer).mock.calls;
+        expect(sent.filter(([channel]) => channel === 'socket:turn-ended')).toHaveLength(times);
+      },
+    );
 
     it.each([false, true])('only arms successful Codex turns (error: %s)', async (failed) => {
       const notify = vi.spyOn(liveStreams, 'armLiveStreamNotification');

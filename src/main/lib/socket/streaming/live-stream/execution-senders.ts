@@ -1,18 +1,34 @@
+import type { TurnEndedPayload } from '../../../../../shared/types/turn-ended';
 import {
+  broadcastToRenderer,
   sendStreamChunkDirect,
   sendExecuteCompleteDirect,
   sendErrorDirect,
   sendStreamSettledDirect,
 } from '../../client';
-import { armLiveStreamNotification } from './registry';
+import { armLiveStreamNotification, exactRecord } from './registry';
+
+type EndedTurn = { chatId: string; subChatId: string; assistantMessageId?: string };
 
 /** Read this invocation's identity at dispatch, including deferred and wake completions. */
 export function createExecutionSenders(
-  current: () => { streamEpoch?: string; signal?: AbortSignal; failed: boolean },
+  current: () => { streamEpoch?: string; signal?: AbortSignal; failed: boolean; flow: boolean },
 ) {
   const withEpoch = <T extends { streamEpoch?: string }>(payload: T): T => {
     const { streamEpoch } = current();
     return streamEpoch ? { ...payload, streamEpoch } : payload;
+  };
+  /** A window sees the turns it streams end; any other turn's end has to be told, once. */
+  const announceEnd = (
+    { chatId, subChatId, assistantMessageId }: EndedTurn,
+    end: Pick<TurnEndedPayload, 'held' | 'failed'>,
+  ): void => {
+    const { streamEpoch, flow } = current();
+    if (!streamEpoch || !assistantMessageId) return;
+    const run = exactRecord(subChatId, assistantMessageId, streamEpoch);
+    if (!run || run.settledAt || run.deliveryOwnerWebContentsId !== undefined) return;
+    const payload: TurnEndedPayload = { chatId, subChatId, flow, ...end };
+    broadcastToRenderer('socket:turn-ended', payload);
   };
   return {
     chunk: (payload: Parameters<typeof sendStreamChunkDirect>[0]) =>
@@ -22,12 +38,16 @@ export function createExecutionSenders(
       const completion = withEpoch(payload);
       if (streamEpoch)
         armLiveStreamNotification({ ...completion, streamEpoch }, failed ? undefined : signal);
+      // A wake burst extends a turn already told; its wait's own end is what finishes it.
+      if (!signal?.aborted && !payload.wakeBurst)
+        announceEnd(payload, { held: payload.continuesWakeHold === true, failed: false });
       return sendExecuteCompleteDirect(completion);
     },
     error: (
       payload: Parameters<typeof sendErrorDirect>[0],
       finalization?: Parameters<typeof sendErrorDirect>[1],
     ) => {
+      announceEnd(payload, { held: false, failed: true });
       const runPayload = payload.assistantMessageId ? withEpoch(payload) : payload;
       return finalization
         ? sendErrorDirect(runPayload, withEpoch(finalization))
