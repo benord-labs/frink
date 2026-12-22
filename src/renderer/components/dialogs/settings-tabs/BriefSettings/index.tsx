@@ -163,8 +163,9 @@ export function BriefSettings() {
             <div className="flex min-w-0 flex-col gap-1">
               <span className="text-sm font-medium text-foreground">{PLAIN_WORDS_LABEL}</span>
               <span className="text-xs leading-relaxed text-muted-foreground">
-                Claude writes one short line and a few suggested answers for each waiting chat. This
-                uses a little of your Claude allowance
+                Claude writes one short line and a few suggested answers for each waiting chat, and
+                works out which chats you mean when you answer several at once. This uses a little
+                of your Claude allowance
               </span>
             </div>
             <Switch

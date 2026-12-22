@@ -7,6 +7,7 @@ import {
   listAnswers,
   readBrief,
   readBriefSettings,
+  routeAnswer,
   saveBriefSettings,
   undoAnswer,
 } from '../../../brief';
@@ -30,6 +31,15 @@ export const briefRouter = router({
   answer: publicProcedure
     .input(rowReply.extend({ text: z.string().trim().min(1) }))
     .mutation(({ input }) => answerRow(input)),
+  route: publicProcedure
+    .input(
+      z.object({
+        text: z.string().trim().min(1),
+        openKey: z.string(),
+        rowKeys: z.array(z.string()),
+      }),
+    )
+    .mutation(({ input }) => routeAnswer(input)),
   undo: publicProcedure
     .input(z.object({ id: z.string() }))
     .mutation(({ input }) => undoAnswer(input.id)),

@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
-import { BRIEF_SHOWN, type BriefAnswer, type BriefRow } from '../../../shared/types/brief';
+import type { BriefAnswer, BriefRow } from '../../../shared/types/brief';
 import type { TrayTarget } from '../../../shared/types/tray';
 import { useBrief } from './use-brief';
 import { useBriefRows } from './use-brief-rows';
+import { useShowing } from './use-brief-window';
 import { useRowSelection } from './use-row-selection';
+import { useTypedAnswer } from './use-typed-answer';
 
 export type BriefPanelState = ReturnType<typeof useBriefPanel>;
 
 /** The panel's state: which row is open, the words typed for each row, and what was sent. */
 export function useBriefPanel() {
-  const [showOlder, setShowOlder] = useState(false);
+  const { shownAt, showOlder, setShowOlder } = useShowing();
   const { brief: query, answers, send, undo, dismiss, openTarget } = useBrief(showOlder);
   const brief = query.data;
-  const [shownAt, setShownAt] = useState(Date.now);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [returned, setReturned] = useState<string[]>([]);
 
@@ -20,7 +21,12 @@ export function useBriefPanel() {
   const { rows, unfinished, waiting, answerOf } = shown;
   const selection = useRowSelection(waiting);
   const { selected, option, select } = selection;
-  const draft = selected ? (drafts[selected.key] ?? '') : '';
+  const openKey = selected?.key ?? '';
+  const draft = drafts[openKey] ?? '';
+  const sendTo = (row: BriefRow, text: string) =>
+    send.mutate({ rowKey: row.key, reply: row.reply, text });
+  const typed = useTypedAnswer({ openKey, waiting, drafts, setDrafts, select, send: sendTo });
+  const { setDraft } = typed;
   // During render, so the panel never counts as done, and hides, before the words are back.
   const refused = [...answerOf.values()].find(
     ({ id, state }) => state === 'refused' && !returned.includes(id),
@@ -35,10 +41,6 @@ export function useBriefPanel() {
     waiting.some(({ key }) => drafts[key]?.trim()) ||
     unfinished.some(({ key }) => answerOf.get(key)?.state === 'refused');
 
-  function setDraft(key: string, text: string) {
-    setDrafts((current) => ({ ...current, [key]: text }));
-  }
-
   /** The words go back to the row they were for, ready to change and send again. */
   function giveBack({ rowKey, text }: BriefAnswer) {
     // Nobody typed the words sent about unfinished work, so there are none to give back.
@@ -48,23 +50,24 @@ export function useBriefPanel() {
   }
 
   function sendAnswer(row: BriefRow, text: string) {
-    send.mutate({ rowKey: row.key, reply: row.reply, text });
+    sendTo(row, text);
     setDraft(row.key, '');
     const index = waiting.indexOf(row);
-    const next = waiting[index + 1] ?? waiting[0];
-    if (next !== row) select(next.key);
+    select((waiting[index + 1] ?? waiting[0]).key);
   }
 
   /** Asks the chat that left this work to finish it, leaving the open question open. */
   function askToFinish(row: BriefRow) {
-    send.mutate({ rowKey: row.key, reply: row.reply, text: row.options[0] });
+    sendTo(row, row.options[0]);
   }
 
-  /** Sends the typed words, or the highlighted answer when nothing is typed. */
+  /** Sends the typed words to whichever rows they are for, or the highlighted answer when nothing
+   * is typed. */
   function submit() {
-    if (!selected) return;
+    const words = draft.trim();
+    if (typed.takeTyped(words) || !selected) return;
     if (selected.kind === 'review') return open(selected.target);
-    const text = draft.trim() || selected.options[option];
+    const text = words || selected.options[option];
     if (text) sendAnswer(selected, text);
   }
 
@@ -94,15 +97,6 @@ export function useBriefPanel() {
     window.desktopApi.brief.hide();
   }
 
-  useEffect(
-    () =>
-      window.desktopApi.on(BRIEF_SHOWN, () => {
-        setShownAt(Date.now());
-        setShowOlder(false);
-      }),
-    [],
-  );
-
   // While something is pending, clicking away must not hide the panel.
   useEffect(() => window.desktopApi.brief.setPending(isPending), [isPending]);
 
@@ -114,7 +108,8 @@ export function useBriefPanel() {
     lastHeld: held.at(-1) ?? null,
     ...selection,
     draft,
-    setDraft: (text: string) => selected && setDraft(selected.key, text),
+    setDraft: (text: string) => setDraft(openKey, text),
+    reply: typed.reply,
     submit,
     sendAnswer,
     askToFinish,

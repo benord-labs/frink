@@ -46,3 +46,9 @@ export function answerText({ state, text, reason }: BriefAnswer): string {
   if (state === 'refused') return `Not sent. ${reason ?? ''}`;
   return state === 'held' ? `Sending: ${text}. You can still undo.` : `Sent: ${text}`;
 }
+
+const WHAT_IS_RUNNING =
+  /^(?:what(?:['’]?s| is)|is anything|anything|which chats are) (?:still |currently )?(?:running|working)(?: (?:right )?now)?[?.!]*$/i;
+
+/** A question for the brief itself, never an answer to a chat. */
+export const asksWhatIsRunning = (text: string) => WHAT_IS_RUNNING.test(text);

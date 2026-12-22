@@ -18,7 +18,7 @@ On some Linux desktops (Wayland) your system may ask you to allow the shortcut, 
 - **Finished:** chats that finished since you last closed the brief.
 - **Not finished:** work that chats built and never landed, three at most. See below.
 - **Nothing new:** scheduled chats that ran and need nothing.
-- **Working:** what is still running, shown when nothing needs you.
+- **Working:** what is still running, shown when nothing needs you or when you ask.
 
 Frink spots a question by its wording, in English only, so it can miss one. It then shows under Finished.
 
@@ -39,10 +39,27 @@ Pick a row with **↑** and **↓**. Then choose a suggested answer with **←**
 
 Each answer waits five seconds, so you can **Undo** it. If the chat has moved on in the meantime, nothing is sent: your words stay on the row with the reason, and you get a notification if the brief is closed. If you quit Frink within the five seconds, the answer is not sent.
 
+### Answer several chats at once
+
+Type one message for more than one chat, such as "usage limits first, and yes to the shop builder", and press **Enter**. Name each chat, or use a word from its question. Each part goes to its own chat, with its own **Undo**.
+
+- If any part was a guess, the brief first shows what would go where. Press **Enter** to send it, or change your words.
+- Words that fit no chat stay in the box.
+- If it cannot tell which chats you mean within eight seconds, nothing is sent. Press **Enter** again to send all of it to the open question.
+- A plan is never approved this way. Approve it on its own row.
+
+Only your own words, or one of a chat's suggested answers, are ever sent. This needs a Claude login and **Put each question in plain words** turned on. Your message, and the names, questions and suggested answers of the waiting chats, go to Claude on one login: that of the first waiting Claude chat, or your default one. That includes chats that use another provider. A message that is only for the open question is sent as before, without Claude.
+
+### Ask what is running
+
+Type "what's running?" and press **Enter** to list the chats that are working. Nothing is sent to any chat.
+
+### Other choices
+
 - **Open chat** (**⌘Enter**, or **Ctrl+Enter** on Windows and Linux) shows the whole chat in Frink.
 - **Not needed** hides a question until its chat says something new.
 - Permission requests, approvals and several questions at once are answered in Frink, so those rows open it.
 
 ## Plain words
 
-For Claude chats, Claude writes one short line and a few suggested answers for each question, using the chat's own login. The chat's own question stays under the short line. This sends the end of the chat's last reply to Claude and uses a little of your allowance. To stop it, turn off **Put each question in plain words** in Settings → Preferences → The brief. Other chats always show their own words.
+For Claude chats, Claude writes one short line and a few suggested answers for each question, using the chat's own login. The chat's own question stays under the short line. This sends the end of the chat's last reply to Claude and uses a little of your allowance. To stop it, turn off **Put each question in plain words** in Settings → Preferences → The brief. This also turns off answering several chats at once. Other chats always show their own words.

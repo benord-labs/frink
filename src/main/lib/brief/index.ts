@@ -4,6 +4,7 @@ import {
   type Brief,
   type BriefAnswer,
   type BriefReplyKey,
+  type BriefRoute,
   type BriefSettings,
 } from '../../../shared/types/brief';
 import {
@@ -19,10 +20,13 @@ import { assertCurrent, createBriefAnswers, deliverAnswer } from './answer';
 import { type GatheredRow, gatherBrief } from './gather';
 import { createLooseEnds } from './loose-ends';
 import { noteAgentWorktrees } from './loose-ends/agent-worktrees';
+import { askForRoute } from './route';
 import { readPlainWords, savePlainWords, storeRows } from './store';
 import { createLineWriter } from './summarise';
 
 type RowReply = { rowKey: string; reply: BriefReplyKey | null };
+
+type RouteInput = { text: string; openKey: string; rowKeys: string[] };
 
 type BriefHost = {
   isVisible: () => boolean;
@@ -76,6 +80,13 @@ export function createBriefService({ isVisible, changed, notify }: BriefHost) {
       answers.answer(shown.get(input.rowKey), input),
     undoAnswer: answers.undo,
     listAnswers: answers.list,
+    /** Works out which waiting rows a typed message answers. Null when that cannot be told. */
+    async routeAnswer({ text, openKey, rowKeys }: RouteInput): Promise<BriefRoute | null> {
+      const rows = rowKeys.flatMap((key) => shown.get(key)?.row ?? []);
+      const route = await askForRoute(text, openKey, rows);
+      // Nothing leaves unseen: with the panel closed meanwhile, the person is asked first.
+      return route && { ...route, sure: route.sure && isVisible() };
+    },
     /** "Not needed": hides the row until its chat says something new, or its unfinished work changes. */
     dismissRow({ rowKey, reply }: RowReply): void {
       if (looseEnds.dismiss(rowKey)) return;
@@ -91,12 +102,19 @@ function notify(title: string, body: string): void {
   notification.show();
 }
 
-export const { answerRow, dismissRow, listAnswers, readBrief, startLooseEnds, undoAnswer } =
-  createBriefService({
-    isVisible: isBriefVisible,
-    changed: () => broadcastToRenderer(BRIEF_CHANGED, {}),
-    notify,
-  });
+export const {
+  answerRow,
+  dismissRow,
+  listAnswers,
+  readBrief,
+  routeAnswer,
+  startLooseEnds,
+  undoAnswer,
+} = createBriefService({
+  isVisible: isBriefVisible,
+  changed: () => broadcastToRenderer(BRIEF_CHANGED, {}),
+  notify,
+});
 
 export function readBriefSettings(): BriefSettings {
   const { shortcut, taken } = getBriefShortcut();

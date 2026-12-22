@@ -55,6 +55,15 @@ export type BriefAnswer = {
   reason: string | null;
 };
 
+/** Which chat each part of one typed message is for. Every `text` is typed words or an option. */
+export type BriefRoute = {
+  answers: Array<{ rowKey: string; text: string }>;
+  /** The typed words that fit no chat. */
+  unmatched: string;
+  /** Nothing had to be guessed, so it can be sent without asking first. */
+  sure: boolean;
+};
+
 export type BriefSettings = {
   /** An Electron accelerator; null when the shortcut is off. */
   shortcut: string | null;
