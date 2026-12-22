@@ -35,6 +35,7 @@ import { triggerRulesRouter } from './trigger-rules';
 import { triggerSetupRouter } from './trigger-setup';
 import { usageRouter } from './usage';
 import { usageHistoryRouter } from './usage-history';
+import { voiceRouter } from './voice';
 import { worktreeConfigRouter } from './worktree-config';
 
 /**
@@ -78,6 +79,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     socket: socketRouter,
     usage: usageRouter,
     usageHistory: usageHistoryRouter,
+    voice: voiceRouter,
     // Git operations - named "changes" to match Superset API
     changes: createGitRouter(),
   });

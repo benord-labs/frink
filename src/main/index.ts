@@ -67,6 +67,9 @@ if (IS_DEV) {
   if (process.env.FRINK_CDP_PORT) app.commandLine.appendSwitch('use-mock-keychain');
 }
 
+// On Linux, Chromium offers the computer's voices (Read aloud) only when asked to at launch.
+if (process.platform === 'linux') app.commandLine.appendSwitch('enable-speech-dispatcher');
+
 // Initialize Sentry before app is ready (production only).
 // Uses defaultIntegrations:false + an explicit list to avoid pulling in the
 // OpenTelemetry stack that previously broke electron-builder + bun packaging.

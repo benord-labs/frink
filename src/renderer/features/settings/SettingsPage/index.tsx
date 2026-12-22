@@ -23,6 +23,7 @@ import {
   Settings,
   Smartphone,
   ToolCase,
+  Volume2,
 } from 'lucide-react';
 import { useEffect } from 'react';
 import { isBuildProjectPath } from '@/lib/build-project';
@@ -45,6 +46,7 @@ import { AgentsDebugTab } from '../../../components/dialogs/settings-tabs/agents
 import { AgentsKeyboardTab } from '../../../components/dialogs/settings-tabs/agents-keyboard-tab';
 import { AgentsPreferencesTab } from '../../../components/dialogs/settings-tabs/agents-preferences-tab';
 import { ProjectSettingsTab } from '../../../components/dialogs/settings-tabs/ProjectSettingsTab';
+import { VoiceSettingsTab } from '../../../components/dialogs/settings-tabs/VoiceSettingsTab';
 import { SidebarMainPaneLayout } from '../../../components/SidebarMainPaneLayout';
 import { Kbd } from '../../../components/ui/kbd';
 import { ResizableSidebar } from '../../../components/ui/resizable-sidebar';
@@ -97,6 +99,7 @@ const SETTINGS_NAV_SECTIONS: readonly SettingsNavSection[] = [
       { id: 'usage', label: 'Usage', icon: Gauge },
       { id: 'appearance', label: 'Appearance', icon: Eye },
       { id: 'keyboard', label: 'Shortcuts', icon: Keyboard },
+      { id: 'voice', label: 'Voice', icon: Volume2 },
       { id: 'mobile', label: 'Mobile', icon: Smartphone },
     ],
   },
@@ -290,6 +293,8 @@ export function SettingsPage({ onClose }: Props) {
         return <AgentsAppearanceTab />;
       case 'keyboard':
         return <AgentsKeyboardTab />;
+      case 'voice':
+        return <VoiceSettingsTab />;
       case 'preferences':
         return <AgentsPreferencesTab />;
       case 'mobile':

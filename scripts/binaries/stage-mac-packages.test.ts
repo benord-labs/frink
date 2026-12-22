@@ -4,11 +4,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { lockedPlatformPackage, stagePlatformPackage } from './stage-cursor-platform.mjs';
+import {
+  lockedPlatformPackage,
+  MAC_PACKAGES,
+  stagePlatformPackage,
+} from './stage-mac-packages.mjs';
 
 const dirs: string[] = [];
 function tempDir() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cursor-stage-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-stage-test-'));
   dirs.push(dir);
   return dir;
 }
@@ -31,12 +35,12 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('stage-cursor-platform', () => {
-  it('reads both Mac platform packages pinned in the repo lockfile', () => {
+describe('stage-mac-packages', () => {
+  it.each(Object.keys(MAC_PACKAGES))('reads both Mac builds of %s from the lockfile', (pkg) => {
     const lockText = fs.readFileSync(new URL('../../bun.lock', import.meta.url), 'utf8');
     for (const key of ['darwin-arm64', 'darwin-x64']) {
-      expect(lockedPlatformPackage(lockText, key)).toMatchObject({
-        version: '1.0.37',
+      expect(lockedPlatformPackage(lockText, pkg, key)).toMatchObject({
+        version: expect.stringMatching(/^\d/),
         integrity: expect.stringMatching(/^sha512-/),
       });
     }
@@ -45,7 +49,7 @@ describe('stage-cursor-platform', () => {
   it('unpacks the verified tarball for the requested arch', async () => {
     const buf = tarball();
     const urls: string[] = [];
-    const dest = await stagePlatformPackage('darwin-x64', {
+    const dest = await stagePlatformPackage('@cursor/sdk', 'darwin-x64', {
       lockText: lockWith(integrityOf(buf)),
       destRoot: tempDir(),
       fetchTarball: async (url: string) => (urls.push(url), buf),
@@ -58,7 +62,7 @@ describe('stage-cursor-platform', () => {
 
   it('refuses a tarball that does not match the lockfile and stages nothing', async () => {
     const destRoot = tempDir();
-    const staging = stagePlatformPackage('darwin-x64', {
+    const staging = stagePlatformPackage('@cursor/sdk', 'darwin-x64', {
       lockText: lockWith(integrityOf(Buffer.from('other'))),
       destRoot,
       fetchTarball: async () => tarball(),
