@@ -67,7 +67,7 @@ import {
 import { MessageJsonDisplay } from '../ui/message-json-display';
 import { WorkLog } from '../ui/WorkLog';
 import { CollapsibleSteps } from '../CollapsibleSteps';
-import { buildNestedToolsMap } from './active-chat/utils';
+import { buildNestedToolsMap, getAnswerText } from './active-chat/utils';
 import { toAgentPlanToolPartFromFrinkPlan } from './assistant-message-item-plan-part';
 import { MemoizedTextPart } from './memoized-text-part';
 
@@ -152,15 +152,14 @@ const AssistantMessageFooterRow = memo(function AssistantMessageFooterRow({
 }) {
   const msgMetadata = message?.metadata as AgentMessageMetadata;
   const text = getMessageTextContent(message);
-  // Only the last text is the answer; any before it narrates the steps, which are folded away.
-  const answer = message.parts?.findLast((part) => part.type === 'text' && part.text?.trim());
+  const answer = getAnswerText(message);
   // One toggle governs every text part of the message (getMessageTextContent joins them).
   const { renderMarkdown, showToggle, toggle } = useChatMarkdownToggle('assistant', text);
   return (
     <div className="flex justify-between items-center h-6 px-2 mt-1">
       <div className="flex items-center gap-0.5">
         <CopyButton text={text} isMobile={isMobile} />
-        <ReadAloudButton messageId={message.id} subChatId={subChatId} text={answer?.text ?? ''} />
+        <ReadAloudButton messageId={message.id} subChatId={subChatId} text={answer} />
         {showToggle && <MarkdownToggleButton rendered={renderMarkdown} onToggle={toggle} />}
       </div>
       <AgentMessageUsage metadata={msgMetadata} isStreaming={isStreaming} isMobile={isMobile} />

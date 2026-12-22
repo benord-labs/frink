@@ -3,6 +3,7 @@ import { BRIEF_UNDO_MS } from '../../../shared/types/brief';
 import * as database from '../db';
 import { chats, claudeCodeCredentials, subChatMessages, subChats } from '../db/schema';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
+import * as limitWaits from '../limit-waits';
 import * as mobileChat from '../mobile/domain/chat';
 import { MobileApiError } from '../mobile/domain/errors';
 import { createBriefService } from '.';
@@ -36,6 +37,7 @@ function seedAsk(id: string, text: string, updatedAt = new Date()) {
 beforeEach(() => {
   db = freshDb();
   vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+  vi.spyOn(limitWaits, 'listLimitWaits').mockReturnValue([]);
   db.insert(claudeCodeCredentials).values({ id: 'login', type: 'claude-code' }).run();
   savePlainWords(false);
   seedAsk('a', 'Should I merge it?');
@@ -123,5 +125,37 @@ it('lists unfinished work in place of Finished, sends its request, and hides it 
   expect(send.mock.calls[0]?.[0]).toMatchObject({ subChatId: 'left-1', text: answer.text });
 
   dismissRow(answer);
+  expect((await readBrief(false)).unfinished).toEqual([]);
+});
+
+it('leaves a chat that carries on after its limit out of unfinished work', async () => {
+  vi.setSystemTime(Date.now() + 4 * 3_600_000);
+  seedAsk(
+    'limited',
+    "You've hit your limit · resets Saturday",
+    new Date(Date.now() - 2 * 86_400_000),
+  );
+  const title = () => '2 changed files, untouched for 2 days';
+  const end = { key: 'unfinished:/limited', chatId: 'limited', state: 's', since: 0, title };
+  const scan = vi
+    .spyOn(looseEnds, 'scanLooseEnds')
+    .mockResolvedValue([{ ...end, toChat: 'Work is left.' }]);
+  await readBrief(false);
+  await vi.waitFor(async () => expect((await readBrief(false)).unfinished).toHaveLength(1));
+  expect(scan).toHaveBeenCalledOnce();
+
+  const resumeAt = Date.now() + 86_400_000;
+  vi.mocked(limitWaits.listLimitWaits).mockReturnValue([
+    {
+      chatId: 'limited',
+      subChatId: 'limited-1',
+      provider: 'claude-code',
+      state: 'waiting',
+      kind: 'continue',
+      resetsAt: resumeAt,
+      resumeAt,
+      keepsAwake: false,
+    },
+  ]);
   expect((await readBrief(false)).unfinished).toEqual([]);
 });

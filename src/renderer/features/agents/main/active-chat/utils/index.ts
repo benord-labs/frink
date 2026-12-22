@@ -7,7 +7,7 @@ import { isSubagentTaskPart } from '../../../ui/agent-tool-registry';
 
 export { isExecutionLevelFailure } from './execution-error-classification';
 // Message helpers
-export { copyMessageContent, hasUnapprovedPlan } from './message-helpers';
+export { copyMessageContent, getAnswerText, hasUnapprovedPlan } from './message-helpers';
 export { resolveAutoCompletionAction } from './task-completion-policy';
 export {
   clearFlowRunEndedErrorSignal,

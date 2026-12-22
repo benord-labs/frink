@@ -1,5 +1,7 @@
 import { desc, eq, isNull } from 'drizzle-orm';
+import { limitWaitCopy } from '../../../shared/lib/limit-wait';
 import type { Brief, BriefLine, BriefRow } from '../../../shared/types/brief';
+import type { LimitWait } from '../../../shared/types/limit-wait';
 import { findApprovablePlan, type PlanMessageLike } from '../../../shared/types/plan';
 import type { MobileQuestion } from '../../../shared/types/remote/mobile';
 import { buildTrayModel, chatIdsIn, type TrayRow } from '../../windows/tray/model';
@@ -13,6 +15,7 @@ import { listAwaitingApprovals } from '../db/repos/task-queries/work-queue-overv
 import { getTaskById } from '../db/repos/tasks';
 import { chats, projects, subChats } from '../db/schema';
 import { parseSnapshot } from '../git/github/pr-watch';
+import { listLimitWaits } from '../limit-waits';
 import { subChatActivity } from '../mobile/domain/chat';
 import { executionReady } from '../mobile/domain/context';
 import { mobileQuestions } from '../mobile/domain/questions';
@@ -50,6 +53,8 @@ type Db = ReturnType<typeof getDatabase>;
 export type OpenTab = ReturnType<typeof listOpenTabs>[number];
 type Tab = OpenTab & { reply: NewestReply };
 type Stored = Record<string, StoredRow>;
+/** Tabs stopped at their usage limit, by tab. */
+type Waits = Map<string, LimitWait>;
 
 /** Every tab of every chat that is not archived, newest first. */
 export function listOpenTabs(db: Db) {
@@ -185,6 +190,32 @@ function askRow(tab: Tab, stored: Stored): GatheredRow | null {
   };
 }
 
+/** Why a chat is stopped at its usage limit, and what Frink does next. */
+function limitText(wait: LimitWait): string {
+  const copy = limitWaitCopy(wait, Date.now(), process.platform === 'darwin');
+  // No copy means the chat moved to another login since.
+  return (
+    copy?.line ??
+    "Stopped at a usage limit. It is on another login now, so it won't carry on by itself."
+  );
+}
+
+/** A chat stopped at its usage limit that Frink will not carry on, so the person has to. */
+function limitRow(tab: Tab, wait: LimitWait): GatheredRow {
+  const { messageId } = tab.reply;
+  const row: BriefRow = {
+    ...rowOf(tab),
+    key: `limit:${tab.id}`,
+    kind: 'review',
+    title: limitText(wait),
+    why: null,
+    options: [],
+    // One limit notice reads like the next, so only its message tells them apart.
+    reply: { messageId, textHash: hashText(messageId) },
+  };
+  return { row, action: { kind: 'open' }, taskId: tab.taskId };
+}
+
 async function reviewRow(db: Db, wait: TrayRow, tab: OpenTab | undefined): Promise<GatheredRow> {
   const chat = 'chatId' in wait.target ? wait.target : null;
   const { project, at } = tab ?? { project: null, at: await waitingSince(db, wait.key) };
@@ -206,14 +237,16 @@ async function reviewRow(db: Db, wait: TrayRow, tab: OpenTab | undefined): Promi
 }
 
 /** What the menu bar lists as waiting: answered here when it can be, otherwise opened in Frink. */
-async function waitingRow(db: Db, wait: TrayRow, open: OpenTab[], stored: Stored) {
+async function waitingRow(db: Db, wait: TrayRow, open: OpenTab[], stored: Stored, limits: Waits) {
   const chat = 'chatId' in wait.target ? wait.target : null;
   const tabs = open.filter(
     (tab) => tab.chatId === chat?.chatId && (chat.subChatId ?? tab.id) === tab.id,
   );
   for (const tab of wait.key.startsWith('permission:') ? [] : tabs) {
     const [read] = withReplies(db, [tab]);
-    const row = (await questionRow(tab)) ?? (read ? planRow(db, read, stored) : null);
+    // A change asked of the plan may be what waits for the limit, so the plan is not approved here.
+    const planTab = limits.has(tab.id) ? undefined : read;
+    const row = (await questionRow(tab)) ?? (planTab ? planRow(db, planTab, stored) : null);
     if (row) return row;
   }
   return reviewRow(db, wait, tabs[0]);
@@ -252,6 +285,13 @@ function lineOf(tab: Tab, title: string, detail: string): BriefLine {
   return { key: `done:${tab.id}`, title, detail, target };
 }
 
+type LimitedTab = { tab: Tab; limit: LimitWait };
+
+/** A chat Frink carries on by itself once its usage limit resets. */
+function carryOnLine({ tab, limit }: LimitedTab): BriefLine {
+  return { ...lineOf(tab, tab.chat, limitText(limit)), key: `limit:${tab.id}` };
+}
+
 /** Finished chats, with the runs of one scheduled or same-named chat folded into a quiet line. */
 function foldRepeats(done: Tab[]): Pick<Brief, 'finished' | 'quiet'> {
   const byName = new Map<string, Tab[]>();
@@ -274,20 +314,27 @@ function foldRepeats(done: Tab[]): Pick<Brief, 'finished' | 'quiet'> {
   return folded;
 }
 
-/** Rows for the tabs nobody is waiting on elsewhere, and the tabs that simply finished. */
-async function readTabs(db: Db, tabs: Tab[], stored: Stored) {
+/** Rows for the tabs nobody is waiting on elsewhere, and the tabs that simply finished or that
+ * carry on by themselves. */
+async function readTabs(db: Db, tabs: Tab[], stored: Stored, limits: Waits) {
   const rows: GatheredRow[] = [];
   const finished: Tab[] = [];
+  const carryingOn: LimitedTab[] = [];
   const flowChats = new Set(await listChatIdsWithActiveFlowRun(db));
   for (const tab of tabs) {
     // A live run answers for its own chats, and lists what it waits for in the Work Queue.
     if (flowChats.has(tab.chatId) && (await getActiveFlowRunForSubChat(db, tab.id))) continue;
-    const row = planRow(db, tab, stored) ?? askRow(tab, stored);
+    const limit = limits.get(tab.id);
+    if (limit?.state === 'waiting') {
+      carryingOn.push({ tab, limit });
+      continue;
+    }
+    const row = limit ? limitRow(tab, limit) : (planRow(db, tab, stored) ?? askRow(tab, stored));
     if (row) rows.push(row);
     else if (tab.reply.role === 'assistant' && subChatActivity(tab.id) === 'idle')
       finished.push(tab);
   }
-  return { rows, finished };
+  return { rows, finished, carryingOn };
 }
 
 const chatsOf = (rows: GatheredRow[]) => new Set(rows.map(({ row }) => row.chatId));
@@ -306,14 +353,17 @@ export async function gatherBrief(includeOlder: boolean): Promise<Gathered> {
   const live = readTrayLive(executionReady());
   const tray = buildTrayModel(live, await readTraySaved(chatIdsIn(live, [])), [], now);
   const open = listOpenTabs(db);
+  const limits: Waits = new Map(listLimitWaits().map((wait) => [wait.subChatId, wait]));
 
   const waiting: GatheredRow[] = [];
-  for (const wait of tray.needs) waiting.push(await waitingRow(db, wait, open, stored));
+  for (const wait of tray.needs) waiting.push(await waitingRow(db, wait, open, stored, limits));
   const waitingChats = chatsOf(waiting);
   const quiet = open.filter(
-    (tab) => !waitingChats.has(tab.chatId) && (includeOlder || tab.at >= weekAgo),
+    (tab) =>
+      !waitingChats.has(tab.chatId) &&
+      (includeOlder || tab.at >= weekAgo || limits.get(tab.id)?.state === 'waiting'),
   );
-  const { rows, finished } = await readTabs(db, withReplies(db, quiet), stored);
+  const { rows, finished, carryingOn } = await readTabs(db, withReplies(db, quiet), stored, limits);
 
   const wanted = [...waiting, ...rows].filter(({ row }) => {
     const known = row.subChatId ? stored[row.subChatId] : undefined;
@@ -321,6 +371,8 @@ export async function gatherBrief(includeOlder: boolean): Promise<Gathered> {
   });
   const needs = wanted.filter((entry) => entry.row.since >= weekAgo || waiting.includes(entry));
   const busy = new Set(live.working.map(({ chatId }) => chatId));
+  const limited = carryingOn.filter(({ tab }) => !busy.has(tab.chatId));
+  for (const { tab } of limited) busy.add(tab.chatId);
   const asking = chatsOf(needs);
   for (const ready of readyPullRequests(db, open)) {
     const { chatId } = ready.row;
@@ -335,9 +387,12 @@ export async function gatherBrief(includeOlder: boolean): Promise<Gathered> {
     needs,
     older: wanted.filter((entry) => !needs.includes(entry)),
     brief: {
-      working: tray.working
-        .filter(({ target }) => 'chatId' in target && !shown.has(target.chatId))
-        .map(({ key, title, detail, target }) => ({ key, title, detail, target })),
+      working: [
+        ...tray.working
+          .filter(({ target }) => 'chatId' in target && !shown.has(target.chatId))
+          .map(({ key, title, detail, target }) => ({ key, title, detail, target })),
+        ...limited.map(carryOnLine),
+      ],
       ...foldRepeats(finished.filter((tab) => tab.at > doneSince && !shown.has(tab.chatId))),
     },
   };

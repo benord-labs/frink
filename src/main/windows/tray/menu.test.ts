@@ -40,7 +40,8 @@ const click = (item?: MenuItemConstructorOptions) => (item?.click as (() => void
 
 describe('traySummary', () => {
   it.each([
-    [{ needs: [], working: [], done: [] }, 'All quiet'],
+    // Plain chats that ended on a question are not in the tray's lists, so it never says all is well.
+    [{ needs: [], working: [], done: [] }, 'No chats running'],
     [{ needs: [approvalRow], working: [], done: [] }, '1 needs you'],
     [model, '1 working · 1 needs you'],
     [{ needs: [approvalRow, approvalRow], working: [], done: [] }, '2 need you'],

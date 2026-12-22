@@ -86,9 +86,24 @@ async function unlanded(
   return work;
 }
 
+/** Whether a watched pull request may still be open: a watch can also end by going stale. */
+function maybeOpen({ snapshot }: PrWatchRow): boolean {
+  const phase = parseSnapshot(snapshot)?.phase;
+  return phase !== 'merged' && phase !== 'closed';
+}
+
+/** Whether a merged pull request carried work last touched then. A watch that did not keep when the
+ * merge was still knows its last push. */
+function carried({ snapshot, state }: PrWatchRow, touchedAt: number): boolean {
+  const pr = parseSnapshot(snapshot);
+  if (pr?.phase !== 'merged') return false;
+  const lastPush = WatchStateSchema.safeParse(JSON.parse(state)).data?.headSeenAt ?? 0;
+  return (pr.endedAt ?? lastPush) >= touchedAt;
+}
+
 /** Whether a pull request from this folder may still be open, as far as Frink can tell offline. */
 async function mayHaveOpenPr(tab: OpenTab, folder: string, own: PrWatchRow[]) {
-  if (own.some((watch) => !parseSnapshot(watch.snapshot)?.endedAt)) return true;
+  if (own.some(maybeOpen)) return true;
   if (!tab.prUrl || own.some(({ prUrl }) => prUrl === tab.prUrl)) return false;
   // A chat's link may only be one it mentioned: a branch that was never pushed has none.
   const branch = await getCurrentBranch(folder);
@@ -111,10 +126,7 @@ async function checkWorktree(
   const work = await unlanded(folder, { main, baseBranch });
   if (!work) return null;
   // Work untouched since a pull request of this chat merged is what that one carried.
-  const carried = own
-    .map(({ snapshot }) => parseSnapshot(snapshot))
-    .some((pr) => pr?.phase === 'merged' && (pr.endedAt ?? 0) >= work.touchedAt);
-  if (carried) return null;
+  if (own.some((watch) => carried(watch, work.touchedAt))) return null;
   const since = Math.max(tab.at, work.touchedAt);
   if (since > Date.now() - DAY_MS) return null;
   const files = work.files === 1 ? '1 changed file' : `${work.files} changed files`;
