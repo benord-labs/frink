@@ -1,7 +1,8 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BrowserWindow } from 'electron';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MOBILE_API_VERSION } from '../../../shared/types/remote/mobile';
 import type { MobilePairingStore } from './pairing-store';
 
@@ -15,12 +16,10 @@ const mocks = vi.hoisted(() => ({
   executor: vi.fn(),
   warn: vi.fn(),
   liveActivity: vi.fn(),
-  focused: vi.fn(),
   idleState: vi.fn(),
 }));
 vi.mock('electron', () => ({
   app: { getPath: () => mocks.directory },
-  BrowserWindow: { getFocusedWindow: mocks.focused },
   powerMonitor: {
     getSystemIdleState: mocks.idleState,
     getSystemIdleTime: () => 42,
@@ -44,6 +43,8 @@ vi.mock('./relay-host', () => ({ startRelayHost: mocks.start }));
 vi.mock('./live-activity', () => ({ startMobileLiveActivity: mocks.liveActivity }));
 vi.mock('./live-activity/counts', () => ({ readWaitingChats: async () => new Map() }));
 
+// Loading the database for the first time can outlast one test's timeout on a busy machine.
+beforeAll(() => import('../../windows/window-manager'));
 beforeEach(async () => {
   vi.resetModules();
   mocks.directory = await mkdtemp(join(tmpdir(), 'frink-mobile-lifecycle-'));
@@ -262,7 +263,10 @@ describe('desktopPresence', () => {
     ['the screen locked', true, 'locked', false],
     ['an unknown idle state', true, 'unknown', false],
   ])('reads %s', async (_case, focused, state, inView) => {
-    mocks.focused.mockReturnValue(focused ? {} : null);
+    const { windowManager } = await import('../../windows/window-manager');
+    // SAFETY: presence asks a window only whether it is focused.
+    const window = { isFocused: () => focused } as BrowserWindow;
+    vi.spyOn(windowManager, 'getAll').mockReturnValue([window]);
     mocks.idleState.mockReturnValue(state);
     expect((await import('./index')).desktopPresence()).toEqual({ inView, idle: 42 });
   });

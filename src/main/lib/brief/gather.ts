@@ -1,0 +1,339 @@
+import { desc, eq, isNull } from 'drizzle-orm';
+import type { Brief, BriefLine, BriefRow } from '../../../shared/types/brief';
+import { findApprovablePlan, type PlanMessageLike } from '../../../shared/types/plan';
+import type { MobileQuestion } from '../../../shared/types/remote/mobile';
+import { buildTrayModel, chatIdsIn, type TrayRow } from '../../windows/tray/model';
+import { readTrayLive, readTraySaved } from '../../windows/tray/sources';
+import { answersOneShots } from '../claude/one-shot';
+import { getDatabase } from '../db';
+import { getActiveFlowRunForSubChat, listChatIdsWithActiveFlowRun } from '../db/repos/flow-runs';
+import { listPrWatchRows } from '../db/repos/pr-watches';
+import { type NewestReply, newestReplies, readTranscriptTail } from '../db/repos/sub-chat-messages';
+import { listAwaitingApprovals } from '../db/repos/task-queries/work-queue-overview-filter';
+import { getTaskById } from '../db/repos/tasks';
+import { chats, projects, subChats } from '../db/schema';
+import { parseSnapshot } from '../git/github/pr-watch';
+import { subChatActivity } from '../mobile/domain/chat';
+import { executionReady } from '../mobile/domain/context';
+import { mobileQuestions } from '../mobile/domain/questions';
+import { clip, findAsk, plainLine } from './asks';
+import { hashText, readClosedAt, readStoredRows, replyKey, type StoredRow } from './store';
+
+const DAY_MS = 86_400_000;
+const WEEK_MS = 7 * DAY_MS;
+const DETAIL_CHARS = 140;
+/** As much of a chat as approving a plan reads. */
+const PLAN_MESSAGES = 50;
+const PLAN_CHARS = 1_500;
+/** A scheduled Flow names each run's chat after the Flow and the time it started. */
+const RUN_TIME = /\s+\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
+
+export const APPROVE_PLAN = 'Approve the plan';
+
+/** How a row is answered. */
+type RowAction =
+  | { kind: 'send' }
+  | { kind: 'plan'; planId: string }
+  | { kind: 'question'; pending: MobileQuestion }
+  | { kind: 'open' };
+
+/** A row as shown, with what answering it and writing it in plain words need. */
+export type GatheredRow = {
+  row: BriefRow;
+  action: RowAction;
+  taskId: string | null;
+  /** Set when a Claude login can still write this row: the login, and the text to write from. */
+  unwritten?: { accountId: string; text: string };
+};
+
+type Db = ReturnType<typeof getDatabase>;
+type OpenTab = ReturnType<typeof listOpenTabs>[number];
+type Tab = OpenTab & { reply: NewestReply };
+type Stored = Record<string, StoredRow>;
+
+/** Every tab of every chat that is not archived, newest first. */
+function listOpenTabs(db: Db) {
+  return db
+    .select({
+      id: subChats.id,
+      chatId: subChats.chatId,
+      mode: subChats.mode,
+      updatedAt: subChats.updatedAt,
+      chat: chats.name,
+      taskId: chats.taskId,
+      accountId: chats.accountId,
+      provider: chats.provider,
+      project: projects.name,
+    })
+    .from(subChats)
+    .innerJoin(chats, eq(chats.id, subChats.chatId))
+    .leftJoin(projects, eq(projects.id, chats.projectId))
+    .where(isNull(chats.archivedAt))
+    .orderBy(desc(subChats.updatedAt))
+    .all()
+    .map((tab) => ({
+      ...tab,
+      chat: tab.chat || 'Untitled chat',
+      at: tab.updatedAt?.getTime() ?? 0,
+    }));
+}
+
+function withReplies(db: Db, tabs: OpenTab[]): Tab[] {
+  const replies = newestReplies(
+    db,
+    tabs.map((tab) => tab.id),
+  );
+  return tabs.flatMap((tab) => {
+    const reply = replies.get(tab.id);
+    return reply ? [{ ...tab, reply }] : [];
+  });
+}
+
+/** Names the exact question asked, since one task can ask again under the same id. */
+export function questionKey(pending: MobileQuestion) {
+  const textHash = hashText(JSON.stringify([pending.title, pending.questions]));
+  return { messageId: pending.id, textHash };
+}
+
+function rowOf(tab: OpenTab) {
+  return {
+    chatId: tab.chatId,
+    subChatId: tab.id,
+    chat: tab.chat,
+    project: tab.project,
+    since: tab.at,
+    target: { chatId: tab.chatId, subChatId: tab.id },
+  };
+}
+
+/** Null for several questions at once: those are answered together, in Frink. */
+async function questionRow(tab: OpenTab): Promise<GatheredRow | null> {
+  const [pending] = await mobileQuestions(tab.chatId, tab.id, tab.taskId);
+  if (!pending || pending.questions.length > 1) return null;
+  const [question] = pending.questions;
+  const row: BriefRow = {
+    ...rowOf(tab),
+    key: `question:${tab.id}:${pending.id}`,
+    kind: 'question',
+    title: question?.question ?? pending.title,
+    why: question && pending.source === 'parked' ? pending.title : null,
+    options: question?.options.map((option) => option.label) ?? [],
+    reply: questionKey(pending),
+  };
+  return { row, action: { kind: 'question', pending }, taskId: tab.taskId };
+}
+
+function writtenLine(tab: Tab, row: BriefRow, stored: Stored) {
+  const known = stored[tab.id];
+  return known?.textHash === row.reply?.textHash ? known?.line : undefined;
+}
+
+/** The row in its plain words when they are written, or marked for its login to write. */
+function inPlainWords(tab: Tab, row: BriefRow, text: string, stored: Stored) {
+  const line = writtenLine(tab, row, stored);
+  // A plan keeps its own answer, because that exact answer approves it.
+  const own = row.kind === 'plan' ? { options: row.options } : { asked: row.title };
+  if (line) return { row: { ...row, ...line, ...own } };
+  if (!tab.accountId || !answersOneShots(tab.provider)) return { row };
+  return { row, unwritten: { accountId: tab.accountId, text } };
+}
+
+function planRow(db: Db, tab: Tab, stored: Stored): GatheredRow | null {
+  if (tab.mode !== 'plan' || subChatActivity(tab.id) !== 'idle') return null;
+  const messages = readTranscriptTail(db, tab.id, PLAN_MESSAGES)?.messages ?? [];
+  // SAFETY: both types describe the same stored transcript message.
+  const plan = findApprovablePlan(messages as PlanMessageLike[], true);
+  if (!plan?.planId) return null;
+  const heading = plan.planText.split('\n').map(plainLine).find(Boolean);
+  const row: BriefRow = {
+    ...rowOf(tab),
+    key: `plan:${tab.id}:${plan.planId}`,
+    kind: 'plan',
+    title: 'Has a plan for you to review',
+    why: heading ? clip(heading, DETAIL_CHARS) : null,
+    options: [APPROVE_PLAN],
+    reply: replyKey(tab.reply),
+  };
+  return {
+    ...inPlainWords(tab, row, plan.planText.slice(0, PLAN_CHARS), stored),
+    action: { kind: 'plan', planId: plan.planId },
+    taskId: tab.taskId,
+  };
+}
+
+function askRow(tab: Tab, stored: Stored): GatheredRow | null {
+  // A chat parked on background work can still ask; one that is responding has moved on.
+  if (tab.reply.role !== 'assistant' || subChatActivity(tab.id) === 'running') return null;
+  const ask = findAsk(tab.reply.text);
+  if (!ask) return null;
+  const row: BriefRow = {
+    ...rowOf(tab),
+    ...ask,
+    key: `ask:${tab.id}`,
+    kind: 'ask',
+    reply: replyKey(tab.reply),
+  };
+  return {
+    ...inPlainWords(tab, row, tab.reply.text, stored),
+    action: { kind: 'send' },
+    taskId: tab.taskId,
+  };
+}
+
+async function reviewRow(db: Db, wait: TrayRow, tab: OpenTab | undefined): Promise<GatheredRow> {
+  const chat = 'chatId' in wait.target ? wait.target : null;
+  const { project, at } = tab ?? { project: null, at: await waitingSince(db, wait.key) };
+  const row: BriefRow = {
+    key: wait.key,
+    kind: 'review',
+    chatId: chat?.chatId ?? null,
+    subChatId: chat?.subChatId ?? null,
+    chat: wait.title,
+    project,
+    title: wait.detail,
+    why: wait.approval?.command ?? null,
+    options: [],
+    since: at,
+    reply: null,
+    target: wait.target,
+  };
+  return { row, action: { kind: 'open' }, taskId: null };
+}
+
+/** What the menu bar lists as waiting: answered here when it can be, otherwise opened in Frink. */
+async function waitingRow(db: Db, wait: TrayRow, open: OpenTab[], stored: Stored) {
+  const chat = 'chatId' in wait.target ? wait.target : null;
+  const tabs = open.filter(
+    (tab) => tab.chatId === chat?.chatId && (chat.subChatId ?? tab.id) === tab.id,
+  );
+  for (const tab of wait.key.startsWith('permission:') ? [] : tabs) {
+    const [read] = withReplies(db, [tab]);
+    const row = (await questionRow(tab)) ?? (read ? planRow(db, read, stored) : null);
+    if (row) return row;
+  }
+  return reviewRow(db, wait, tabs[0]);
+}
+
+/** When a wait that is not one chat began: a Flow approval, or a task in the Work Queue. */
+async function waitingSince(db: Db, key: string): Promise<number> {
+  const id = key.slice(key.indexOf(':') + 1);
+  const since = key.startsWith('approval:')
+    ? listAwaitingApprovals(db).find((approval) => approval.flowRunId === id)?.waitingSince
+    : (await getTaskById(db, id))?.createdAt;
+  return since?.getTime() ?? Date.now();
+}
+
+/** Watched pull requests that are ready to merge, as rows that open their chat. */
+function readyPullRequests(db: Db, open: OpenTab[]): GatheredRow[] {
+  return listPrWatchRows(db, ['watching']).flatMap((watch) => {
+    const snapshot = parseSnapshot(watch.snapshot);
+    const tab = open.find(({ id }) => id === watch.subChatId);
+    if (snapshot?.phase !== 'ready' || !tab) return [];
+    const row: BriefRow = {
+      ...rowOf(tab),
+      key: `pr:${watch.id}`,
+      kind: 'review',
+      title: `Pull request #${snapshot.number} is ready to merge`,
+      why: snapshot.title,
+      options: [],
+      reply: null,
+    };
+    return [{ row, action: { kind: 'open' }, taskId: null }];
+  });
+}
+
+function lineOf(tab: Tab, title: string, detail: string): BriefLine {
+  const target = { chatId: tab.chatId, subChatId: tab.id };
+  return { key: `done:${tab.id}`, title, detail, target };
+}
+
+/** Finished chats, with the runs of one scheduled or same-named chat folded into a quiet line. */
+function foldRepeats(done: Tab[]): Pick<Brief, 'finished' | 'quiet'> {
+  const byName = new Map<string, Tab[]>();
+  for (const tab of done) {
+    const name = tab.chat.replace(RUN_TIME, '');
+    byName.set(name, [...(byName.get(name) ?? []), tab]);
+  }
+  const folded: Pick<Brief, 'finished' | 'quiet'> = { finished: [], quiet: [] };
+  for (const [name, [newest, ...rest]] of byName) {
+    if (!newest) continue;
+    const runs = rest.length + 1;
+    if (runs > 1 || newest.chat !== name) {
+      const detail = `Ran ${runs === 1 ? 'once' : `${runs} times`}, nothing needed`;
+      folded.quiet.push(lineOf(newest, name, detail));
+    } else {
+      const opening = newest.reply.text.split('\n').map(plainLine).find(Boolean);
+      folded.finished.push(lineOf(newest, name, clip(opening ?? 'Finished', DETAIL_CHARS)));
+    }
+  }
+  return folded;
+}
+
+/** Rows for the tabs nobody is waiting on elsewhere, and the tabs that simply finished. */
+async function readTabs(db: Db, tabs: Tab[], stored: Stored) {
+  const rows: GatheredRow[] = [];
+  const finished: Tab[] = [];
+  const flowChats = new Set(await listChatIdsWithActiveFlowRun(db));
+  for (const tab of tabs) {
+    // A live run answers for its own chats, and lists what it waits for in the Work Queue.
+    if (flowChats.has(tab.chatId) && (await getActiveFlowRunForSubChat(db, tab.id))) continue;
+    const row = planRow(db, tab, stored) ?? askRow(tab, stored);
+    if (row) rows.push(row);
+    else if (tab.reply.role === 'assistant' && subChatActivity(tab.id) === 'idle')
+      finished.push(tab);
+  }
+  return { rows, finished };
+}
+
+const chatsOf = (rows: GatheredRow[]) => new Set(rows.map(({ row }) => row.chatId));
+
+type Gathered = {
+  brief: Omit<Brief, 'needs' | 'older' | 'writing'>;
+  needs: GatheredRow[];
+  older: GatheredRow[];
+};
+
+export async function gatherBrief(includeOlder: boolean): Promise<Gathered> {
+  const db = getDatabase();
+  const now = Date.now();
+  const weekAgo = now - WEEK_MS;
+  const stored = readStoredRows();
+  const live = readTrayLive(executionReady());
+  const tray = buildTrayModel(live, await readTraySaved(chatIdsIn(live, [])), [], now);
+  const open = listOpenTabs(db);
+
+  const waiting: GatheredRow[] = [];
+  for (const wait of tray.needs) waiting.push(await waitingRow(db, wait, open, stored));
+  const waitingChats = chatsOf(waiting);
+  const quiet = open.filter(
+    (tab) => !waitingChats.has(tab.chatId) && (includeOlder || tab.at >= weekAgo),
+  );
+  const { rows, finished } = await readTabs(db, withReplies(db, quiet), stored);
+
+  const wanted = [...waiting, ...rows].filter(({ row }) => {
+    const known = row.subChatId ? stored[row.subChatId] : undefined;
+    return !known?.dismissed || known.textHash !== row.reply?.textHash;
+  });
+  const needs = wanted.filter((entry) => entry.row.since >= weekAgo || waiting.includes(entry));
+  const busy = new Set(live.working.map(({ chatId }) => chatId));
+  const asking = chatsOf(needs);
+  for (const ready of readyPullRequests(db, open)) {
+    const { chatId } = ready.row;
+    if (chatId && !asking.has(chatId) && !busy.has(chatId)) needs.push(ready);
+  }
+
+  needs.sort((a, b) => b.row.since - a.row.since);
+
+  const shown = chatsOf(needs);
+  const doneSince = Math.max(readClosedAt() ?? now - DAY_MS, weekAgo);
+  return {
+    needs,
+    older: wanted.filter((entry) => !needs.includes(entry)),
+    brief: {
+      working: tray.working
+        .filter(({ target }) => 'chatId' in target && !shown.has(target.chatId))
+        .map(({ key, title, detail, target }) => ({ key, title, detail, target })),
+      ...foldRepeats(finished.filter((tab) => tab.at > doneSince && !shown.has(tab.chatId))),
+    },
+  };
+}

@@ -128,6 +128,7 @@ const config = {
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
+          brief: resolve(__dirname, 'src/renderer/brief.html'),
         },
       },
     },

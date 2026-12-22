@@ -337,7 +337,7 @@ describe('mobile chat actions', () => {
     expect(fixture.getDriving).toHaveBeenCalledWith({ subChatId: 'sub', fallbackTaskId: null });
   });
 
-  it('refuses all new mobile execution before persistence when the desktop closes', async () => {
+  it('refuses a Flow reply before persistence when the desktop closes, and sends a plain one', async () => {
     fixture.getDriving.mockResolvedValue({
       task: { id: 'task', flowRunId: 'run', status: 'needs_attention' },
       run: { id: 'run', status: 'paused' },
@@ -355,9 +355,21 @@ describe('mobile chat actions', () => {
     expect(persist).not.toHaveBeenCalled();
 
     fixture.getDriving.mockResolvedValue({ task: null, run: null });
-    await expect(sendMobileMessage(request)).rejects.toMatchObject({ status: 409 });
+    await expect(sendMobileMessage(request)).resolves.toEqual({ ok: true });
+    expect(persist).toHaveBeenCalledOnce();
+  });
+
+  it('refuses before persistence when the caller’s last check fails', async () => {
+    const persist = vi.fn();
+    fixture.send.mockImplementation(async (_payload, options) => {
+      await options.beforeSend();
+      persist();
+    });
+    const confirm = () => Promise.reject(new MobileApiError(409, 'This chat has moved on.'));
+    await expect(
+      sendMobileMessage({ ...identity, requestId: 'request', text: 'yes' }, { confirm }),
+    ).rejects.toMatchObject({ status: 409 });
     expect(persist).not.toHaveBeenCalled();
-    expect(fixture.ready).toHaveBeenCalledTimes(2);
   });
 
   it('starts a reviewed task on plan approval only once the send is admitted', async () => {

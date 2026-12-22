@@ -8,6 +8,7 @@ import {
   latestAnsweredDispatchTaskId,
   latestAnsweredDispatchTaskIds,
   latestDispatchTaskIds,
+  newestReplies,
   readTranscripts,
   readTranscriptTail,
   transcriptHasMessage,
@@ -33,6 +34,21 @@ describe('sub-chat transcript access', () => {
     expect(read.get('sub-1')).toEqual(transcript);
     expect(read.get('sub-2')).toEqual([]);
     expect(read.has('missing')).toBe(false);
+  });
+
+  it('reads the last prose of each newest message, past the tools after it', async () => {
+    const parts = [
+      { type: 'text', text: 'First' },
+      ...Array.from({ length: 10 }, () => ({ type: 'tool-Bash' })),
+      { type: 'text', text: 'Last' },
+      { type: 'text', text: '  ' },
+      { type: 'tool-Bash' },
+    ];
+    const message = JSON.stringify({ id: 'm2', role: 'assistant', parts });
+    await db.insert(schema.subChatMessages).values({ subChatId: 'sub-1', seq: 1, message });
+
+    const replies = newestReplies(db, ['sub-1', 'sub-2', 'missing']);
+    expect([...replies]).toEqual([['sub-1', { messageId: 'm2', role: 'assistant', text: 'Last' }]]);
   });
 
   it('answers whether a message exists, and null for a missing sub-chat', () => {

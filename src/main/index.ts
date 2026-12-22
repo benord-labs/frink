@@ -41,14 +41,8 @@ import { assertRigRendererBundled } from './lib/platform/rig-renderer';
 import './lib/socket';
 import { initTaskExecutor } from './lib/task-executor';
 import { getTaskPoller } from './lib/task-poller';
-import {
-  createMainWindow,
-  DEFAULT_ZOOM_FACTOR,
-  doZoomIn,
-  doZoomOut,
-  getWindow,
-  writeWindowSettings,
-} from './windows/main';
+import { createMainWindow, doZoomIn, doZoomOut, doZoomReset, getWindow } from './windows/main';
+import { windowManager } from './windows/window-manager';
 
 // Set dev mode userData path BEFORE requestSingleInstanceLock()
 // This ensures dev and prod have separate instance locks.
@@ -328,13 +322,7 @@ if (gotTheLock) {
             {
               label: 'Actual Size',
               accelerator: 'CommandOrControl+0',
-              click: () => {
-                const win = BrowserWindow.getFocusedWindow();
-                if (win) {
-                  win.webContents.setZoomFactor(DEFAULT_ZOOM_FACTOR);
-                  writeWindowSettings({ zoomFactor: DEFAULT_ZOOM_FACTOR });
-                }
-              },
+              click: () => doZoomReset(),
             },
             // No accelerators here: Cmd+= / Cmd+- are handled in the renderer (page-zoom-in/out)
             // so zoom applies once. Duplicate CommandOrControl+Equal/- menu accelerators caused
@@ -538,7 +526,7 @@ if (gotTheLock) {
 
     // macOS: Re-create window when dock icon is clicked
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (windowManager.getAll().length === 0) {
         createMainWindow();
       }
     });

@@ -1,0 +1,75 @@
+import type { TrayTarget } from '../tray';
+
+/** Which last reply a row answers, so an answer never lands on a newer one. */
+export type BriefReplyKey = { messageId: string; textHash: string };
+
+/** `ask`: an idle chat whose last reply asked for something. `review`: opens Frink to be answered. */
+type BriefRowKind = 'ask' | 'question' | 'plan' | 'review';
+
+export type BriefRow = {
+  key: string;
+  kind: BriefRowKind;
+  chatId: string | null;
+  subChatId: string | null;
+  /** The chat's name. */
+  chat: string;
+  project: string | null;
+  /** What it needs, in one line. */
+  title: string;
+  /** The chat's own words, when a model wrote `title`, so nobody answers a paraphrase unseen. */
+  asked?: string;
+  why: string | null;
+  /** Suggested answers; clicking one sends it as written. */
+  options: string[];
+  /** Epoch ms since when it has been waiting. */
+  since: number;
+  reply: BriefReplyKey | null;
+  target: TrayTarget;
+};
+
+export type BriefLine = { key: string; title: string; detail: string; target: TrayTarget | null };
+
+export type Brief = {
+  needs: BriefRow[];
+  /** Questions quiet for over a week, listed only when asked for. */
+  older: BriefRow[];
+  working: BriefLine[];
+  /** Finished since the brief was last closed. */
+  finished: BriefLine[];
+  /** Repeated runs of one scheduled chat that asked for nothing, folded into one line each. */
+  quiet: BriefLine[];
+  /** Plain-words lines are still being written and will arrive as `brief:changed`. */
+  writing: boolean;
+};
+
+/** `held`: sends at `sendsAt` unless undone. `refused`: not sent; `reason` says why in plain words. */
+export type BriefAnswer = {
+  id: string;
+  rowKey: string;
+  text: string;
+  state: 'held' | 'sent' | 'refused' | 'undone';
+  sendsAt: number;
+  reason: string | null;
+};
+
+export type BriefSettings = {
+  /** An Electron accelerator; null when the shortcut is off. */
+  shortcut: string | null;
+  /** The system or another app already uses the shortcut, so it does not work. */
+  shortcutTaken: boolean;
+  /** Write each question in plain words with one short model call. */
+  plainWords: boolean;
+};
+
+export const BRIEF_CHANGED = 'brief:changed';
+/** Sent to the panel each time it is shown, so it reads fresh data and takes focus. */
+export const BRIEF_SHOWN = 'brief:shown';
+export const BRIEF_UNDO_MS = 5_000;
+
+/** IPC the brief's panel and its shortcut setting send to the main process. */
+export const BRIEF_PANEL_CHANNELS = {
+  setPending: 'brief:set-pending',
+  hide: 'brief:hide',
+  resize: 'brief:resize',
+  recordShortcut: 'brief:record-shortcut',
+} as const;

@@ -4,6 +4,7 @@ import type { TrayApproval, TrayModel, TrayRow, TrayTarget } from './model';
 export type TrayMenuActions = {
   open: (target: TrayTarget) => void;
   respond: (approval: TrayApproval, approved: boolean) => void;
+  brief: () => void;
   newChat: () => void;
   openFrink: () => void;
   quit: () => void;
@@ -69,6 +70,7 @@ export function buildTrayMenu(
     ...section('Working', model.working, actions, isMac),
     ...section('Done in the last hour', model.done, actions, isMac),
     { type: 'separator' },
+    { label: 'What needs me?', click: actions.brief },
     { label: 'New chat', click: actions.newChat },
     { label: 'Open Frink', click: actions.openFrink },
     { type: 'separator' },

@@ -48,7 +48,7 @@ import {
 } from './context';
 import { mobilePermissions, mobileQuestions } from './questions';
 import { resolveMobileAttachments } from './attachments';
-import { projectMentions, projectMentionsAsText } from './projections';
+import { isImagePart, projectMentions, projectMentionsAsText } from './projections';
 
 type StreamStatus = 'active' | 'held' | 'settling' | 'settled' | 'error';
 type ToolState = Extract<MobileMessagePart, { type: 'tool' }>['state'];
@@ -67,13 +67,6 @@ function toolState(part: Record<string, unknown>, streamStatus?: StreamStatus): 
     return record(part.output).success === false ? 'failed' : 'completed';
   if (part.state !== 'input-available' && part.state !== 'input-streaming') return 'unknown';
   return (streamStatus && unfinishedToolStates[streamStatus]) || 'unknown';
-}
-
-function isImagePart(part: Record<string, unknown>): boolean {
-  if (part.type === 'data-image') return true;
-  return (
-    part.type === 'file' && typeof part.mimeType === 'string' && part.mimeType.startsWith('image/')
-  );
 }
 
 /** Text as the phone shows it. Mention tokens are the composer's, so only a user's text has them;
@@ -325,6 +318,8 @@ export async function sendMobileMessage(
     /** A plan approval: the mode it switches to and the plan the turn implements. */
     mode?: 'agent';
     approvedPlanContext?: ApprovedPlanContext;
+    /** A last check while the send is admitted and nothing is saved; it throws to refuse. */
+    confirm?: () => void | Promise<void>;
   },
 ) {
   const message = input.text.replaceAll(HIDDEN_WAKE_MARKER, '').trim();
@@ -367,7 +362,9 @@ export async function sendMobileMessage(
           subChatId: input.subChatId,
           fallbackTaskId: chat.taskId,
         });
-        requireExecutionReady();
+        // Only the window sends a Flow step's prompt; a plain chat's turn runs without one.
+        if (run || task) requireExecutionReady();
+        await extra?.confirm?.();
         if (
           (extra?.expectedFlowTaskId &&
             (task?.id !== extra.expectedFlowTaskId || task.status !== 'needs_attention')) ||
@@ -398,6 +395,7 @@ export async function sendMobileMessage(
 
 export async function answerMobileQuestion(
   input: Extract<MobileRequest, { type: 'answerQuestion' }>,
+  confirm?: () => void | Promise<void>,
 ) {
   const { chat } = await requireChat(input.chatId, input.subChatId);
   if (input.source === 'live') {
@@ -428,6 +426,7 @@ export async function answerMobileQuestion(
       { ...input, text: answer.text },
       {
         expectedFlowTaskId: pending.id,
+        confirm,
         ...('metadata' in answer ? { metadata: answer.metadata } : {}),
       },
     );
