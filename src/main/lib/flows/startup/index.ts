@@ -125,13 +125,10 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
     startScheduleTriggerLoop();
   });
 
-  // Carries chats stopped at a usage limit on once it resets; turns need a loaded window.
+  // Carries chats stopped at a usage limit on once it resets.
   await step('limit waits loop start', async () => {
-    const [{ startLimitWaitLoop }, { executionReady }] = await Promise.all([
-      import('../../limit-waits'),
-      import('../../mobile/domain/context'),
-    ]);
-    startLimitWaitLoop(executionReady, (listener) => powerMonitor.on('resume', listener));
+    const { startLimitWaitLoop } = await import('../../limit-waits');
+    startLimitWaitLoop((listener) => powerMonitor.on('resume', listener));
   });
 
   // Forward flowEventBus events to every BrowserWindow on socket:flow-execution-event.

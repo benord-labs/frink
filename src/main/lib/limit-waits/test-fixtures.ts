@@ -26,9 +26,8 @@ type World = {
   broadcasts: LimitWaitsChangedPayload[];
   awake: boolean[];
   clock: number;
-  /** What the next send throws, as a busy chat or a window not ready would. */
+  /** What the next send throws, as a busy chat would. */
   sendError: Error | null;
-  ready: boolean;
   /** Who is signed in to the computer's own login now. */
   account: string | undefined;
   /** The assistant message of a turn running in the tab, if any. */
@@ -48,7 +47,6 @@ export function limitWaitWorld() {
     awake,
     clock: NOW,
     sendError: null,
-    ready: true,
     account: 'first',
     running: null,
   };
@@ -63,7 +61,6 @@ export function limitWaitWorld() {
       sent.push(payload);
     },
     report: () => {},
-    executionReady: () => world.ready,
     keepAwake: (active) => awake.push(active),
     liveAccount: () => world.account,
     lastStart: new Map(),
@@ -104,9 +101,6 @@ export function switchLogin(db: Db, id: string, provider = 'codex'): void {
 export async function rollBack(db: Db, id: string): Promise<void> {
   await updateSubChatMessages(db, id, () => []);
 }
-
-/** How the view reads: keep-awake on, with a window ready to run a turn. */
-export const VIEW = { keepAwake: true, executionReady: true };
 
 /** Parts of a reply that did some work before the limit notice. */
 export const WORKED = [

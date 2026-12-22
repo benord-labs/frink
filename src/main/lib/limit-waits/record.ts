@@ -39,6 +39,8 @@ export type SettledTurn = {
 
 /** The newest settle per tab: a slow record for an older turn never overwrites a newer one. */
 const latestSettle = new Map<string, number>();
+/** The newest record per tab, which may still be reading the plan for its reset. */
+const recording = new Map<string, Promise<void>>();
 let settleCount = 0;
 
 /** Called at every turn end; never throws, and the teardown never waits on the returned record.
@@ -54,9 +56,11 @@ export function settleWait(turn: SettledTurn, deps: LimitWaitDeps): Promise<void
     }
     const afterId = turnAnchor(lastTurnMessages(db, turn.subChatId), turn.messageId);
     if (afterId) {
-      return recordLimitHit(turn, afterId, settle, deps).catch((error) => {
+      const record = recordLimitHit(turn, afterId, settle, deps).catch((error) => {
         log.warn('[LimitWaits] record failed', error);
       });
+      recording.set(turn.subChatId, record);
+      return record;
     }
   } catch (error) {
     log.warn('[LimitWaits] settle failed', error);
@@ -124,6 +128,22 @@ async function recordLimitHit(
   const loginWide = resetsAt === turn.limit?.resetsAt && !turn.limit.perModel;
   if (resetsAt !== null && loginWide) lineUpBehind(db, login, resetsAt);
   deps.broadcast({ subChatId });
+}
+
+/** Whether the tab's next turn belongs to its wait: Frink carries it on, or it has yet to reset.
+ * A message queued after the wait was last written was sent knowing about it, so it is not held. */
+export async function tabAwaitsLimit(
+  subChatId: string,
+  deps: LimitWaitDeps,
+  queuedAt = 0,
+): Promise<boolean> {
+  await recording.get(subChatId);
+  const row = getWaitRow(deps.db(), subChatId);
+  if (!row || queuedAt > row.updatedAt) return false;
+  // The turn now running settles the wait when it ends.
+  if (deps.tabBusy(row)) return true;
+  const ownLogin = checkWait(row, deps)?.ownLogin === true;
+  return ownLogin && (row.armed || (row.resetsAt ?? 0) > deps.now());
 }
 
 /** The row armed, no sooner than its reset: a time a fresh limit moved it to is kept. */

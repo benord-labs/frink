@@ -75,8 +75,6 @@ export function recoveryKind({ row, chat, turn, prompt }: CheckedWait): LimitRec
   return prompt && !(chat.sessionId && answered(turn, row.messageId)) ? 'retry' : 'continue';
 }
 
-type ViewContext = { keepAwake: boolean; executionReady: boolean };
-
 function stateOf({ row, ownLogin }: CheckedWait): LimitWait['state'] {
   if (!ownLogin) return 'moved';
   if (row.armed) return 'waiting';
@@ -84,17 +82,7 @@ function stateOf({ row, ownLogin }: CheckedWait): LimitWait['state'] {
   return row.attempts >= MAX_AUTO_CARRY_ONS ? 'stopped' : 'off';
 }
 
-/** Keep-awake holds only while a wait can fire: a window must be open to run the turn. */
-function holdsAwake(resumeAt: number | null, now: number, ctx: ViewContext): boolean {
-  return (
-    resumeAt !== null &&
-    ctx.keepAwake &&
-    ctx.executionReady &&
-    resumeAt - now <= KEEP_AWAKE_HORIZON_MS
-  );
-}
-
-export function listWaits(deps: LimitWaitDeps, ctx: ViewContext): LimitWait[] {
+export function listWaits(deps: LimitWaitDeps, keepAwake: boolean): LimitWait[] {
   return listWaitRows(deps.db()).flatMap((row) => {
     const provider = aiProvider(row.provider)?.id;
     const wait = checkWait(row, deps);
@@ -108,7 +96,7 @@ export function listWaits(deps: LimitWaitDeps, ctx: ViewContext): LimitWait[] {
       kind: recoveryKind(wait),
       resetsAt: row.resetsAt,
       resumeAt,
-      keepsAwake: holdsAwake(resumeAt, deps.now(), ctx),
+      keepsAwake: keepAwake && resumeAt !== null && resumeAt - deps.now() <= KEEP_AWAKE_HORIZON_MS,
     };
   });
 }

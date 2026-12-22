@@ -16,6 +16,7 @@ import {
   setCarryOnEnabled,
   setLimitWaitArmed,
   settleWait,
+  tabAwaitsLimit,
   type TurnPlan,
 } from './record';
 import { carryOnEnabled, type LimitWaitRow } from './store';
@@ -36,7 +37,6 @@ const deps = {
     return run !== undefined && run.assistantMessageId !== row.messageId;
   },
 };
-let executionReady = (): boolean => false;
 
 export const settleLimitWait = (turn: SettledTurn): Promise<void> =>
   settleWait(turn, deps).then(tickNow);
@@ -45,19 +45,15 @@ export const armLimitWait = (subChatId: string, armed: boolean): void =>
   setLimitWaitArmed(subChatId, armed, deps);
 export const getCarryOnEnabled = (): boolean => carryOnEnabled(deps.db());
 export const saveCarryOnSetting = (enabled: boolean): void => setCarryOnEnabled(enabled, deps);
-export const listLimitWaits = () =>
-  listWaits(deps, { keepAwake: getKeepAwakeEnabled(), executionReady: executionReady() });
+export const listLimitWaits = () => listWaits(deps, getKeepAwakeEnabled());
+export const awaitsLimit = (subChatId: string, queuedAt?: number): Promise<boolean> =>
+  tabAwaitsLimit(subChatId, deps, queuedAt);
 
-/** Starts the minute loop. `ready` says whether a window can run a turn now. */
-export function startLimitWaitLoop(
-  ready: () => boolean,
-  onResume: (listener: () => void) => void,
-): void {
-  executionReady = ready;
+/** Starts the minute loop. Turns run in main, so it carries chats on with no window open too. */
+export function startLimitWaitLoop(onResume: (listener: () => void) => void): void {
   const keepAwake = (active: boolean) => reportWork('limit-waits', active);
   startLoop({
     ...deps,
-    executionReady: ready,
     keepAwake,
     // Only Claude turns record who hit the limit, so only Claude's login is ever asked for.
     liveAccount: () => claudeAccountKey(),

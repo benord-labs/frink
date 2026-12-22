@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { appendUserMessage } from '../db/repos/sub-chats';
 import * as schema from '../db/schema';
 import { startLoop, tickLimitWaits, tickNow } from './loop';
-import { setCarryOnEnabled, setLimitWaitArmed, settleWait } from './record';
+import { setCarryOnEnabled, setLimitWaitArmed, settleWait, tabAwaitsLimit } from './record';
 import { getWaitRow, putWaitRow, saveCarryOnEnabled } from './store';
 import {
   HOUR,
@@ -14,7 +14,6 @@ import {
   plan,
   rollBack,
   switchLogin,
-  VIEW,
   WORKED,
 } from './test-fixtures';
 import { listWaits, turnAnchor } from './view';
@@ -89,7 +88,7 @@ describe('settleWait', () => {
     await appendUserMessage(world.db, 'tab', { id: 'p-next', role: 'user', parts: [] });
     release();
     await slow;
-    expect(listWaits(deps, VIEW)).toEqual([]);
+    expect(listWaits(deps, true)).toEqual([]);
     expect(getWaitRow(world.db, 'tab')).toBeUndefined();
   });
 
@@ -98,11 +97,10 @@ describe('settleWait', () => {
     vi.useFakeTimers();
     try {
       startLoop({ ...deps, onResume: () => {} });
-      await vi.advanceTimersByTimeAsync(0);
       await hit(NOW + HOUR);
       tickNow();
       await vi.advanceTimersByTimeAsync(0);
-      expect(world.awake).toEqual([false, true]);
+      expect(world.awake).toEqual([true]);
     } finally {
       vi.useRealTimers();
     }
@@ -133,7 +131,7 @@ describe('settleWait', () => {
     const { world, deps, hit } = await limitedTab();
     world.running = 'a-tab';
     await hit(NOW + HOUR);
-    expect(listWaits(deps, VIEW)).toEqual([expect.objectContaining({ state: 'waiting' })]);
+    expect(listWaits(deps, true)).toEqual([expect.objectContaining({ state: 'waiting' })]);
   });
 
   it("keeps a record that landed after a login switch as the person's, never Frink's", async () => {
@@ -146,7 +144,7 @@ describe('settleWait', () => {
     switchLogin(world.db, 'tab');
     release();
     await slow;
-    expect(listWaits(deps, VIEW)).toEqual([
+    expect(listWaits(deps, true)).toEqual([
       expect.objectContaining({ state: 'moved', kind: 'retry', resumeAt: null, keepsAwake: false }),
     ]);
   });
@@ -212,7 +210,7 @@ describe('settleWait', () => {
     await hit(NOW + HOUR);
     putWaitRow(world.db, { ...getWaitRow(world.db, 'tab')!, armed: false, attempts: 3 });
     await hit(NOW + HOUR);
-    expect(listWaits(deps, VIEW)[0]).toMatchObject({ state: 'stopped' });
+    expect(listWaits(deps, true)[0]).toMatchObject({ state: 'stopped' });
     setLimitWaitArmed('tab', true, deps);
     expect(getWaitRow(world.db, 'tab')).toMatchObject({
       attempts: 0,
@@ -257,6 +255,53 @@ describe('tries', () => {
   });
 });
 
+describe('tabAwaitsLimit', () => {
+  it('holds from the turn end, while its reset is still being read, until the chat has carried on', async () => {
+    const { world, deps, hit } = await limitedTab();
+    expect(await tabAwaitsLimit('tab', deps)).toBe(false);
+    let release = () => {};
+    const slow = hit(
+      null,
+      plan(() => new Promise<number>((r) => (release = () => r(NOW + HOUR)))),
+    );
+    const asked = tabAwaitsLimit('tab', deps);
+    release();
+    await slow;
+    expect(await asked).toBe(true);
+    // Past the reset the carry-on is still to come, and then its own turn is running.
+    world.clock = NOW + 2 * HOUR;
+    expect(await tabAwaitsLimit('tab', deps)).toBe(true);
+    world.running = 'a-carried-on';
+    expect(await tabAwaitsLimit('tab', deps)).toBe(true);
+    world.running = null;
+    await settleWait({ subChatId: 'tab', messageId: 'a-carried-on', limit: null }, deps);
+    expect(await tabAwaitsLimit('tab', deps)).toBe(false);
+  });
+
+  it('lets go at the reset once turned off or out of tries, and at once on another login', async () => {
+    const { world, deps, tab, hit } = await limitedTab('off');
+    await hit(NOW + HOUR);
+    for (const id of ['spent', 'moved']) {
+      await tab(id, { answer: WORKED });
+      await settleWait({ subChatId: id, messageId: `a-${id}`, limit: limit(NOW + HOUR) }, deps);
+    }
+    setLimitWaitArmed('off', false, deps);
+    putWaitRow(world.db, { ...getWaitRow(world.db, 'spent')!, armed: false, attempts: 3 });
+    switchLogin(world.db, 'moved');
+    const held = () => Promise.all(['off', 'spent', 'moved'].map((id) => tabAwaitsLimit(id, deps)));
+    expect(await held()).toEqual([true, true, false]);
+    world.clock = NOW + HOUR + 1;
+    expect(await held()).toEqual([false, false, false]);
+  });
+
+  it('holds messages queued before the chat stopped, never one sent to a chat already waiting', async () => {
+    const { deps, hit } = await limitedTab();
+    await hit(NOW + HOUR);
+    expect(await tabAwaitsLimit('tab', deps, NOW - MINUTE)).toBe(true);
+    expect(await tabAwaitsLimit('tab', deps, NOW + 1)).toBe(false);
+  });
+});
+
 describe('setCarryOnEnabled', () => {
   it('leaves a chat you cancelled cancelled when the setting goes off and on again', async () => {
     const { world, deps, hit } = await limitedTab();
@@ -297,7 +342,7 @@ describe('listWaits', () => {
     for (const id of ['notice', 'fresh']) {
       await settleWait({ subChatId: id, messageId: `a-${id}`, limit: limit(null) }, deps);
     }
-    const kinds = listWaits(deps, VIEW);
+    const kinds = listWaits(deps, true);
     expect(Object.fromEntries(kinds.map((w) => [w.subChatId, [w.state, w.kind]]))).toEqual({
       worked: ['unknown', 'continue'],
       notice: ['unknown', 'retry'],
@@ -322,7 +367,7 @@ describe('listWaits', () => {
       .where(eq(schema.subChats.id, 'reverted'))
       .run();
     world.broadcasts.length = 0;
-    const waits = listWaits(deps, VIEW);
+    const waits = listWaits(deps, true);
     expect(Object.fromEntries(waits.map((w) => [w.subChatId, [w.state, w.kind]]))).toEqual({
       switched: ['moved', 'retry'],
       reverted: ['waiting', 'retry'],

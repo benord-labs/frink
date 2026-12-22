@@ -17,7 +17,6 @@ import {
   plan,
   rollBack,
   switchLogin,
-  VIEW,
   WORKED,
 } from './test-fixtures';
 import { listWaits } from './view';
@@ -254,7 +253,7 @@ describe('carryOn', () => {
     await updateSubChatMessages(world.db, 'tab', (all) => [...all, nudge, next]);
     world.running = 'a-next';
     world.clock += 3 * MINUTE;
-    const shown = listWaits(deps, VIEW);
+    const shown = listWaits(deps, true);
     await tickLimitWaits(deps);
     expect([shown, world.sent.length, world.awake.at(-1)]).toEqual([[], 1, false]);
     expect(getWaitRow(world.db, 'tab')?.attempts).toBe(1);
@@ -264,7 +263,7 @@ describe('carryOn', () => {
     const slow = plan(() => new Promise((r) => (release = () => r(world.clock + HOUR))));
     const limit = { resetsAt: null };
     const settled = settleWait({ subChatId: 'tab', messageId: 'a-next', limit, ...slow }, deps);
-    listWaits(deps, VIEW);
+    listWaits(deps, true);
     release();
     await settled;
     expect(getWaitRow(world.db, 'tab')).toMatchObject({ messageId: 'a-next', attempts: 1 });
@@ -280,17 +279,6 @@ describe('tickLimitWaits', () => {
     ]);
     await Promise.all([tickLimitWaits(deps), tickLimitWaits(deps)]);
     expect(world.sent.map((sent) => sent.subChatId).sort()).toEqual(['codex', 'old']);
-  });
-
-  it('fires nothing and holds nothing awake with no window to run a turn', async () => {
-    const { world, deps } = await dueTabs([['tab', WORKED]]);
-    world.ready = false;
-    await tickLimitWaits(deps);
-    expect([world.sent, world.awake, getWaitRow(world.db, 'tab')?.attempts]).toEqual([
-      [],
-      [false],
-      0,
-    ]);
   });
 
   it('leaves a wait more than a day late, or a last try a quit cut off, to the person', async () => {
@@ -383,7 +371,7 @@ describe('a login signed in to another account', () => {
     world.account = 'second';
     await minutes(1);
     expect(world.sent.map((sent) => sent.subChatId)).toEqual(['tab']);
-    expect(listWaits(deps, VIEW)[0]?.resumeAt).toBeLessThan(NOW + HOUR);
+    expect(listWaits(deps, true)[0]?.resumeAt).toBeLessThan(NOW + HOUR);
   });
 
   it('never does for a wait that recorded no account, was cancelled, or is a day late', async () => {

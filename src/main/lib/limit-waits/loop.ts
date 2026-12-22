@@ -13,8 +13,6 @@ const WAKE_SETTLE_MS = 45_000;
 const LOGIN_SPACING_MS = TICK_MS / 2;
 
 export type LoopDeps = CarryOnDeps & {
-  /** A loaded window can run a turn now. */
-  executionReady: () => boolean;
   keepAwake: (active: boolean) => void;
   /** Who is signed in to this computer's own login now, read locally; undefined when unknown. Asked
    * only for a wait that recorded who hit its limit. */
@@ -46,14 +44,10 @@ function bringForward(deps: LoopDeps): void {
 export async function tickLimitWaits(deps: LoopDeps, checkAccount = true): Promise<void> {
   const db = deps.db();
   const now = deps.now();
-  const ready = deps.executionReady();
-  if (ready && checkAccount) bringForward(deps);
+  if (checkAccount) bringForward(deps);
   // Only a live wait, idle and on its own login, keeps the computer awake or fires.
   const armed = listArmedRows(db).filter((row) => checkWait(row, deps)?.ownLogin);
-  deps.keepAwake(
-    ready && armed.some((row) => (row.resumeAt ?? now) - now <= KEEP_AWAKE_HORIZON_MS),
-  );
-  if (!ready) return;
+  deps.keepAwake(armed.some((row) => (row.resumeAt ?? now) - now <= KEEP_AWAKE_HORIZON_MS));
   const starts: Array<Promise<void>> = [];
   for (const row of armed) {
     const spaced = now - (deps.lastStart.get(row.limitKey) ?? 0) >= LOGIN_SPACING_MS;
@@ -83,6 +77,7 @@ export function tickNow(): void {
   runTick();
 }
 
+/** The first pass is a minute in, so no chat carries on while Frink is still starting up. */
 export function startLoop(deps: LoopDeps & { onResume: (listener: () => void) => void }): void {
   if (timer) return;
   let settledAt = 0;
@@ -98,5 +93,4 @@ export function startLoop(deps: LoopDeps & { onResume: (listener: () => void) =>
     settledAt = deps.now() + WAKE_SETTLE_MS;
     setTimeout(tick, WAKE_SETTLE_MS);
   });
-  tick();
 }

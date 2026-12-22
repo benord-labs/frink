@@ -171,7 +171,9 @@ When a Claude or Codex chat runs out of plan usage, it doesn't just stop. It say
 - **Several chats on one login** take turns, about one a minute, so they don't all hit the limit again at once. If a chat is still limited after 3 tries, Frink stops and says so.
 - **Signing in to another Claude account** under the same login, in your terminal or with an account-switcher app, carries the chat on within a minute instead of waiting for the reset. If that account is out of usage too, the chat waits for that account's reset. Codex chats always wait for the reset.
 - **Moving the chat to another login** leaves carrying on to you: the buttons stay, but Frink won't carry it on by itself. Move it back and the wait returns.
-- **Frink needs to be open.** While a chat is waiting and the reset is less than 6 hours away, Frink keeps your computer awake. If Frink was closed or your computer was asleep at the reset, the chat carries on as soon as Frink is back, unless the reset was more than a day ago.
+- **Messages you queued wait too.** Anything you queued before the chat stopped goes out after it has carried on. If you chose **Don't carry on**, it goes out once the limit resets. A message you send while the chat is waiting still goes straight away.
+- **Pull request updates wait too.** If Frink is watching a pull request for the chat, news about it arrives once the chat has carried on.
+- **Frink needs to be open.** On a Mac, closing the window is fine as long as Frink is still running. While a chat is waiting and the reset is less than 6 hours away, Frink keeps your computer awake. If Frink was closed or your computer was asleep at the reset, the chat carries on as soon as Frink is back, unless the reset was more than a day ago.
 - **Turn it off** in **Settings → Preferences → Carry on after usage limits**. It's on by default.
 - **Claude and Codex only.** OpenCode, GitHub Copilot and Cursor don't tell Frink when their limit resets, so their chats keep the manual buttons. Chats inside a Flow keep their own recovery.
 - Waiting spends nothing. Carrying on uses your plan like any other message.
