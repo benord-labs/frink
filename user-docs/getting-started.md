@@ -45,6 +45,16 @@ The picker under the message box decides where files live:
 - **A finished reply folds its steps away.** They sit behind one "Worked for 2m 5s" line above the answer; click it to open them.
 - **Some things always stay visible:** questions, plans, images, Flow changes and runs, HTML previews, and subagents that are still running.
 
+## Have a reply read aloud
+
+Click the speaker button under a finished reply. Code, tables and file paths are skipped. A small player above the message box pauses, stops and changes the speed; leaving the chat stops it too.
+
+Settings → Voice has three choices:
+
+- **Your computer's voices.** Ready now, a little robotic. On Linux, your system needs speech voices installed.
+- **Natural voice.** Free, after a one-time download of 225 to 260 MB. It runs on your computer, so the text stays there. Frink downloads it only when you click **Download**, and **Remove** deletes it. It includes eSpeak NG, which has its own license (GPLv3).
+- **ElevenLabs.** Uses your own ElevenLabs account and key. The text you play is sent to ElevenLabs and uses your credits. The key is stored encrypted on your computer.
+
 ## Where to go next
 
 Once you're chatting:

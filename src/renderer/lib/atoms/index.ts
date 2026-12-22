@@ -53,6 +53,7 @@ export type SettingsTab =
   | 'integrations'
   | 'debug'
   | 'keyboard'
+  | 'voice'
   | `project-${string}`; // Dynamic project tabs
 export const agentsSettingsDialogActiveTabAtom = atom<SettingsTab>('preferences');
 

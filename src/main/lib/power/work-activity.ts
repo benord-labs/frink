@@ -1,7 +1,7 @@
 import log from 'electron-log';
 
 /** Every kind of live work that should keep the Mac awake. Each owning registry reports its own. */
-export type WorkSource = 'agent-turns' | 'background-waits' | 'flow-nodes';
+export type WorkSource = 'agent-turns' | 'background-waits' | 'flow-nodes' | 'limit-waits';
 
 const busySources = new Set<WorkSource>();
 const listeners = new Set<() => void>();

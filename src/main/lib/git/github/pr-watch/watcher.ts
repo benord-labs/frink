@@ -13,13 +13,14 @@ import {
   updatePrWatchIfUnchanged,
 } from '../../../db/repos/pr-watches';
 import { readTranscriptTail } from '../../../db/repos/sub-chat-messages';
+import { awaitsLimit } from '../../../limit-waits';
 import { broadcastToRenderer, sendMessage } from '../../../socket/client';
 import {
   subscribePrLinked,
   subscribeSessionCompletions,
 } from '../../../socket/streaming/live-stream/completion-events';
 import { continuationAfterMerge, prNumberOf, promisesAfterMerge } from './continuation';
-import { type DeliverDeps, type Delivery, deliverWake } from './deliver';
+import { type DeliverDeps, type Delivery, deliverWake, isMidWork } from './deliver';
 import { isChatsOwnPr, projectRepo } from './eligibility';
 import {
   type Evaluation,
@@ -99,6 +100,7 @@ const defaultDeps: PrWatcherDeps = {
   sendMessage,
   // Lazy: the mobile domain reaches the tRPC callers, which reach this module.
   isBusy: async (subChatId) => (await import('../../../mobile/domain/chat')).subChatBusy(subChatId),
+  awaitsLimit: (subChatId) => awaitsLimit(subChatId),
   broadcast: () => broadcastToRenderer('pr-watch:changed', {}),
   now: Date.now,
 };
@@ -378,8 +380,8 @@ export class PrWatcher {
       ? this.deps.now() - Date.parse(read.mergedAt)
       : Number.POSITIVE_INFINITY;
     if (age > STALE_MS) return this.save(row, { status: 'ended', snapshot });
-    // A running turn's saved reply is unfinished, so only an idle chat shows what it waits for.
-    if (await this.deps.isBusy(row.subChatId)) return this.save(row, { snapshot });
+    // The saved reply is unfinished mid-work, so only an idle chat shows what it waits for.
+    if (await isMidWork(this.deps, row.subChatId)) return this.save(row, { snapshot });
     const chatRows = listPrWatchRows(db).filter((other) => other.subChatId === row.subChatId);
     const plan = continuationAfterMerge(this.lastMessages(row), row, chatRows);
     if (plan === null) return this.save(row, { status: 'ended', snapshot });

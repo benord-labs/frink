@@ -3,7 +3,7 @@ import type {
   MobileMessage,
   MobileMessagePart,
 } from '@frink/shared/types/remote/mobile';
-import { spokenText } from './spoken-text';
+import { spokenText } from '@frink/shared/lib/voice/spoken-text';
 
 /** Said when a reply had nothing to read aloud: only code, a table or file paths. */
 export const CODE_ONLY = 'The reply is on screen.';
