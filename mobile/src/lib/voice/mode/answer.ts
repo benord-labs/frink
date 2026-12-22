@@ -4,7 +4,7 @@ import type {
   MobileQuestion,
   MobileRequest,
 } from '@frink/shared/types/remote/mobile';
-import { spokenText } from './spoken-text';
+import { spokenText } from '@frink/shared/lib/voice/spoken-text';
 
 /** What a spoken answer may settle: a permission, or a question with one list of choices. */
 export type Ask =

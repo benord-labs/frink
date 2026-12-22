@@ -62,6 +62,7 @@ import {
   CopyButton,
   getMessageTextContent,
   MarkdownToggleButton,
+  ReadAloudButton,
 } from '../ui/message-action-buttons';
 import { MessageJsonDisplay } from '../ui/message-json-display';
 import { WorkLog } from '../ui/WorkLog';
@@ -137,24 +138,29 @@ const AssistantMessageJsonDebug = memo(function AssistantMessageJsonDebug({
   );
 });
 
-/** Copy / usage row for assistant messages. */
+/** Copy / read aloud / usage row for assistant messages. */
 const AssistantMessageFooterRow = memo(function AssistantMessageFooterRow({
   message,
+  subChatId,
   isStreaming,
   isMobile,
 }: {
   message: Message;
+  subChatId: string;
   isStreaming: boolean;
   isMobile: boolean;
 }) {
   const msgMetadata = message?.metadata as AgentMessageMetadata;
   const text = getMessageTextContent(message);
+  // Only the last text is the answer; any before it narrates the steps, which are folded away.
+  const answer = message.parts?.findLast((part) => part.type === 'text' && part.text?.trim());
   // One toggle governs every text part of the message (getMessageTextContent joins them).
   const { renderMarkdown, showToggle, toggle } = useChatMarkdownToggle('assistant', text);
   return (
     <div className="flex justify-between items-center h-6 px-2 mt-1">
       <div className="flex items-center gap-0.5">
         <CopyButton text={text} isMobile={isMobile} />
+        <ReadAloudButton messageId={message.id} subChatId={subChatId} text={answer?.text ?? ''} />
         {showToggle && <MarkdownToggleButton rendered={renderMarkdown} onToggle={toggle} />}
       </div>
       <AgentMessageUsage metadata={msgMetadata} isStreaming={isStreaming} isMobile={isMobile} />
@@ -544,6 +550,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         {hasTextContent && isLastAssistantMessage && (!isStreaming || !isLastMessage) && (
           <AssistantMessageFooterRow
             message={message}
+            subChatId={subChatId}
             isStreaming={isStreaming}
             isMobile={isMobile}
           />
