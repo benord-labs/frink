@@ -4,6 +4,7 @@ import type { TrayTarget } from '../../../shared/types/tray';
 import { useBrief } from './use-brief';
 import { useBriefRows } from './use-brief-rows';
 import { useShowing } from './use-brief-window';
+import { useLook } from './use-look';
 import { useRowSelection } from './use-row-selection';
 import { useTypedAnswer } from './use-typed-answer';
 
@@ -21,6 +22,7 @@ export function useBriefPanel() {
   const { rows, unfinished, waiting, answerOf } = shown;
   const selection = useRowSelection(waiting);
   const { selected, option, select } = selection;
+  const look = useLook(selection.picked?.subChatId ?? null, shownAt);
   const openKey = selected?.key ?? '';
   const draft = drafts[openKey] ?? '';
   const sendTo = (row: BriefRow, text: string) =>
@@ -37,6 +39,7 @@ export function useBriefPanel() {
   }
   const held = [...answerOf.values()].filter(({ state }) => state === 'held');
   const isPending =
+    look.isPending ||
     held.length > 0 ||
     waiting.some(({ key }) => drafts[key]?.trim()) ||
     unfinished.some(({ key }) => answerOf.get(key)?.state === 'refused');
@@ -86,6 +89,16 @@ export function useBriefPanel() {
     );
   }
 
+  /** Takes back whatever was sent last. True when there was something to take back. */
+  function undoLast(): boolean {
+    const answer = held.at(-1);
+    const picture = look.lastHeld;
+    if (picture && picture.sendsAt > (answer?.sendsAt ?? 0)) look.undo(picture);
+    else if (answer?.id) undoAnswer(answer);
+    else return false;
+    return true;
+  }
+
   function dismissRow(row: BriefRow) {
     setDraft(row.key, '');
     shown.forget(row);
@@ -105,7 +118,8 @@ export function useBriefPanel() {
     ...shown,
     showOlder: () => setShowOlder(true),
     lastAnswer: [...answerOf.values()].at(-1) ?? null,
-    lastHeld: held.at(-1) ?? null,
+    look,
+    undoLast,
     ...selection,
     draft,
     setDraft: (text: string) => setDraft(openKey, text),

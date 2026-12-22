@@ -26,7 +26,7 @@ const DETAIL_CHARS = 140;
 const PLAN_MESSAGES = 50;
 const PLAN_CHARS = 1_500;
 /** A scheduled Flow names each run's chat after the Flow and the time it started. */
-const RUN_TIME = /\s+\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
+export const RUN_TIME = /\s+\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
 
 export const APPROVE_PLAN = 'Approve the plan';
 

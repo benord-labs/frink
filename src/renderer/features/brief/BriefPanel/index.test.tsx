@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Operation } from '@trpc/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import {
   BRIEF_SHOWN,
   type Brief,
   type BriefAnswer,
+  type BriefLook,
   type BriefRoute,
   type BriefRow,
 } from '../../../../shared/types/brief';
@@ -53,6 +54,21 @@ const LIMITS = row('limits', '72 changed files, untouched for 2 days', [FINISH],
   kind: 'unfinished',
 });
 
+const LOOK: BriefLook = {
+  picture: {
+    id: 'p1',
+    url: 'data:image/jpeg;base64,AA==',
+    reason: null,
+    targets: [
+      { to: { chatId: 'c1', subChatId: 's1' }, name: 'Login · App', provider: 'claude-code' },
+      { to: { chatId: 'c2', subChatId: 's2' }, name: 'Search · App', provider: 'opencode' },
+      { to: { projectId: 'app' }, name: 'New chat in App', provider: 'codex' },
+    ],
+  },
+  problem: null,
+  sends: [],
+};
+
 let brief: Brief;
 let older: BriefRow[];
 let answers: BriefAnswer[];
@@ -60,6 +76,7 @@ let answers: BriefAnswer[];
 let refusal: string | null;
 /** How the main process splits the next typed message, once `route` settles. */
 let route: Promise<BriefRoute | null>;
+let look: BriefLook;
 let calls: Array<[string, unknown]>;
 let listeners: Array<[string, () => void]>;
 const preload = { setPending: vi.fn(), hide: vi.fn(), resize: vi.fn() };
@@ -69,6 +86,20 @@ async function answer(op: Operation) {
   // SAFETY: the panel is typed against the router, so each path carries that procedure's input.
   const input = op.input as { includeOlder: boolean; id: string; rowKey: string; text: string };
   switch (op.path) {
+    case 'brief.look':
+      return look;
+    case 'brief.sendPicture': {
+      const sendsAt = Date.now() + 5_000;
+      const { id: rowKey, text } = input;
+      const sent = { id: 'sent-1', rowKey, chat: 'Login', text, sendsAt };
+      look = refusal
+        ? { ...look, picture: look.picture && { ...look.picture, reason: refusal } }
+        : { ...look, picture: null, sends: [{ ...sent, state: 'held', reason: null }] };
+      return null;
+    }
+    case 'brief.undoPicture':
+      look = { ...LOOK, sends: [] };
+      return null;
     case 'brief.get':
       return { ...brief, older: input.includeOlder ? older : [] };
     case 'brief.answers':
@@ -126,6 +157,7 @@ beforeEach(() => {
   answers = [];
   refusal = null;
   route = Promise.resolve(null);
+  look = { picture: null, problem: null, sends: [] };
   calls = [];
   listeners = [];
   vi.clearAllMocks();
@@ -454,6 +486,97 @@ describe('BriefPanel', () => {
 
     expect(headline()).toHaveTextContent('You’re clear. One chat is working.');
     expect(screen.getByText('Import screen')).toBeInTheDocument();
+  });
+
+  describe('a picture of the screen', () => {
+    async function openPicture() {
+      look = LOOK;
+      renderWithTrpc(<BriefPanel />, answer);
+      await screen.findByRole('heading', { level: 1, name: /want to ask/ });
+      return userEvent.setup();
+    }
+    const to = () => screen.getByRole('combobox', { name: 'To' });
+
+    it('offers the row the person chose, and no row they did not choose', async () => {
+      const user = await openPanel();
+      await user.click(screen.getByRole('button', { name: 'Show it my screen' }));
+      await user.keyboard('{ArrowDown}');
+      await user.click(screen.getByRole('button', { name: 'Show it my screen' }));
+      broadcast(BRIEF_SHOWN);
+      await user.click(screen.getByRole('button', { name: 'Show it my screen' }));
+
+      expect(calls.map(([, input]) => input)).toEqual([
+        { subChatId: null },
+        { subChatId: 'repos' },
+        { subChatId: null },
+      ]);
+    });
+
+    it('goes with the typed words to the chosen chat, and Undo gives all of it back', async () => {
+      const user = await openPicture();
+      expect(screen.queryByText(SHOP.title)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      await user.selectOptions(to(), 'Search · App');
+      expect(screen.getByText(/OpenCode can see pictures only with some/)).toBeInTheDocument();
+      await user.click(box());
+      await user.keyboard('why is this failing?{Enter}');
+
+      const search = { chatId: 'c2', subChatId: 's2' };
+      const sent = { id: 'p1', text: 'why is this failing?', to: search };
+      expect(calls).toEqual([['brief.sendPicture', sent]]);
+      expect(await screen.findByText(/^Sending to Login: why is this/)).toBeInTheDocument();
+      expect(await screen.findByText(SHOP.title)).toBeInTheDocument();
+      expect(preload.setPending).toHaveBeenLastCalledWith(true);
+
+      await user.keyboard('{Control>}z{/Control}');
+      await waitFor(() => expect(box()).toHaveValue('why is this failing?'));
+      expect(calls.at(-1)).toEqual(['brief.undoPicture', { id: 'sent-1' }]);
+      expect(to()).toHaveValue('s2');
+    });
+
+    it('stays with its words when the chat refuses it', async () => {
+      refusal = 'This chat is still working.';
+      const user = await openPicture();
+      await user.keyboard('look{Enter}');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Not sent. This chat is still working.',
+      );
+      expect(box()).toHaveValue('look');
+      expect(screen.getByRole('img', { name: 'Your screen' })).toBeInTheDocument();
+    });
+
+    it('keeps only the part inside a dragged box, and Escape makes it small again first', async () => {
+      const user = await openPicture();
+      await user.click(screen.getByRole('button', { name: 'Make the picture larger' }));
+      const large = screen.getByTestId('look-picture');
+      large.setPointerCapture = vi.fn();
+      large.getBoundingClientRect = () => new DOMRect(100, 50, 400, 200);
+      fireEvent.pointerDown(large, { clientX: 200, clientY: 100 });
+      fireEvent.pointerMove(large, { clientX: 400, clientY: 900 });
+      fireEvent.pointerUp(large);
+      const area = { x: 0.25, y: 0.25, width: 0.5, height: 0.75 };
+      const cropped = ['brief.cropPicture', { id: 'p1', ...area }];
+      await waitFor(() => expect(calls).toEqual([cropped]));
+
+      fireEvent.pointerDown(large, { clientX: 200, clientY: 100 });
+      fireEvent.pointerMove(large, { clientX: 202, clientY: 101 });
+      fireEvent.pointerUp(large);
+
+      box().focus();
+      await user.keyboard('{Escape}');
+      expect(calls).toHaveLength(1);
+      expect(screen.getByRole('button', { name: 'Make the picture larger' })).toBeInTheDocument();
+      expect(preload.hide).not.toHaveBeenCalled();
+    });
+
+    it('says when macOS has not allowed it, with the way to allow it', async () => {
+      look = { ...look, problem: 'permission' };
+      const user = await openPanel();
+      expect(await screen.findByRole('alert')).toHaveTextContent('You may need to restart Frink');
+      await user.click(screen.getByRole('button', { name: 'Open System Settings' }));
+      expect(calls).toEqual([['brief.openScreenSettings', undefined]]);
+    });
   });
 
   it('offers another try when the chats cannot be read', async () => {

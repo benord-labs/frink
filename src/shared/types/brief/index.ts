@@ -49,6 +49,8 @@ export type Brief = {
 export type BriefAnswer = {
   id: string;
   rowKey: string;
+  /** The chat it is for, by name. */
+  chat?: string;
   text: string;
   state: 'held' | 'sent' | 'refused' | 'undone';
   sendsAt: number;
@@ -64,11 +66,42 @@ export type BriefRoute = {
   sure: boolean;
 };
 
+/** Where a picture of the screen can go: a chat, or a new one in a project. */
+export type LookTo = { chatId: string; subChatId: string } | { projectId: string };
+export type LookTarget = {
+  to: LookTo;
+  name: string;
+  /** The AI provider that would read the picture. */
+  provider: string | null;
+};
+
+/** Part of a picture, each side as a share of the whole from 0 to 1. */
+export type LookArea = { x: number; y: number; width: number; height: number };
+
+/** The picture of the screen being asked about, which lives in the main process's memory. */
+export type BriefLook = {
+  picture: {
+    id: string;
+    url: string;
+    /** Why sending it was refused, in plain words. */
+    reason: string | null;
+    /** The default first. */
+    targets: LookTarget[];
+  } | null;
+  /** Why the last try gave no picture. `permission`: macOS has not allowed Frink to see the screen. */
+  problem: 'permission' | 'failed' | null;
+  /** Pictures on their way or gone; each `rowKey` is a picture's id. */
+  sends: BriefAnswer[];
+};
+
 export type BriefSettings = {
   /** An Electron accelerator; null when the shortcut is off. */
   shortcut: string | null;
   /** The system or another app already uses the shortcut, so it does not work. */
   shortcutTaken: boolean;
+  /** The shortcut that opens the brief with a picture of the screen. */
+  lookShortcut: string | null;
+  lookShortcutTaken: boolean;
   /** Write each question in plain words with one short model call. */
   plainWords: boolean;
 };

@@ -18,6 +18,7 @@ import { broadcastToRenderer } from '../socket/client';
 import { subscribeTurnFinalized } from '../socket/streaming/live-stream/completion-events';
 import { assertCurrent, createBriefAnswers, deliverAnswer } from './answer';
 import { type GatheredRow, gatherBrief } from './gather';
+import { createLook } from './look';
 import { createLooseEnds } from './loose-ends';
 import { noteAgentWorktrees } from './loose-ends/agent-worktrees';
 import { askForRoute } from './route';
@@ -36,23 +37,26 @@ type BriefHost = {
   notify: (title: string, body: string) => void;
 };
 
-/** What the panel shows and the answers it sends. */
+/** What the panel shows, and the answers and pictures it sends. */
 export function createBriefService({ isVisible, changed, notify }: BriefHost) {
   const writer = createLineWriter(changed);
   const looseEnds = createLooseEnds(changed);
+  /** With the panel hidden, nothing else would say that an answer never left. */
+  function notSent(chat: string, reason: string): void {
+    if (!isVisible()) notify(`Not sent to ${chat}`, reason);
+  }
   const answers = createBriefAnswers({
     check: assertCurrent,
     deliver: (entry, text, requestId) => deliverAnswer(entry, text, requestId, showFrinkAt),
     changed,
-    // With the panel hidden, nothing else would say that an answer never left.
-    notSent: (chat, reason) => {
-      if (!isVisible()) notify(`Not sent to ${chat}`, reason);
-    },
+    notSent,
   });
   /** Every row shown since launch, so an answer acts on the row the person read. */
   const shown = new Map<string, GatheredRow>();
 
   return {
+    /** Pictures of the screen, and sending them to chats. */
+    look: createLook({ changed, notSent }),
     /** Starts looking for unfinished work, so it is ready before the brief opens. */
     startLooseEnds(): void {
       subscribeTurnFinalized(noteAgentWorktrees);
@@ -106,6 +110,7 @@ export const {
   answerRow,
   dismissRow,
   listAnswers,
+  look,
   readBrief,
   routeAnswer,
   startLooseEnds,
@@ -117,14 +122,22 @@ export const {
 });
 
 export function readBriefSettings(): BriefSettings {
-  const { shortcut, taken } = getBriefShortcut();
-  return { shortcut, shortcutTaken: taken, plainWords: readPlainWords() };
+  const open = getBriefShortcut('open');
+  const lookAt = getBriefShortcut('look');
+  return {
+    shortcut: open.shortcut,
+    shortcutTaken: open.taken,
+    lookShortcut: lookAt.shortcut,
+    lookShortcutTaken: lookAt.taken,
+    plainWords: readPlainWords(),
+  };
 }
 
 export function saveBriefSettings(
-  change: Partial<Pick<BriefSettings, 'shortcut' | 'plainWords'>>,
+  change: Partial<Pick<BriefSettings, 'shortcut' | 'lookShortcut' | 'plainWords'>>,
 ): BriefSettings {
-  if (change.shortcut !== undefined) saveBriefShortcut(change.shortcut);
+  if (change.shortcut !== undefined) saveBriefShortcut('open', change.shortcut);
+  if (change.lookShortcut !== undefined) saveBriefShortcut('look', change.lookShortcut);
   if (change.plainWords !== undefined) savePlainWords(change.plainWords);
   return readBriefSettings();
 }

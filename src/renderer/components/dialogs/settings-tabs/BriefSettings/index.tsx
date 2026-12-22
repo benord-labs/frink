@@ -6,7 +6,6 @@ import { SettingsCard } from '@/components/settings/SettingsCard';
 import { SettingsSection } from '@/components/settings/SettingsSection';
 import { cn } from '@/lib/utils';
 import { isMacOS } from '@/lib/utils/platform';
-import type { BriefSettings as Settings } from '../../../../../shared/types/brief';
 import { keysToAriaLabel, keysToDisplayPlatform } from '../../../../lib/hotkeys';
 import { acceleratorKeys, toAccelerator } from '../../../../lib/hotkeys/accelerator';
 import { useHotkeyRecorder } from '../../../../lib/hotkeys/use-hotkey-recorder';
@@ -15,13 +14,16 @@ import { Switch } from '../../../ui/switch';
 
 const PLAIN_WORDS_LABEL = 'Put each question in plain words';
 
-type ShortcutRecorderProps = Pick<Settings, 'shortcut'> & {
+type ShortcutRecorderProps = {
+  /** What the shortcut is called, in lower case. */
+  name: string;
+  shortcut: string | null;
   /** Null when the keys pressed would get in the way of typing. */
   onRecord: (shortcut: string | null) => void;
 };
 
 /** Shows the shortcut; click it, then press the new one. */
-function ShortcutRecorder({ shortcut, onRecord }: ShortcutRecorderProps) {
+function ShortcutRecorder({ name, shortcut, onRecord }: ShortcutRecorderProps) {
   const isMac = isMacOS();
   const [isRecording, setIsRecording] = useState(false);
   const { currentKeys } = useHotkeyRecorder({
@@ -47,8 +49,8 @@ function ShortcutRecorder({ shortcut, onRecord }: ShortcutRecorderProps) {
       size="auto"
       aria-label={
         isRecording
-          ? 'Press the new shortcut'
-          : `Change the shortcut, now ${keys.length ? keysToAriaLabel(keys, isMac) : 'off'}`
+          ? `Press the new ${name}`
+          : `Change the ${name}, now ${keys.length ? keysToAriaLabel(keys, isMac) : 'off'}`
       }
       aria-pressed={isRecording}
       onClick={() => setIsRecording(!isRecording)}
@@ -65,13 +67,19 @@ function ShortcutRecorder({ shortcut, onRecord }: ShortcutRecorderProps) {
   );
 }
 
-type ShortcutRowProps = Pick<Settings, 'shortcut' | 'shortcutTaken'> & {
+type ShortcutRowProps = {
+  /** Its title and, in lower case, its name in button labels. */
+  title: string;
+  hint: string;
+  shortcut: string | null;
+  isTaken: boolean;
   onChange: (shortcut: string | null) => void;
 };
 
-function ShortcutRow({ shortcut, shortcutTaken, onChange }: ShortcutRowProps) {
+function ShortcutRow({ title, hint, shortcut, isTaken, onChange }: ShortcutRowProps) {
   const isMac = isMacOS();
   const [isTooBroad, setIsTooBroad] = useState(false);
+  const name = title.toLowerCase();
 
   function change(next: string | null) {
     setIsTooBroad(false);
@@ -79,7 +87,7 @@ function ShortcutRow({ shortcut, shortcutTaken, onChange }: ShortcutRowProps) {
   }
 
   const taken =
-    shortcut && shortcutTaken
+    shortcut && isTaken
       ? `${keysToDisplayPlatform(acceleratorKeys(shortcut), isMac)} is already used by your system or another app. Choose another shortcut`
       : null;
   const problem = isTooBroad
@@ -89,10 +97,8 @@ function ShortcutRow({ shortcut, shortcutTaken, onChange }: ShortcutRowProps) {
   return (
     <div className="flex items-start justify-between gap-4 px-4 py-3">
       <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-sm font-medium text-foreground">Shortcut</span>
-        <span className="text-xs leading-relaxed text-muted-foreground">
-          Press it in any app to open the brief
-        </span>
+        <span className="text-sm font-medium text-foreground">{title}</span>
+        <span className="text-xs leading-relaxed text-muted-foreground">{hint}</span>
         {problem && (
           <span role="alert" className="text-xs leading-relaxed text-destructive">
             {problem}
@@ -106,7 +112,7 @@ function ShortcutRow({ shortcut, shortcutTaken, onChange }: ShortcutRowProps) {
             size="sm"
             iconOnly
             title="Turn off"
-            aria-label="Turn the shortcut off"
+            aria-label={`Turn the ${name} off`}
             onClick={() => change(null)}
             className="text-muted-foreground"
           >
@@ -114,6 +120,7 @@ function ShortcutRow({ shortcut, shortcutTaken, onChange }: ShortcutRowProps) {
           </Button>
         )}
         <ShortcutRecorder
+          name={name}
           shortcut={shortcut}
           onRecord={(next) => (next ? change(next) : setIsTooBroad(true))}
         />
@@ -155,9 +162,18 @@ export function BriefSettings() {
             </Button>
           </div>
           <ShortcutRow
+            title="Shortcut"
+            hint="Press it in any app to open the brief"
             shortcut={data.shortcut}
-            shortcutTaken={data.shortcutTaken}
+            isTaken={data.shortcutTaken}
             onChange={(shortcut) => save.mutate({ shortcut })}
+          />
+          <ShortcutRow
+            title="Picture shortcut"
+            hint="Press it in any app to open the brief with a picture of your screen, so you can ask a chat about it. Nothing is sent until you send it"
+            shortcut={data.lookShortcut}
+            isTaken={data.lookShortcutTaken}
+            onChange={(lookShortcut) => save.mutate({ lookShortcut })}
           />
           <div className="flex items-start justify-between gap-4 px-4 py-3">
             <div className="flex min-w-0 flex-col gap-1">

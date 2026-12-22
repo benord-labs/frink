@@ -1,12 +1,11 @@
 import type { GlobalShortcut } from 'electron';
 import log from 'electron-log';
-import type { BriefSettings } from '../../../shared/types/brief';
 import { getDatabase } from '../../lib/db';
 import { getPreference, setPreference } from '../../lib/db/repos/composer-settings';
 
-type BriefShortcut = { shortcut: BriefSettings['shortcut']; taken: boolean };
+type BriefShortcut = { shortcut: string | null; taken: boolean };
 
-/** The Electron side the shortcut drives; tests pass a fake. */
+/** The Electron side the shortcuts drive; tests pass a fake. */
 export type ShortcutHost = {
   shortcuts: () => Pick<
     GlobalShortcut,
@@ -17,58 +16,69 @@ export type ShortcutHost = {
   onQuit: (listener: () => void) => void;
 };
 
-const SHORTCUT_KEY = 'brief.shortcut';
+const SHORTCUTS = {
+  open: { key: 'brief.shortcut', mac: 'Alt+Space', other: 'Ctrl+Alt+Space' },
+  look: { key: 'brief.lookShortcut', mac: 'Alt+Shift+Space', other: 'Ctrl+Alt+Shift+Space' },
+};
+/** `open`: opens the brief. `look`: opens it with a picture of the screen. */
+type ShortcutName = keyof typeof SHORTCUTS;
 
 /** Off in an isolated copy such as the QA app, which would take the key from the one in use. */
-function defaultShortcut(): string | null {
+function defaultShortcut(name: ShortcutName): string | null {
   if (process.env.FRINK_CDP_PORT) return null;
-  return process.platform === 'darwin' ? 'Alt+Space' : 'Ctrl+Alt+Space';
+  return SHORTCUTS[name][process.platform === 'darwin' ? 'mac' : 'other'];
 }
 
-function savedShortcut(): string | null {
-  const saved = getPreference<string | null>(getDatabase(), SHORTCUT_KEY);
-  return saved === undefined ? defaultShortcut() : saved;
+function savedShortcut(name: ShortcutName): string | null {
+  const saved = getPreference<string | null>(getDatabase(), SHORTCUTS[name].key);
+  return saved === undefined ? defaultShortcut(name) : saved;
 }
 
-/** The system-wide key that runs `press` from any app. */
-export function createBriefShortcut(
+/** The system-wide keys that each run their `press` from any app. */
+export function createBriefShortcuts(
   { shortcuts, onRecording, onQuit }: ShortcutHost,
-  press: () => void,
+  press: Record<ShortcutName, () => void>,
 ) {
-  let registered: string | null = null;
+  const registered = new Map<ShortcutName, string>();
   let started = false;
 
-  function register(shortcut: string | null): void {
-    if (registered) shortcuts().unregister(registered);
-    registered = null;
+  function register(name: ShortcutName): void {
+    const shortcut = savedShortcut(name);
+    const current = registered.get(name);
+    if (current === shortcut) return;
+    if (current) shortcuts().unregister(current);
+    registered.delete(name);
     if (!shortcut) return;
     try {
-      if (shortcuts().register(shortcut, press)) registered = shortcut;
+      if (shortcuts().register(shortcut, press[name])) registered.set(name, shortcut);
     } catch (error) {
       log.warn('[Brief] The system refused the shortcut:', error);
     }
   }
 
-  function get(): BriefShortcut {
-    const shortcut = savedShortcut();
-    return { shortcut, taken: shortcut !== null && shortcut !== registered };
+  function get(name: ShortcutName): BriefShortcut {
+    const shortcut = savedShortcut(name);
+    return { shortcut, taken: shortcut !== null && shortcut !== registered.get(name) };
   }
 
   return {
     get,
-    /** Saves the shortcut and starts using it; null turns it off. */
-    save(value: string | null): BriefShortcut {
-      setPreference(getDatabase(), SHORTCUT_KEY, value);
+    /** Saves a shortcut and starts using it; null turns it off. */
+    save(name: ShortcutName, value: string | null): BriefShortcut {
+      setPreference(getDatabase(), SHORTCUTS[name].key, value);
       // Nothing registers while handling is suspended, as it is until recording ends.
       shortcuts().setSuspended(false);
-      register(value);
-      return get();
+      register(name);
+      // The key given up may be the one the other shortcut was waiting for.
+      register(name === 'open' ? 'look' : 'open');
+      return get(name);
     },
-    /** Turns the shortcut on once; safe to call for every new window. */
+    /** Turns the shortcuts on once; safe to call for every new window. */
     start(): void {
       if (started) return;
       started = true;
-      register(savedShortcut());
+      register('open');
+      register('look');
       onRecording((recording) => shortcuts().setSuspended(recording));
       onQuit(() => shortcuts().unregisterAll());
     },

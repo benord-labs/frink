@@ -2,10 +2,14 @@ import { EventEmitter } from 'node:events';
 import type {
   BrowserWindow,
   BrowserWindowConstructorOptions,
+  DesktopCapturerSource,
   Display,
+  NativeImage,
+  SourcesOptions,
   WebContents,
 } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { dropPictures, readPictures } from '../../lib/brief/look/pictures';
 import { readClosedAt, saveClosedAt } from '../../lib/brief/store';
 import * as database from '../../lib/db';
 import { freshDb } from '../../lib/db/test-utils/fresh-db';
@@ -69,8 +73,13 @@ function fakeWindow({ height = 0 }: BrowserWindowConstructorOptions = {}): Brows
   return window;
 }
 
-// SAFETY: the brief reads only a display's work area.
-const display = { workArea: { x: 0, y: 0, width: 1500, height: 900 } } as Display;
+// SAFETY: the brief reads only these parts of a display.
+const display = {
+  id: 7,
+  scaleFactor: 2,
+  size: { width: 1500, height: 900 },
+  workArea: { x: 0, y: 0, width: 1500, height: 900 },
+} as Display;
 const screen = {
   getCursorScreenPoint: () => ({ x: 0, y: 0 }),
   getDisplayNearestPoint: () => display,
@@ -83,6 +92,34 @@ const shortcuts = {
   unregisterAll: vi.fn(),
   setSuspended: vi.fn(),
 };
+type ImageMembers = Pick<
+  NativeImage,
+  'isEmpty' | 'getSize' | 'resize' | 'crop' | 'toBitmap' | 'toJPEG' | 'toPNG'
+>;
+/** What the screen shows, as the capturer hands it over: every pixel of one brightness. */
+function shot(brightness: number, name = 'screen'): NativeImage {
+  const members: ImageMembers = {
+    isEmpty: () => false,
+    getSize: () => ({ width: 1500, height: 900 }),
+    resize: () => image,
+    crop: () => image,
+    toBitmap: () => Buffer.from([brightness, brightness, brightness, 255]),
+    toJPEG: () => Buffer.from(name),
+    toPNG: () => Buffer.from(name),
+  };
+  // SAFETY: a picture is only measured, resized, sampled and encoded.
+  const image = members as NativeImage;
+  return image;
+}
+function source(display_id: string, thumbnail = shot(90)): DesktopCapturerSource {
+  return { id: `screen:${display_id}`, name: 'Screen', display_id, thumbnail, appIcon: shot(0) };
+}
+
+type Access = 'granted' | 'denied';
+const getSources = vi.fn(async (_options: SourcesOptions): Promise<DesktopCapturerSource[]> => []);
+const getMediaAccessStatus = vi.fn((): Access => 'granted');
+const createFromBitmap = vi.fn((_pixels: Buffer) => shot(90, 'test picture'));
+const openExternal = vi.fn(async () => undefined);
 let panels: BrowserWindow[];
 
 const realPlatform = process.platform;
@@ -100,6 +137,10 @@ function start(platform: NodeJS.Platform = 'darwin') {
       return panels[panels.length - 1];
     },
     screen: () => screen,
+    capturer: () => ({ getSources }),
+    permissions: () => ({ getMediaAccessStatus }),
+    images: () => ({ createFromBitmap }),
+    openExternal,
     shortcuts: () => shortcuts,
     onRecording,
     onQuit: vi.fn(),
@@ -125,11 +166,14 @@ beforeEach(() => {
   panels = [];
 });
 afterEach(() => {
+  dropPictures();
   onPlatform(realPlatform);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   for (const mock of Object.values(shortcuts)) mock.mockReset();
   shortcuts.register.mockReturnValue(true);
+  getSources.mockReset().mockResolvedValue([]);
+  getMediaAccessStatus.mockReset().mockReturnValue('granted');
 });
 
 describe('the panel', () => {
@@ -241,22 +285,115 @@ describe('the panel', () => {
   });
 });
 
+describe('a picture of the screen', () => {
+  it('is taken by its shortcut before the panel shows, of the display under the cursor', async () => {
+    let shownFirst: boolean | null = null;
+    const { brief } = start();
+    getSources.mockImplementation(async () => {
+      shownFirst = brief.isVisible();
+      return [source('3', shot(90, 'other display')), source('7', shot(90, 'this display'))];
+    });
+    shortcuts.register.mock.calls[1][1]();
+    await vi.waitFor(() => expect(panels).toHaveLength(1));
+
+    expect(shownFirst).toBe(false);
+    expect(getSources).toHaveBeenCalledExactlyOnceWith({
+      types: ['screen'],
+      thumbnailSize: { width: 3000, height: 1800 },
+    });
+    expect(readPictures().picture?.jpeg.toString()).toBe('this display');
+  });
+
+  it('is a test picture in a separate copy, such as the QA app, and never the real screen', async () => {
+    vi.stubEnv('FRINK_CDP_PORT', '9333');
+    const { brief } = start();
+    await brief.lookAtScreen(null);
+
+    expect(getSources).not.toHaveBeenCalled();
+    expect(readPictures().picture?.jpeg.toString()).toBe('test picture');
+    expect(createFromBitmap.mock.calls[0][0]).toHaveLength(512 * 320 * 4);
+  });
+
+  it('leaves an open panel out, then shows it as it was', async () => {
+    const { brief, openPanel } = start();
+    const panel = openPanel();
+    getSources.mockImplementation(async () => {
+      expect(panel.isVisible()).toBe(false);
+      panel.emit('blur');
+      return [source('7')];
+    });
+    await brief.lookAtScreen('tab');
+
+    expect(panel.isVisible()).toBe(true);
+    expect(readPictures().picture?.picked).toBe('tab');
+    expect(panel.webContents.send).toHaveBeenLastCalledWith('brief:changed', {});
+    expect(readClosedAt()).toBeUndefined();
+  });
+
+  it('keeps the panel open when the person clicks away, and is forgotten when they close it', async () => {
+    const { brief, openPanel } = start();
+    const panel = openPanel();
+    getSources.mockResolvedValue([source('7')]);
+    await brief.lookAtScreen(null);
+    panel.blur();
+    panel.webContents.ipc.emit('brief:set-pending', {}, true);
+    panel.webContents.ipc.emit('brief:set-pending', {}, false);
+    expect(panel.isVisible()).toBe(true);
+
+    panel.webContents.ipc.emit('brief:hide');
+    expect(panel.isVisible()).toBe(false);
+    expect(readPictures().picture).toBeNull();
+    expect(panel.webContents.send).toHaveBeenLastCalledWith('brief:changed', {});
+  });
+
+  it.each<[NodeJS.Platform, Access, DesktopCapturerSource[] | Error, string | null]>([
+    ['darwin', 'denied', [source('7')], 'permission'],
+    ['darwin', 'granted', [source('7', shot(0))], 'permission'],
+    ['darwin', 'granted', new Error('no'), 'permission'],
+    ['linux', 'granted', [], 'failed'],
+    ['win32', 'granted', [source('3'), source('4')], 'failed'],
+    ['linux', 'granted', [source('')], null],
+  ])(
+    'on %s with access %s, %o leaves the problem %s',
+    async (platform, access, sources, problem) => {
+      const { brief, openPanel } = start(platform);
+      getMediaAccessStatus.mockReturnValue(access);
+      if (sources instanceof Error) getSources.mockRejectedValue(sources);
+      else getSources.mockResolvedValue(sources);
+      const panel = openPanel();
+      await brief.lookAtScreen(null);
+
+      expect(readPictures()).toMatchObject({ problem });
+      // A system prompt takes the focus, and the reason has to outlast it.
+      panel.blur();
+      expect(panel.isVisible()).toBe(true);
+    },
+  );
+
+  it('opens the page where macOS is told to allow it', async () => {
+    await start().brief.openScreenSettings();
+    expect(openExternal).toHaveBeenCalledWith(expect.stringMatching(/Privacy_ScreenCapture$/));
+  });
+});
+
 describe('the shortcut', () => {
-  it.each<[NodeJS.Platform, string]>([
-    ['darwin', 'Alt+Space'],
-    ['win32', 'Ctrl+Alt+Space'],
-    ['linux', 'Ctrl+Alt+Space'],
-  ])('defaults to a key that is free on %s', (platform, accelerator) => {
+  it.each<[NodeJS.Platform, string, string]>([
+    ['darwin', 'Alt+Space', 'Alt+Shift+Space'],
+    ['win32', 'Ctrl+Alt+Space', 'Ctrl+Alt+Shift+Space'],
+    ['linux', 'Ctrl+Alt+Space', 'Ctrl+Alt+Shift+Space'],
+  ])('defaults to keys that are free on %s', (platform, open, look) => {
     const { brief } = start(platform);
-    expect(shortcuts.register).toHaveBeenCalledWith(accelerator, expect.any(Function));
-    expect(brief.getShortcut()).toEqual({ shortcut: accelerator, taken: false });
+    expect(shortcuts.register.mock.calls.map(([accelerator]) => accelerator)).toEqual([open, look]);
+    expect(brief.getShortcut('open')).toEqual({ shortcut: open, taken: false });
+    expect(brief.getShortcut('look')).toEqual({ shortcut: look, taken: false });
   });
 
   it('is off in a separate copy, such as the QA app, until someone chooses one', () => {
     vi.stubEnv('FRINK_CDP_PORT', '9333');
     const { brief } = start();
     expect(shortcuts.register).not.toHaveBeenCalled();
-    expect(brief.getShortcut()).toEqual({ shortcut: null, taken: false });
+    expect(brief.getShortcut('open')).toEqual({ shortcut: null, taken: false });
+    expect(brief.getShortcut('look')).toEqual({ shortcut: null, taken: false });
   });
 
   it('opens the panel, and hides it when it is already in front', () => {
@@ -273,11 +410,11 @@ describe('the shortcut', () => {
 
   it('replaces the old shortcut, even while recording has shortcuts paused', () => {
     const { brief } = start();
-    expect(brief.saveShortcut('Ctrl+Shift+B').shortcut).toBe('Ctrl+Shift+B');
+    expect(brief.saveShortcut('open', 'Ctrl+Shift+B').shortcut).toBe('Ctrl+Shift+B');
     expect(shortcuts.unregister).toHaveBeenCalledWith('Alt+Space');
     expect(shortcuts.setSuspended).toHaveBeenCalledWith(false);
     expect(shortcuts.setSuspended.mock.invocationCallOrder[0]).toBeLessThan(
-      shortcuts.register.mock.invocationCallOrder[1],
+      shortcuts.register.mock.invocationCallOrder[2],
     );
   });
 
@@ -291,16 +428,25 @@ describe('the shortcut', () => {
   it('reports a shortcut another app holds, or one the system cannot read, as taken', () => {
     const { brief } = start();
     shortcuts.register.mockReturnValueOnce(false);
-    expect(brief.saveShortcut('Alt+K')).toEqual({ shortcut: 'Alt+K', taken: true });
+    expect(brief.saveShortcut('open', 'Alt+K')).toEqual({ shortcut: 'Alt+K', taken: true });
     shortcuts.register.mockImplementationOnce(() => {
       throw new TypeError('conversion failure');
     });
-    expect(brief.saveShortcut('Alt+é')).toEqual({ shortcut: 'Alt+é', taken: true });
+    expect(brief.saveShortcut('open', 'Alt+é')).toEqual({ shortcut: 'Alt+é', taken: true });
   });
 
   it('stays off once turned off', () => {
     const { brief } = start();
-    expect(brief.saveShortcut(null)).toEqual({ shortcut: null, taken: false });
-    expect(shortcuts.register).toHaveBeenCalledTimes(1);
+    shortcuts.register.mockClear();
+    expect(brief.saveShortcut('open', null)).toEqual({ shortcut: null, taken: false });
+    expect(shortcuts.register).not.toHaveBeenCalled();
+  });
+
+  it('gives the other shortcut a key as soon as the first one lets go of it', () => {
+    const { brief } = start();
+    shortcuts.register.mockReturnValueOnce(false);
+    expect(brief.saveShortcut('look', 'Alt+Space').taken).toBe(true);
+    brief.saveShortcut('open', 'Alt+K');
+    expect(brief.getShortcut('look')).toEqual({ shortcut: 'Alt+Space', taken: false });
   });
 });

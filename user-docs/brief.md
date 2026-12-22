@@ -8,7 +8,9 @@ The brief is a small window that lists the chats waiting for you, so you can ans
 - **Menus:** **What needs me?** in the menu under the Frink icon in your menu bar or system tray. On macOS it is also in the Frink menu.
 - **Settings:** Settings → Preferences → The brief → **Open the brief**.
 
-Change the shortcut, or turn it off, in the same place in Settings. If another app already uses it, Settings says so.
+A second shortcut, the same keys plus **Shift**, opens it with a picture of your screen. See [Show it your screen](#show-it-your-screen).
+
+Change either shortcut, or turn it off, in the same place in Settings. If another app already uses it, Settings says so.
 
 On some Linux desktops (Wayland) your system may ask you to allow the shortcut, and it decides where the window appears.
 
@@ -53,6 +55,19 @@ Only your own words, or one of a chat's suggested answers, are ever sent. This n
 ### Ask what is running
 
 Type "what's running?" and press **Enter** to list the chats that are working. Nothing is sent to any chat.
+
+### Show it your screen
+
+Press **Option+Shift+Space** on macOS, or **Ctrl+Alt+Shift+Space** on Windows and Linux, or click **Show it my screen** in the brief. The brief opens with a picture of the display your pointer is on. Type a question, such as "why is this failing?", and press **Enter**.
+
+- **To** is the chat it goes to: the question you had picked, or else the chat you used last. You can choose another recent chat, or a new chat in one of your recent projects.
+- Click the picture to make it larger, then drag a box to keep only that part. A smaller part is easier for the AI to read.
+- **Remove** drops the picture. So does closing the brief before you send.
+- You can **Undo** for five seconds. If the chat is busy, nothing is sent, and the picture and your words stay.
+
+Frink takes a picture only when you ask. It stays in memory on your computer until you send it. After that it is part of the chat, and goes to that chat's AI provider like any other picture you attach.
+
+On macOS, Frink needs the **Screen Recording** permission. The first time, macOS asks. If it is off, the brief has a button that opens the right page of System Settings. You may need to restart Frink after you turn it on. On some Linux desktops (Wayland), your system asks you which screen to share.
 
 ### Other choices
 

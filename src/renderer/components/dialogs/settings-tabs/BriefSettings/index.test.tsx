@@ -31,6 +31,8 @@ function renderSettings(initial: Partial<Settings> = {}) {
   let saved: Settings = {
     shortcut: 'Alt+Space',
     shortcutTaken: false,
+    lookShortcut: 'Alt+Shift+Space',
+    lookShortcutTaken: false,
     plainWords: true,
     ...initial,
   };
@@ -98,6 +100,18 @@ describe('BriefSettings', () => {
   it('says when another app already uses the shortcut', async () => {
     renderSettings({ shortcutTaken: true });
     expect(await screen.findByRole('alert')).toHaveTextContent('⌥Space is already used');
+  });
+
+  it('changes and turns off the picture shortcut on its own', async () => {
+    const { save } = renderSettings({ lookShortcutTaken: true });
+    expect(await screen.findByRole('alert')).toHaveTextContent('⌥⇧Space is already used');
+    fireEvent.click(screen.getByRole('button', { name: /Change the picture shortcut/ }));
+    fireEvent.keyDown(window, { key: 'Control', ctrlKey: true });
+    press('k', 'KeyK', { ctrlKey: true });
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ lookShortcut: 'Ctrl+K' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Turn the picture shortcut off' }));
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith({ lookShortcut: null }));
   });
 
   it('opens the brief, so it can be reached with no shortcut or menu', async () => {

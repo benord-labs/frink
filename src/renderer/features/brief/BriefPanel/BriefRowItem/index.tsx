@@ -32,9 +32,13 @@ export function BriefRowItem({ row, panel, writing }: BriefRowItemProps): ReactE
   );
 }
 
-type SentRowProps = { row: BriefRow; answer: BriefAnswer; onUndo: () => void };
+type SentRowProps = {
+  row: Pick<BriefRow, 'title' | 'chat'>;
+  answer: BriefAnswer;
+  onUndo: () => void;
+};
 
-function SentRow({ row, answer, onUndo }: SentRowProps): ReactElement {
+export function SentRow({ row, answer, onUndo }: SentRowProps): ReactElement {
   const held = answer.state === 'held';
   return (
     <li className="flex items-center gap-3 px-3 py-2 text-sm">
@@ -76,7 +80,7 @@ function WaitingRow({
         type="button"
         aria-expanded={open}
         aria-controls={open ? detailId : undefined}
-        onClick={() => panel.select(row.key)}
+        onClick={() => panel.pick(row.key)}
         className="flex w-full items-center gap-3 rounded-[10px] px-3 py-2 text-left outline-hidden hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="min-w-0 flex-1">
