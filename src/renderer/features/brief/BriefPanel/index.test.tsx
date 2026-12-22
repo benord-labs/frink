@@ -10,6 +10,7 @@ import {
   BRIEF_SHOWN,
   type Brief,
   type BriefAnswer,
+  type BriefRoute,
   type BriefRow,
 } from '../../../../shared/types/brief';
 import { BriefPanel } from '.';
@@ -57,6 +58,8 @@ let older: BriefRow[];
 let answers: BriefAnswer[];
 /** Why the main process turns the next answer down, if it does. */
 let refusal: string | null;
+/** How the main process splits the next typed message, once `route` settles. */
+let route: Promise<BriefRoute | null>;
 let calls: Array<[string, unknown]>;
 let listeners: Array<[string, () => void]>;
 const preload = { setPending: vi.fn(), hide: vi.fn(), resize: vi.fn() };
@@ -82,6 +85,8 @@ async function answer(op: Operation) {
       answers = [...answers.filter(({ rowKey }) => rowKey !== sent.rowKey), sent];
       return sent;
     }
+    case 'brief.route':
+      return route;
     case 'brief.undo':
       answers = answers.map((held) => (held.id === input.id ? { ...held, state: 'undone' } : held));
       return answers.find(({ id }) => id === input.id);
@@ -120,6 +125,7 @@ beforeEach(() => {
   older = [];
   answers = [];
   refusal = null;
+  route = Promise.resolve(null);
   calls = [];
   listeners = [];
   vi.clearAllMocks();
@@ -273,11 +279,115 @@ describe('BriefPanel', () => {
   it('only opens Frink for something that cannot be answered here', async () => {
     brief.needs = [MERGE];
     const user = await openPanel();
-    expect(box()).toHaveAttribute('readonly');
     expect(screen.queryByRole('button', { name: 'Not needed' })).toBeNull();
     await user.keyboard('{Enter}');
 
     expect(calls).toEqual([['brief.openTarget', MERGE.target]]);
+  });
+
+  describe('one message for several chats', () => {
+    const TYPED = 'not yet, and yes to the repos';
+    const BOTH: BriefRoute = {
+      answers: [
+        { rowKey: SHOP.key, text: 'not yet' },
+        { rowKey: REPOS.key, text: 'yes' },
+      ],
+      unmatched: '',
+      sure: true,
+    };
+    const SENT = [
+      { rowKey: SHOP.key, reply: SHOP.reply, text: 'not yet' },
+      { rowKey: REPOS.key, reply: REPOS.reply, text: 'yes' },
+    ];
+
+    it('sends each part to its own chat, each with its own Undo', async () => {
+      route = Promise.resolve(BOTH);
+      const user = await openPanel();
+      await user.keyboard(`${TYPED}{Enter}`);
+
+      expect(await screen.findByText('Sending to shop chat: not yet')).toBeInTheDocument();
+      expect(screen.getByText('Sending to repos chat: yes')).toBeInTheDocument();
+      expect(calls[0]).toEqual([
+        'brief.route',
+        { text: TYPED, openKey: SHOP.key, rowKeys: [SHOP.key, REPOS.key] },
+      ]);
+      expect(sentAnswers()).toEqual(SENT);
+      expect(box()).toHaveValue('');
+      await user.click(await screen.findByRole('button', { name: `Undo: ${REPOS.title}` }));
+      expect(await screen.findByRole('button', { name: /Upgrade the other/ })).toBeInTheDocument();
+      expect(screen.getByText('Sending to shop chat: not yet')).toBeInTheDocument();
+    });
+
+    it('shows a guess first, and keeps the words that fit nowhere once it is sent', async () => {
+      const [, repos] = BOTH.answers;
+      route = Promise.resolve({ answers: [repos], unmatched: 'book a dentist', sure: false });
+      const user = await openPanel();
+      await user.keyboard('yes to the repos and book a dentist{Enter}');
+
+      const plan = await screen.findByText(/Press Enter to send/);
+      expect(plan).toHaveTextContent('Could not place “book a dentist”, so it will stay below.');
+      expect(screen.getByText('repos chat:').parentElement).toHaveTextContent('repos chat: yes');
+      expect(sentAnswers()).toEqual([]);
+
+      await user.keyboard('{Enter}');
+      expect(sentAnswers()).toEqual([SENT[1]]);
+      expect(box()).toHaveValue('book a dentist');
+      expect(box()).toHaveAccessibleName(`Your answer to: ${SHOP.title}`);
+      expect(screen.getByText(/It is still below/)).toBeInTheDocument();
+    });
+
+    it('sends nothing when it cannot tell, then all of it to the open chat on a second Enter', async () => {
+      const user = await openPanel();
+      await user.keyboard(`${TYPED}{Enter}`);
+
+      expect(await screen.findByText(/Could not tell which chat you meant/)).toHaveTextContent(
+        'Press Enter again to send all of it to shop chat.',
+      );
+      expect(box()).toHaveValue(TYPED);
+      expect(sentAnswers()).toEqual([]);
+      await user.keyboard('{Enter}');
+      expect(sentAnswers()).toEqual([{ rowKey: SHOP.key, reply: SHOP.reply, text: TYPED }]);
+    });
+
+    it('drops what it was working out when the words change', async () => {
+      let settle: (split: BriefRoute) => void = () => undefined;
+      route = new Promise((resolve) => {
+        settle = resolve;
+      });
+      const user = await openPanel();
+      await user.keyboard(`${TYPED}{Enter}`);
+      expect(await screen.findByText('Working out which chats you mean.')).toBeInTheDocument();
+      await user.keyboard(' please');
+      await act(async () => settle(BOTH));
+
+      expect(screen.queryByText('Working out which chats you mean.')).toBeNull();
+      expect(sentAnswers()).toEqual([]);
+      expect(box()).toHaveValue(`${TYPED} please`);
+    });
+
+    it('takes a message while the open line can only be opened in Frink', async () => {
+      brief.needs = [MERGE, SHOP, REPOS];
+      route = Promise.resolve(BOTH);
+      const user = await openPanel();
+      await user.keyboard(`${TYPED}{Enter}`);
+      await screen.findByText('Sending to shop chat: not yet');
+
+      expect(sentAnswers()).toEqual(SENT);
+      expect(preload.hide).not.toHaveBeenCalled();
+    });
+  });
+
+  it('lists what is working when asked, without sending the question to a chat', async () => {
+    brief.working = [{ key: 'w', title: 'Import screen', detail: 'Running tests', target: null }];
+    const user = await openPanel();
+    expect(screen.queryByText('Import screen')).toBeNull();
+    await user.keyboard('what’s running?{Enter}');
+
+    expect(await screen.findByText('Import screen')).toBeInTheDocument();
+    expect(box()).toHaveValue('');
+    expect(calls).toEqual([]);
+    broadcast(BRIEF_SHOWN);
+    expect(screen.queryByText('Import screen')).toBeNull();
   });
 
   it('asks a chat to finish the work it left, and takes that back', async () => {

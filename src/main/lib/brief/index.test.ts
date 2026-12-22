@@ -7,11 +7,12 @@ import * as mobileChat from '../mobile/domain/chat';
 import { MobileApiError } from '../mobile/domain/errors';
 import { createBriefService } from '.';
 import * as looseEnds from './loose-ends/scan';
+import * as routing from './route';
 import { saveClosedAt, savePlainWords } from './store';
 
 const isVisible = vi.fn(() => false);
 const notify = vi.fn<(title: string, body: string) => void>();
-const { answerRow, dismissRow, listAnswers, readBrief } = createBriefService({
+const { answerRow, dismissRow, listAnswers, readBrief, routeAnswer } = createBriefService({
   isVisible,
   changed: vi.fn(),
   notify,
@@ -76,6 +77,21 @@ it('says an answer was not sent only while the panel is hidden', async () => {
   isVisible.mockReturnValue(false);
   await answerAndWait('ask:a-1');
   expect(notify.mock.calls).toEqual([['Not sent to Chat a', 'This chat is already running.']]);
+});
+
+it('sends a sorted message by itself only while the panel is open to show it', async () => {
+  await readBrief(false);
+  const answers = [{ rowKey: 'ask:b-1', text: 'yes' }];
+  const ask = vi
+    .spyOn(routing, 'askForRoute')
+    .mockResolvedValue({ answers, unmatched: '', sure: true });
+  isVisible.mockReturnValue(true);
+  const input = { text: 'yes to b', openKey: 'ask:a-1', rowKeys: ['ask:a-1', 'ask:b-1', 'gone'] };
+
+  expect(await routeAnswer(input)).toEqual({ answers, unmatched: '', sure: true });
+  expect(ask.mock.calls[0]?.[2].map(({ chat }) => chat)).toEqual(['Chat a', 'Chat b']);
+  isVisible.mockReturnValue(false);
+  expect(await routeAnswer(input)).toMatchObject({ sure: false });
 });
 
 it('hides a question that is not needed, and leaves the others', async () => {

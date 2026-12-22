@@ -15,8 +15,8 @@ const NO_ANSWERS: BriefAnswer[] = [];
 const UNSENT_ID = '';
 
 function withAnswer(answers: BriefAnswer[] = [], answer: BriefAnswer): BriefAnswer[] {
-  const others = answers.filter(
-    ({ id, rowKey }) => id !== answer.id && !(id === UNSENT_ID && rowKey === answer.rowKey),
+  const others = answers.filter(({ id, rowKey }) =>
+    id === UNSENT_ID ? rowKey !== answer.rowKey : id !== answer.id,
   );
   return [...others, answer];
 }

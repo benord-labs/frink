@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useState } from 'react';
 import { BRIEF_SHOWN } from '../../../shared/types/brief';
 
 /** Keeps the panel's window as tall as its content; `scroller` holds the part that can scroll. */
@@ -36,4 +36,19 @@ export function useAnswerFocus(input: RefObject<HTMLInputElement | null>): void 
       stop();
     };
   }, [input]);
+}
+
+/** When the panel was last shown. Older questions are folded away again each time. */
+export function useShowing() {
+  const [shownAt, setShownAt] = useState(Date.now);
+  const [showOlder, setShowOlder] = useState(false);
+  useEffect(
+    () =>
+      window.desktopApi.on(BRIEF_SHOWN, () => {
+        setShownAt(Date.now());
+        setShowOlder(false);
+      }),
+    [],
+  );
+  return { shownAt, showOlder, setShowOlder };
 }

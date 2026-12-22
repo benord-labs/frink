@@ -6,7 +6,10 @@ import { type CredentialResult, isResolvedCredential } from '../../credentials';
 import { buildOneShotClaudeLaunch, getBundledClaudeBinaryPath } from '../env';
 import { claudeErrorText } from '../stream-classifiers';
 
-type OneShotOptions = Pick<Options, 'model' | 'systemPrompt' | 'outputFormat'> & {
+type OneShotOptions = Pick<
+  Options,
+  'model' | 'thinking' | 'effort' | 'systemPrompt' | 'outputFormat'
+> & {
   timeoutMs: number;
 };
 type OneShotAnswer = { text: string; structured?: unknown };

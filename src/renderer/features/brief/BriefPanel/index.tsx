@@ -11,6 +11,7 @@ import { overlayGlass } from '@/lib/overlay-styles';
 import { cn } from '@/lib/utils';
 import { isMacOS } from '@/lib/utils/platform';
 import type { Brief, BriefRow } from '../../../../shared/types/brief';
+import { BoxReply } from './BoxReply';
 import { BriefLines } from './BriefLines';
 import { BriefRowItem } from './BriefRowItem';
 import { UnfinishedRows } from './UnfinishedRows';
@@ -101,7 +102,9 @@ function BriefBody({ brief, panel }: { brief: Brief; panel: BriefPanelState }): 
           {panel.query.isPlaceholderData ? 'Looking for older questions.' : 'No older questions.'}
         </p>
       )}
-      {waitingCount === 0 && <BriefLines label="Working" lines={brief.working} onOpen={open} />}
+      {waitingCount === 0 && panel.reply?.kind !== 'running' && (
+        <BriefLines label="Working" lines={brief.working} onOpen={open} />
+      )}
       <BriefLines label="Finished" lines={brief.finished} onOpen={open} />
       <UnfinishedRows panel={panel} />
       <BriefLines label="Nothing new" lines={brief.quiet} onOpen={open} />
@@ -132,23 +135,25 @@ type AnswerBoxProps = {
 
 function AnswerBox({ panel, inputRef }: AnswerBoxProps): ReactElement {
   const { selected, draft } = panel;
-  const canType = selected !== null && selected.kind !== 'review';
-  const placeholder = selected
-    ? canType
-      ? 'Answer in your own words'
-      : 'Open this one in Frink to answer it'
-    : 'Nothing to answer';
+  const canAnswer = selected !== null && selected.kind !== 'review';
+  const placeholder =
+    panel.waiting.length > 1
+      ? 'Answer one chat or several, or ask what’s running'
+      : canAnswer
+        ? 'Answer in your own words'
+        : selected
+          ? 'Open this one in Frink to answer it'
+          : 'Nothing to answer';
   return (
     <div className="border-t border-border/60">
+      <BoxReply panel={panel} />
       <div className="flex items-center gap-2 py-3 pr-3 pl-5">
         <input
           ref={inputRef}
           autoFocus
           autoComplete="off"
-          aria-label={canType ? `Your answer to: ${selected.title}` : placeholder}
+          aria-label={canAnswer ? `Your answer to: ${selected.title}` : placeholder}
           placeholder={placeholder}
-          // Read-only rather than disabled, so it keeps focus and the keys still work.
-          readOnly={!canType}
           value={draft}
           onChange={(event) => panel.setDraft(event.target.value)}
           className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
@@ -157,7 +162,7 @@ function AnswerBox({ panel, inputRef }: AnswerBoxProps): ReactElement {
           variant="ghost"
           iconOnly
           aria-label="Send"
-          disabled={!canType || !(draft.trim() || selected.options.length)}
+          disabled={!draft.trim() && !(canAnswer && selected.options.length)}
           onClick={panel.submit}
         >
           <CornerDownLeft className="size-4" />
