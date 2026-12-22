@@ -6,7 +6,6 @@ import { useSettingsNavigation } from '../../../../hooks/useSettingsNavigation';
 import { cn } from '../../../../lib/utils';
 import { type Reading, stopReading, togglePause } from '../../../../lib/voice/read-aloud';
 import { useVoiceSettings } from '../../../../lib/voice/use-voice-settings';
-import { NaturalVoiceOffer } from './NaturalVoiceOffer';
 
 const TEXT_BUTTON = 'h-6 shrink-0 rounded-md px-2 text-xs font-normal';
 const ICON_BUTTON = 'h-6 w-6 shrink-0 rounded-md text-muted-foreground hover:text-foreground';
@@ -17,7 +16,6 @@ function PlayerControls({ paused, loading }: { paused: boolean; loading: boolean
   const { settings, save } = useVoiceSettings();
   return (
     <>
-      {settings?.engine === 'system' && <NaturalVoiceOffer className={TEXT_BUTTON} />}
       {settings && (
         <VoiceSpeedSelect
           speed={settings.speed}

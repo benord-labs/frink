@@ -44,7 +44,7 @@ describe('ElevenLabs', () => {
     });
     expect(JSON.parse(asked[0].body)).toEqual({
       text: 'Hello.',
-      model_id: 'eleven_flash_v2_5',
+      model_id: 'eleven_v4_turbo',
       voice_settings: { speed: 1.2 },
     });
   });
@@ -69,6 +69,7 @@ describe('ElevenLabs', () => {
     [401, 'invalid_api_key', 'did not accept your key'],
     [401, 'quota_exceeded', 'credits are used up'],
     [402, 'insufficient_credits', 'credits are used up'],
+    [403, 'model_access_denied', 'plan or key does not allow this voice'],
     [404, 'voice_not_found', 'no longer has this voice'],
     [429, 'rate_limit_exceeded', 'Wait a minute'],
     [500, 'server_error', 'Try again in a few minutes'],

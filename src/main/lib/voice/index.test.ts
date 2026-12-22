@@ -89,7 +89,7 @@ describe('voice service', () => {
     expect(local.engine.speak.mock.calls.map(([job]) => job)).toEqual(
       ['One.', 'Two.', 'Three.'].map((sentence) => ({
         text: sentence,
-        voice: 'af_heart',
+        voice: 'bf_emma',
         speed: 1.2,
       })),
     );
@@ -97,15 +97,15 @@ describe('voice service', () => {
 
   it('refuses system voices, which speak in the window', () => {
     const { service } = setup();
+    service.settings.save({ engine: 'system' });
     expect(() => service.speak({ id: 'a', text }, listen().listener)).toThrow('System voices');
   });
 
-  it('says to download the voice, or to add a key, before reading', async () => {
+  it('offers the free voice the first time, and asks for a key only once ElevenLabs is chosen', async () => {
     const { service } = setup(null);
-    service.settings.save({ engine: 'local' });
     const first = listen();
     service.speak({ id: 'a', text }, first.listener);
-    expect((await first.ended).error).toContain('Download the voice');
+    expect((await first.ended).error).toContain('free and downloads once');
 
     service.settings.save({ engine: 'elevenlabs' });
     const second = listen();

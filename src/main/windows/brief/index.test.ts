@@ -377,16 +377,19 @@ describe('a picture of the screen', () => {
 });
 
 describe('the shortcut', () => {
-  it.each<[NodeJS.Platform, string, string]>([
-    ['darwin', 'Alt+Space', 'Alt+Shift+Space'],
-    ['win32', 'Ctrl+Alt+Space', 'Ctrl+Alt+Shift+Space'],
-    ['linux', 'Ctrl+Alt+Space', 'Ctrl+Alt+Shift+Space'],
-  ])('defaults to keys that are free on %s', (platform, open, look) => {
-    const { brief } = start(platform);
-    expect(shortcuts.register.mock.calls.map(([accelerator]) => accelerator)).toEqual([open, look]);
-    expect(brief.getShortcut('open')).toEqual({ shortcut: open, taken: false });
-    expect(brief.getShortcut('look')).toEqual({ shortcut: look, taken: false });
-  });
+  it.each<NodeJS.Platform>(['darwin', 'win32', 'linux'])(
+    'defaults to keys that are free on %s',
+    (platform) => {
+      const { brief } = start(platform);
+      const [open, look] = ['Ctrl+Alt+Space', 'Ctrl+Alt+Shift+Space'];
+      expect(shortcuts.register.mock.calls.map(([accelerator]) => accelerator)).toEqual([
+        open,
+        look,
+      ]);
+      expect(brief.getShortcut('open')).toEqual({ shortcut: open, taken: false });
+      expect(brief.getShortcut('look')).toEqual({ shortcut: look, taken: false });
+    },
+  );
 
   it('is off in a separate copy, such as the QA app, until someone chooses one', () => {
     vi.stubEnv('FRINK_CDP_PORT', '9333');
@@ -411,7 +414,7 @@ describe('the shortcut', () => {
   it('replaces the old shortcut, even while recording has shortcuts paused', () => {
     const { brief } = start();
     expect(brief.saveShortcut('open', 'Ctrl+Shift+B').shortcut).toBe('Ctrl+Shift+B');
-    expect(shortcuts.unregister).toHaveBeenCalledWith('Alt+Space');
+    expect(shortcuts.unregister).toHaveBeenCalledWith('Ctrl+Alt+Space');
     expect(shortcuts.setSuspended).toHaveBeenCalledWith(false);
     expect(shortcuts.setSuspended.mock.invocationCallOrder[0]).toBeLessThan(
       shortcuts.register.mock.invocationCallOrder[2],
@@ -445,8 +448,8 @@ describe('the shortcut', () => {
   it('gives the other shortcut a key as soon as the first one lets go of it', () => {
     const { brief } = start();
     shortcuts.register.mockReturnValueOnce(false);
-    expect(brief.saveShortcut('look', 'Alt+Space').taken).toBe(true);
+    expect(brief.saveShortcut('look', 'Ctrl+Alt+Space').taken).toBe(true);
     brief.saveShortcut('open', 'Alt+K');
-    expect(brief.getShortcut('look')).toEqual({ shortcut: 'Alt+Space', taken: false });
+    expect(brief.getShortcut('look')).toEqual({ shortcut: 'Ctrl+Alt+Space', taken: false });
   });
 });

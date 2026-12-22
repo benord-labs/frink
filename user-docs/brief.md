@@ -4,7 +4,7 @@ The brief is a small window that lists the chats waiting for you, so you can ans
 
 ## Open it
 
-- **Shortcut:** **Option+Space** on macOS, **Ctrl+Alt+Space** on Windows and Linux. Press it again to close.
+- **Shortcut:** **Control+Option+Space** on macOS, **Ctrl+Alt+Space** on Windows and Linux. Press it again to close.
 - **Menus:** **What needs me?** in the menu under the Frink icon in your menu bar or system tray. On macOS it is also in the Frink menu.
 - **Settings:** Settings → Preferences → The brief → **Open the brief**.
 
@@ -60,7 +60,7 @@ Type "what's running?" and press **Enter** to list the chats that are working. N
 
 ### Show it your screen
 
-Press **Option+Shift+Space** on macOS, or **Ctrl+Alt+Shift+Space** on Windows and Linux, or click **Show it my screen** in the brief. The brief opens with a picture of the display your pointer is on. Type a question, such as "why is this failing?", and press **Enter**.
+Press **Control+Option+Shift+Space** on macOS, or **Ctrl+Alt+Shift+Space** on Windows and Linux, or click **Show it my screen** in the brief. The brief opens with a picture of the display your pointer is on. Type a question, such as "why is this failing?", and press **Enter**.
 
 - **To** is the chat it goes to: the question you had picked, or else the chat you used last. You can choose another recent chat, or a new chat in one of your recent projects.
 - Click the picture to make it larger, then drag a box to keep only that part. A smaller part is easier for the AI to read.

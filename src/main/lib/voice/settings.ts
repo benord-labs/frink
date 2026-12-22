@@ -1,4 +1,4 @@
-import type { VoiceSettings } from '../../../shared/types/voice';
+import { VOICE_ENGINES, type VoiceSettings } from '../../../shared/types/voice';
 
 type Stored = VoiceSettings | string | null;
 /** Frink's stored preferences, by key. */
@@ -14,7 +14,7 @@ type Encryption = {
 const SETTINGS = 'voice.settings';
 const ELEVENLABS_KEY = 'voice.elevenLabsKey';
 const DEFAULTS: VoiceSettings = {
-  engine: 'system',
+  engine: VOICE_ENGINES[0],
   voices: { system: null, local: null, elevenlabs: null },
   speed: 1,
 };

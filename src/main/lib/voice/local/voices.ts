@@ -5,18 +5,18 @@ type Accent = { letter: string; name: string; code: string; female: string; male
 /** The model's voices. Their ids begin with `letter`, and it reads them in the language `code`. */
 const ACCENTS: Accent[] = [
   {
-    letter: 'a',
-    name: 'American English',
-    code: 'en-us',
-    female: 'heart bella nicole aoede kore sarah alloy nova sky jessica river',
-    male: 'michael fenrir puck echo eric liam onyx adam santa',
-  },
-  {
     letter: 'b',
     name: 'British English',
     code: 'en-gb',
     female: 'emma isabella alice lily',
     male: 'george fable lewis daniel',
+  },
+  {
+    letter: 'a',
+    name: 'American English',
+    code: 'en-us',
+    female: 'heart bella nicole aoede kore sarah alloy nova sky jessica river',
+    male: 'michael fenrir puck echo eric liam onyx adam santa',
   },
   { letter: 'e', name: 'Spanish', code: 'es', female: 'dora', male: 'alex santa' },
   { letter: 'f', name: 'French', code: 'fr-fr', female: 'siwis', male: '' },
@@ -38,7 +38,7 @@ const voicesOf = ({ letter, name: accent, ...names }: Accent, sex: 'female' | 'm
       : [],
   );
 
-/** The first voice is the default. */
+/** The first voice, Emma, is the default. */
 export const LOCAL_VOICES: Voice[] = ACCENTS.flatMap((accent) => [
   ...voicesOf(accent, 'female'),
   ...voicesOf(accent, 'male'),

@@ -16,17 +16,17 @@ export type ShortcutHost = {
   onQuit: (listener: () => void) => void;
 };
 
+/** macOS gives one key to every app that asks, so these stay clear of what launchers use. */
 const SHORTCUTS = {
-  open: { key: 'brief.shortcut', mac: 'Alt+Space', other: 'Ctrl+Alt+Space' },
-  look: { key: 'brief.lookShortcut', mac: 'Alt+Shift+Space', other: 'Ctrl+Alt+Shift+Space' },
+  open: { key: 'brief.shortcut', keys: 'Ctrl+Alt+Space' },
+  look: { key: 'brief.lookShortcut', keys: 'Ctrl+Alt+Shift+Space' },
 };
 /** `open`: opens the brief. `look`: opens it with a picture of the screen. */
 type ShortcutName = keyof typeof SHORTCUTS;
 
 /** Off in an isolated copy such as the QA app, which would take the key from the one in use. */
 function defaultShortcut(name: ShortcutName): string | null {
-  if (process.env.FRINK_CDP_PORT) return null;
-  return SHORTCUTS[name][process.platform === 'darwin' ? 'mac' : 'other'];
+  return process.env.FRINK_CDP_PORT ? null : SHORTCUTS[name].keys;
 }
 
 function savedShortcut(name: ShortcutName): string | null {

@@ -34,7 +34,10 @@ export function createVoiceService({ settings, local, elevenLabs }: VoiceDeps) {
     const voice = voices.local ?? LOCAL_VOICES[0].id;
     return async (text, signal) => {
       const files = local.install.installed();
-      if (!files) throw new VoiceError('Download the voice in Settings, Voice first.');
+      if (!files)
+        throw new VoiceError(
+          "Frink's voice is free and downloads once. Get it in Settings, Voice.",
+        );
       return local.engine.speak({ text, voice, speed }, files, signal);
     };
   }

@@ -60,12 +60,10 @@ const speech = (id: string, index: number) =>
   );
 
 beforeEach(() => {
-  localStorage.clear();
   asked = [];
   settings = { engine: 'local', voices: { system: null, local: null, elevenlabs: null }, speed: 1 };
   main.answer = async ({ path, input }) => {
     if (path === 'voice.settings') return settings;
-    if (path === 'voice.localState') return { kind: 'missing', size: 225_000_000 };
     if (path === 'voice.saveSettings') {
       // SAFETY: the player saves only voice settings.
       return (settings = { ...settings, ...(input as VoiceSettings) });
@@ -194,15 +192,5 @@ describe("reading with the computer's voices", () => {
     press('Stop reading');
     expect(synthesis.cancel).toHaveBeenCalled();
     expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('offers the natural voice during the first reading only', async () => {
-    renderChat();
-    press('Read aloud');
-    expect(await screen.findByRole('button', { name: 'Try the natural voice' })).toBeVisible();
-    press('Stop reading');
-    press('Read aloud');
-    expect(await screen.findByRole('combobox', { name: 'Reading speed' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Try the natural voice' })).toBeNull();
   });
 });
