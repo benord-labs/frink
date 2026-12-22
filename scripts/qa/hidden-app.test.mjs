@@ -86,8 +86,20 @@ describe('hidden QA app', () => {
     expect(electron.app.commandLine.appendSwitch).toHaveBeenCalledWith('mute-audio');
   });
 
-  it('fails a system dialog at once, saying how to see it', async () => {
-    for (const name of ['showMessageBox', 'showOpenDialog', 'showSaveDialog'])
+  it('answers a question box with its last button, so a page asking confirm() is not left waiting', async () => {
+    const question = { message: 'Move to Trash?', buttons: ['OK', 'Cancel'] };
+    // Electron passes the owning window first when there is one.
+    for (const args of [[question], [{}, question]])
+      expect(await electron.dialog.showMessageBox(...args)).toMatchObject({ response: 1 });
+    expect(await electron.dialog.showMessageBox({ message: 'Done' })).toMatchObject({
+      response: 0,
+    });
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Move to Trash?'));
+    expect(native).not.toHaveBeenCalled();
+  });
+
+  it('fails a file picker at once, saying how to see it', async () => {
+    for (const name of ['showOpenDialog', 'showSaveDialog'])
       await expect(electron.dialog[name]({})).rejects.toThrow('FRINK_QA_VISIBLE=1');
     expect(native).not.toHaveBeenCalled();
   });

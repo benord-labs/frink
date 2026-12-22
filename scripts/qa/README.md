@@ -27,9 +27,9 @@ worktree, because they share its `out-qa` build, and don't re-seed an instance w
 - `boot.sh` — launches the PREBUILT app (`out-qa/main/index.js` directly) on an
   isolated port/profile — fails loudly if `build.sh` hasn't run yet.
 - `hidden-app.cjs` — loaded into the app before its bundle to keep it off screen. Links and folders
-  the app would open in another app are logged instead, and a native dialog (a folder picker, say)
-  fails at once. "Open in editor" and "Open in Terminal" are not covered, so don't click them in a
-  flow. `boot.sh` also clones Electron into `out-qa/electron` with the Dock icon turned off.
+  the app would open in another app are logged instead, a question box is answered Cancel, and a file
+  picker fails at once. "Open in editor" and "Open in Terminal" are not covered, so don't click them
+  in a flow. `boot.sh` also clones Electron into `out-qa/electron` with the Dock icon turned off.
 - `scrub-host-env.sh` — sourced by `build.sh` and `boot.sh`: strips the host's electron-vite dev env
   (`ELECTRON_RENDERER_URL`, `NODE_ENV`, `VITE_*`, …) a Frink Dev agent shell carries, so the rig builds
   a production bundle and renders `out-qa`, not the host's dev server. boot.sh also sets

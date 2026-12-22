@@ -51,11 +51,18 @@ shell.openPath = async (path) => {
   return '';
 };
 
-// Nobody can answer a native dialog here, so it fails at once instead of hanging the flow.
-const refuse = async () => {
-  throw new Error(`The hidden QA app can't show a system dialog. ${SEE_IT}`);
+// Nobody can answer a native dialog here. A message box gets its last button, Cancel in a question:
+// Electron draws the page's confirm() and alert() with one, and the page waits for the answer.
+dialog.showMessageBox = async (...args) => {
+  const { message, buttons = ['OK'] } = args.at(-1);
+  console.log(`[hidden-app] Answered "${buttons.at(-1)}" to: ${message}. ${SEE_IT}`);
+  return { response: buttons.length - 1, checkboxChecked: false };
 };
-Object.assign(dialog, { showMessageBox: refuse, showOpenDialog: refuse, showSaveDialog: refuse });
+// A file picker has no safe answer, so it fails at once instead of hanging the flow.
+const refuse = async () => {
+  throw new Error(`The hidden QA app can't show a file picker. ${SEE_IT}`);
+};
+Object.assign(dialog, { showOpenDialog: refuse, showSaveDialog: refuse });
 // Electron and Frink report a failed start here; unseen, it has to end the boot instead.
 dialog.showErrorBox = (title, content) => {
   console.error(`[hidden-app] ${title}\n${content}`);
