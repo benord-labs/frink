@@ -17,8 +17,11 @@ const SIDE_EFFECTS = [
 ];
 
 const mutateMock = vi.fn().mockResolvedValue({ success: false, error: 'noop' });
+const invalidateLimitWaits = vi.fn();
+const utils = { limitWaits: { list: { invalidate: invalidateLimitWaits } } };
 
 vi.mock('../../../../../lib/trpc', () => ({
+  trpc: { useUtils: () => utils },
   trpcClient: {
     chats: {
       rollbackToMessage: {
@@ -292,6 +295,8 @@ describe('useRollback', () => {
     expect(setCalls.some((c) => c.atomKey.includes('pendingChatRetry:') && c.value === null)).toBe(
       true,
     );
+    // A usage-limit wait on a rolled-back turn is dropped by main on its next read.
+    expect(invalidateLimitWaits).toHaveBeenCalledOnce();
   });
 
   it('does NOT clear taskExecutionError or pendingChatRetry on failed rollback', async () => {

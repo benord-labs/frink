@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TRIGGER_BUBBLE_MARKER } from '../../../../shared/lib/trigger-bubble-marker';
 import { PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT } from '../../../../shared/types/plan';
 import { TooltipProvider } from '../../../components/ui/tooltip';
+import * as limitWaitHook from '@/lib/agent-chat/limit-wait/use-limit-wait';
+import type { LimitWait } from '../../../../shared/types/limit-wait';
+import * as limitWaitLine from '../ui/LimitWaitLine';
 import { type IsolatedChatToolRegistry, IsolatedMessageGroup } from './isolated-message-group';
 
 /** Stubbed atoms are keys: strings for the mocked families, symbols for derived atoms. */
@@ -13,6 +16,13 @@ type AtomKey = string | symbol;
 /** What the stubbed atoms hold: flags, id lists, messages, retry state and handlers. */
 type AtomValue = boolean | string[] | object | undefined;
 type DerivedRead = (get: (key: AtomKey) => AtomValue) => AtomValue;
+
+// `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.
+vi.hoisted(() => {
+  Object.assign(globalThis, {
+    electronTRPC: { onMessage: () => () => undefined, sendMessage: () => undefined },
+  });
+});
 
 // Hoisted: imported modules create derived atoms while the jotai stub is being loaded.
 const { atomValues, derivedReads, deferredLogin } = vi.hoisted(() => ({
@@ -117,6 +127,11 @@ vi.mock('../ui/account-indicator', () => ({
     </>
   ),
 }));
+
+// The row reads its tab's usage-limit wait over tRPC; unless a test says otherwise there is none.
+beforeEach(() => {
+  vi.spyOn(limitWaitHook, 'useLimitWait').mockReturnValue(null);
+});
 
 vi.mock('../ui/message-json-display', () => ({
   MessageJsonDisplay: () => null,
@@ -331,6 +346,26 @@ describe('IsolatedMessageGroup orphan anchor rendering', () => {
     seedFailedOrphan(assistantParts);
     return render(failedOrphanGroup(onCarryOnChat, onRetryChat));
   }
+
+  it('hands the row to the usage-limit line, even with no saved Retry to recover', () => {
+    seedFailedOrphan([{ type: 'text', text: "You've hit your limit · resets 3pm" }]);
+    atomValues.set('pending-retry:sub-1', undefined);
+    // SAFETY: the stubbed line reads nothing of the wait.
+    const wait = { state: 'waiting' } as LimitWait;
+    vi.spyOn(limitWaitHook, 'useLimitWait').mockReturnValue(wait);
+    const line = vi
+      .spyOn(limitWaitLine, 'LimitWaitLine')
+      .mockImplementation(() => <p>limit wait</p>);
+    render(
+      failedOrphanGroup(
+        () => {},
+        () => {},
+      ),
+    );
+    line.mockRestore();
+    expect(screen.getByText('limit wait')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+  });
 
   it('offers only Continue when the failed turn produced output and a session exists', () => {
     const onContinue = vi.fn();

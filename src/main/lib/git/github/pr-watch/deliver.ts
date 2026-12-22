@@ -19,6 +19,8 @@ export type DeliverDeps = {
   db: typeof getDatabase;
   sendMessage: typeof sendMessage;
   isBusy: (subChatId: string) => Promise<boolean>;
+  /** Whether the sub-chat is stopped at a usage limit that is still ahead, or is to carry on. */
+  awaitsLimit: (subChatId: string) => Promise<boolean>;
   /** Whether a turn in the sub-chat ended after `since`, which makes a read from then stale. */
   completedSince: (subChatId: string, since: number) => boolean;
 };
@@ -39,6 +41,14 @@ function wakeId(row: PrWatchRow, state: WatchState, read: PrRead, result: Evalua
   return `pr-watch-${row.id}-${fingerprint}`;
 }
 
+/** Partway through its work: a turn is running, or stopped at a usage limit it will carry on from. */
+export async function isMidWork(
+  deps: Pick<DeliverDeps, 'isBusy' | 'awaitsLimit'>,
+  subChatId: string,
+): Promise<boolean> {
+  return (await deps.isBusy(subChatId)) || (await deps.awaitsLimit(subChatId));
+}
+
 /** Inside the chat's send admission, before the message is saved. */
 async function admit(
   deps: DeliverDeps,
@@ -53,7 +63,7 @@ async function admit(
   if (!(await getChatAiAccount(db, chat))) throw new Refused('no-login');
   const flowRun = await getActiveFlowRunForSubChat(db, row.subChatId);
   const stale = deps.completedSince(row.subChatId, readAt);
-  if (stale || flowRun || (await deps.isBusy(row.subChatId))) throw new ChatBusyError();
+  if (stale || flowRun || (await isMidWork(deps, row.subChatId))) throw new ChatBusyError();
 }
 
 /** A saved wake alone proves nothing: only a turn running now, or a reply after it, shows the agent

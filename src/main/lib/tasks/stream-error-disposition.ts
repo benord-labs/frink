@@ -38,6 +38,7 @@ import {
 import type { ApiErrorClassification } from '../claude/stream-classifiers/api-error';
 import type { UIMessageChunk } from '../claude/types';
 import { parkFlowTaskOnClaudeInterruption } from '../db/repos';
+import { type SettledTurn, settleLimitWait } from '../limit-waits';
 import { captureMainMessage } from '../sentry/init';
 import { getActiveExecution } from '../socket/streaming/execution-registry';
 
@@ -94,6 +95,53 @@ export function resolveErrorPayloadCategory(
   return category ? { category } : {};
 }
 
+/** Chunks a provider emits to close a stream — an `error` behind these still ended the turn. */
+const STREAM_CLOSING_CHUNK_TYPES = new Set(['finish', 'finish-step', 'text-end']);
+
+/** The turn a disposition settles: its message, its chunks (whose trailing usage-limit error may
+ * carry a reset), and the plan it ran on. */
+export type DisposedTurn = Pick<SettledTurn, 'messageId' | 'plan'> & {
+  chunks?: ReadonlyArray<UIMessageChunk>;
+};
+
+/** The usage limit a turn's chunks end on, as each adapter signals it, with its reset if said. */
+function trailingUsageLimit(chunks: ReadonlyArray<UIMessageChunk>): SettledTurn['limit'] {
+  const last = chunks.findLast((chunk) => !STREAM_CLOSING_CHUNK_TYPES.has(chunk.type));
+  if (last?.type !== 'error' || last.debugInfo?.category !== 'RATE_LIMIT_SDK') return null;
+  return { resetsAt: last.debugInfo.resetsAt ?? null, perModel: last.debugInfo.perModel === true };
+}
+
+function settleTurn(subChatId: string, turn: DisposedTurn, limit: SettledTurn['limit']): void {
+  void settleLimitWait({ subChatId, messageId: turn.messageId, limit, plan: turn.plan });
+}
+
+/** A wake burst settles the tab's wait from its own chunks, falling back to the plan read as a turn
+ * end does; unlike a turn end it parks nothing. */
+export function settleBurstLimitWait(
+  subChatId: string,
+  turn: DisposedTurn,
+  chunks: UIMessageChunk[],
+) {
+  settleTurn(subChatId, turn, trailingUsageLimit(chunks));
+}
+
+function isFlowRunDecline(stampedCategory: string | undefined): boolean {
+  return stampedCategory === 'FLOW_RUN_ENDED' || stampedCategory === 'FLOW_RUN_RESUMING';
+}
+
+/** A failed turn's wait: its limit signal (unless the person stopped it), else its text. A
+ * Flow-run decline belongs to another execution and leaves the wait alone. */
+function settleThrownTurn(
+  subChatId: string,
+  { turn, stampedCategory }: FlowStreamErrorDispositionOptions,
+  textLimit: boolean,
+  userStopped: boolean,
+) {
+  if (!turn || isFlowRunDecline(stampedCategory)) return;
+  const signalled = userStopped ? null : trailingUsageLimit(turn.chunks ?? []);
+  settleTurn(subChatId, turn, signalled ?? (textLimit ? { resetsAt: null } : null));
+}
+
 export type FlowStreamErrorDispositionOptions = {
   /** Category stamped on the thrown error itself (e.g. FLOW_RUN_ENDED) — already classified. */
   stampedCategory?: string;
@@ -101,6 +149,8 @@ export type FlowStreamErrorDispositionOptions = {
   executionController?: AbortController | null;
   /** Controlled message for durable and renderer-facing sinks. The raw error remains transient. */
   safeErrorMessage?: string;
+  /** Settles the tab's usage-limit wait; a Flow-run decline belongs to another execution. */
+  turn?: DisposedTurn;
 };
 
 /**
@@ -180,9 +230,10 @@ export async function disposeFlowStreamError(
         ? SAFE_USAGE_LIMIT_MESSAGE
         : safeErrorMessage;
   const supersededDecline = (): boolean =>
-    (stampedCategory === 'FLOW_RUN_ENDED' || stampedCategory === 'FLOW_RUN_RESUMING') &&
+    isFlowRunDecline(stampedCategory) &&
     executionController != null &&
     getActiveExecution(subChatId)?.controller !== executionController;
+  settleThrownTurn(subChatId, options, isUsageLimit, isUserStoppedExecution);
   await parkFailedStream(subChatId, reportingMessage, {
     isUsageLimit,
     parkApiError: () => !isDeliberateStop && !supersededDecline(),
@@ -226,8 +277,13 @@ export async function disposeFlowStreamError(
 export async function disposeCleanStreamEnd(
   subChatId: string,
   finalParts: ReadonlyArray<FinalPartLike>,
+  turn?: DisposedTurn,
 ): Promise<boolean> {
   const limitText = extractTrailingUsageLimitText(finalParts);
+  if (turn) {
+    const signalled = trailingUsageLimit(turn.chunks ?? []);
+    settleTurn(subChatId, turn, signalled ?? (limitText ? { resetsAt: null } : null));
+  }
   if (limitText) {
     await parkFlowTaskOnClaudeInterruption(subChatId, { kind: 'usage-limit', limitText });
     return true;
@@ -243,9 +299,6 @@ export async function disposeCleanStreamEnd(
   return !!apiError;
 }
 
-/** Chunks a provider emits to close a stream — an `error` behind these still ended the turn. */
-const STREAM_CLOSING_CHUNK_TYPES = new Set(['finish', 'finish-step', 'text-end']);
-
 /**
  * Chunk-stream twin of {@link disposeFlowStreamError}. Codex never throws for CLI or API
  * failures — it yields `{type:'error', errorText}` and then `finish`, so the turn ends through
@@ -260,15 +313,14 @@ export async function disposeTrailingStreamErrorChunk(
   subChatId: string,
   chunks: ReadonlyArray<UIMessageChunk>,
   abortReason: string | undefined,
+  turn?: DisposedTurn,
 ): Promise<boolean> {
-  for (let i = chunks.length - 1; i >= 0; i--) {
-    const chunk = chunks[i];
-    if (STREAM_CLOSING_CHUNK_TYPES.has(chunk.type)) continue;
-    if (chunk.type !== 'error') return false;
-    const errorText = (chunk as { errorText?: unknown }).errorText;
-    if (typeof errorText !== 'string' || errorText.length === 0) return true;
-    await disposeFlowStreamError(subChatId, errorText, abortReason);
-    return true;
-  }
-  return false;
+  const last = chunks.findLast((chunk) => !STREAM_CLOSING_CHUNK_TYPES.has(chunk.type));
+  // A provider can send an error with no text at all; it still ended the turn.
+  const errorText = last?.type === 'error' ? (last.errorText ?? '') : '';
+  if (errorText.length > 0) {
+    const options = turn && { turn: { ...turn, chunks } };
+    await disposeFlowStreamError(subChatId, errorText, abortReason, options);
+  } else if (turn) settleTurn(subChatId, turn, null);
+  return last?.type === 'error';
 }

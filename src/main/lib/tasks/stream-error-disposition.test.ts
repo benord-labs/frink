@@ -17,7 +17,9 @@ vi.mock('../socket/streaming/execution-registry', () => ({
 }));
 
 import type { UIMessageChunk } from '../claude/types';
+import * as limitWaits from '../limit-waits';
 import {
+  disposeCleanStreamEnd,
   disposeFlowStreamError,
   disposeTrailingStreamErrorChunk,
   latchAbortReason,
@@ -347,5 +349,68 @@ describe('disposeFlowStreamError with a stamped category', () => {
       limitText: 'Claude usage limit reached. Please try again later.',
     });
     expect(result.reportMessage).toBe('Claude usage limit reached. Please try again later.');
+  });
+});
+
+describe('settling the usage-limit wait at a turn end', () => {
+  const turn = { messageId: 'msg-1' };
+  const settleLimitWait = vi.spyOn(limitWaits, 'settleLimitWait');
+  const settled = () => settleLimitWait.mock.calls.map(([call]) => call.limit);
+  const LIMIT = "You've hit your limit · resets 2:20pm";
+  const signal: UIMessageChunk = {
+    type: 'error',
+    errorText: LIMIT,
+    debugInfo: { category: 'RATE_LIMIT_SDK', resetsAt: 9_000, perModel: true },
+  };
+
+  beforeEach(() => settleLimitWait.mockClear().mockResolvedValue());
+
+  it("takes the reset, and whose window set it, from the adapter's trailing usage-limit signal on every runtime's path", async () => {
+    await disposeTrailingStreamErrorChunk(
+      'sub-1',
+      chunks(signal, { type: 'finish' }),
+      undefined,
+      turn,
+    );
+    await disposeCleanStreamEnd('sub-1', [], {
+      ...turn,
+      chunks: chunks({ type: 'finish' }, signal),
+    });
+    const reset = { resetsAt: 9_000, perModel: true };
+    expect(settled()).toEqual([reset, reset]);
+  });
+
+  it('records a limit seen only in its text with no reset, for the adapter plan read to fill', async () => {
+    await disposeFlowStreamError(
+      'sub-1',
+      `Claude Code returned an error result: ${LIMIT}`,
+      undefined,
+      { turn },
+    );
+    await disposeCleanStreamEnd('sub-1', [{ type: 'text', text: LIMIT }], turn);
+    expect(settled()).toEqual([{ resetsAt: null }, { resetsAt: null }]);
+  });
+
+  it('keeps the reset a usage limit ended the stream on when Frink tore the turn down', async () => {
+    await disposeTrailingStreamErrorChunk('sub-1', chunks(signal), 'renderer-reload', turn);
+    await disposeFlowStreamError('sub-1', 'aborted by user', 'renderer-crashed', {
+      turn: { ...turn, chunks: chunks(signal) },
+    });
+    const reset = { resetsAt: 9_000, perModel: true };
+    expect(settled()).toEqual([reset, reset]);
+  });
+
+  it('clears the wait when a turn ends any other way, a Stop included', async () => {
+    await disposeTrailingStreamErrorChunk('sub-1', chunks({ type: 'finish' }), undefined, turn);
+    await disposeTrailingStreamErrorChunk('sub-1', chunks(signal), 'user-stop', turn);
+    expect(settled()).toEqual([null, null]);
+  });
+
+  it('leaves the wait to the execution that owns the chat after a Flow-run decline', async () => {
+    await disposeFlowStreamError('sub-1', 'declined', undefined, {
+      stampedCategory: 'FLOW_RUN_ENDED',
+      turn,
+    });
+    expect(settleLimitWait).not.toHaveBeenCalled();
   });
 });

@@ -19,15 +19,20 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const qaDir = import.meta.dirname;
 const REAL_SCRIPTS = ['boot.sh', 'env.sh', 'scrub-host-env.sh'];
-// Everything boot.sh calls but these tests do not exercise. The electron stub records its pid in
-// $HOME/launched; asked to, it exits on its own with a code.
+// Everything boot.sh calls but these tests do not exercise. The electron stub records how it was
+// launched in $HOME/launch.json and its pid in $HOME/launched; asked to, it exits with a code.
 const STUBS = {
   'scripts/qa/use-fake-claude.sh': 'exit 0\n',
   'scripts/binaries/ensure-electron-binary.mjs': `import { writeFileSync } from 'node:fs';
 writeFileSync(process.env.HOME + '/prelaunch', '');
 await new Promise((r) => setTimeout(r, Number(process.env.QA_TEST_PRELAUNCH_MS ?? 0)));
 `,
+  'node_modules/electron/dist/version': '1.0.0',
+  'node_modules/electron/dist/Electron.app/Contents/Info.plist':
+    '<plist version="1.0"><dict><key>CFBundleName</key><string>Electron</string></dict></plist>',
   'node_modules/.bin/electron': `#!/usr/bin/env node
+const { ELECTRON_OVERRIDE_DIST_PATH: dist } = process.env;
+require('node:fs').writeFileSync(process.env.HOME + '/launch.json', JSON.stringify({ args: process.argv.slice(2), dist }));
 require('node:fs').writeFileSync(process.env.HOME + '/launched', String(process.pid));
 if (process.env.QA_TEST_APP_EXIT) setTimeout(() => process.exit(Number(process.env.QA_TEST_APP_EXIT)), 200);
 setInterval(() => {}, 1000);
@@ -56,6 +61,7 @@ function makeRig(extraEnv = {}) {
   const env = { ...process.env, HOME: home };
   delete env.QA_REAL_CLAUDE;
   delete env.FRINK_QA_PORT;
+  delete env.FRINK_QA_VISIBLE;
   const rig = { root, repo, home, env: { ...env, ...extraEnv } };
   rigs.push(rig);
   return rig;
@@ -156,5 +162,41 @@ describe.runIf(process.platform === 'darwin')('QA rig boot.sh lifecycle', () => 
   it("exits with the app's own code when the app ends by itself", async () => {
     const rig = makeRig({ QA_TEST_APP_EXIT: '7' });
     expect(await startBoot(rig).exited).toBe(7);
+  }, 30_000);
+
+  /** Boots, and reads back how the app was launched. */
+  async function launch(rig) {
+    startBoot(rig);
+    await until(() => launchedPid(rig) !== null);
+    return JSON.parse(readFileSync(join(rig.home, 'launch.json'), 'utf-8'));
+  }
+  const dockless = (rig, dist) =>
+    /<key>LSUIElement<\/key>\s*<true\/>/.test(
+      readFileSync(join(rig.repo, dist, 'Electron.app/Contents/Info.plist'), 'utf-8'),
+    );
+
+  it('keeps the app off screen by default, on an Electron with no Dock icon', async () => {
+    const rig = makeRig();
+    expect(await launch(rig)).toEqual({
+      args: ['--require', join(rig.repo, 'scripts/qa/hidden-app.cjs'), 'out-qa/main/index.js'],
+      dist: join(rig.repo, 'out-qa/electron'),
+    });
+    expect(dockless(rig, 'out-qa/electron')).toBe(true);
+    // The installed Electron also runs `bun run dev`, which keeps its Dock icon.
+    expect(dockless(rig, 'node_modules/electron/dist')).toBe(false);
+  }, 30_000);
+
+  it('makes the Electron copy again when the installed version changes', async () => {
+    const rig = makeRig();
+    mkdirSync(join(rig.repo, 'out-qa/electron'), { recursive: true });
+    writeFileSync(join(rig.repo, 'out-qa/electron/version'), '0.9.0');
+    await launch(rig);
+    expect(readFileSync(join(rig.repo, 'out-qa/electron/version'), 'utf-8')).toBe('1.0.0');
+    expect(dockless(rig, 'out-qa/electron')).toBe(true);
+  }, 30_000);
+
+  it('launches the installed Electron as a normal app under FRINK_QA_VISIBLE=1', async () => {
+    const rig = makeRig({ FRINK_QA_VISIBLE: '1' });
+    expect(await launch(rig)).toEqual({ args: ['out-qa/main/index.js'], dist: '' });
   }, 30_000);
 });

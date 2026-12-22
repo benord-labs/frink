@@ -5,7 +5,8 @@ import { atom, useAtomValue } from 'jotai';
 import { Code2, GitBranch, MessageSquare, Play, Undo2 } from 'lucide-react';
 import { memo, useMemo, useRef } from 'react';
 import { formatAttachmentSummaryLabel } from '@/lib/agent-chat/format-attachment-summary';
-import { hasTurnOutput } from '@/lib/agent-chat/turn-output';
+import { useLimitWait } from '@/lib/agent-chat/limit-wait/use-limit-wait';
+import { hasTurnOutput } from '../../../../shared/lib/turn-output';
 import {
   type AnsweredQuestion,
   readAnsweredQuestions,
@@ -36,6 +37,8 @@ import {
   rollbackHandlerAtom,
 } from '../stores/message-store';
 import { ContinueAfterUsageLimit } from '../ui/account-indicator';
+import { LimitCarryOnNote } from '../ui/LimitCarryOnNote';
+import { LimitWaitLine } from '../ui/LimitWaitLine';
 import type { IsolatedChatToolRegistry } from '../ui/agent-tool-registry';
 import { MessageJsonDisplay } from '../ui/message-json-display';
 import { WorkingRow } from '../ui/WorkingRow';
@@ -138,6 +141,8 @@ function ChatRetryAfterGroupRow({
   // Set during render, so a switch landing before this render's effects still reads it.
   const recoverRef = useRef(onRetryChat);
   recoverRef.current = onContinue ?? onRetryChat;
+  const limitWait = useLimitWait(subChatId);
+  if (limitWait) return <LimitWaitLine chatId={chatId} wait={limitWait} />;
   return (
     <div className="px-2 mt-1 flex justify-end gap-1">
       <ContinueAfterUsageLimit
@@ -446,6 +451,8 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
           </div>
         )}
       </div>
+
+      <LimitCarryOnNote metadata={userMsg.metadata} />
 
       {/* User message JSON display (dev only) */}
       {import.meta.env.DEV && showMessageJson && (

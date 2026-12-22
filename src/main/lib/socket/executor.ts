@@ -42,6 +42,7 @@ import {
 } from '../claude/stream-classifiers';
 import { recoverSpilledFlowPatchChunk } from '../claude/tool-result-spill';
 import type { MessageMetadata, UIMessageChunk } from '../claude/types';
+import { claudeTurnPlan } from '../claude/usage/limit-reset';
 import {
   getClaudeCodeTokenById,
   getDefaultClaudeCodeToken,
@@ -1017,6 +1018,7 @@ export async function handleRemoteExecute(
           subChatId,
           codexChunks,
           abortReason(),
+          { messageId: msgId },
         );
 
         const codexSessionId = codexMetadata.sessionId;
@@ -1044,6 +1046,7 @@ export async function handleRemoteExecute(
           subChatId,
           err instanceof Error ? err.message : String(err),
           abortReason(),
+          { turn: { messageId: msgId } },
         );
         sendRunErrorDirect({
           chatId,
@@ -1177,6 +1180,7 @@ export async function handleRemoteExecute(
     turn.pendingFlowRunEnded = flowRunEnded && { ...flowRunEnded, subChatId };
     turn.onPromptAccepted = promptAccepted;
     turn.messageProvenance = provenance;
+    turn.plan = claudeTurnPlan(storedCredential, settings?.model ?? null);
     turn.composerNotes = composer.notes.map((note) => note.text);
 
     const shouldResumeClaudeSession = Boolean(persistedSessionId);
@@ -1689,6 +1693,7 @@ export async function handleRemoteExecute(
             planAutoApproval:
               flowPlanAutoApprove && mode === 'plan' ? { projectId, settings, signalTaskId } : null,
             nextMessageIndex: turn.nextMessageIndex,
+            turnPlan: turn.plan,
             buildFinalParts: (chunks) => buildFinalPartsForPersist(mode, chunks),
             usageTaskId: signalTaskId,
             // Injected, not imported there: see the wake-hold-io module doc (import cycle).
@@ -1839,8 +1844,9 @@ export async function handleRemoteExecute(
     // 6a. Clean-stream park (usage limit / API error as the final text part) — awaited before any
     // IPC emit so the renderer's completion refetch reads the parked status.
     const finalParts = buildFinalPartsForPersist(mode, collectedChunks);
+    const settled = { messageId: msgId, chunks: collectedChunks, plan: turn.plan };
     completionHasProviderError =
-      (await disposeCleanStreamEnd(subChatId, finalParts)) || claudeResultErrored;
+      (await disposeCleanStreamEnd(subChatId, finalParts, settled)) || claudeResultErrored;
     await stampTurnUsage(linkedTaskSignalTaskId, msgId, metadata, finalParts, true);
     // Finalize the linked signal before session disposition, then snapshot the resulting hold state.
     // Reading hasWakeHold before this await races the async wake-pump arm and can publish a terminal
@@ -1902,6 +1908,7 @@ export async function handleRemoteExecute(
       supersededDecline,
     } = await disposeFlowStreamError(subChatId, errorMessage, abortReason(), {
       stampedCategory,
+      turn: { messageId: msgId, chunks: turn.lastCollectedChunks, plan: turn.plan },
       executionController: executionAbortController,
       ...(claudeQueryStarted ? { safeErrorMessage: CLAUDE_EXECUTION_FAILURE_MESSAGE } : {}),
     });

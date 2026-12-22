@@ -42,8 +42,13 @@ export type UIMessageChunk =
       permissionDenied?: boolean;
     }
   // Error & metadata
-  // debugInfo.category classifies an error that ends a turn without a throw (e.g. RATE_LIMIT_SDK).
-  | { type: 'error'; errorText: string; debugInfo?: { category: string } }
+  // debugInfo.category classifies an error that ends a turn without a throw (e.g. RATE_LIMIT_SDK);
+  // resetsAt is the epoch ms a usage limit resets, perModel when one model's own window set it.
+  | {
+      type: 'error';
+      errorText: string;
+      debugInfo?: { category: string; resetsAt?: number; perModel?: boolean };
+    }
   | { type: 'auth-error'; errorText: string }
   | {
       type: 'ask-user-question';

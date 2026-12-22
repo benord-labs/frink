@@ -16,7 +16,7 @@ import { isAnthropicApiKey } from '../../../shared/lib/anthropic-token';
 import { locateAcpAgent } from '../agent-runner/acp';
 import { locateCopilotAgent } from '../agent-runner/copilot';
 import { locateCursorAgent } from '../agent-runner/cursor';
-import { readClaudeUserConfig } from './detect';
+import { claudeAccountKey, readClaudeUserConfig } from './detect';
 import { markRowNeedsReauth, markRowResolved } from './row-state';
 import { withCredentialRowOperation } from '../integrations/connection-lifecycle-operation';
 import { captureMainMessage } from '../sentry/init';
@@ -138,8 +138,8 @@ async function probeLiveLogin(row: CredentialRow, type: AIAccountType): Promise<
   }
   if (row.source === 'codex-passthrough') return { ok: true };
   // The login keys a retained Claude CLI (session-key): an organization switch keeps the email.
-  const { email = null, accountUuid, organizationUuid } = passthroughDeps.readLiveLogin();
-  return { ok: true, email, login: [accountUuid, organizationUuid].join('/') };
+  const live = passthroughDeps.readLiveLogin();
+  return { ok: true, email: live.email ?? null, login: claudeAccountKey(live) };
 }
 
 async function resolvePassthrough(
