@@ -1,0 +1,54 @@
+/**
+ * Keeps the QA app off the screen, out of focus and silent while DevTools drives and records it.
+ * boot.sh loads this before the app bundle (`electron --require`) unless FRINK_QA_VISIBLE=1.
+ *
+ * The window is never shown. A window created with `show: false` still draws, animates and answers
+ * DevTools at full speed, so all this has to do is stop the app from ever raising it.
+ */
+const { app, dialog, Notification, shell } = require('electron');
+
+const SEE_IT = 'Boot again with FRINK_QA_VISIBLE=1 if you need to see it.';
+const noop = () => {};
+const skip = (what) => console.log(`[hidden-app] Skipped opening ${what}. ${SEE_IT}`);
+
+app.commandLine.appendSwitch('mute-audio');
+app.focus = noop;
+Notification.prototype.show = noop;
+
+app.on('browser-window-created', (_event, window) => {
+  // A second lock: whatever still raises the window raises a transparent one.
+  window.setOpacity(0);
+  Object.assign(window, {
+    show: noop,
+    focus: noop,
+    restore: noop,
+    minimize: noop,
+    maximize: noop,
+    setFullScreen: noop,
+    // The app pauses previews in a window nobody is looking at; a recording is looking at it.
+    isVisible: () => true,
+    isFocused: () => true,
+  });
+});
+app.on('web-contents-created', (_event, contents) => {
+  Object.assign(contents, { openDevTools: noop, toggleDevTools: noop });
+});
+
+// Another app opening would take the person's focus just as the QA app's own window would.
+shell.openExternal = async (url) => skip(url);
+shell.showItemInFolder = (path) => skip(path);
+shell.openPath = async (path) => {
+  skip(path);
+  return '';
+};
+
+// Nobody can answer a native dialog here, so it fails at once instead of hanging the flow.
+const refuse = async () => {
+  throw new Error(`The hidden QA app can't show a system dialog. ${SEE_IT}`);
+};
+Object.assign(dialog, { showMessageBox: refuse, showOpenDialog: refuse, showSaveDialog: refuse });
+// Electron and Frink report a failed start here; unseen, it has to end the boot instead.
+dialog.showErrorBox = (title, content) => {
+  console.error(`[hidden-app] ${title}\n${content}`);
+  app.exit(1);
+};

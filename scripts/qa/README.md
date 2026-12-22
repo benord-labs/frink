@@ -9,6 +9,10 @@ bash scripts/qa/build.sh && bash scripts/qa/seed.sh && bash scripts/qa/boot.sh
 
 `boot.sh` runs in the foreground; Ctrl-C (or SIGTERM to it) stops the app and waits for it to exit.
 
+The app runs off screen: no window, no Dock or menu bar icon, no notifications, no sound, and it never
+takes focus. It still draws and animates, so DevTools screenshots, recordings, clicks and typing work.
+To see it, stop it and boot with `FRINK_QA_VISIBLE=1 bash scripts/qa/boot.sh`.
+
 Each worktree can run its own instance at the same time. Give `seed.sh` and `boot.sh` the same free
 port, for example `FRINK_QA_PORT=40010`: that instance gets DevTools on that port and its own profile
 (`Frink Dev-40010`). Without it you get the default instance (port 9223). Run one instance per
@@ -22,6 +26,10 @@ worktree, because they share its `out-qa` build, and don't re-seed an instance w
 - `seed.sh` — wipes the QA profile, seeds fixtures.
 - `boot.sh` — launches the PREBUILT app (`out-qa/main/index.js` directly) on an
   isolated port/profile — fails loudly if `build.sh` hasn't run yet.
+- `hidden-app.cjs` — loaded into the app before its bundle to keep it off screen. Links and folders
+  the app would open in another app are logged instead, and a native dialog (a folder picker, say)
+  fails at once. "Open in editor" and "Open in Terminal" are not covered, so don't click them in a
+  flow. `boot.sh` also clones Electron into `out-qa/electron` with the Dock icon turned off.
 - `scrub-host-env.sh` — sourced by `build.sh` and `boot.sh`: strips the host's electron-vite dev env
   (`ELECTRON_RENDERER_URL`, `NODE_ENV`, `VITE_*`, …) a Frink Dev agent shell carries, so the rig builds
   a production bundle and renders `out-qa`, not the host's dev server. boot.sh also sets
@@ -50,6 +58,10 @@ For a change that alters what users see, put screenshots in the PR description. 
 drive it to the affected screen over DevTools on its port (any Chromium DevTools client works), and
 capture the window there. The fixtures use fixed ids and timestamps, so two boots differ only by the
 code they run. If nothing visible changed, say so in the PR description instead.
+
+Record once per pull request, in one session after the last code change. Record again only if a later
+change alters what the recording shows. Never record to debug: use tests, the app's log, or a single
+DevTools screenshot.
 
 A `.env` is optional: without one the app has no backend URLs or keys, but it boots and renders local
 screens.

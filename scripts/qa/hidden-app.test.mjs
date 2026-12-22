@@ -1,0 +1,83 @@
+import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const source = readFileSync(join(import.meta.dirname, 'hidden-app.cjs'), 'utf-8');
+
+/** Every native call that would reach the person's screen or speakers, as Electron exposes it. */
+function fakeElectron() {
+  const native = vi.fn();
+  class Notification {}
+  Notification.prototype.show = native;
+  const app = Object.assign(new EventEmitter(), {
+    commandLine: { appendSwitch: vi.fn() },
+    focus: native,
+    exit: vi.fn(),
+  });
+  const shell = { openExternal: native, openPath: native, showItemInFolder: native };
+  const dialog = {
+    showMessageBox: native,
+    showOpenDialog: native,
+    showSaveDialog: native,
+    showErrorBox: native,
+  };
+  return { native, electron: { app, dialog, Notification, shell } };
+}
+
+describe('hidden QA app', () => {
+  let native;
+  let electron;
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    ({ native, electron } = fakeElectron());
+    // The file runs inside Electron, whose module only exists there, so it is handed the fake.
+    new Function('require', source)(() => electron);
+  });
+
+  it('never raises a window, while telling the app it is being watched', () => {
+    const window = { setOpacity: vi.fn() };
+    const raising = ['show', 'focus', 'restore', 'minimize', 'maximize', 'setFullScreen'];
+    for (const name of raising) window[name] = native;
+    electron.app.emit('browser-window-created', {}, window);
+
+    for (const name of raising) window[name](true);
+    electron.app.focus({ steal: true });
+
+    expect(native).not.toHaveBeenCalled();
+    expect(window.setOpacity).toHaveBeenCalledWith(0);
+    expect([window.isVisible(), window.isFocused()]).toEqual([true, true]);
+  });
+
+  it('opens no DevTools window, notification, sound, link, file or folder', async () => {
+    const contents = { openDevTools: native, toggleDevTools: native };
+    electron.app.emit('web-contents-created', {}, contents);
+
+    contents.openDevTools({ mode: 'detach' });
+    contents.toggleDevTools();
+    new electron.Notification().show();
+    await electron.shell.openExternal('https://example.com');
+    electron.shell.showItemInFolder('/tmp/a');
+
+    // An empty string is how Electron reports that the file opened.
+    expect(await electron.shell.openPath('/tmp/a')).toBe('');
+    expect(native).not.toHaveBeenCalled();
+    expect(electron.app.commandLine.appendSwitch).toHaveBeenCalledWith('mute-audio');
+  });
+
+  it('fails a system dialog at once, saying how to see it', async () => {
+    for (const name of ['showMessageBox', 'showOpenDialog', 'showSaveDialog'])
+      await expect(electron.dialog[name]({})).rejects.toThrow('FRINK_QA_VISIBLE=1');
+    expect(native).not.toHaveBeenCalled();
+  });
+
+  it('ends the boot with the reason when the app reports a failed start', () => {
+    electron.dialog.showErrorBox('Database initialization failed', 'disk full');
+
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('disk full'));
+    expect(electron.app.exit).toHaveBeenCalledWith(1);
+    expect(native).not.toHaveBeenCalled();
+  });
+});

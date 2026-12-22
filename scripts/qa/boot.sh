@@ -72,6 +72,26 @@ ln -sfn "$PWD/resources/tray" out-qa/main/resources/tray
 # actually detected: it verifies dist/<path.txt> resolves and fails loudly if not.
 node scripts/binaries/ensure-electron-binary.mjs
 
+# The app stays off the screen by default; FRINK_QA_VISIBLE=1 shows it like a normal app. macOS adds
+# a Dock icon before the app's first line of code runs unless the bundle itself says not to, so the
+# hidden app runs from a clone of Electron marked LSUIElement (its signature does not cover the plist).
+QA_ELECTRON_DIST=
+if [ "${FRINK_QA_VISIBLE:-}" != "1" ]; then
+  QA_ELECTRON_DIST="$PWD/out-qa/electron"
+  # The version file is copied last, so an interrupted clone is made again.
+  if ! cmp -s node_modules/electron/dist/version "$QA_ELECTRON_DIST/version"; then
+    rm -rf "$QA_ELECTRON_DIST"
+    mkdir -p "$QA_ELECTRON_DIST"
+    cp -c -R node_modules/electron/dist/Electron.app "$QA_ELECTRON_DIST/"
+    plutil -replace LSUIElement -bool true "$QA_ELECTRON_DIST/Electron.app/Contents/Info.plist"
+    cp node_modules/electron/dist/version "$QA_ELECTRON_DIST/version"
+  fi
+  set -- --require "$PWD/scripts/qa/hidden-app.cjs"
+  echo "[boot.sh] the app is running off screen; FRINK_QA_VISIBLE=1 shows it" >&2
+else
+  set --
+fi
+
 # Runtime env the app reads via process.env (backend URLs, OAuth client id, PostHog/Sentry keys).
 # Under `electron-vite dev` the CLI's loadEnv() put .env into Electron's environment; a direct
 # launch does not (nor does `electron-vite preview --skipBuild`, which skips the config entirely).
@@ -110,6 +130,7 @@ echo "[boot.sh] FRINK_HOME=$QA_FRINK_HOME FRINK_LOG_DIR=$QA_LOG_DIR" >&2
 # rendering someone else's dev server.
 env -u ELECTRON_RUN_AS_NODE \
   FRINK_QA_BUNDLE=1 \
+  ELECTRON_OVERRIDE_DIST_PATH="$QA_ELECTRON_DIST" \
   FRINK_CDP_PORT="$QA_CDP_PORT" \
   FRINK_AUTH_SERVER_PORT="$QA_PROFILE_PORT" \
   FRINK_CUSTOM_NODES_DIR="$QA_USER_DATA/nodes" \
@@ -123,7 +144,7 @@ env -u ELECTRON_RUN_AS_NODE \
   FRINK_DISABLE_WORKTREE_RECOVERY=1 \
   FRINK_DISABLE_FLOW_ADMISSION_DRAIN=1 \
   MAIN_VITE_AUTH_SERVER_PORT=21399 \
-  node_modules/.bin/electron out-qa/main/index.js &
+  node_modules/.bin/electron "$@" out-qa/main/index.js &
 DEV_PID=$!
 # Capture the app process's REAL exit instead of letting `set -e` + the EXIT trap mask it as 0. If
 # the app dies on its own (a crash, an OOM) rather than being torn down by the caller's SIGTERM,
