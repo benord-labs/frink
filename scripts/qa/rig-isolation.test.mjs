@@ -187,7 +187,7 @@ describe('QA rig host dev-env isolation', () => {
     const scrubAt = boot.search(scrubCall);
     expect(scrubAt).toBeGreaterThan(-1);
     expect(scrubAt).toBeLessThan(boot.indexOf('if [ -f .env ]'));
-    expect(scrubAt).toBeLessThan(boot.indexOf('node_modules/.bin/electron out-qa/main/index.js'));
+    expect(scrubAt).toBeLessThan(boot.indexOf('node_modules/.bin/electron "$@"'));
   });
 
   it('marks the launch as the rig bundle, so main refuses a leaked dev-server URL', () => {
@@ -199,6 +199,13 @@ describe('QA rig host dev-env isolation', () => {
     const src = (path) => readFileSync(join(qaDir, '../../src/main', path), 'utf-8');
     expect(src('lib/platform/rig-renderer.ts')).toContain('process.env.FRINK_QA_BUNDLE');
     expect(src('index.ts')).toMatch(/^assertRigRendererBundled\(\);$/m);
+  });
+
+  it('seeds the setting the menu bar icon reads, turned off', () => {
+    const tray = readFileSync(join(qaDir, '../../src/main/windows/tray/index.ts'), 'utf-8');
+    const seed = readFileSync(join(qaDir, 'fixtures/index.ts'), 'utf-8');
+    expect(tray).toContain("const SHOW_TRAY_KEY = 'tray.showStatus';");
+    expect(seed).toContain("{ key: 'tray.showStatus', value: 'false'");
   });
 });
 
