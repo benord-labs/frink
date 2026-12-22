@@ -3,25 +3,30 @@ import type { BriefPanelState } from './use-brief-panel';
 
 /** Keys that work wherever focus is in the panel. True when the key was used. */
 function onPanelKey(event: KeyboardEvent, panel: BriefPanelState): boolean {
+  const { look } = panel;
   if (event.key === 'Escape') {
-    window.desktopApi.brief.hide();
+    if (look.isLarge) look.setLarge(false);
+    else window.desktopApi.brief.hide();
     return true;
   }
   if (!event.metaKey && !event.ctrlKey) return false;
-  if (event.key === 'Enter' && panel.selected) {
+  if (event.key === 'Enter' && panel.selected && !look.picture) {
     panel.open(panel.selected.target);
     return true;
   }
-  if (event.key === 'z' && !panel.draft && panel.lastHeld?.id) {
-    panel.undoAnswer(panel.lastHeld);
-    return true;
-  }
-  return false;
+  // With words in the box, undo is for the typing.
+  return event.key === 'z' && !(look.picture ? look.draft : panel.draft) && panel.undoLast();
+}
+
+/** Keys pressed in the box while it is for a picture. True when the key was used. */
+function onPictureKey(event: KeyboardEvent, { look }: BriefPanelState): boolean {
+  if (event.key !== 'Enter') return false;
+  if (!event.repeat) look.submit();
+  return true;
 }
 
 /** Keys pressed in the answer box. True when the key was used. */
 function onAnswerKey(event: KeyboardEvent, panel: BriefPanelState): boolean {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
   switch (event.key) {
     case 'ArrowDown':
       panel.moveRow(1);
@@ -46,6 +51,8 @@ function onAnswerKey(event: KeyboardEvent, panel: BriefPanelState): boolean {
 export function onBriefKey(event: KeyboardEvent, panel: BriefPanelState): void {
   // Enter and the arrows belong to the input method while it composes a word.
   if (event.nativeEvent.isComposing) return;
-  const inAnswer = event.target instanceof HTMLInputElement;
-  if (onPanelKey(event, panel) || (inAnswer && onAnswerKey(event, panel))) event.preventDefault();
+  const held = event.metaKey || event.ctrlKey || event.altKey || event.shiftKey;
+  const inBox = !held && event.target instanceof HTMLInputElement;
+  const onBoxKey = panel.look.picture ? onPictureKey : onAnswerKey;
+  if (onPanelKey(event, panel) || (inBox && onBoxKey(event, panel))) event.preventDefault();
 }

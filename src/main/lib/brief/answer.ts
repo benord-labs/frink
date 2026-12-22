@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import log from 'electron-log';
-import { BRIEF_UNDO_MS, type BriefAnswer, type BriefReplyKey } from '../../../shared/types/brief';
+import {
+  BRIEF_UNDO_MS,
+  type BriefAnswer,
+  type BriefReplyKey,
+  type BriefRow,
+} from '../../../shared/types/brief';
 import type { TrayTarget } from '../../../shared/types/tray';
 import { getDatabase } from '../db';
 import { getChatById } from '../db/repos/chats';
@@ -23,6 +28,14 @@ const MOVED_ON = 'This chat has moved on since you saw this. Open it to see the 
 const sameKey = (a: BriefReplyKey | null | undefined, b: BriefReplyKey | null) =>
   !!a && !!b && a.messageId === b.messageId && a.textHash === b.textHash;
 
+/** Throws when the chat's login is gone: a message saved in such a chat would never be read. */
+export async function assertLogin(chatId: string): Promise<void> {
+  const db = getDatabase();
+  const chat = await getChatById(db, chatId);
+  if (!chat || !(await getChatAiAccount(db, chat)))
+    throw new MobileApiError(409, "This chat's login was removed. Open the chat to pick another.");
+}
+
 /** Throws unless the row still shows the newest thing its chat said, and the chat can take a turn. */
 export async function assertCurrent({ row, action, taskId }: GatheredRow): Promise<void> {
   const { chatId, subChatId } = row;
@@ -34,14 +47,10 @@ export async function assertCurrent({ row, action, taskId }: GatheredRow): Promi
       throw new MobileApiError(409, 'This question has already closed.');
     return;
   }
-  const db = getDatabase();
-  const reply = newestReplies(db, [subChatId]).get(subChatId);
+  const reply = newestReplies(getDatabase(), [subChatId]).get(subChatId);
   if (subChatActivity(subChatId) === 'running' || !reply || !sameKey(replyKey(reply), row.reply))
     throw new MobileApiError(409, MOVED_ON);
-  const chat = await getChatById(db, chatId);
-  // Before the save: an answer kept in a chat with no login would never be read.
-  if (!chat || !(await getChatAiAccount(db, chat)))
-    throw new MobileApiError(409, "This chat's login was removed. Open the chat to pick another.");
+  await assertLogin(chatId);
 }
 
 /** Opens Frink's window when this answer needs it: only the window carries a Flow step onward. */
@@ -90,9 +99,12 @@ export async function deliverAnswer(
   }
 }
 
-type AnswerDeps = {
-  check: (entry: GatheredRow) => Promise<void>;
-  deliver: (entry: GatheredRow, text: string, requestId: string) => Promise<void>;
+/** What an answer is for: a row of the brief, or a picture of the screen. */
+type Answerable = { row: Pick<BriefRow, 'chat' | 'reply'> };
+
+type AnswerDeps<Entry> = {
+  check: (entry: Entry) => Promise<void>;
+  deliver: (entry: Entry, text: string, requestId: string) => Promise<void>;
   changed: () => void;
   /** An answer that was held has been refused. */
   notSent: (chat: string, reason: string) => void;
@@ -113,7 +125,12 @@ async function refusalOf(step: () => Promise<void>): Promise<string | null> {
 
 /** Holds each answer for a moment so it can be undone, then sends it. In memory only: quitting
  * Frink before then leaves the question where it was. */
-export function createBriefAnswers({ check, deliver, changed, notSent }: AnswerDeps) {
+export function createBriefAnswers<Entry extends Answerable>({
+  check,
+  deliver,
+  changed,
+  notSent,
+}: AnswerDeps<Entry>) {
   const answers = new Map<string, BriefAnswer>();
   const timers = new Map<string, NodeJS.Timeout>();
 
@@ -125,7 +142,7 @@ export function createBriefAnswers({ check, deliver, changed, notSent }: AnswerD
     changed();
   }
 
-  async function send(answer: BriefAnswer, entry: GatheredRow) {
+  async function send(answer: BriefAnswer, entry: Entry) {
     timers.delete(answer.id);
     const reason = await refusalOf(() => deliver(entry, answer.text, answer.id));
     if (reason === null) return settle(answer.id, { state: 'sent' });
@@ -151,12 +168,13 @@ export function createBriefAnswers({ check, deliver, changed, notSent }: AnswerD
   return {
     list: () => [...answers.values()],
     async answer(
-      entry: GatheredRow | undefined,
+      entry: Entry | undefined,
       input: { rowKey: string; reply: BriefReplyKey | null; text: string },
     ): Promise<BriefAnswer> {
       const answer: BriefAnswer = {
         id: randomUUID(),
         rowKey: input.rowKey,
+        chat: entry?.row.chat,
         text: input.text,
         state: 'held',
         sendsAt: Date.now() + BRIEF_UNDO_MS,

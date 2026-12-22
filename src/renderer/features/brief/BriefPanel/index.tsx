@@ -14,6 +14,9 @@ import type { Brief, BriefRow } from '../../../../shared/types/brief';
 import { BoxReply } from './BoxReply';
 import { BriefLines } from './BriefLines';
 import { BriefRowItem } from './BriefRowItem';
+import { LookProblem } from './LookProblem';
+import { LookSends } from './LookSends';
+import { LookView } from './LookView';
 import { UnfinishedRows } from './UnfinishedRows';
 
 /** What needs the person, answered in place. Fills its own small window. */
@@ -25,8 +28,7 @@ export function BriefPanel(): ReactElement {
   useBriefHeight(root, scroller);
   useAnswerFocus(input);
 
-  const brief = panel.query.data;
-  const headline = brief && briefHeadline(brief, panel.waitingCount);
+  const headline = headlineOf(panel);
   return (
     <main
       ref={root}
@@ -41,30 +43,42 @@ export function BriefPanel(): ReactElement {
       )}
     >
       <h1 className="px-5 pt-5 pb-2 text-xl leading-snug font-semibold tracking-tight">
-        {headline?.lead ?? (panel.query.isError ? 'Something went wrong.' : 'One moment.')}{' '}
-        <span className="text-muted-foreground">
-          {headline?.rest ?? (panel.query.isError ? '' : 'Looking through your chats.')}
-        </span>
+        {headline.lead} <span className="text-muted-foreground">{headline.rest}</span>
       </h1>
       <div ref={scroller} className="min-h-0 overflow-y-auto px-2">
         <div className="pb-2">
-          {brief ? (
-            <BriefBody brief={brief} panel={panel} />
-          ) : panel.query.isError ? (
-            <div className="px-3 pb-2">
-              <p className="mb-3 text-muted-foreground">Frink could not read your chats.</p>
-              <Button variant="secondary" onClick={() => void panel.query.refetch()}>
-                Try again
-              </Button>
-            </div>
+          <LookSends look={panel.look} />
+          {panel.look.picture ? (
+            <LookView look={panel.look} picture={panel.look.picture} />
           ) : (
-            <LoadingRows />
+            <BriefRows panel={panel} />
           )}
         </div>
       </div>
       <AnswerBox panel={panel} inputRef={input} />
       <Announcements panel={panel} />
     </main>
+  );
+}
+
+function headlineOf({ look, query, waitingCount }: BriefPanelState) {
+  if (look.picture) return { lead: 'What do you want to ask?', rest: '' };
+  if (query.data) return briefHeadline(query.data, waitingCount);
+  if (query.isError) return { lead: 'Something went wrong.', rest: '' };
+  return { lead: 'One moment.', rest: 'Looking through your chats.' };
+}
+
+function BriefRows({ panel }: { panel: BriefPanelState }): ReactElement {
+  const { data, isError, refetch } = panel.query;
+  if (data) return <BriefBody brief={data} panel={panel} />;
+  if (!isError) return <LoadingRows />;
+  return (
+    <div className="px-3 pb-2">
+      <p className="mb-3 text-muted-foreground">Frink could not read your chats.</p>
+      <Button variant="secondary" onClick={() => void refetch()}>
+        Try again
+      </Button>
+    </div>
   );
 }
 
@@ -133,8 +147,14 @@ type AnswerBoxProps = {
   inputRef: React.RefObject<HTMLInputElement | null>;
 };
 
-function AnswerBox({ panel, inputRef }: AnswerBoxProps): ReactElement {
-  const { selected, draft } = panel;
+/** What the box is for now: words about a picture, or an answer to the open row. */
+function boxFor(panel: BriefPanelState) {
+  const { selected, look } = panel;
+  if (look.picture) {
+    const placeholder = 'Ask about this picture, such as “why is this failing?”';
+    const { draft, setDraft, submit, canSend } = look;
+    return { label: 'Your question', placeholder, draft, setDraft, submit, canSend };
+  }
   const canAnswer = selected !== null && selected.kind !== 'review';
   const placeholder =
     panel.waiting.length > 1
@@ -144,43 +164,59 @@ function AnswerBox({ panel, inputRef }: AnswerBoxProps): ReactElement {
         : selected
           ? 'Open this one in Frink to answer it'
           : 'Nothing to answer';
+  const { draft, setDraft, submit } = panel;
+  const label = canAnswer ? `Your answer to: ${selected.title}` : placeholder;
+  const canSend = Boolean(draft.trim() || (canAnswer && selected.options.length));
+  return { label, placeholder, draft, setDraft, submit, canSend };
+}
+
+function AnswerBox({ panel, inputRef }: AnswerBoxProps): ReactElement {
+  const { look } = panel;
+  const box = boxFor(panel);
   return (
     <div className="border-t border-border/60">
-      <BoxReply panel={panel} />
+      <LookProblem look={look} />
+      {!look.picture && <BoxReply panel={panel} />}
       <div className="flex items-center gap-2 py-3 pr-3 pl-5">
         <input
           ref={inputRef}
           autoFocus
           autoComplete="off"
-          aria-label={canAnswer ? `Your answer to: ${selected.title}` : placeholder}
-          placeholder={placeholder}
-          value={draft}
-          onChange={(event) => panel.setDraft(event.target.value)}
+          aria-label={box.label}
+          placeholder={box.placeholder}
+          value={box.draft}
+          onChange={(event) => box.setDraft(event.target.value)}
           className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
         />
+        {!look.picture && (
+          <Button variant="ghost" className="px-2 text-muted-foreground" onClick={look.capture}>
+            Show it my screen
+          </Button>
+        )}
         <Button
           variant="ghost"
           iconOnly
           aria-label="Send"
-          disabled={!draft.trim() && !(canAnswer && selected.options.length)}
-          onClick={panel.submit}
+          disabled={!box.canSend}
+          onClick={box.submit}
         >
           <CornerDownLeft className="size-4" />
         </Button>
       </div>
-      <KeyHints />
+      <KeyHints forPicture={look.picture !== null} />
     </div>
   );
 }
 
-function KeyHints(): ReactElement {
+function KeyHints({ forPicture }: { forPicture: boolean }): ReactElement {
   const hints = [
-    ['↑ ↓', 'move'],
-    ['← →', 'choose'],
     ['↵', 'send'],
-    [isMacOS() ? '⌘↵' : 'Ctrl+↵', 'open chat'],
     ['Esc', 'close'],
   ];
+  if (!forPicture) {
+    hints.unshift(['↑ ↓', 'move'], ['← →', 'choose']);
+    hints.splice(3, 0, [isMacOS() ? '⌘↵' : 'Ctrl+↵', 'open chat']);
+  }
   return (
     <div aria-hidden className="flex flex-wrap gap-4 px-5 pb-3 text-xs text-muted-foreground">
       {hints.map(([keys, does]) => (
@@ -203,8 +239,8 @@ function Announcements({ panel }: { panel: BriefPanelState }): ReactElement {
         {lastAnswer && answerText(lastAnswer)}
       </p>
       <p role="status" className="sr-only">
-        {selected?.title}
-        {suggested && ` Suggested answer: ${suggested}`}
+        {!panel.look.picture && selected?.title}
+        {!panel.look.picture && suggested && ` Suggested answer: ${suggested}`}
       </p>
     </>
   );
