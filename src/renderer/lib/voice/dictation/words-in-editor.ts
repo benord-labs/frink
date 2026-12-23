@@ -105,7 +105,9 @@ export function createEditorWords(root: HTMLElement): EditorWords {
       shown = null;
       if (document.activeElement === root) type(span, words);
       else {
-        span.replaceWith(words);
+        // Replacing it in one step would leave the caret in front of the words.
+        span.before(words);
+        span.remove();
         root.normalize();
       }
       changed(root);

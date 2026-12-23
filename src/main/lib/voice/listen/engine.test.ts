@@ -1,3 +1,4 @@
+import log from 'electron-log';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Heard } from '../../../../shared/types/voice/listening';
 import { createListener, type FromListener, type ListenerProcess, type ToListener } from './engine';
@@ -35,17 +36,21 @@ class FakeProcess {
 
 function setup() {
   const started: FakeProcess[] = [];
-  const listener = createListener((_files, backend) => {
-    const process = new FakeProcess(backend);
-    started.push(process);
-    return process;
-  });
+  let quit = (): void => {};
+  const listener = createListener(
+    (_files, backend) => {
+      const process = new FakeProcess(backend);
+      started.push(process);
+      return process;
+    },
+    (stop) => (quit = stop),
+  );
   const listen = (id: string) => {
     const heard: Heard[] = [];
     const session = listener.start(id, files, (event) => heard.push(event));
     return { ...session, heard, kinds: () => heard.map(({ kind }) => kind) };
   };
-  return { started, listener, listen };
+  return { started, listener, listen, quit: () => quit() };
 }
 
 const block = new Float32Array(1);
@@ -171,5 +176,20 @@ describe('listening engine', () => {
     await listener.stop();
     expect(session.kinds()).toEqual(['closed']);
     expect(started[0].killed).toBe(true);
+  });
+
+  it('warns when the process ends by itself, but not when the app quits', () => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+    const crashed = setup();
+    crashed.listen('a').cancel();
+    crashed.started[0].exit();
+    expect(warn).toHaveBeenCalledTimes(1);
+    const closing = setup();
+    closing.listen('a');
+    closing.quit();
+    closing.started[0].exit();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(closing.started).toHaveLength(1);
+    warn.mockRestore();
   });
 });

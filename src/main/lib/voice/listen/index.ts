@@ -1,6 +1,6 @@
 /// <reference types="electron-vite/node" />
 import { join } from 'node:path';
-import { ipcMain, shell, systemPreferences, utilityProcess } from 'electron';
+import { app, ipcMain, shell, systemPreferences, utilityProcess } from 'electron';
 import { LISTENING_AUDIO, type ListeningAudio } from '../../../../shared/types/voice/listening';
 import { frinkUserHome } from '../../platform/frink-home';
 import { thisComputer } from '../local/files';
@@ -28,7 +28,7 @@ function createService() {
       join(frinkUserHome(), '.frink', 'listening'),
       'reason' in files ? files : { ...files, spareBytes: 200_000_000, name: 'Dictation' },
     ),
-    listener: createListener(forkListener),
+    listener: createListener(forkListener, (stop) => app.once('will-quit', stop)),
     microphone: createMicrophone({
       platform: process.platform,
       isolated: Boolean(process.env.FRINK_CDP_PORT),
