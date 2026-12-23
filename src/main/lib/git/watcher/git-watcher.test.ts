@@ -450,6 +450,23 @@ describe('GitWatcher ignore filtering', () => {
     ]);
   });
 
+  it('stops watching the outside git folder even when the worktree watch will not stop', async () => {
+    resolveGitDirMock.mockResolvedValue({
+      path: '/repos/main/.git/worktrees/app',
+      outsideWorktree: true,
+      worktreeRoot: worktreePath,
+    });
+    const stopGitDir = vi.fn(async () => {});
+    const parcel = await import('@parcel/watcher');
+    vi.mocked(parcel.subscribe)
+      .mockResolvedValueOnce({ unsubscribe: () => Promise.reject(new Error('stuck')) })
+      .mockResolvedValueOnce({ unsubscribe: stopGitDir });
+    const { dispose } = await watch();
+
+    await expect(dispose()).rejects.toThrow('stuck');
+    expect(stopGitDir).toHaveBeenCalledTimes(1);
+  });
+
   it('recognises IDE config by the real path of a project opened through a symlink', async () => {
     resolveGitDirMock.mockResolvedValue({
       path: '/real/app/.git',

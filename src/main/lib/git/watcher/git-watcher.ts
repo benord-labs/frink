@@ -169,7 +169,7 @@ class GitWatcher extends EventEmitter {
       (err, events) => {
         if (err) {
           this.emit('error', err);
-          // Events were lost, so anything may have changed: an index change refreshes everything
+          // Events were lost, so ask for git status and the file list again, as an index change does
           this.pendingChanges.set(path.join(this.worktreePath, '.git', 'index'), 'change');
           this.flushChanges();
         }
@@ -225,10 +225,14 @@ class GitWatcher extends EventEmitter {
     // Wait for init to complete before disposing
     await this.initPromise.catch(() => {});
 
-    await this.watcher?.unsubscribe();
-    await this.gitDirWatcher?.unsubscribe();
+    // Stop both even if one fails: the registry has let go, so nothing would try the other again
+    const stops = await Promise.allSettled([
+      this.watcher?.unsubscribe(),
+      this.gitDirWatcher?.unsubscribe(),
+    ]);
     this.pendingChanges.clear();
     this.removeAllListeners();
+    for (const stop of stops) if (stop.status === 'rejected') throw stop.reason;
   }
 }
 
