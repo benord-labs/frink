@@ -3,6 +3,7 @@ import {
   registerActiveExecutionCountReader,
   registerOwnerlessExecutionCountReader,
 } from '../../diagnostics/provider-topology';
+import { noteTurnEnded, noteTurnRunning } from '../../limit-waits/open-turns';
 import { reportWork } from '../../power/work-activity';
 
 /**
@@ -57,6 +58,7 @@ export function setActiveExecution(
     streamEpoch: randomUUID(),
     ...presentation,
   });
+  if (presentation) noteTurnRunning(subChatId, presentation.assistantMessageId);
   reportWork('agent-turns', true);
 }
 
@@ -76,6 +78,7 @@ export function getActiveExecution(subChatId: string): ActiveExecutionRecord | u
 
 export function deleteActiveExecution(subChatId: string): void {
   activeExecutions.delete(subChatId);
+  noteTurnEnded(subChatId);
   reportWork('agent-turns', activeExecutions.size > 0);
 }
 

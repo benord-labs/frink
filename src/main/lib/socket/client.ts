@@ -58,8 +58,8 @@ type Message = {
     answeredQuestions?: Array<{ label: string; answer: string }>;
     /** A card the transcript shows for a message Frink wrote, e.g. a pull request update. */
     triggerSummary?: TriggerSummary;
-    /** Frink carried the tab on by itself after a usage limit, at this epoch ms. */
-    limitCarryOn?: { at: number };
+    /** Frink carried the tab on by itself after a usage limit or a restart, at this epoch ms. */
+    limitCarryOn?: { at: number; cause?: 'restart' };
   };
 };
 

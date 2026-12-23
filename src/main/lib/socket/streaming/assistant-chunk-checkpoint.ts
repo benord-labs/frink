@@ -20,12 +20,11 @@ import { getDatabase } from '../../db';
 import { upsertAssistantMessage } from '../../db/repos/sub-chats';
 import { recordStreamChunkGap } from '../../diagnostics/stream-cadence';
 
-/** Per-(subChatId, assistantMessageId) chunk counts. Cleared on success, error, AND cancel; the
- * bounded sweep below catches anything missed so the Map can't grow unboundedly. */
 const CHUNK_COUNTER_MAX = 256;
-const chunkCounters = new Map<string, number>();
-/** Arrival of the previous chunk, same keys and lifecycle as `chunkCounters`. */
-const chunkArrivals = new Map<string, number>();
+type StreamCursor = { count: number; arrivedAt: number | null; startedCalls: Set<string> };
+/** Per-(subChatId, assistantMessageId) progress. Cleared on success, error, AND cancel; the bounded
+ * sweep below catches anything missed so the Map can't grow unboundedly. */
+const chunkCounters = new Map<string, StreamCursor>();
 
 type CheckpointPayload = {
   subChatId: string;
@@ -46,15 +45,11 @@ export function clearChunkCounter(
 ): void {
   if (streamEpoch) {
     chunkCounters.delete(counterKey(subChatId, messageId, streamEpoch));
-    chunkArrivals.delete(counterKey(subChatId, messageId, streamEpoch));
     return;
   }
   for (const key of chunkCounters.keys()) {
     const [keySubChatId, keyMessageId] = JSON.parse(key) as [string, string, string];
-    if (keySubChatId === subChatId && keyMessageId === messageId) {
-      chunkCounters.delete(key);
-      chunkArrivals.delete(key);
-    }
+    if (keySubChatId === subChatId && keyMessageId === messageId) chunkCounters.delete(key);
   }
 }
 
@@ -66,7 +61,6 @@ function trimChunkCountersIfOverLimit(): void {
   for (const key of chunkCounters.keys()) {
     if (dropped >= overage) break;
     chunkCounters.delete(key);
-    chunkArrivals.delete(key);
     dropped += 1;
   }
 }
@@ -88,14 +82,29 @@ const CHECKPOINT_CHUNK_TYPES = new Set([
   'finish',
 ]);
 
+/** A started call is saved too, so a chat cut off in it knows the action may have happened. Only
+ * once: thoughts and progress repeat the chunk, and each save rewrites the whole row. */
+function isCheckpointChunk(
+  { type, toolCallId }: { type?: string; toolCallId?: string },
+  startedCalls: Set<string>,
+): boolean {
+  if (type !== 'tool-input-available' || !toolCallId) {
+    return type !== undefined && CHECKPOINT_CHUNK_TYPES.has(type);
+  }
+  if (startedCalls.has(toolCallId)) return false;
+  startedCalls.add(toolCallId);
+  return true;
+}
+
 /** Advance one epoch's cursor and report its 0-based wire index plus persistence cadence. */
 export function recordStreamChunk(payload: CheckpointPayload & { streamEpoch: string }): {
   messageIndex: number;
   isCheckpoint: boolean;
 } {
   const key = counterKey(payload.subChatId, payload.assistantMessageId, payload.streamEpoch);
-  const count = (chunkCounters.get(key) ?? 0) + 1;
-  chunkCounters.set(key, count);
+  const cursor = chunkCounters.get(key) ?? { count: 0, arrivedAt: null, startedCalls: new Set() };
+  chunkCounters.set(key, cursor);
+  cursor.count += 1;
   // This already runs on EVERY chunk, so it is the one hook that can measure arrival spacing
   // without adding a line to the send path (client.ts / executor.ts are both size-ratcheted).
   // `performance.now()` because this is an INTERVAL: wall-clock time can step backwards or jump
@@ -104,14 +113,14 @@ export function recordStreamChunk(payload: CheckpointPayload & { streamEpoch: st
   // No entry means a new message or one whose counter was cleared at end-of-turn; a wake burst
   // waiting minutes between bursts must not report that wait as a stall.
   const now = performance.now();
-  const previous = chunkArrivals.get(key);
-  if (previous !== undefined) recordStreamChunkGap(now - previous);
-  chunkArrivals.set(key, now);
+  if (cursor.arrivedAt !== null) recordStreamChunkGap(now - cursor.arrivedAt);
+  cursor.arrivedAt = now;
   trimChunkCountersIfOverLimit();
-  const type = (payload.chunk as { type?: string } | undefined)?.type;
+  // SAFETY: every payload carries a provider chunk, an object whose fields are read only if present.
+  const chunk = (payload.chunk ?? {}) as { type?: string; toolCallId?: string };
   return {
-    messageIndex: count - 1,
-    isCheckpoint: count % 10 === 0 || (type !== undefined && CHECKPOINT_CHUNK_TYPES.has(type)),
+    messageIndex: cursor.count - 1,
+    isCheckpoint: isCheckpointChunk(chunk, cursor.startedCalls) || cursor.count % 10 === 0,
   };
 }
 
