@@ -49,7 +49,7 @@ The picker under the message box decides where files live:
 
 Click the microphone beside the send button, or press **Cmd+Shift+S** (**Ctrl+Shift+S** on Windows and Linux), and talk. Your words appear in the message box as you speak, where the cursor is. Nothing is sent until you send it.
 
-- **Stop** with the same button, the same keys or **Esc**. Sending also stops it, and waits for your last words first. After a minute of quiet it stops by itself.
+- **Stop** with the same button, the same keys or **Esc**. Sending also stops it, and waits for your last words first. After a minute of quiet it stops by itself. It also stops, and keeps your words, when you click into another text box or have something read aloud.
 - **Undo** takes back one phrase at a time.
 - The first time, Frink asks you to download it: about 1 GB, once. It is free, understands 25 European languages and runs on your computer, so what you say stays there and is never saved. **Settings → Voice** shows the download and can remove it.
 - Words show up while you talk on a computer with a graphics chip Frink can use. On others they appear when you pause.

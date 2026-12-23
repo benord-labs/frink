@@ -15,6 +15,8 @@ import {
 } from '../../../../lib/test-utils/fake-microphone';
 import { renderWithTrpc } from '../../../../lib/test-utils/render-with-trpc';
 import { useAfterWords } from '../../../../lib/voice/dictation/dictation';
+import { stopReading } from '../../../../lib/voice/read-aloud';
+import { ReadAloudButton } from '../../ui/ReadAloudPlayer/ReadAloudButton';
 import { DictationButton } from '../DictationButton';
 import { DictationLine } from './index';
 
@@ -61,6 +63,20 @@ const hear = (...events: Heard[]) =>
     for (const heard of events) main.send(LISTENING_HEARD, { id, heard });
   });
 
+/** Does `action`, and returns what makes this window see it as done in another one. */
+function inAnotherWindow(action: () => void): () => void {
+  localStorage.clear();
+  action();
+  const keys = Object.keys(localStorage);
+  return () =>
+    act(() => {
+      for (const key of keys) window.dispatchEvent(new StorageEvent('storage', { key }));
+    });
+}
+
+const reply = <ReadAloudButton messageId="reply" subChatId="chat" text="Hello." />;
+const chord = { key: 's', code: 'KeyS', shiftKey: true, ctrlKey: true };
+
 async function dictate(): Promise<void> {
   fireEvent.click(await screen.findByRole('button', { name: 'Dictate' }));
   await screen.findByText('Getting ready. You can start talking.');
@@ -78,6 +94,8 @@ beforeEach(() => {
   main.answer = async ({ path, input }) => {
     // SAFETY: every call these components make carries a session id or nothing.
     asked.push({ path, id: (input as { id: string } | undefined)?.id });
+    // A reading that stays at "getting ready" is enough here, and makes no sound.
+    if (path === 'voice.settings') return new Promise(() => {});
     if (path === 'listening.start') return started;
     // A click handed on as the input would never reach main.
     if (path === 'listening.download' && input === undefined)
@@ -89,6 +107,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  stopReading();
   vi.useRealTimers();
 });
 
@@ -336,7 +355,6 @@ describe('dictation', () => {
   it('starts and stops from the keyboard', async () => {
     renderWithTrpc(<Composer />, main.answer);
     await screen.findByRole('button', { name: 'Dictate' });
-    const chord = { key: 's', code: 'KeyS', shiftKey: true, ctrlKey: true };
     fireEvent.keyDown(box(), chord);
     await screen.findByText(/Getting ready/);
     fireEvent.keyDown(box(), { ...chord, repeat: true });
@@ -345,12 +363,110 @@ describe('dictation', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Writing down the last words.');
   });
 
+  it('does nothing for the shortcut while the cursor is in another text box', async () => {
+    renderWithTrpc(
+      <>
+        <Composer />
+        <input aria-label="Follow-up" />
+      </>,
+      main.answer,
+    );
+    await screen.findByRole('button', { name: 'Dictate' });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Follow-up' }), chord);
+    expect(screen.getByRole('button', { name: 'Dictate' })).toBeVisible();
+    expect(paths()).not.toContain('listening.start');
+  });
+
+  it('ends, keeping the words, when the cursor moves to another text box', async () => {
+    renderWithTrpc(
+      <>
+        <Composer />
+        <input type="checkbox" aria-label="Option" />
+        {/* A side panel keeps this event from everything around it. */}
+        <div onFocus={(event) => event.stopPropagation()}>
+          <input aria-label="Follow-up" />
+        </div>
+      </>,
+      main.answer,
+    );
+    await dictate();
+    hear({ kind: 'live', text: 'half a' });
+    act(() => screen.getByRole('checkbox').focus());
+    expect(screen.getByRole('status')).toHaveTextContent('Listening');
+
+    const followUp = screen.getByRole('textbox', { name: 'Follow-up' });
+    act(() => followUp.focus());
+    expect(screen.getByRole('status')).toHaveTextContent('Writing down the last words.');
+    await waitFor(() => expect(paths()).toContain('listening.finish'));
+    hear({ kind: 'final', text: 'Half a thought.', more: false }, { kind: 'closed' });
+    expect(box()).toHaveTextContent('Half a thought.');
+    expect(followUp).toHaveFocus();
+    expect(followUp).toHaveValue('');
+  });
+
+  it('brings the cursor along when its button is pressed from another text box', async () => {
+    renderWithTrpc(
+      <>
+        <Composer />
+        <input aria-label="Follow-up" />
+      </>,
+      main.answer,
+    );
+    act(() => screen.getByRole('textbox', { name: 'Follow-up' }).focus());
+    await dictate();
+    expect(box()).toHaveFocus();
+  });
+
+  it('stops a voice reading aloud, in this window and in every other', async () => {
+    renderWithTrpc(
+      <>
+        {reply}
+        <Composer />
+      </>,
+      main.answer,
+    );
+    await screen.findByRole('button', { name: 'Dictate' });
+    press('Read aloud');
+    const dictated = inAnotherWindow(() => press('Dictate'));
+    expect(screen.getByRole('button', { name: 'Read aloud' })).toBeVisible();
+
+    await screen.findByText(/Getting ready/);
+    press('Read aloud');
+    expect(screen.getByRole('button', { name: 'Stop reading' })).toBeVisible();
+    dictated();
+    expect(screen.getByRole('button', { name: 'Read aloud' })).toBeVisible();
+  });
+
+  it.each([
+    ['this window', () => () => press('Read aloud')],
+    ['another window', () => inAnotherWindow(() => press('Read aloud'))],
+  ])('ends, keeping the words, when a voice starts reading in %s', async (_where, prepare) => {
+    renderWithTrpc(
+      <>
+        {reply}
+        <Composer />
+      </>,
+      main.answer,
+    );
+    await screen.findByRole('button', { name: 'Dictate' });
+    const read = prepare();
+    await dictate();
+    hear({ kind: 'live', text: 'half a' });
+    read();
+    // At once, so that the voice is not written down.
+    expect(microphone.stop).toHaveBeenCalled();
+    await waitFor(() => expect(paths()).toContain('listening.finish'));
+    hear({ kind: 'final', text: 'Half a thought.', more: false }, { kind: 'closed' });
+    expect(box()).toHaveTextContent('Half a thought.');
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('offers nothing on a computer that cannot run it', async () => {
     download = { kind: 'unsupported', reason: 'x' };
     renderWithTrpc(<Composer />, main.answer);
     await waitFor(() => expect(paths()).toContain('listening.state'));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Dictate' })).toBeNull());
-    fireEvent.keyDown(box(), { key: 's', code: 'KeyS', shiftKey: true, ctrlKey: true });
+    fireEvent.keyDown(box(), chord);
     expect(paths()).not.toContain('listening.start');
   });
 });

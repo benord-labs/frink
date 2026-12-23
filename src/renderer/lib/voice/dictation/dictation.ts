@@ -10,7 +10,7 @@ import { appStore } from '../../jotai-store';
 import { trpcClient } from '../../trpc';
 import { chatOwnsKeyboardShortcuts } from '../../work-queue/chat-owns-keyboard-shortcuts';
 import { type Microphone, openMicrophone } from '../capture/capture';
-import { stopReading } from '../read-aloud';
+import { onReadingStart, stopReadingEverywhere } from '../read-aloud';
 import { createEditorWords, type EditorWords } from './words-in-editor';
 
 export type DictationProblem = {
@@ -45,7 +45,10 @@ type Session = {
 /** A minute of blocks without a word. */
 const QUIET_BLOCKS = 375;
 
-const TEXT_FIELD = 'input, textarea, [contenteditable="true"]';
+/** Anything that is typed into. The code editor's own field is a plain element with this role. */
+const TEXT_FIELD = 'input, textarea, [contenteditable="true"], [role="textbox"]';
+const NOT_TYPED_INTO =
+  '[type="button"], [type="checkbox"], [type="color"], [type="file"], [type="image"], [type="radio"], [type="range"], [type="reset"], [type="submit"]';
 
 /** The composer being dictated into, or the one explaining why it is not; one at a time. */
 const dictationAtom = atom<Dictation | null>(null);
@@ -70,6 +73,7 @@ function close(ended: Session, problem?: DictationProblem): void {
   session = null;
   ended.unsubscribe();
   window.removeEventListener('keydown', onEscape, true);
+  window.removeEventListener('focusin', onFocusIn, true);
   ended.microphone?.release();
   ended.words.settle();
   // Only now: said aloud earlier, an open microphone would write it down again.
@@ -112,6 +116,12 @@ async function finish(notice?: string): Promise<void> {
   });
 }
 
+/** A voice is about to speak, so the microphone goes at once: it would write the voice down. */
+function giveWayToReading(): void {
+  session?.microphone?.release();
+  void finish();
+}
+
 function onHeard(to: Session, heard: Heard): void {
   switch (heard.kind) {
     case 'opened':
@@ -147,16 +157,26 @@ function onHeard(to: Session, heard: Heard): void {
   }
 }
 
+/** Whether `target` is in a text field other than `box`. A new chat's whole composer has the role
+ *  of one, and holds `box`. */
+export function isInOtherField(target: EventTarget | null, box: HTMLElement): boolean {
+  const field = target instanceof Element ? target.closest(TEXT_FIELD) : null;
+  return field !== null && !field.matches(NOT_TYPED_INTO) && !field.contains(box);
+}
+
+/** Someone who goes to type elsewhere is done dictating here. */
+function onFocusIn({ target }: FocusEvent): void {
+  if (session && isInOtherField(target, session.box)) void finish();
+}
+
 /** Esc ends dictation and nothing else, though it would also stop the agent. */
 function onEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.isComposing || !session) return;
   // Already ending: this press is for the agent.
   if (appStore.get(dictationAtom)?.status === 'finishing') return;
   const target = event.target instanceof Element ? event.target : null;
-  const elsewhere = target?.closest(
-    `${TEXT_FIELD}, [role="dialog"], [role="menu"], [role="listbox"]`,
-  );
-  if (elsewhere && elsewhere !== session.box) return;
+  const overlay = target?.closest('[role="dialog"], [role="menu"], [role="listbox"]');
+  if ((overlay && target !== session.box) || isInOtherField(target, session.box)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   void finish();
@@ -211,9 +231,9 @@ async function openFor(to: Session): Promise<void> {
   show(to.opened ? 'listening' : 'opening');
 }
 
-/** Puts the caret at the end of `box`, unless someone is typing in this or another text field. */
+/** Puts the caret at the end of `box`, unless it is in there already. */
 function takeCaret(box: HTMLElement): void {
-  if (document.activeElement?.closest(TEXT_FIELD)) return;
+  if (document.activeElement === box) return;
   box.focus();
   const selection = window.getSelection();
   selection?.selectAllChildren(box);
@@ -222,9 +242,15 @@ function takeCaret(box: HTMLElement): void {
 
 function start(composer: string, box: HTMLElement): void {
   abandon();
-  stopReading();
+  stopReadingEverywhere();
   takeCaret(box);
   const id = crypto.randomUUID();
+  const offHeard = window.desktopApi.on(LISTENING_HEARD, (data) => {
+    // SAFETY: main sends only ListeningHeard on this channel.
+    const message = data as ListeningHeard;
+    if (message.id === id && session === started) onHeard(started, message.heard);
+  });
+  const offReading = onReadingStart(giveWayToReading);
   const started: Session = {
     id,
     composer,
@@ -234,17 +260,17 @@ function start(composer: string, box: HTMLElement): void {
     opened: false,
     quietBlocks: 0,
     said: '',
-    unsubscribe: window.desktopApi.on(LISTENING_HEARD, (data) => {
-      // SAFETY: main sends only ListeningHeard on this channel.
-      const message = data as ListeningHeard;
-      if (message.id === id && session === started) onHeard(started, message.heard);
-    }),
+    unsubscribe() {
+      offHeard();
+      offReading();
+    },
   };
   session = started;
   appStore.set(levelAtom, 0);
   appStore.set(saidAtom, { composer, text: '' });
   appStore.set(dictationAtom, { composer, status: 'starting' });
   window.addEventListener('keydown', onEscape, true);
+  window.addEventListener('focusin', onFocusIn, true);
   openFor(started).catch((error: Error) => close(started, { text: error.message }));
 }
 
