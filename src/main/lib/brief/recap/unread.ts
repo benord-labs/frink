@@ -6,7 +6,13 @@ type Db = ReturnType<typeof getDatabase>;
 
 /** A reply the person has not seen. `failed`: its turn was cut off by an error. `messageId`: null
  * for a turn that ended before it answered, which left no message to show. */
-export type UnreadReply = { messageId: string | null; text: string; failed: boolean };
+export type UnreadReply = {
+  messageId: string | null;
+  text: string;
+  failed: boolean;
+  /** Of a reply read part way, whose `text` can start inside a sentence: from a whole one. */
+  opening?: string;
+};
 
 /** Said for a turn that was cut off before it wrote anything new. */
 const CUT_OFF = 'Stopped before it finished.';
@@ -24,6 +30,19 @@ function proseAfter(texts: string[], chars: number): string {
   return unseen.filter((text) => text.trim()).join('\n');
 }
 
+/** Code blocks, headings, quotes and tables. */
+const NOT_SENTENCES = /```[\s\S]*?(?:```|$(?![\s\S]))|^[ \t]*(?:[>|]|#+ ).*/gm;
+/** Where a sentence or a line starts. A small letter after a full stop follows an abbreviation. */
+const STARTS = /^|\n\s*|(?<!\b(?:e\.g|i\.e|vs))[.!?]["'”’)*_`]*\s+(?=[^\s\p{Ll}])/gu;
+
+/** `text` from its first whole sentence past `read`, or else from the sentence `read` is in. */
+function fromWholeSentence(text: string, read: number): string {
+  // Blanked, not removed, so `read` still points at the same place.
+  const prose = text.replace(NOT_SENTENCES, (part) => ' '.repeat(part.length)).trimEnd();
+  const starts = [...prose.matchAll(STARTS)].map((match) => match.index + match[0].length);
+  return prose.slice(starts.find((start) => start >= read) ?? starts.at(-1));
+}
+
 /** What a tab that has stopped said since `point`: the rest of the message read part way, then the
  * last words of each later reply. Rolled back past the point, only its newest reply is new. */
 export function unreadReplies(rows: ProseRow[], point: ReadPoint | undefined): UnreadReply[] {
@@ -36,7 +55,11 @@ export function unreadReplies(rows: ProseRow[], point: ReadPoint | undefined): U
     // A failure the person has already read says nothing about words added since.
     const failed = row.failed && !(isPartRead && point.failed);
     const text = words?.trim() || (failed ? CUT_OFF : '');
-    return text ? [{ messageId: row.messageId, text, failed }] : [];
+    if (!text) return [];
+    const reply = { messageId: row.messageId, text, failed };
+    if (!isPartRead || !words) return [reply];
+    const all = row.texts.filter((part) => part.trim()).join('\n');
+    return [{ ...reply, opening: fromWholeSentence(all, all.length - words.length) }];
   });
   if (rows.at(-1)?.role === 'user') replies.push(UNANSWERED);
   const atPoint = rows.find(({ seq }) => seq === point?.seq);

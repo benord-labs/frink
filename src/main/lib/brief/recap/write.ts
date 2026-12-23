@@ -71,7 +71,8 @@ export function ownLine(chat: RecapChat): RecapLine[] {
   const newest = chat.replies.at(-1);
   const kind = newest?.failed ? 'problem' : 'done';
   const { messageId } = newest ?? chat;
-  return toLines(chat, [{ kind, text: openingLine(newest?.text ?? ''), messageId }]);
+  const text = openingLine(newest?.opening ?? newest?.text ?? '');
+  return toLines(chat, [{ kind, text, messageId }]);
 }
 
 /** Not "one", which mostly means a thing and not a count. */
@@ -118,7 +119,7 @@ export function checkedLines(chat: RecapChat, points: Point[]): RecapLine[] {
 
 /** The chats one call can carry, newest first; the rest keep their own words. */
 function inBudget(chats: RecapChat[]) {
-  const asked: { chat: RecapChat; replies: Omit<UnreadReply, 'messageId'>[] }[] = [];
+  const asked: { chat: RecapChat; replies: Pick<UnreadReply, 'text' | 'failed'>[] }[] = [];
   let left = TOTAL_CHARS;
   for (const chat of chats) {
     const replies = chat.replies
