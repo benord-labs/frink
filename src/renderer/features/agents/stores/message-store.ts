@@ -579,15 +579,14 @@ export const hasUnapprovedPlanAtom = atom((get) => {
 // Track previous message state to detect changes
 // Key format: "subChatId:msgId" to isolate per chat
 //
-// NOTE: This is a simplified change detection optimized for streaming performance.
-// It only checks the LAST part (partsLength + lastPartText + lastPartState).
-// During streaming, only the last part changes, so this is sufficient and fast.
+// Runs for every message on every streamed update, so text and input are compared on the last part
+// only. States are compared on every part, since parallel tools finish in any order.
 const previousMessageState = new Map<
   string,
   {
     partsLength: number;
     lastPartText: string | undefined;
-    lastPartState: string | undefined;
+    partStates: string;
     lastPartInputJson: string | undefined;
     metadataJson: string | undefined;
   }
@@ -599,18 +598,16 @@ function hasMessageChanged(subChatId: string, msgId: string, msg: UIMessage | Me
   const parts = msg.parts || [];
   const lastPart = parts[parts.length - 1];
 
-  // Extract text, state, and input from lastPart (handles both UIMessagePart and MessagePart)
+  // Extract text and input from lastPart (handles both UIMessagePart and MessagePart)
   const lastPartText =
     lastPart && 'text' in lastPart ? lastPart.text : (lastPart as MessagePart | undefined)?.text;
-  const lastPartState =
-    lastPart && 'state' in lastPart ? lastPart.state : (lastPart as MessagePart | undefined)?.state;
   const lastPartInput =
     lastPart && 'input' in lastPart ? lastPart.input : (lastPart as MessagePart | undefined)?.input;
 
   const current = {
     partsLength: parts.length,
     lastPartText,
-    lastPartState,
+    partStates: parts.map((part) => ('state' in part ? part.state : '')).join(),
     lastPartInputJson: lastPartInput ? JSON.stringify(lastPartInput) : undefined,
     metadataJson: msg.metadata ? JSON.stringify(msg.metadata) : undefined,
   };
@@ -623,7 +620,7 @@ function hasMessageChanged(subChatId: string, msgId: string, msg: UIMessage | Me
   const changed =
     prev.partsLength !== current.partsLength ||
     prev.lastPartText !== current.lastPartText ||
-    prev.lastPartState !== current.lastPartState ||
+    prev.partStates !== current.partStates ||
     prev.lastPartInputJson !== current.lastPartInputJson ||
     prev.metadataJson !== current.metadataJson;
 
@@ -902,15 +899,9 @@ export function clearSubChatCaches(subChatId: string) {
     activeMessageIdsByChat.delete(subChatId);
   }
   // Remove prepended message atoms (prepended IDs are not in activeMessageIdsByChat)
-  const prependedIds = perSubChatPrependedIdsAtomFamily(subChatId);
-  try {
-    const ids = appStore.get(prependedIds);
-    for (const id of ids) {
-      messageAtomFamily.remove(id);
-      previousMessageState.delete(`${subChatId}:${id}`);
-    }
-  } catch {
-    // Atom may not be initialized
+  for (const id of appStore.get(perSubChatPrependedIdsAtomFamily(subChatId))) {
+    messageAtomFamily.remove(id);
+    previousMessageState.delete(`${subChatId}:${id}`);
   }
 
   // Clear other caches

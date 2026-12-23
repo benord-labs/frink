@@ -2,6 +2,8 @@ import { Button } from '@benord-labs/frink-primitives';
 import { AlertTriangle, Check, Copy, Maximize2, RotateCcw } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useMermaidDiagram } from '@/lib/agent-chat/mermaid/use-mermaid-diagram';
+import { mayContactWeb } from '@/lib/agent-chat/mermaid/web-content';
+import { ClickToLoad } from '../ClickToLoad';
 import { TextShimmer } from '../ui/text-shimmer';
 import { DiagramButton } from './DiagramButton';
 import { DiagramViewer } from './DiagramViewer';
@@ -51,11 +53,22 @@ function DiagramError({ code, message, invalid, onRetry }: DiagramErrorProps) {
   );
 }
 
-/** A ```mermaid block in chat, drawn in the active Frink theme and expandable to a zoomable viewer. */
-export const MermaidBlock = memo(function MermaidBlock({
-  code,
-  isStreaming = false,
-}: MermaidBlockProps) {
+/** A ```mermaid block in chat. One that could contact a website is drawn only once the user asks. */
+export const MermaidBlock = memo(function MermaidBlock({ code, isStreaming }: MermaidBlockProps) {
+  const [allowedCode, setAllowedCode] = useState<string>();
+  // A diagram still being written grows, and one click covers it.
+  if ((allowedCode && code.startsWith(allowedCode)) || !mayContactWeb(code)) {
+    return <Diagram code={code} isStreaming={isStreaming} />;
+  }
+  return (
+    <ClickToLoad onLoad={() => setAllowedCode(code)}>
+      This diagram may load something from the web. Click to draw it.
+    </ClickToLoad>
+  );
+});
+
+/** A diagram drawn in the active Frink theme and expandable to a zoomable viewer. */
+function Diagram({ code, isStreaming = false }: MermaidBlockProps) {
   const [diagram, retry] = useMermaidDiagram(code, isStreaming);
   // The viewer keeps the drawing it opened with, so a later redraw never reopens or swaps it.
   const [expandedSvg, setExpandedSvg] = useState<string | null>(null);
@@ -111,4 +124,4 @@ export const MermaidBlock = memo(function MermaidBlock({
       {expandedSvg && <DiagramViewer svg={expandedSvg} onClose={() => setExpandedSvg(null)} />}
     </div>
   );
-});
+}

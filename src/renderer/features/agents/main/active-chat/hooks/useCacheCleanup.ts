@@ -1,10 +1,17 @@
 import { useEffect, useLayoutEffect } from 'react';
+import { registerChatScopedCleanup } from '../../../../../lib/atoms/atom-family-factory';
+import { agentChatStore } from '../../../stores/agent-chat-store';
 import { clearSubChatCaches } from '../../../stores/message-store';
 import { useStreamingStatusStore } from '../../../stores/streaming-status-store';
 
 type WindowWithCacheCleanups = Window & {
   __pendingCacheCleanups?: Map<string, number>;
 };
+
+// A deleted or archived chat lets go of its messages even mid-reply; a restored one loads them again.
+registerChatScopedCleanup((chatId) => {
+  agentChatStore.clearAllForChat(chatId).forEach(clearSubChatCaches);
+});
 
 /**
  * Hook to manage cache cleanup for sub-chats.
