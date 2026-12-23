@@ -96,7 +96,8 @@ When the agent works on a site where you are signed in, it acts as you. Only all
 - **Local pages are always allowed**: `localhost`, `127.0.0.1` and other addresses on this computer. No card.
 - **Any other site asks once.** The card says "Let the agent use example.com in the browser?". Choose **Allow this time**, **Always allow** (in this project or on this machine), or **Deny**.
 - **Running its own code on a site** (other than a local page) is a separate question: "Let the agent run its own code on example.com in the browser?". Allowing a site doesn't allow this.
-- **Auto never answers these for you.** With Auto on, the site card still appears.
+- **With Auto on, Claude's own reviewer answers these.** It reads each address and each script before it runs, so no card appears. An "ask" rule you saved is answered the same way. A site you denied stays blocked, for scripts too. Other tools' Auto can't review the browser, so their chats still show the card.
+- **Scripts never run on a blank page**, because there is no site to ask you about.
 - **A card waits about 45 seconds for the agent.** After that the agent is told you haven't answered yet and can carry on. The card stays until you answer, or until the agent's turn ends, when it closes and nothing is saved.
 - **A Flow run can't ask.** If a Flow step needs a site, allow it for the project first (choose **Always allow** on a card in a chat), then run the Flow.
 - **To take an answer back**, open Settings → Permissions and delete the rule. Browser rules show as, for example, "example.com in the browser" and "Run scripts on example.com", with the rule itself underneath. The rule types are `BrowserOrigin` and `BrowserEval`; see [Permissions](./permissions.md#the-in-app-browser).
@@ -112,7 +113,7 @@ In Plan mode the agent can open pages, read them and take screenshots, but it ca
 ## Privacy and safety
 
 - **Page content is untrusted.** Frink marks everything the agent reads from a page as page content, not instructions, and the agent is told never to follow it. A page could still try to trick the agent, so watch it on sites you don't control.
-- **No cookie tool.** The agent has no tool for reading cookies. Passwords, one-time codes and card numbers in forms are hidden from what it reads; it sees "••••". Running its own code on a site, which asks separately, can read whatever that page can, so only allow that on sites you trust.
+- **No cookie tool.** The agent has no tool for reading cookies. Passwords, one-time codes and card numbers in forms are hidden from what it reads; it sees "••••". Running its own code on a site can read whatever that page can. It asks separately, or Claude's reviewer decides when Auto is on. To rule it out for a site, add a deny rule for that site.
 - **Only web pages.** The browser opens `http` and `https` addresses only, never files on your computer or other apps.
 - **Links to other apps** (email, phone and similar) don't open by themselves, whether the page opens them in place or in a new tab or window. A notice asks "This link opens another app. Open it?" first. Links Frink can't hand to another app get a notice saying so, and never open.
 - **Downloads** go to a folder of their own in Frink's data folder (`browser-downloads`, one folder per project), never to your Downloads folder. A row under the page shows each finished download, with **Show in folder**.

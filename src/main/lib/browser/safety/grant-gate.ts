@@ -130,6 +130,17 @@ export function refuseInPlanMode(
   return 'Plan mode can open and look at pages, but not click, type or run code in them. Put this step in your plan; it can run once the plan is approved.';
 }
 
+/** A site the agent may not use is one its code may not run on either. */
+async function checkRules(
+  kind: BrowserGrantKind,
+  check: (asked: BrowserGrantKind) => ReturnType<GrantGateDeps['validate']>,
+) {
+  const ruled = await check(kind);
+  if (kind !== 'script' || ruled.allowed === false) return ruled;
+  const site = await check('site');
+  return site.allowed === false ? site : ruled;
+}
+
 /** May this turn's agent reach `origin`? Loopback is free; others need a rule, Claude's Auto review,
  * or the person's answer on the card, which a Flow run and `rulesOnly` never open. */
 export async function gateBrowserGrant(
@@ -152,9 +163,9 @@ export async function gateBrowserGrant(
       `This chat has no folder, so the agent can only use local pages (localhost) in the browser. Ask the user to open the chat in a project to ${grantCopy(kind, host)}.`,
     );
   }
-  const check = (deferAsk: boolean, signal = ctx.abortSignal) =>
+  const check = (deferAsk: boolean, signal = ctx.abortSignal, asked = kind) =>
     deps.validate(
-      BROWSER_GRANT_TOOLS[kind],
+      BROWSER_GRANT_TOOLS[asked],
       { url: canonical },
       projectPath,
       ctx.chatId,
@@ -169,7 +180,7 @@ export async function gateBrowserGrant(
     return { allowed: true, via: 'user' };
   }
   // First pass: rules only. An ask comes back as null instead of opening a card.
-  const ruled = await check(true);
+  const ruled = await checkRules(kind, (asked) => check(true, ctx.abortSignal, asked));
   if (ruled.allowed) return { allowed: true, via: 'rule' };
   if (ruled.allowed === false) return refuse(ruled.message);
   if (rulesOnly) return refuse(`${host} is not allowed yet.`);
@@ -178,8 +189,8 @@ export async function gateBrowserGrant(
       `${host} is not allowed for this project yet, and a Flow run cannot ask. Ask the user to allow the agent to ${grantCopy(kind, host)} for this project, then run the Flow again.`,
     );
   }
-  // The runtime's Auto reviewer judged the call that reached this site, so it is allowed this turn.
-  if (kind === 'site' && ctx.autoReviewTools && reviewsBrowserSitesInAuto(ctx.runtime)) {
+  // The runtime's Auto reviewer judged this call (the address, or the script), so it is allowed.
+  if (ctx.autoReviewTools && reviewsBrowserSitesInAuto(ctx.runtime)) {
     rememberOnce(ctx, kind, canonical);
     return { allowed: true, via: 'auto' };
   }
