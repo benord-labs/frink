@@ -499,13 +499,16 @@ describe('Talk', () => {
   });
 
   it('turns the open panel to the brief and back', () => {
-    const { openPanel } = start();
+    const { brief, openPanel } = start();
     const panel = openPanel();
     panel.webContents.ipc.emit('brief:show', {}, 'talk');
     expect(panel.getBounds().width).toBe(520);
+    // An answer refused now would be shown to nobody in the brief.
+    expect([brief.isVisible(), brief.isTalkVisible()]).toEqual([false, true]);
     expect(panel.webContents.send).toHaveBeenLastCalledWith('brief:shown', { view: 'talk' });
     panel.webContents.ipc.emit('brief:show', {}, 'brief');
     expect(panel.getBounds().width).toBe(680);
+    expect([brief.isVisible(), brief.isTalkVisible()]).toEqual([true, false]);
     expect(panels).toHaveLength(1);
   });
 });

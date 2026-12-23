@@ -26,5 +26,7 @@ export const talkRouter = router({
   confirm: publicProcedure
     .input(line.extend({ yes: z.boolean() }))
     .mutation(({ input }) => talk.current()?.confirm(input.id, input.yes)),
+  /** Something is about to be read aloud, in any of Frink's windows. */
+  giveWay: publicProcedure.mutation(() => talk.giveWay()),
   undo: publicProcedure.input(line).mutation(({ input }) => talk.current()?.undo(input.id)),
 });

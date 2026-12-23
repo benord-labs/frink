@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Operation } from '@trpc/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -74,6 +74,7 @@ beforeEach(() => {
   };
   opening = LISTENING;
   calls = [];
+  localStorage.clear();
   vi.clearAllMocks();
   main.answer = answer;
   Object.assign(window.desktopApi, { brief });
@@ -103,6 +104,25 @@ describe('before the first conversation', () => {
     expect(called('listening.download')).toHaveLength(1);
     expect(called('voice.downloadLocal')).toEqual([]);
     expect(await screen.findByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
+  });
+
+  it('still leaves the voice out at the start when it was left out of the download', async () => {
+    const voice = { kind: 'missing', size: 225e6 };
+    Object.assign(setup, { accepted: false, hearing: { kind: 'missing', size: 60e6 }, voice });
+    await open();
+    await userEvent.click(await screen.findByRole('checkbox'));
+    setup.hearing = { kind: 'downloading', received: 30e6, size: 60e6 };
+    await userEvent.click(screen.getByRole('button', { name: 'Download' }));
+    await screen.findByRole('progressbar');
+    // Closed meanwhile, and opened again once it has finished.
+    cleanup();
+    setup.hearing = { kind: 'ready', size: 60e6 };
+    renderWithTrpc(<TalkPanel />, answer);
+    const start = await screen.findByRole('button', { name: 'Start talking' });
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    await userEvent.click(start);
+    await screen.findByText('Go ahead.');
+    expect(called('voice.downloadLocal')).toEqual([]);
   });
 
   it('offers a voice when only that is missing, and says why the last try failed', async () => {
@@ -287,6 +307,30 @@ describe('a conversation', () => {
     show({ phase: 'ended', problem, lines: [{ ...LINE, id: 'l1', state: 'held' }] });
     await userEvent.click(screen.getByRole('button', { name: 'Undo: Postgres' }));
     expect(called('talk.undo')).toEqual([{ id: 'l1' }]);
+  });
+
+  it('keeps Undo when trying again cannot start', async () => {
+    await open();
+    const problem = { text: 'Frink stopped listening.', fix: 'retry' } as const;
+    const lines = [{ ...LINE, id: 'l1', state: 'held' as const }];
+    show({ phase: 'ended', problem, lines });
+    setup.hearing = { kind: 'missing', size: 60e6 };
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Download' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undo: Postgres' })).toBeInTheDocument();
+    // Main tells how the message fared, with the problem that is no longer the one to fix.
+    show({ phase: 'ended', problem, lines: [{ ...lines[0], state: 'sent' }] });
+    expect(screen.getByText('Sent')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('leads to the brief, which has no Undo for it, only once a message has gone', async () => {
+    await open();
+    const problem = { text: 'Your login has reached its limit.', fix: 'brief' } as const;
+    show({ phase: 'ended', problem, lines: [{ ...LINE, id: 'l1', state: 'held' }] });
+    expect(screen.getByRole('button', { name: 'Open the brief' })).toBeDisabled();
+    show({ phase: 'ended', problem, lines: [{ ...LINE, id: 'l1', state: 'sent' }] });
+    expect(screen.getByRole('button', { name: 'Open the brief' })).toBeEnabled();
   });
 
   it('begins again each time Talk is shown, and not when the brief is', async () => {

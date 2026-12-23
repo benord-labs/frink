@@ -1,4 +1,6 @@
-import { type ReactElement, useId, useState } from 'react';
+import { useAtom } from 'jotai';
+import { atomWithStorage } from 'jotai/utils';
+import { type ReactElement, useId } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DownloadProgress } from '@/components/ui/download-progress';
 import type { Talk } from '@/lib/brief/talk/use-talk';
@@ -79,6 +81,9 @@ function NextStep({ talk, setup }: { talk: Talk; setup: Setup }): ReactElement {
   }
 }
 
+/** Kept, since the question comes again after a download that can take minutes. */
+const wantsVoiceAtom = atomWithStorage('talk:wantsVoice', true);
+
 type WithVoiceProps = {
   voice: Setup['voice'];
   label: string;
@@ -89,7 +94,7 @@ type WithVoiceProps = {
 /** The button that goes on, beside the choice to give Frink a voice when it has none. */
 function WithVoice({ voice, label, isBusy, onNext }: WithVoiceProps): ReactElement {
   const id = useId();
-  const [isWanted, setIsWanted] = useState(true);
+  const [isWanted, setIsWanted] = useAtom(wantsVoiceAtom);
   const canAdd = voice.kind === 'missing' || voice.kind === 'failed';
   return (
     <div className="flex items-center justify-between gap-4">

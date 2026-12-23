@@ -224,6 +224,8 @@ const FIXES: Record<TalkProblem['fix'], string> = {
 
 function Problem({ problem, talk }: { problem: TalkProblem; talk: Talk }): ReactElement {
   const { text, fix } = problem;
+  /** The brief has no Undo for what was said here, so it waits until all of that has gone. */
+  const mustStay = fix === 'brief' && talk.state?.lines.some(({ state }) => state === 'held');
   function putRight() {
     if (fix === 'retry') talk.begin();
     else if (fix === 'accounts') talk.open({ view: 'accounts' });
@@ -236,7 +238,7 @@ function Problem({ problem, talk }: { problem: TalkProblem; talk: Talk }): React
         {text}
       </p>
       <div className="mt-4 flex items-center gap-2">
-        <MainButton autoFocus disabled={talk.isStarting} onClick={putRight}>
+        <MainButton autoFocus disabled={talk.isStarting || mustStay} onClick={putRight}>
           {FIXES[fix]}
         </MainButton>
         {(fix === 'accounts' || fix === 'microphone') && (

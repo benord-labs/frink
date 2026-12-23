@@ -29,24 +29,34 @@ const MOVED_ON: Outcome = { told: 'Not done: the person has moved on.', reason: 
 type Ask = TalkAsk & { question: string; act: () => Promise<Outcome> };
 type Done = TalkLine & { at: number };
 
-type ActDeps = {
-  chats: TalkChats;
-  hands: Hands;
-  open: (target: TrayTarget) => void;
+/** What a conversation does about the messages on their way. */
+type HeldEvents = {
   /** What is held, sent or asked has changed. */
   changed: () => void;
-  asked: (ask: TalkAsk['kind'], question: string) => void;
   notSent: (chat: string, reason: string) => void;
   mayLeave: () => boolean;
+};
+
+type ActDeps = HeldEvents & {
+  chats: TalkChats;
+  hands: Hands;
+  held: Held;
+  open: (target: TrayTarget) => void;
+  asked: (ask: TalkAsk['kind'], question: string) => void;
 };
 
 /** The question a chat was listed with. One stopped at its limit is listed by that instead. */
 const askedBy = ({ row }: TalkChat) => (row?.kind === 'review' ? null : (row?.reply ?? null));
 const asSentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
-/** Messages on their way, which can still be taken back, and what else was done. */
-function createHeld({ hands, changed, notSent, mayLeave }: ActDeps) {
+/** Messages on their way, which can still be taken back, and what else was done. Outlives a
+ * conversation, since a message still goes after the one it was said in has ended. */
+export function createHeld(hands: Pick<Hands, 'answer' | 'message' | 'start'>) {
+  let events: HeldEvents | null = null;
   let done: Done[] = [];
+  /** Settled before this conversation began, so not its to show. */
+  let past: string[] = [];
+  const changed = () => events?.changed();
   const kept = new Map<string, { target: TrayTarget | null; asked: string | null }>();
   const answers = createBriefAnswers<TalkEntry>({
     // Each act has made its checks before its message is held.
@@ -57,8 +67,8 @@ function createHeld({ hands, changed, notSent, mayLeave }: ActDeps) {
       return hands.start(to.projectId, text, requestId);
     },
     changed,
-    notSent,
-    mayLeave,
+    notSent: (chat, reason) => events?.notSent(chat, reason),
+    mayLeave: () => events?.mayLeave() ?? true,
   });
 
   /** Something done or refused at once. */
@@ -69,6 +79,12 @@ function createHeld({ hands, changed, notSent, mayLeave }: ActDeps) {
 
   return {
     note,
+    /** The next conversation takes over what has not left yet, and nothing older. */
+    follow(next: HeldEvents): void {
+      events = next;
+      done = [];
+      past = answers.list().flatMap(({ id, state }) => (state === 'held' ? [] : id));
+    },
     /** Sends once the undo time is over. More for the same chat joins what still waits for it. */
     async hold({ name, target, key, to }: Destination, text: string): Promise<Outcome> {
       const held = answers.list().find((a) => a.rowKey === key && answers.canUndo(a.id));
@@ -104,7 +120,8 @@ function createHeld({ hands, changed, notSent, mayLeave }: ActDeps) {
     /** Until it has arrived, so "undo that" is still about it. */
     isHeld: (): boolean => answers.list().some(({ state }) => state === 'held'),
     lines(): TalkLine[] {
-      const sent = answers.list().map((answer): Done => {
+      const own = answers.list().filter(({ id }) => !past.includes(id));
+      const sent = own.map((answer): Done => {
         const { id, chat = '', text, state, reason, sendsAt } = answer;
         const target = kept.get(id)?.target ?? null;
         return { id, chat, text, state, reason, target, at: sendsAt - BRIEF_UNDO_MS };
@@ -114,6 +131,8 @@ function createHeld({ hands, changed, notSent, mayLeave }: ActDeps) {
     },
   };
 }
+
+export type Held = ReturnType<typeof createHeld>;
 
 /** What waits for a yes, asked one at a time. */
 function createAsks({ asked, changed }: ActDeps) {
@@ -165,7 +184,8 @@ export function createActs(deps: ActDeps) {
   let tainted = false;
   /** Counts how often the person moved on, for noticing it after a wait. */
   let moment = 0;
-  const { note, hold, ...held } = createHeld(deps);
+  const { note, hold, follow, ...held } = deps.held;
+  follow(deps);
   const asks = createAsks(deps);
 
   const clauses = () => clausesOf(said, [...chats.all().map(nameOf), ...chats.projects()]);

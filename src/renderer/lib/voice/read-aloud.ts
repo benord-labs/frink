@@ -75,6 +75,8 @@ async function play(id: string, markdown: string, events: PlaybackEvents): Promi
   if (sentences.length === 0) throw new Error('There is nothing to read aloud here.');
   // Left on, it would be heard as the person's own words.
   offTalk = window.desktopApi.on(TALK_STARTED, stopReading);
+  // The other way round, Talk ends before any of this can be heard.
+  await trpcClient.talk.giveWay.mutate();
   const settings: VoiceSettings = await trpcClient.voice.settings.query();
   const voices = settings.engine === 'system' ? await installedVoices() : null;
   if (id !== activeId) return;

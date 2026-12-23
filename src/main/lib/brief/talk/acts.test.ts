@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BRIEF_UNDO_MS } from '../../../../shared/types/brief';
 import { MobileApiError } from '../../mobile/domain/errors';
-import { createActs } from './acts';
+import { createActs, createHeld } from './acts';
 import { createTalkChats } from './chats';
 import { asks, DOCS, fakeChats, LOGIN, PAYMENTS, SEARCH } from './test-utils';
 
@@ -14,6 +14,7 @@ async function setup() {
   const deps = {
     chats,
     hands,
+    held: createHeld(hands),
     open: vi.fn(),
     changed: vi.fn(),
     asked: vi.fn(),

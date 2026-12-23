@@ -86,7 +86,7 @@ You can speak over Frink at any time and it stops to listen. Click the moving li
 
 **What goes without a question.** A full order in one sentence: "tell", the chat's name, and the message. "Tell payments to add a test for refunds" sends "add a test for refunds" to Payments. You can also begin with ask, say, send, answer or reply. Starting a chat needs the project's name: "Start a chat in shop to fix the checkout page". "Stop", a chat's name and nothing more stops that chat at once.
 
-Every message waits five seconds before it goes, and longer while you are still speaking. Say "no, wait", or press **Undo**, to take it back. If you say more for the same chat in that time, it goes along with the first part. Ending the conversation does not take a message back.
+Every message waits five seconds before it goes, and longer while you are still speaking. Say "no, wait", or press **Undo**, to take it back. If you say more for the same chat in that time, it goes along with the first part. Ending the conversation does not take a message back. If a problem ends it, or you start again in time, **Undo** is still there.
 
 **What Frink asks first.** For everything else, Frink reads out exactly what it would do, such as "To Payments: SQLite. Send it?", and waits for your yes. That includes:
 
@@ -102,7 +102,7 @@ Say yes after the question has been read out; one said before that does not coun
 
 **What it needs.** A Claude login, and a one-time download so Frink can hear you. It is the same download as dictation, under Dictation in Settings → Voice: remove it there and Talk needs it again. A voice is a second download, and optional: without it you read the answers, and you can add one later in Settings, under Voice. Frink speaks English.
 
-**What leaves your computer.** Your voice does not. Your words, and the names, questions and replies of your chats, go to Claude on your default Claude login, including chats that use another provider. If ElevenLabs is your chosen voice, what Frink says goes to ElevenLabs too, and uses your credits there. Each thing you say uses a little of that login's allowance; waiting and listening use none. The conversation itself is not saved. The microphone is on only while the window is open, and turns off when you end, when your screen locks, when Frink is hidden, or after ten quiet minutes. Some Linux desktops do not tell Frink that the screen is locked, so end Talk yourself before you walk away. Talk stops anything being read aloud when it starts.
+**What leaves your computer.** Your voice does not. Your words, and the names, questions and replies of your chats, go to Claude on your default Claude login, including chats that use another provider. If ElevenLabs is your chosen voice, what Frink says goes to ElevenLabs too, and uses your credits there. Each thing you say uses a little of that login's allowance; waiting and listening use none. The conversation itself is not saved. The microphone is on only while the window is open, and turns off when you end, when your screen locks, when Frink is hidden, or after ten quiet minutes. Some Linux desktops do not tell Frink that the screen is locked, so end Talk yourself before you walk away. Talk stops anything being read aloud when it starts, and ends if you have something read aloud, so that it never takes that voice for yours.
 
 If Frink keeps hearing its own voice through your speakers, use headphones.
 

@@ -7,7 +7,7 @@ import type { Heard } from '../../../../shared/types/voice/listening';
 import type { getListeningService } from '../../voice/listen';
 import type { Session } from '../../voice/listen/engine';
 import type { GatheredRow, OpenTab } from '../gather';
-import { type Acts, createActs } from './acts';
+import { type Acts, createActs, type Held } from './acts';
 import type { Brain, BrainEvents, BrainProblem } from './brain';
 import { type ChatSources, createTalkChats, inert } from './chats';
 import type { Hands } from './live/hands';
@@ -57,6 +57,8 @@ export type ConversationDeps = {
   openBrain: (events: BrainEvents, tools: Omit<ToolDeps, 'guard'>) => Brain;
   chats: ChatSources;
   hands: Hands;
+  /** Messages on their way, which may be from the conversation before. */
+  held: Held;
   news: NewsSources;
   rowOfTab: (tab: OpenTab) => Promise<GatheredRow | null>;
   /** Shows a chat in Frink's own window. */
@@ -230,9 +232,13 @@ function createNotes() {
 }
 
 /** Tells the panel only what changed, and only while it is up. */
-function createShow({ isShown, show }: Pick<ConversationDeps, 'isShown' | 'show'>) {
+function createShow(
+  { isShown, show }: Pick<ConversationDeps, 'isShown' | 'show'>,
+  stateNow: () => TalkState,
+) {
   let shown = '';
-  return (state: TalkState): void => {
+  return (): void => {
+    const state = stateNow();
     const next = JSON.stringify(state);
     if (next === shown || !isShown()) return;
     shown = next;
@@ -274,9 +280,8 @@ export function openConversation(deps: ConversationDeps) {
     },
   });
   const acts: Acts = createActs({
+    ...deps,
     chats,
-    hands: deps.hands,
-    open: deps.open,
     changed() {
       dispatch({ kind: 'held', held: acts.isHeld() });
       // A panel left open on a problem still shows what becomes of a message.
@@ -366,8 +371,7 @@ export function openConversation(deps: ConversationDeps) {
     };
   }
 
-  const show = createShow(deps);
-  const publish = () => show(stateNow());
+  const publish = createShow(deps, stateNow);
 
   /** Lets everything go. What is still held is sent all the same. */
   function close(): void {
@@ -415,6 +419,7 @@ export function openConversation(deps: ConversationDeps) {
   const release = deps.voice.keepWarm();
   const stopNews = watchNews(deps.news, teller.add);
   brain.warm();
+  dispatch({ kind: 'held', held: acts.isHeld() });
   refresh();
   listen().catch((error: Error) => {
     log.warn('[talk] Listening did not start:', error);
@@ -427,6 +432,7 @@ export function openConversation(deps: ConversationDeps) {
     /** The panel's microphone is open: they can speak from here. */
     hears: () => dispatch({ kind: 'opened' }),
     lostMicrophone: () => stop(again('The microphone was disconnected.')),
+    stop,
     press: () => dispatch({ kind: 'press' }),
     played: speech.played,
     undo(lineId: string): void {

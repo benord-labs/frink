@@ -34,9 +34,12 @@ export function useTalk() {
   };
   const start = trpc.talk.start.useMutation({
     // Something is missing now, so what the last conversation ended on is no longer what to fix.
-    onSuccess: (hasStarted) => !hasStarted && setState(null),
+    onSuccess: (hasStarted) =>
+      !hasStarted && setState((last) => last && { ...last, problem: null }),
     onSettled: refresh,
   });
+  /** Something was missing the last time it tried. */
+  const wasHeldUp = start.data === false;
   const accept = trpc.talk.accept.useMutation({ onSuccess: () => start.mutate() });
   const downloadHearing = trpc.listening.download.useMutation({ onSettled: refresh });
   const downloadVoice = trpc.voice.downloadLocal.useMutation({ onSettled: refresh });
@@ -78,11 +81,11 @@ export function useTalk() {
     state,
     /** The panel is still finding out whether it can start. */
     isStarting: start.isPending || accept.isPending,
-    /** Something was missing the last time it tried. */
-    wasHeldUp: start.data === false,
+    wasHeldUp,
     /** The keys that end Talk from any app, if they work. */
     shortcut: settings?.talkShortcutTaken ? null : (settings?.talkShortcut ?? null),
-    problem: start.isError ? NOT_STARTED : (state?.problem ?? null),
+    // Main repeats the old problem when a message from then is settled.
+    problem: start.isError ? NOT_STARTED : wasHeldUp ? null : (state?.problem ?? null),
     audio,
     begin: () => start.mutate(),
     /** The person has read what goes to Claude, and wants to start. */
