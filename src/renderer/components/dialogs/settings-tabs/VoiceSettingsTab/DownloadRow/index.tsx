@@ -1,11 +1,7 @@
 import { Button } from '@benord-labs/frink-primitives';
 import type { ReactElement } from 'react';
-import {
-  type DownloadControl,
-  downloadPercent,
-  downloadText,
-  megabytes,
-} from '@/lib/voice/download';
+import { DownloadProgress } from '@/components/ui/download-progress';
+import { type DownloadControl, downloadText, megabytes } from '@/lib/voice/download';
 import type { DownloadState } from '../../../../../../shared/types/voice';
 
 function describe(state: DownloadState): string {
@@ -19,24 +15,6 @@ function describe(state: DownloadState): string {
     default:
       return state.reason;
   }
-}
-
-function DownloadProgress({ name, percent }: { name: string; percent: number }): ReactElement {
-  return (
-    <div
-      role="progressbar"
-      aria-label={`${name} download`}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={percent}
-      className="h-1 overflow-hidden rounded-full bg-foreground/10"
-    >
-      <div
-        className="h-full bg-foreground/60 transition-[width] duration-200 motion-reduce:transition-none"
-        style={{ width: `${percent}%` }}
-      />
-    </div>
-  );
 }
 
 type Props = DownloadControl & { name: string };
@@ -71,7 +49,7 @@ export function DownloadRow(props: Props): ReactElement | null {
         )}
       </div>
       {state.kind === 'downloading' && (
-        <DownloadProgress name={name} percent={downloadPercent(state)} />
+        <DownloadProgress label={`${name} download`} progress={state} />
       )}
     </div>
   );

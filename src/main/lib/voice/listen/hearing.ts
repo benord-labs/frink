@@ -20,6 +20,9 @@ const KEPT_BEFORE_SPEECH = seconds(1);
 const LIVE_EVERY = seconds(0.7);
 const ASK_AFTER_QUIET = seconds(0.6);
 const SETTLE_AFTER_QUIET = seconds(2);
+/** A pause this long needs no full stop in the words, which the model often leaves out. */
+const QUICK_ASK_AFTER_QUIET = seconds(1.4);
+const ENDS_SENTENCE = /[.?!…]["'”’)]*$/;
 /** A stretch this long settles at the next pause, so that a pass over it stays quick. */
 const LONG_STRETCH = seconds(15);
 const LONGEST_STRETCH = seconds(28);
@@ -49,8 +52,9 @@ function quietestAfter(blocks: Blocks, from: number): number {
   return best.at;
 }
 
-/** Turns a stream of audio into words. Time is counted in samples, so nothing here waits. */
-export function createHearing(ears: Ears, emit: (heard: Heard) => void) {
+/** Turns a stream of audio into words. Time is counted in samples, so nothing here waits. `quick`:
+ * someone waits for an answer, so a thought may settle from the start of the pause after it. */
+export function createHearing(ears: Ears, emit: (heard: Heard) => void, quick: boolean) {
   let blocks: Blocks = [];
   /** How many samples have arrived. */
   let now = 0;
@@ -89,8 +93,8 @@ export function createHearing(ears: Ears, emit: (heard: Heard) => void) {
 
   /** Settles the words from `start` to `to`; with `more` the same thought goes on. */
   function settle(start: number, more: boolean, to = now): void {
-    // A pass made during this pause already heard every word.
-    const heardAll = quietFrom !== null && pass.to >= quietFrom + LEAD_IN;
+    // A pass made just now, or during this pause, already heard every word.
+    const heardAll = quietFrom !== null && pass.to >= Math.min(to, quietFrom + LEAD_IN);
     const text = heardAll ? pass.text : transcribe(start, to);
     from = null;
     live = '';
@@ -136,14 +140,23 @@ export function createHearing(ears: Ears, emit: (heard: Heard) => void) {
     }
   }
 
-  function whileQuiet(start: number, quiet: number): void {
-    if (quiet >= SETTLE_AFTER_QUIET) settle(start, false);
-    else if (quiet >= ASK_AFTER_QUIET && !askedAboutPause) {
-      askedAboutPause = true;
-      if (soundsFinished(start)) settle(start, false);
-      else if (now - start >= LONG_STRETCH) settle(start, true);
-      else hearLive(start);
-    }
+  /** The words and the sound of them have to agree, since a short pause alone says little. */
+  function settleQuickly(start: number, pause: number): void {
+    if (pass.to < pause + LEAD_IN) hearLive(start);
+    const mayEnd = askedAboutPause || ENDS_SENTENCE.test(pass.text);
+    if (mayEnd && soundsFinished(start)) settle(start, false);
+  }
+
+  function whileQuiet(start: number, pause: number): void {
+    const quiet = now - pause;
+    if (quiet >= SETTLE_AFTER_QUIET) return settle(start, false);
+    if (askedAboutPause) return;
+    askedAboutPause = quiet >= (quick ? QUICK_ASK_AFTER_QUIET : ASK_AFTER_QUIET);
+    if (quick) settleQuickly(start, pause);
+    else if (askedAboutPause && soundsFinished(start)) settle(start, false);
+    if (from === null || !askedAboutPause) return;
+    if (now - start >= LONG_STRETCH) settle(start, true);
+    else hearLive(start);
   }
 
   return {
@@ -153,10 +166,14 @@ export function createHearing(ears: Ears, emit: (heard: Heard) => void) {
       ears.activity(samples).forEach(onActivity);
       const quiet = quietFrom === null ? 0 : now - quietFrom;
       if (from !== null && quietFrom === null) whileSpeaking(from);
-      else if (from !== null) whileQuiet(from, quiet);
+      else if (from !== null && quietFrom !== null) whileQuiet(from, quietFrom);
       else if (inThought && quiet >= SETTLE_AFTER_QUIET) endThought();
       const keepFrom = from ?? now - KEPT_BEFORE_SPEECH;
       blocks = blocks.filter((block) => block.at + block.samples.length > keepFrom);
+    },
+    /** Hears the words so far, unless a pass has just heard them. */
+    hurry(): void {
+      if (from !== null && quietFrom === null && now > pass.to) hearLive(from);
     },
     finish(): void {
       if (from !== null) settle(from, false);

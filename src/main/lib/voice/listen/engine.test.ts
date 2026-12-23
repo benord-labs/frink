@@ -42,7 +42,7 @@ function setup() {
   });
   const listen = (id: string) => {
     const heard: Heard[] = [];
-    const session = listener.start(id, files, (event) => heard.push(event));
+    const session = listener.start({ id }, files, (event) => heard.push(event));
     return { ...session, heard, kinds: () => heard.map(({ kind }) => kind) };
   };
   return { started, listener, listen };
@@ -58,10 +58,11 @@ describe('listening engine', () => {
     const { started, listen } = setup();
     const session = listen('a');
     session.audio(block);
+    session.hurry();
     session.finish();
     expect(started[0].got).toEqual([]);
     started[0].say({ kind: 'opened' });
-    expect(started[0].kinds()).toEqual(['start', 'audio', 'finish']);
+    expect(started[0].kinds()).toEqual(['start', 'audio', 'hurry', 'finish']);
 
     started[0].say({ kind: 'heard', id: 'a', heard: { kind: 'final', text: 'hi', more: false } });
     started[0].say({ kind: 'heard', id: 'a', heard: { kind: 'closed' } });
@@ -120,7 +121,7 @@ describe('listening engine', () => {
     started[0].say({ kind: 'heard', id: 'a', heard: { kind: 'live', text: 'late' } });
     expect(first.heard.at(-1)).toEqual({
       kind: 'failed',
-      reason: 'Dictation started in another window.',
+      reason: 'Frink started listening somewhere else.',
     });
     expect(first.kinds()).toEqual(['opened', 'failed']);
     expect(second.kinds()).toEqual(['opened']);

@@ -3,7 +3,8 @@ import type { Heard } from '../../../../shared/types/voice/listening';
 import type { ListeningPaths } from './models';
 
 export type ToListener =
-  | { kind: 'start' | 'finish' | 'cancel'; id: string }
+  | { kind: 'start'; id: string; quick: boolean }
+  | { kind: 'hurry' | 'finish' | 'cancel'; id: string }
   | { kind: 'audio'; id: string; samples: Float32Array };
 
 /** `opened` comes once per process; what is heard then carries its session's id. */
@@ -26,6 +27,8 @@ export type ListeningFiles = ListeningPaths & { backend: string };
 
 export type Session = {
   audio: (samples: Float32Array) => void;
+  /** Asks for the words so far now, rather than at the next live pass. */
+  hurry: () => void;
   /** Settles what was said, then closes. */
   finish: () => void;
   /** Drops what is not settled and closes. */
@@ -49,7 +52,7 @@ const LAST_WORDS_MS = 60_000;
 const IDLE_MS = 60_000;
 
 const STOPPED = 'Listening stopped.';
-const MOVED = 'Dictation started in another window.';
+const MOVED = 'Frink started listening somewhere else.';
 const NEVER_OPENED =
   'Frink could not start listening. If it happens again, remove Dictation in Settings, Voice, then download it again.';
 
@@ -150,15 +153,20 @@ export function createListener(fork: (files: ListeningFiles, backend: string) =>
   }
 
   return {
-    /** Starts listening, in place of any session already open. */
-    start(id: string, files: ListeningFiles, onHeard: (heard: Heard) => void): Session {
+    /** Starts listening, in place of any session already open. `quick` settles each thought as
+     * early as it can, for someone waiting to be answered. */
+    start(
+      { id, quick = false }: { id: string; quick?: boolean },
+      files: ListeningFiles,
+      onHeard: (heard: Heard) => void,
+    ): Session {
       if (current) cancel(current, { kind: 'failed', reason: MOVED });
       clearTimeout(idle);
       const session: Open = { id, files, onHeard, waiting: [], finishing: false };
       current = session;
       running ??= launch(files);
       if (running.opened) onHeard({ kind: 'opened' });
-      send(session, { kind: 'start', id });
+      send(session, { kind: 'start', id, quick });
       listenForAudio(session);
       return {
         audio(samples) {
@@ -166,6 +174,7 @@ export function createListener(fork: (files: ListeningFiles, backend: string) =>
           send(session, { kind: 'audio', id, samples });
           listenForAudio(session);
         },
+        hurry: () => send(session, { kind: 'hurry', id }),
         finish: () => finish(session),
         cancel: () => cancel(session),
       };
