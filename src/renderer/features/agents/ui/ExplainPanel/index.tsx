@@ -4,6 +4,7 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { MemoizedMarkdown } from '../../../../components/chat-markdown-renderer';
 import { Popover, PopoverAnchor, PopoverContent } from '../../../../components/ui/popover';
 import { useSettingsNavigation } from '../../../../hooks/useSettingsNavigation';
+import { rememberCaret } from '../../../../lib/agent-chat/composer-input/caret';
 import { type ExplainAnchor, PANEL_GAP } from '../../../../lib/agent-chat/explain/anchor';
 import {
   askFollowUp,
@@ -229,6 +230,25 @@ const MIN_HEIGHTS = {
   right: 'min-h-40',
 };
 
+const isEditor = (target: EventTarget | null): target is HTMLElement =>
+  target instanceof HTMLElement && target.isContentEditable;
+
+/** Puts the caret back where the person last typed. The follow-up box takes the page's only one,
+ * and focus alone would return it to the start of their message. */
+function useCaretReturn(): () => void {
+  const putBack = useRef(rememberCaret());
+  useEffect(() => {
+    const onFocusOut = (e: FocusEvent) => {
+      if (isEditor(e.target)) putBack.current = rememberCaret();
+    };
+    document.addEventListener('focusout', onFocusOut);
+    return () => document.removeEventListener('focusout', onFocusOut);
+  }, []);
+  return () => {
+    if (isEditor(document.activeElement)) putBack.current(document.activeElement);
+  };
+}
+
 type PanelProps = {
   explanation: Explanation;
   addTextContext: (text: string, source: TextSelectionSource) => void;
@@ -239,6 +259,7 @@ function OpenPanel({ explanation, addTextContext, onFocusComposer }: PanelProps)
   const { chatId, messageId, selection, context, anchor, turns } = explanation;
   const contentRef = useRef<HTMLDivElement>(null);
   const cameFrom = useRef(document.activeElement);
+  const returnCaret = useCaretReturn();
   const side = usePanelSide(anchor);
   const last = turns[turns.length - 1];
   const isBusy = isAnswering(last.status);
@@ -247,6 +268,7 @@ function OpenPanel({ explanation, addTextContext, onFocusComposer }: PanelProps)
     addTextContext(text, { type: 'assistant-message', messageId });
     closeExplanation();
     onFocusComposer();
+    returnCaret();
   };
   const askInChat = () => {
     const words = selection ?? context.reply;
@@ -276,8 +298,10 @@ function OpenPanel({ explanation, addTextContext, onFocusComposer }: PanelProps)
         }}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          if (document.activeElement === document.body && cameFrom.current instanceof HTMLElement)
-            cameFrom.current.focus();
+          if (document.activeElement !== document.body) return;
+          if (!(cameFrom.current instanceof HTMLElement)) return;
+          cameFrom.current.focus();
+          returnCaret();
         }}
         // React sends focus to the chat this is rendered in, which would start its agent.
         onFocus={(e) => e.stopPropagation()}

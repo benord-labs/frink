@@ -113,6 +113,31 @@ async function explainWords(label = 'Explain'): Promise<ExplainRequest> {
   return lastAsked(before + 1);
 }
 
+/** A message box holding `draft`, with the person's caret `offset` characters into it. */
+function draftBox(draft: string, offset: number) {
+  const box = document.createElement('div');
+  const words = document.createTextNode(draft);
+  box.contentEditable = 'true';
+  box.tabIndex = 0;
+  box.append(words);
+  screen.getByTestId('pane').append(box);
+  box.focus();
+  window.getSelection()?.collapse(words, offset);
+  return { box, words };
+}
+
+/** As a browser does: a text field takes the page's selection along with the focus. */
+function clickFollowUp(): void {
+  const field = screen.getByRole('textbox', { name: 'Ask a follow-up' });
+  field.focus();
+  window.getSelection()?.collapse(field.parentElement, 0);
+}
+
+function caret(): [Node | null | undefined, number | undefined] {
+  const selection = window.getSelection();
+  return [selection?.anchorNode, selection?.anchorOffset];
+}
+
 async function followUp(question: string): Promise<void> {
   const box = screen.getByRole('textbox', { name: 'Ask a follow-up' });
   fireEvent.change(box, { target: { value: question } });
@@ -196,6 +221,52 @@ describe('explaining a reply', () => {
 
     escape();
     expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('gives the caret back where the person last typed after a follow-up', async () => {
+    renderChat();
+    const { box, words } = draftBox('please fix it', 6);
+    key();
+    await lastAsked(1);
+    clickFollowUp();
+    escape();
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(caret()).toEqual([words, 6]);
+
+    key();
+    await lastAsked(2);
+    // Goes on typing while the panel is open.
+    box.focus();
+    window.getSelection()?.collapse(words, 10);
+    clickFollowUp();
+    escape();
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(caret()).toEqual([words, 10]);
+  });
+
+  it('puts the caret at the end when the words it was in are gone', async () => {
+    renderChat();
+    const { box } = draftBox('please fix it', 6);
+    key();
+    await lastAsked(1);
+    clickFollowUp();
+    box.replaceChildren('another draft');
+    escape();
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(caret()).toEqual([box, 1]);
+  });
+
+  it('gives the caret back when the answer is used in the chat', async () => {
+    renderChat();
+    const { box, words } = draftBox('please fix it', 6);
+    key();
+    await lastAsked(1);
+    await answer(0, { status: 'answered', text: 'It was blocked.', login: null });
+    clickFollowUp();
+    focusComposer.mockImplementationOnce(() => box.focus());
+    press('Use in chat');
+    expect(box).toHaveFocus();
+    expect(caret()).toEqual([words, 6]);
   });
 
   it('ignores a click elsewhere, and closes when its chat is left', async () => {
