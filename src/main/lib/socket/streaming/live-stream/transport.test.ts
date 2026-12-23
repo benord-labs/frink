@@ -4,8 +4,10 @@ import * as analytics from '../../../analytics';
 import * as database from '../../../db';
 import { __resetSubChatLocks } from '../../../db/repos/sub-chat-mutex';
 import { createSubChat, getSubChatById, updateSubChatMessages } from '../../../db/repos/sub-chats';
+import * as transcripts from '../../../db/repos/sub-chat-messages';
 import * as schema from '../../../db/schema';
 import { freshDb, type TestDb } from '../../../db/test-utils/fresh-db';
+import * as sentry from '../../../sentry';
 import {
   _clearLiveStreamRegistryForTests,
   getLiveStreamSeed,
@@ -88,6 +90,38 @@ describe('a turn completing through the live-stream transport', () => {
     expect(settled).not.toHaveProperty('parts');
     expect(terminal).toMatchObject({ durability: 'non-durable' });
     expect(terminal?.parts).toBeUndefined();
+  });
+
+  it('notes when a turn ended that failed before it wrote a word', async () => {
+    const subChatId = await startTurn();
+    db.update(schema.subChats)
+      .set({ updatedAt: new Date(0) })
+      .run();
+    await createLiveStreamTransport({ broadcast: vi.fn() }).sendErrorDirect({
+      chatId: 'chat-1',
+      subChatId,
+      assistantMessageId: 'a2',
+      streamEpoch: 'epoch-1',
+      error: 'You are signed out.',
+    });
+    const row = await getSubChatById(db, subChatId);
+    expect(row?.updatedAt?.getTime()).toBeGreaterThan(0);
+  });
+
+  it('still tells the app a turn failed, and reports it, when its end could not be saved', async () => {
+    const report = vi.spyOn(sentry, 'captureContained').mockImplementation(() => {});
+    const locked = new Error('database is locked');
+    vi.spyOn(transcripts, 'touchSubChat').mockImplementation(() => {
+      throw locked;
+    });
+    const subChatId = await startTurn();
+    const broadcast = vi.fn();
+    const failure = { chatId: 'chat-1', subChatId, assistantMessageId: 'a2', error: 'Signed out.' };
+
+    await createLiveStreamTransport({ broadcast }).sendErrorDirect(failure);
+
+    expect(report).toHaveBeenCalledWith(locked, { surface: 'live-stream-unsaved-end' });
+    expect(broadcast).toHaveBeenCalledWith('socket:error', expect.objectContaining(failure));
   });
 
   it("records the PR link from a contentless turn's checkpointed parts, and hands them on", async () => {

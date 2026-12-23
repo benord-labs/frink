@@ -119,7 +119,25 @@ export function readTranscripts(db: Db, subChatIds: string[]): Map<string, Messa
   return new Map([...rowsById].map(([id, stored]) => [id, parseRows(id, stored)]));
 }
 
-export type NewestReply = { messageId: string; role: string; text: string };
+/** How much prose a message holds, in SQLite's characters. */
+const proseChars = (message: typeof subChatMessages.message) => sql<number>`coalesce((
+  SELECT sum(length(json_extract(part.value, '$.text'))) FROM json_each(${message}, '$.parts') part
+  WHERE json_extract(part.value, '$.type') = 'text'), 0)`;
+
+/** Whether a message's turn ended in an error, or Frink itself cut it off. */
+const turnFailed = (message: typeof subChatMessages.message) =>
+  sql`(coalesce(json_extract(${message}, '$.metadata.resultSubtype'), '') LIKE 'error%'
+    OR json_extract(${message}, '$.metadata.interruptedBy') IS NOT NULL)`.mapWith(Boolean);
+
+export type NewestReply = {
+  messageId: string;
+  role: string;
+  text: string;
+  seq: number;
+  chars: number;
+  /** Its turn ended in an error, or Frink itself cut it off. */
+  failed: boolean;
+};
 
 /** Each sub-chat's newest message and the last prose in it, read in SQL because the whole message
  * can hold megabytes. A sub-chat with no messages, or a corrupt newest one, is absent. */
@@ -140,6 +158,9 @@ export function newestReplies(db: Db, subChatIds: string[]): Map<string, NewestR
         WHERE json_extract(part.value, '$.type') = 'text'
           AND trim(json_extract(part.value, '$.text')) <> ''
         ORDER BY part.key DESC LIMIT 1), '')`,
+      seq,
+      chars: proseChars(message),
+      failed: turnFailed(message),
     })
     // Driven from sub_chats, so SQLite seeks to each newest row instead of reading every message.
     .from(subChats)
@@ -147,6 +168,37 @@ export function newestReplies(db: Db, subChatIds: string[]): Map<string, NewestR
     .where(and(inArray(subChats.id, subChatIds), sql`json_valid(${message})`))
     .all();
   return new Map(rows.map(({ id, ...reply }) => [id, reply]));
+}
+
+export type ProseRow = Omit<NewestReply, 'text'> & { texts: string[] };
+
+/** The prose of the newest `limit` messages at or after `fromSeq`, oldest first, read in SQL
+ * because the whole message can hold megabytes. Corrupt messages are left out. */
+export function proseFrom(db: Db, subChatId: string, fromSeq: number, limit = 40): ProseRow[] {
+  const { seq, message } = subChatMessages;
+  return db
+    .select({
+      seq,
+      messageId: sql<string>`json_extract(${message}, '$.id')`,
+      role: sql<string>`json_extract(${message}, '$.role')`,
+      texts: sql<string>`(SELECT json_group_array(text) FROM (
+        SELECT json_extract(part.value, '$.text') AS text FROM json_each(${message}, '$.parts') part
+        WHERE json_extract(part.value, '$.type') = 'text' ORDER BY part.key))`,
+      chars: proseChars(message),
+      failed: turnFailed(message),
+    })
+    .from(subChatMessages)
+    .where(
+      and(eq(subChatMessages.subChatId, subChatId), gte(seq, fromSeq), sql`json_valid(${message})`),
+    )
+    .orderBy(desc(seq))
+    .limit(limit)
+    .all()
+    .reverse()
+    .map(({ texts, ...row }) => {
+      // SAFETY: SQLite built this array from the text of text parts alone.
+      return { ...row, texts: JSON.parse(texts) as string[] };
+    });
 }
 
 /** Small, because one row can hold megabytes and a page is read whole. */

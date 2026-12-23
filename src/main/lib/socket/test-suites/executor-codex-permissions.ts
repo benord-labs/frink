@@ -2,7 +2,11 @@ import os from 'node:os';
 import { expect, it, vi } from 'vitest';
 import type { UIMessageChunk } from '../../claude/types';
 import { hasPendingPermissionRequest } from '../streaming/pending-permission/validate-tool-permission';
-import { registerCodexAttachmentReadTests, registerCodexHookTests } from './codex';
+import {
+  registerCodexAttachmentReadTests,
+  registerCodexFailedTurnTests,
+  registerCodexHookTests,
+} from './codex';
 import { registerCustomNodePermissionTests } from './executor-custom-node-permissions';
 
 /** Registers Codex permission cases against the parent executor test harness. */
@@ -36,7 +40,10 @@ export type ExecutorPermissionHarness = {
   getDefaultClaudeCodeToken: CredentialModule['getDefaultClaudeCodeToken'];
   getChatWithProjectAccount: ChatRepoModule['getChatWithProjectAccount'];
   getTaskById: TasksRepoModule['getTaskById'];
-  socketClient: Pick<SocketClientModule, 'sendPermissionRequest' | 'sendExecuteCompleteDirect'>;
+  socketClient: Pick<
+    SocketClientModule,
+    'sendPermissionRequest' | 'sendExecuteCompleteDirect' | 'sendErrorDirect'
+  >;
   toolValidation: Pick<ToolValidationModule, 'resolvePermissionProjectPath'>;
   parkFlowTaskOnClaudeInterruption: TaskParkingModule['parkFlowTaskOnClaudeInterruption'];
   clientPermissionBridge: { lastResponseHandler: PermissionResponseHandler | null };
@@ -50,6 +57,7 @@ export function registerExecutorPermissionTests(harness: ExecutorPermissionHarne
   registerCustomNodePermissionTests(harness);
   registerCodexHookTests(harness);
   registerCodexAttachmentReadTests(harness);
+  registerCodexFailedTurnTests(harness);
   registerCodexBasicPermissionTests(harness);
   registerCodexBoundaryPermissionTests(harness);
   registerCodexPathAndLifecycleTests(harness);

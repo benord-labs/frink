@@ -1,6 +1,7 @@
 import { useSetAtom } from 'jotai';
 import { useEffect, useRef } from 'react';
 import type { TrayTarget } from '../../../../shared/types/tray';
+import { messageReveal, revealedCardAtom } from '../../agent-chat/agents/reveal-card';
 import { getUrlParam } from '../../utils/url-params';
 import {
   leaveOverlayStackForChatSurfaceAtom,
@@ -17,6 +18,8 @@ type Route = {
 type Destinations = {
   leaveOverlays: () => void;
   openWorkQueue: () => void;
+  /** Scrolls the opened chat to one of its replies. */
+  revealMessage: (messageId: string, subChatId: string) => void;
 };
 
 /** Shows a menu bar row's target: its chat (in the active pane when split) or the Work Queue. */
@@ -26,30 +29,45 @@ export function routeTrayTarget(target: TrayTarget, route: Route, destinations: 
   destinations.leaveOverlays();
   if (!route.isMobile && route.isSplitActive) route.fillActivePane(target.chatId);
   else route.selectChat(target.chatId);
+  if (target.messageId && target.subChatId)
+    destinations.revealMessage(target.messageId, target.subChatId);
+}
+
+/** Takes parameters out of the window's address, so a reload does not follow them again. */
+function takeUrlParams(...names: string[]): (string | null)[] {
+  const values = names.map(getUrlParam);
+  const url = new URL(window.location.href);
+  for (const name of names) url.searchParams.delete(name);
+  window.history.replaceState(window.history.state, '', url);
+  return values;
 }
 
 /** Follows clicks on the menu bar (system tray) rows sent from the main process. */
 export function useTrayOpen(route: Route) {
   const leaveOverlays = useSetAtom(leaveOverlayStackForChatSurfaceAtom);
   const openDestination = useSetAtom(openDestinationAtom);
+  const reveal = useSetAtom(revealedCardAtom);
   const routeRef = useRef(route);
   routeRef.current = route;
-  // A window the menu bar reopened on macOS carries a Work Queue row's target in its URL.
+  // A window reopened on macOS carries the clicked row's target in its URL.
   useEffect(() => {
-    if (getUrlParam('view') !== 'workqueue') return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete('view');
-    window.history.replaceState(window.history.state, '', url);
-    openDestination('workqueue');
-  }, [openDestination]);
+    if (getUrlParam('view') === 'workqueue') {
+      takeUrlParams('view');
+      openDestination('workqueue');
+    }
+    if (!getUrlParam('message')) return;
+    const [messageId, subChatId] = takeUrlParams('message', 'tab');
+    if (messageId && subChatId) reveal(messageReveal(messageId, subChatId));
+  }, [openDestination, reveal]);
   useEffect(
     () =>
       window.desktopApi?.onTrayOpen?.((target) =>
         routeTrayTarget(target, routeRef.current, {
           leaveOverlays,
           openWorkQueue: () => openDestination('workqueue'),
+          revealMessage: (messageId, subChatId) => reveal(messageReveal(messageId, subChatId)),
         }),
       ),
-    [leaveOverlays, openDestination],
+    [leaveOverlays, openDestination, reveal],
   );
 }

@@ -1,13 +1,24 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { useCallback, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { revealedCardAtom, usePageToRevealedCard, useRevealedCard } from './reveal-card';
+import {
+  cardReveal,
+  messageReveal,
+  revealedCardAtom,
+  useAskedTab,
+  useReleaseForReveal,
+  usePageToRevealedCard,
+  useRevealedCard,
+  useRevealedMessage,
+} from './reveal-card';
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 function Card({ onReveal }: { onReveal: () => void }) {
@@ -50,14 +61,10 @@ describe('usePageToRevealedCard', () => {
       </Provider>,
     );
 
-    act(() =>
-      store.set(revealedCardAtom, { toolCallId: 'call-old', subChatId: 'sc2', at: Date.now() }),
-    );
+    act(() => store.set(revealedCardAtom, cardReveal('call-old', 'sc2')));
     expect(loadOlder).not.toHaveBeenCalled();
 
-    act(() =>
-      store.set(revealedCardAtom, { toolCallId: 'call-old', subChatId: 'sc1', at: Date.now() }),
-    );
+    act(() => store.set(revealedCardAtom, cardReveal('call-old', 'sc1')));
     await waitFor(() => expect(onReveal).toHaveBeenCalled());
     expect(loadOlder).toHaveBeenCalledTimes(2);
   });
@@ -85,14 +92,83 @@ describe('usePageToRevealedCard', () => {
       </Provider>,
     );
 
-    act(() =>
-      store.set(revealedCardAtom, { toolCallId: 'call-gone', subChatId: 'sc1', at: Date.now() }),
-    );
-    act(() =>
-      store.set(revealedCardAtom, { toolCallId: 'call-old', subChatId: 'sc1', at: Date.now() }),
-    );
+    act(() => store.set(revealedCardAtom, cardReveal('call-gone', 'sc1')));
+    act(() => store.set(revealedCardAtom, cardReveal('call-old', 'sc1')));
     await act(async () => release());
 
     await waitFor(() => expect(onReveal).toHaveBeenCalled());
   });
+});
+
+function Reply({ onRelease }: { onRelease: () => void }) {
+  const ref = useRevealedMessage<HTMLDivElement>('m2');
+  useReleaseForReveal('sc1', onRelease);
+  return (
+    <div>
+      <div data-user-message-id="m1">Fix it.</div>
+      <div ref={ref}>It is fixed.</div>
+    </div>
+  );
+}
+
+it('opens a slow chat at the reply asked for, letting go of its end first', () => {
+  vi.useFakeTimers({ now: 0 });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private readonly onResize: () => void) {}
+      observe() {
+        this.onResize();
+      }
+      disconnect() {}
+    },
+  );
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockReturnValue(undefined);
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(60);
+  const store = createStore();
+  const onRelease = vi.fn();
+  store.set(revealedCardAtom, messageReveal('m2', 'sc1'));
+  const show = () =>
+    render(
+      <Provider store={store}>
+        <Reply onRelease={onRelease} />
+      </Provider>,
+    );
+
+  vi.setSystemTime(9_000);
+  const { getByText } = show();
+  expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+  // Below the pinned question, not under it.
+  expect(getByText('It is fixed.').style.scrollMarginTop).toBe('60px');
+  expect(onRelease).toHaveBeenCalledOnce();
+
+  cleanup();
+  vi.setSystemTime(11_000);
+  show();
+  expect(scroll).toHaveBeenCalledOnce();
+  expect(onRelease).toHaveBeenCalledOnce();
+});
+
+it('shows the tab a line names until the chat is opened again', () => {
+  vi.useFakeTimers({ now: 0 });
+  const store = createStore();
+  const tabs = [{ id: 'first' }, { id: 'second' }];
+  const open = () =>
+    renderHook(() => useAskedTab(tabs), {
+      wrapper: ({ children }) => <Provider store={store}>{children}</Provider>,
+    });
+
+  const { result } = open();
+  expect(result.current).toBeUndefined();
+  act(() => store.set(revealedCardAtom, messageReveal('m2', 'second')));
+  expect(result.current?.subChatId).toBe('second');
+  // Asked for again, it must come back even if the chat was moved to another tab since.
+  const again = messageReveal('m3', 'second');
+  act(() => store.set(revealedCardAtom, again));
+  expect(result.current).toBe(again);
+
+  vi.setSystemTime(60_000);
+  expect(open().result.current).toBeUndefined();
+  act(() => store.set(revealedCardAtom, messageReveal('m9', 'tab-of-another-chat')));
+  expect(result.current).toBeUndefined();
 });

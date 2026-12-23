@@ -281,7 +281,10 @@ function readyPullRequests(db: Db, open: OpenTab[]): GatheredRow[] {
 }
 
 function lineOf(tab: Tab, title: string, detail: string): BriefLine {
-  const target = { chatId: tab.chatId, subChatId: tab.id };
+  const { role, messageId } = tab.reply;
+  // A chat whose last message is the person's own opens at its end, which is where that message is.
+  const at = role === 'assistant' ? { messageId } : {};
+  const target = { chatId: tab.chatId, subChatId: tab.id, ...at };
   return { key: `done:${tab.id}`, title, detail, target };
 }
 

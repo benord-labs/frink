@@ -147,7 +147,9 @@ export const ChatTabsRenderer = memo(function ChatTabsRenderer({
           contain: 'layout style paint',
         }}
       >
+        {/* Keyed, so going back to a tab already loaded fills it again instead of showing it empty. */}
         <ChatViewInnerComponent
+          key={subChatId}
           chat={chat}
           subChatId={subChatId}
           initialSubChatName={subChatNameById.get(subChatId) ?? null}

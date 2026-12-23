@@ -3087,31 +3087,6 @@ describe('context isolation edge cases', () => {
       expect(vi.mocked(parkFlowTaskOnClaudeInterruption)).not.toHaveBeenCalled();
     });
 
-    // Codex signals CLI/API failure with an `error` chunk then a finish: a failed turn otherwise
-    // settles as complete with the flow task `running`. `Once` keeps later tests on claude.
-    const CODEX_401 = 'Codex app-server returned 401 Unauthorized — invalid credentials';
-
-    it('parks a Codex turn that ended on an error chunk', async () => {
-      vi.mocked(getDefaultClaudeCodeToken).mockResolvedValueOnce(codexCredential);
-      vi.mocked(runCodexAgent).mockImplementationOnce(async function* () {
-        // SAFETY: the executor reads only type and errorText from an error chunk.
-        yield { type: 'error', errorText: CODEX_401 } as UIMessageChunk;
-        // SAFETY: the executor reads only type and messageMetadata.sessionId from a finish chunk.
-        yield {
-          type: 'finish',
-          messageMetadata: { sessionId: 'sess-codex-401' },
-        } as UIMessageChunk;
-      });
-
-      await handleRemoteExecute({ ...basePayload, message: 'codex turn with a revoked key' });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      expect(vi.mocked(parkFlowTaskOnClaudeInterruption)).toHaveBeenCalledWith(
-        basePayload.subChatId,
-        { kind: 'api-error', status: null, message: CODEX_401 },
-      );
-    });
-
     registerExecutorPermissionTests({
       handleRemoteExecute,
       runCodexAgent,
@@ -3142,23 +3117,6 @@ describe('context isolation edge cases', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(vi.mocked(parkFlowTaskOnClaudeInterruption)).not.toHaveBeenCalled();
-    });
-
-    it('parks a Codex turn that threw — its own catch swallows the error from the outer handler', async () => {
-      vi.mocked(getDefaultClaudeCodeToken).mockResolvedValueOnce(codexCredential);
-      // Streams a little, then the transport dies mid-turn — the shape that reaches Codex's catch.
-      vi.mocked(runCodexAgent).mockImplementationOnce(async function* () {
-        yield { type: 'text-delta', id: 'codex-1', delta: 'Starting…' } as UIMessageChunk;
-        throw new Error('codex app-server connection closed');
-      });
-
-      await handleRemoteExecute({ ...basePayload, message: 'codex turn that dies' });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      expect(vi.mocked(parkFlowTaskOnClaudeInterruption)).toHaveBeenCalledWith(
-        basePayload.subChatId,
-        { kind: 'api-error', status: null, message: 'codex app-server connection closed' },
-      );
     });
   });
 
@@ -3392,6 +3350,9 @@ describe('context isolation edge cases', () => {
         basePayload.subChatId,
         expect.objectContaining({ kind: 'api-error', status: 529 }),
       );
+      expect(vi.mocked(socketClient.sendErrorDirect).mock.calls.at(-1)?.[1]).toMatchObject({
+        metadata: { resultSubtype: 'error' },
+      });
     });
   });
 

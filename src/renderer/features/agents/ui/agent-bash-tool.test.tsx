@@ -148,7 +148,7 @@ describe('AgentBashTool', () => {
 
   it('never jumps to a card that mounts long after it was asked for', () => {
     const { store, scrolled } = background('running');
-    store.set(revealedCardAtom, { toolCallId: 'item-1', subChatId: 'sc1', at: Date.now() - 5_000 });
+    store.set(revealedCardAtom, { anchorId: 'item-1', subChatId: 'sc1', until: Date.now() - 1 });
     renderWithLine(store, <AgentBashTool part={launched} subChatId="sc1" chatStatus="ready" />);
 
     expect(scrolled).not.toHaveBeenCalled();

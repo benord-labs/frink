@@ -229,6 +229,8 @@ export function _resetExecutorStateForTests(): void {
 export { getClaudeSessionPlansDir, isAllowedClaudePlanWritePath };
 
 const CLAUDE_EXECUTION_FAILURE_MESSAGE = 'Claude execution failed. Please try again.';
+/** Saved on a reply its turn's failure cut off, or it would read later like any finished one. */
+const FAILED_TURN = { resultSubtype: 'error' };
 
 /** Positive allow-list of "real progress" chunk types for the turn-retry gates: any new SDK
  * lifecycle frame defaults to "no progress" (safe to retry) rather than blocking the heal path. */
@@ -1032,7 +1034,7 @@ export async function handleRemoteExecute(
           subChatId,
           assistantMessageId: msgId,
           sessionId: codexSessionId,
-          metadata: codexMetadata,
+          metadata: { ...codexMetadata, ...(completionHasProviderError && FAILED_TURN) },
           finalParts: codexFinalParts,
         });
         // No provider on this path reports compactions to Frink yet.
@@ -1049,12 +1051,14 @@ export async function handleRemoteExecute(
           abortReason(),
           { turn: { messageId: msgId } },
         );
-        sendRunErrorDirect({
-          chatId,
-          subChatId,
-          assistantMessageId: msgId,
-          error: err instanceof Error ? err.message : String(err),
-        });
+        const message = { chatId, subChatId, assistantMessageId: msgId };
+        const finalParts = buildFinalPartsForPersist(mode, codexChunks);
+        await sendRunErrorDirect(
+          { ...message, error: err instanceof Error ? err.message : String(err) },
+          finalParts.length > 0
+            ? { ...message, finalParts, metadata: { ...codexMetadata, ...FAILED_TURN } }
+            : undefined,
+        );
       } finally {
         turnDone.abort();
         unbindCodex();
@@ -1861,7 +1865,7 @@ export async function handleRemoteExecute(
       subChatId,
       assistantMessageId: msgId,
       sessionId: metadata?.sessionId,
-      metadata,
+      metadata: completionHasProviderError ? { ...metadata, ...FAILED_TURN } : metadata,
       finalParts,
       streamEpoch: executionStreamEpoch,
       observerOwned: getExecutionOwner(subChatId) === undefined,
@@ -1939,7 +1943,9 @@ export async function handleRemoteExecute(
         subChatId,
         assistantMessageId: msgId,
         finalParts: partialFinalParts,
-        ...(involuntary ? { metadata: { interruptedBy: involuntary } } : {}),
+        ...(involuntary
+          ? { metadata: { interruptedBy: involuntary } }
+          : shouldReportError && { metadata: FAILED_TURN }),
         streamEpoch: executionStreamEpoch,
         observerOwned: getExecutionOwner(subChatId) === undefined,
       };

@@ -46,9 +46,14 @@ function showFrink(search?: URLSearchParams): BrowserWindow | undefined {
 
 /** Opens Frink at a chat or the Work Queue, from outside its window. */
 export function showFrinkAt(target: TrayTarget): void {
-  showFrink(
-    new URLSearchParams('chatId' in target ? { chat: target.chatId } : { view: target.view }),
-  )?.webContents.send('tray:open', target);
+  showFrink(searchFor(target))?.webContents.send('tray:open', target);
+}
+
+/** The address a reopened window reads its target from. */
+function searchFor(target: TrayTarget): URLSearchParams {
+  if ('view' in target) return new URLSearchParams({ view: target.view });
+  const { chatId: chat, subChatId: tab, messageId: message } = target;
+  return new URLSearchParams(tab && message ? { chat, tab, message } : { chat });
 }
 
 function createTray(): () => void {
