@@ -18,6 +18,7 @@ import type { Disposable } from 'vscode-jsonrpc/node';
 import { registerCodexAppServerCountReader } from '../../diagnostics/provider-topology';
 import { invalidateChannelToken } from '../../mcp/execution-identity';
 import { ensureLoginShellEnv } from '../../platform/login-shell-env';
+import { captureMainException } from '../../sentry/init';
 import { CodexAppServerClient, type CodexAppServerClientOptions } from './app-server-client';
 
 const IDLE_TEARDOWN_MS = 5 * 60 * 1000;
@@ -25,6 +26,8 @@ const IDLE_TEARDOWN_MS = 5 * 60 * 1000;
 type Entry = {
   client: CodexAppServerClient;
   startPromise: Promise<unknown>;
+  /** Turns using this server now. The idle timer runs only while this is zero. */
+  liveTurns: number;
   idleTimer: ReturnType<typeof setTimeout> | null;
   /** Close + transport-error self-evict subscriptions; disposed before the client. */
   subs: Disposable[];
@@ -78,16 +81,27 @@ function teardownEntryAndWait(key: string, entry: Entry): Promise<void> {
   return entry.client.disposeAndWait();
 }
 
-function scheduleIdleTeardown(key: string): void {
-  const entry = registry.get(key);
-  if (!entry) return;
+/** Counts a turn onto the server and stops its idle timer, however long the turn runs. */
+function claimForTurn(entry: Entry): void {
+  entry.liveTurns += 1;
   if (entry.idleTimer) clearTimeout(entry.idleTimer);
-  entry.idleTimer = setTimeout(() => {
-    const current = registry.get(key);
-    if (current) teardownEntry(key, current);
-  }, IDLE_TEARDOWN_MS);
-  // Don't keep the event loop (and thus the app) alive for an idle server.
-  entry.idleTimer.unref?.();
+  entry.idleTimer = null;
+}
+
+/**
+ * End one turn's claim on its server; the idle timer starts when the last one ends. Matched by
+ * client, so a turn whose server was replaced never touches the replacement.
+ */
+export function releaseCodexAppServer(client: CodexAppServerClient): void {
+  for (const [key, entry] of registry) {
+    if (entry.client !== client) continue;
+    entry.liveTurns -= 1;
+    if (entry.liveTurns > 0) return;
+    entry.idleTimer = setTimeout(() => teardownEntry(key, entry), IDLE_TEARDOWN_MS);
+    // Don't keep the event loop (and thus the app) alive for an idle server.
+    entry.idleTimer.unref?.();
+    return;
+  }
 }
 
 /** Tear down every entry for this caller — used when its spawn args changed (the running process
@@ -108,8 +122,8 @@ function teardownPrefixAndWait(prefix: string): Promise<void> {
 
 /**
  * Get a started client for (cwd, credentialId, sessionKey, spawn args), spawning + initializing it
- * on first use. Concurrent callers share the same in-flight `start()`. Each call (re)arms the
- * idle-teardown timer so an actively-used server stays warm.
+ * on first use. Concurrent callers share the same in-flight `start()`. Each successful call claims
+ * the server for one turn: pass the client to `releaseCodexAppServer` when that turn ends.
  *
  * `sessionKey` scopes reuse to one caller (pass the sub-chat's id/token when the args carry
  * caller-specific identity such as an MCP URL; omit it to share one server across callers).
@@ -129,15 +143,23 @@ export async function getCodexAppServer(
     // Long-lived, and its MCP servers and commands inherit its env: start it on the login-shell PATH.
     const client = new CodexAppServerClient({ ...options, beforeSpawn: ensureLoginShellEnv });
     const startPromise = client.start();
-    entry = { client, startPromise, idleTimer: null, subs: [] };
+    entry = { client, startPromise, liveTurns: 0, idleTimer: null, subs: [] };
     registry.set(key, entry);
+    claimForTurn(entry);
     const created = entry;
     try {
       await startPromise;
       // Self-evict on crash or broken pipe (every onError source is pipe-level, never a blip) —
       // otherwise the next turn reuses a dead client until the idle TTL.
       const evict = () => {
-        if (registry.get(key) === created) teardownEntry(key, created);
+        if (registry.get(key) !== created) return;
+        // Our own teardown unsubscribes first, so a loss here cuts a reply off unasked.
+        if (created.liveTurns > 0) {
+          captureMainException(new Error('Codex server lost during a turn'), {
+            surface: 'codex-app-server',
+          });
+        }
+        teardownEntry(key, created);
       };
       entry.subs.push(client.onClose(evict), client.onError(evict));
     } catch (err) {
@@ -148,10 +170,10 @@ export async function getCodexAppServer(
       throw err;
     }
   } else {
+    claimForTurn(entry);
     await entry.startPromise;
   }
 
-  scheduleIdleTeardown(key);
   return entry.client;
 }
 
