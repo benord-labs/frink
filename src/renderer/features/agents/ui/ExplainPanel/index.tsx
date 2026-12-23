@@ -238,11 +238,16 @@ const isEditor = (target: EventTarget | null): target is HTMLElement =>
 function useCaretReturn(): () => void {
   const putBack = useRef(rememberCaret());
   useEffect(() => {
-    const onFocusOut = (e: FocusEvent) => {
+    const remember = (e: Event) => {
       if (isEditor(e.target)) putBack.current = rememberCaret();
     };
-    document.addEventListener('focusout', onFocusOut);
-    return () => document.removeEventListener('focusout', onFocusOut);
+    document.addEventListener('focusout', remember);
+    // Dictation writes in the message while the panel is open, and moves the caret as it does.
+    document.addEventListener('input', remember);
+    return () => {
+      document.removeEventListener('focusout', remember);
+      document.removeEventListener('input', remember);
+    };
   }, []);
   return () => {
     if (isEditor(document.activeElement)) putBack.current(document.activeElement);

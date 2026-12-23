@@ -244,6 +244,21 @@ describe('explaining a reply', () => {
     expect(caret()).toEqual([words, 10]);
   });
 
+  it('gives the caret back after words that were written while another part had the focus', async () => {
+    renderChat();
+    const { box, words } = draftBox('please fix it', 6);
+    key();
+    await lastAsked(1);
+    expect(panel()).toHaveFocus();
+    words.insertData(6, ' quickly');
+    window.getSelection()?.collapse(words, 14);
+    fireEvent.input(box);
+    clickFollowUp();
+    escape();
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(caret()).toEqual([words, 14]);
+  });
+
   it('puts the caret at the end when the words it was in are gone', async () => {
     renderChat();
     const { box } = draftBox('please fix it', 6);
