@@ -60,6 +60,24 @@ it('reports a read point it could not save, and lets what came before it stand',
   expect(report).toHaveBeenCalledWith(locked, { surface: 'brief-read-points' });
 });
 
+it('follows what is read even when the first save failed, from where Frink started', () => {
+  say(0, 'Old news.');
+  say(0, 'Old news here too.', 'm0', 'other');
+  vi.spyOn(preferences, 'setPreference').mockImplementationOnce(() => {
+    throw new Error('database is locked');
+  });
+  expect(() => startReadPoints(['tab', 'other'])).toThrow('database is locked');
+  say(2, 'New reply.');
+  say(2, 'New reply here too.', 'm2', 'other');
+
+  noteSeen('tab');
+  expect(readPoints()).toMatchObject({ tab: { seq: 2 }, other: { seq: 0 } });
+  expect(isUnread()).toBe(false);
+  expect(isUnread('other')).toBe(true);
+  say(4, 'Another reply.');
+  expect(isUnread()).toBe(true);
+});
+
 it('counts words added to a read reply as unread', () => {
   startReadPoints([]);
   say(0, 'Started the tests.');

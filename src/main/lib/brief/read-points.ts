@@ -25,8 +25,14 @@ export type ReadPoints = Record<string, ReadPoint>;
 
 const READ_POINTS_KEY = 'brief.readPoints';
 
-export const readPoints = (): ReadPoints =>
-  getPreference<ReadPoints>(getDatabase(), READ_POINTS_KEY) ?? {};
+/** What Frink's first start counted as read. Kept here too, because saving it can fail: the next
+ * point that moves then saves it along. */
+let firstPoints: ReadPoints | undefined;
+
+/** Undefined before the first start has counted every open chat as read. */
+const knownPoints = () => getPreference<ReadPoints>(getDatabase(), READ_POINTS_KEY) ?? firstPoints;
+
+export const readPoints = (): ReadPoints => knownPoints() ?? {};
 
 /** The point a tab is read up to once `newest`, its last message, has been seen. */
 export function pointOf(subChatId: string, newest: Omit<NewestReply, 'text'>): ReadPoint {
@@ -75,8 +81,8 @@ export function noteSeen(subChatId: string, messageId?: string): void {
 
 function seenPoint(subChatId: string, messageId?: string): ReadPoint | null {
   const db = getDatabase();
-  const points = getPreference<ReadPoints>(db, READ_POINTS_KEY);
-  // Not before the first start has counted every open chat as read, which covers this one too.
+  const points = knownPoints();
+  // The first start will count this chat as read too.
   if (!points) return null;
   const later = proseFrom(db, subChatId, points[subChatId]?.seq ?? 0);
   const rows = later.length > 0 ? later : proseFrom(db, subChatId, 0, 1);
@@ -91,7 +97,8 @@ export function startReadPoints(openTabIds: string[]): void {
   const known = getPreference<ReadPoints>(db, READ_POINTS_KEY);
   if (!known) {
     const newest = [...newestReplies(db, openTabIds)];
-    return savePoints(Object.fromEntries(newest.map(([id, reply]) => [id, pointOf(id, reply)])));
+    firstPoints = Object.fromEntries(newest.map(([id, reply]) => [id, pointOf(id, reply)]));
+    return savePoints(firstPoints);
   }
   const ids = Object.keys(known);
   const kept = db

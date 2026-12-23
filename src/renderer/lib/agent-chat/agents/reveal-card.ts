@@ -28,17 +28,23 @@ export const messageReveal = (messageId: string, subChatId: string): RevealReque
   until: Date.now() + MESSAGE_WINDOW_MS,
 });
 
-/** The anchors that are mounted, so a request can tell whether its own is loaded yet. */
+/** A fork keeps the ids of what it copied, so an anchor is told apart by its sub-chat too. */
+const anchorKey = (anchorId: string, subChatId: string | undefined) => `${subChatId}:${anchorId}`;
+
+/** The keys of the anchors that are mounted, so a request can tell whether its own is loaded yet. */
 const mountedAnchors = new Set<string>();
 
 /** The card's element, scrolled into view whenever the status line asks for it, after `onReveal`
  * (which opens its output, where it has one). */
-export const useRevealedCard = <T extends HTMLElement>(toolCallId: string, onReveal?: () => void) =>
-  useRevealed<T>(toolCallId, 'nearest', onReveal);
+export const useRevealedCard = <T extends HTMLElement>(
+  toolCallId: string,
+  subChatId: string | undefined,
+  onReveal?: () => void,
+) => useRevealed<T>(anchorKey(toolCallId, subChatId), 'nearest', onReveal);
 
 /** A reply's element, scrolled to its first line whenever the brief opens the chat at it. */
-export const useRevealedMessage = <T extends HTMLElement>(messageId: string) =>
-  useRevealed<T>(messageId, 'start');
+export const useRevealedMessage = <T extends HTMLElement>(messageId: string, subChatId: string) =>
+  useRevealed<T>(anchorKey(messageId, subChatId), 'start');
 
 function scrollTo(element: HTMLElement, block: ScrollLogicalPosition): void {
   if (block !== 'start') return element.scrollIntoView({ block, behavior: 'smooth' });
@@ -51,7 +57,7 @@ function scrollTo(element: HTMLElement, block: ScrollLogicalPosition): void {
 }
 
 function useRevealed<T extends HTMLElement>(
-  anchorId: string,
+  anchor: string,
   block: ScrollLogicalPosition,
   onReveal?: () => void,
 ): RefObject<T | null> {
@@ -60,18 +66,18 @@ function useRevealed<T extends HTMLElement>(
     useMemo(
       () =>
         selectAtom(revealedCardAtom, (asked) =>
-          asked?.anchorId === anchorId ? asked.until : null,
+          asked && anchorKey(asked.anchorId, asked.subChatId) === anchor ? asked.until : null,
         ),
-      [anchorId],
+      [anchor],
     ),
   );
   const reveal = useEffectEvent(() => onReveal?.());
   useEffect(() => {
-    mountedAnchors.add(anchorId);
+    mountedAnchors.add(anchor);
     return () => {
-      mountedAnchors.delete(anchorId);
+      mountedAnchors.delete(anchor);
     };
-  }, [anchorId]);
+  }, [anchor]);
   useEffect(() => {
     const element = ref.current;
     if (until === null || !element || Date.now() > until) return;
@@ -98,14 +104,16 @@ export function useReleaseForReveal(subChatId: string, releaseFollow: () => void
 }
 
 /** The last request for one of a chat's tabs while the chat was on screen, new each time it is asked
- * for. Without one, a chat shows its first tab. */
+ * for. Without one, a chat shows its first tab. Other chats' requests are kept apart: in split view
+ * they are on screen too, and a chat still loading does not know its tabs yet. */
 export function useAskedTab(tabs: { id: string }[]): RevealRequest | undefined {
   const asked = useAtomValue(revealedCardAtom);
-  const [latest, setLatest] = useState<RevealRequest>();
+  const [newestFirst, setNewestFirst] = useState<RevealRequest[]>([]);
   useEffect(() => {
-    if (asked && Date.now() <= asked.until) setLatest(asked);
+    if (!asked || Date.now() > asked.until) return;
+    setNewestFirst((all) => [asked, ...all.filter((one) => one.subChatId !== asked.subChatId)]);
   }, [asked]);
-  return tabs.some(({ id }) => id === latest?.subChatId) ? latest : undefined;
+  return newestFirst.find(({ subChatId }) => tabs.some(({ id }) => id === subChatId));
 }
 
 /** Pages in a sub-chat's older messages until the asked-for card mounts, since a command started
@@ -128,12 +136,13 @@ export function usePageToRevealedCard(
   }, [canLoadOlder]);
   useEffect(() => {
     if (!asked || asked.subChatId !== subChatId || !loadOlder || !canLoadOlder) return;
-    if (paging || mountedAnchors.has(asked.anchorId)) return;
+    const anchor = anchorKey(asked.anchorId, asked.subChatId);
+    if (paging || mountedAnchors.has(anchor)) return;
     if (Date.now() > asked.until) return;
     setPaging(true);
     const current = () => store.get(revealedCardAtom) === asked;
     const more = () => canLoad.current && current();
-    void pageUntilMounted(asked.anchorId, loadOlder, more)
+    void pageUntilMounted(anchor, loadOlder, more)
       .then((found) => {
         if (found && current())
           store.set(revealedCardAtom, cardReveal(asked.anchorId, asked.subChatId));
@@ -147,15 +156,15 @@ const MAX_PAGES = 40;
 
 /** True once the card mounts; false when paging stops first (no older page left, a new request). */
 async function pageUntilMounted(
-  anchorId: string,
+  anchor: string,
   loadOlder: () => Promise<void>,
   more: () => boolean,
 ): Promise<boolean> {
-  for (let page = 0; page < MAX_PAGES && !mountedAnchors.has(anchorId) && more(); page += 1) {
+  for (let page = 0; page < MAX_PAGES && !mountedAnchors.has(anchor) && more(); page += 1) {
     await loadOlder();
     await nextLayout();
   }
-  return mountedAnchors.has(anchorId);
+  return mountedAnchors.has(anchor);
 }
 
 /** Resolves after two frames: one for React to commit the page, one for it to lay out. */

@@ -178,7 +178,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   subChatId,
   todoScopeId = subChatId,
 }: AssistantMessageItemProps) {
-  const root = useRevealedMessage<HTMLDivElement>(message?.id);
+  const root = useRevealedMessage<HTMLDivElement>(message.id, subChatId);
   const messageParts = message?.parts || [];
   const { interruptedBy, peerMessage } = (message?.metadata ?? {}) as AgentMessageMetadata;
 
@@ -499,7 +499,9 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
       }
 
       if (part.type?.startsWith('tool-')) {
-        return <AgentGenericToolCall key={idx} part={part} chatStatus={status} />;
+        return (
+          <AgentGenericToolCall key={idx} part={part} subChatId={subChatId} chatStatus={status} />
+        );
       }
 
       return null;

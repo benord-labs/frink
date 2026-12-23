@@ -22,7 +22,13 @@ afterEach(() => {
 });
 
 function Card({ onReveal }: { onReveal: () => void }) {
-  const ref = useRevealedCard<HTMLDivElement>('call-old', onReveal);
+  const ref = useRevealedCard<HTMLDivElement>('call-old', 'sc1', onReveal);
+  return <div ref={ref}>bun run dev</div>;
+}
+
+/** The same card in a fork of `sc1`, which keeps the ids of what it copied. */
+function ForkedCard({ onReveal }: { onReveal: () => void }) {
+  const ref = useRevealedCard<HTMLDivElement>('call-old', 'fork', onReveal);
   return <div ref={ref}>bun run dev</div>;
 }
 
@@ -69,6 +75,29 @@ describe('usePageToRevealedCard', () => {
     expect(loadOlder).toHaveBeenCalledTimes(2);
   });
 
+  it('pages in the chat asked for, and leaves its fork in the other pane where it was', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const store = createStore();
+    const onReveal = vi.fn();
+    const onForkReveal = vi.fn();
+    render(
+      <Provider store={store}>
+        <Transcript loadOlder={vi.fn()} onReveal={onReveal} />
+        <ForkedCard onReveal={onForkReveal} />
+      </Provider>,
+    );
+
+    act(() => store.set(revealedCardAtom, cardReveal('call-old', 'sc1')));
+    await waitFor(() => expect(onReveal).toHaveBeenCalled());
+    expect(onForkReveal).not.toHaveBeenCalled();
+  });
+
   it('serves a request made while an earlier one is still paging', async () => {
     vi.stubGlobal(
       'ResizeObserver',
@@ -101,7 +130,7 @@ describe('usePageToRevealedCard', () => {
 });
 
 function Reply({ onRelease }: { onRelease: () => void }) {
-  const ref = useRevealedMessage<HTMLDivElement>('m2');
+  const ref = useRevealedMessage<HTMLDivElement>('m2', 'sc1');
   useReleaseForReveal('sc1', onRelease);
   return (
     <div>
@@ -166,9 +195,10 @@ it('shows the tab a line names until the chat is opened again', () => {
   const again = messageReveal('m3', 'second');
   act(() => store.set(revealedCardAtom, again));
   expect(result.current).toBe(again);
+  // In split view, a line for the chat in the other pane leaves this one on its tab.
+  act(() => store.set(revealedCardAtom, messageReveal('m9', 'tab-of-another-chat')));
+  expect(result.current).toBe(again);
 
   vi.setSystemTime(60_000);
   expect(open().result.current).toBeUndefined();
-  act(() => store.set(revealedCardAtom, messageReveal('m9', 'tab-of-another-chat')));
-  expect(result.current).toBeUndefined();
 });
