@@ -308,6 +308,7 @@ export function openConversation(deps: ConversationDeps) {
   const teller = createTeller({
     chats,
     rowOfTab: deps.rowOfTab,
+    waitOf: deps.news.waitOf,
     isQuiet: () => turns.now().phase === 'listening' && !turns.now().person,
     isAsking: (id) => deps.news.live().questions.some(({ subChatId }) => subChatId === id),
     dispatch,

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installFakeMain } from '../test-utils/fake-main';
 import type { SoundName } from './play-chime';
+
+const main = installFakeMain();
 
 /**
  * The sound family shares a module-level AudioContext singleton, so each test
@@ -82,6 +85,7 @@ function scheduledHz(): number[] {
 }
 
 beforeEach(() => {
+  main.answer = async () => false;
   vi.resetModules();
 });
 
@@ -158,6 +162,39 @@ describe('playSound — the family gestures', () => {
     const { playSound } = await import('./play-chime');
 
     await expect(playSound('turnComplete')).resolves.toBeUndefined();
+  });
+});
+
+describe('playSound — while the person is talking with Frink', () => {
+  it('stays silent beside an open microphone, and plays again once Talk is over', async () => {
+    installFakeAudioContext('running');
+    const { playSound } = await import('./play-chime');
+    const asked: string[] = [];
+    let isTalking = true;
+    main.answer = async ({ path }) => {
+      asked.push(path);
+      return isTalking;
+    };
+
+    await playSound('turnComplete');
+    expect(asked).toEqual(['talk.isOn']);
+    expect(oscillators).toHaveLength(0);
+
+    isTalking = false;
+    await playSound('parked');
+    expect(scheduledHz()).toEqual([1318.51, 987.77]);
+  });
+
+  it('plays when Frink cannot say whether Talk is on, and reports that', async () => {
+    installFakeAudioContext('running');
+    const report = vi.fn(() => '');
+    const { playSound } = await import('./play-chime');
+    main.answer = () => Promise.reject(new Error('Not ready'));
+
+    await playSound('turnComplete', { report });
+
+    expect(oscillators).toHaveLength(2);
+    expect(report).toHaveBeenCalledOnce();
   });
 });
 

@@ -9,6 +9,9 @@
  * generated impulse adds room; "shimmer" layers a +6-cent voice at 0.4× gain.
  */
 
+import * as Sentry from '@sentry/electron/renderer';
+import { trpcClient } from '../trpc';
+
 export type SoundName =
   | 'started'
   | 'turnComplete'
@@ -21,6 +24,7 @@ export type SoundName =
 type SoundOptions = {
   /** Linear gain 0..1 applied on top of each note's designed gain. */
   volume?: number;
+  report?: typeof Sentry.captureException;
 };
 
 /** hz @ `at` seconds from onset, `dur` seconds, designed gain 0..1. */
@@ -167,11 +171,12 @@ function playVoice(ctx: AudioContext, note: Note, volume: number, detuneCents: n
 /**
  * Play one family sound. Bursts within the per-sound cooldown coalesce into a
  * single play; a failed attempt (no user gesture yet, audio denied) releases
- * its cooldown claim so the next attempt is not silently swallowed.
+ * its cooldown claim so the next attempt is not silently swallowed. Silent while Talk is on, whose
+ * microphone would hear it. Notifications still show.
  */
 export async function playSound(
   name: SoundName,
-  { volume = 1.0 }: SoundOptions = {},
+  { volume = 1.0, report = Sentry.captureException }: SoundOptions = {},
 ): Promise<void> {
   // Claim the cooldown synchronously (before any await) so a same-tick burst
   // coalesces even while the context is still resuming.
@@ -182,6 +187,11 @@ export async function playSound(
   // 9-figure gain spike or a negative-gain throw.
   const clampedVolume = Math.min(Math.max(volume, 0), 1);
   try {
+    const isTalking = await trpcClient.talk.isOn.query().catch((error: Error) => {
+      report(error, { tags: { surface: 'sound-while-talking' } });
+      return false;
+    });
+    if (isTalking) return;
     const ctx = ensureGraph();
     if (ctx.state === 'suspended') await ctx.resume();
     const gesture = GESTURES[name];

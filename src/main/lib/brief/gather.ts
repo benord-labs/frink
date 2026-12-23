@@ -15,7 +15,7 @@ import { listAwaitingApprovals } from '../db/repos/task-queries/work-queue-overv
 import { getTaskById } from '../db/repos/tasks';
 import { chats, projects, subChats } from '../db/schema';
 import { parseSnapshot } from '../git/github/pr-watch';
-import { listLimitWaits } from '../limit-waits';
+import { awaitsLimit, listLimitWaits } from '../limit-waits';
 import { subChatActivity } from '../mobile/domain/chat';
 import { executionReady } from '../mobile/domain/context';
 import { mobileQuestions } from '../mobile/domain/questions';
@@ -65,6 +65,7 @@ export function listOpenTabs(db: Db) {
       chatId: subChats.chatId,
       mode: subChats.mode,
       updatedAt: subChats.updatedAt,
+      createdAt: subChats.createdAt,
       chat: chats.name,
       taskId: chats.taskId,
       accountId: chats.accountId,
@@ -199,6 +200,16 @@ function limitText(wait: LimitWait): string {
     copy?.line ??
     "Stopped at a usage limit. It is on another login now, so it won't carry on by itself."
   );
+}
+
+/** Why each stopped chat is stopped, and what Frink does next, by tab. */
+export const waitLines = (): Map<string, string> =>
+  new Map(listLimitWaits().map((wait) => [wait.subChatId, limitText(wait)]));
+
+/** The same for a chat that has only just stopped, whose wait may still be being recorded. */
+export async function waitLineOf(subChatId: string): Promise<string | null> {
+  await awaitsLimit(subChatId);
+  return waitLines().get(subChatId) ?? null;
 }
 
 /** A chat stopped at its usage limit that Frink will not carry on, so the person has to. */

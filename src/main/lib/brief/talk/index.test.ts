@@ -53,6 +53,7 @@ function setup() {
       live: () => ({ permissions: [], questions: [], working: [] }),
       isBusy: () => false,
       hasFailed: () => false,
+      waitOf: async () => null,
     },
     rowOfTab: async () => null,
     open: () => undefined,

@@ -7,7 +7,7 @@ import { subChatActivity, subChatBusy } from '../../../mobile/domain/chat';
 import { executionReady, record, text } from '../../../mobile/domain/context';
 import { getLiveStreamSeed } from '../../../socket/streaming/live-stream';
 import { subscribeSessionCompletions } from '../../../socket/streaming/live-stream/completion-events';
-import { gatherBrief, listOpenTabs } from '../../gather';
+import { gatherBrief, listOpenTabs, waitLineOf, waitLines } from '../../gather';
 import type { ChatSources } from '../chats';
 import type { NewsSources } from '../news';
 
@@ -40,6 +40,7 @@ export const liveChats: ChatSources = {
   tabs: () => listOpenTabs(getDatabase()),
   projects: () => listProjectsByRecentActivity(getDatabase()),
   isWorking: (subChatId) => subChatActivity(subChatId) !== 'idle',
+  waits: waitLines,
   read: readLast,
 };
 
@@ -49,4 +50,5 @@ export const liveNews: NewsSources = {
   live: () => readTrayLive(executionReady()),
   isBusy: subChatBusy,
   hasFailed: (subChatId) => getLiveStreamSeed(subChatId).terminals.at(-1)?.status === 'error',
+  waitOf: waitLineOf,
 };

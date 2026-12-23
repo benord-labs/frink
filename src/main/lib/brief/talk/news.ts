@@ -21,6 +21,8 @@ export type NewsSources = {
   isBusy: (subChatId: string) => boolean;
   /** The chat's last response ended with an error. */
   hasFailed: (subChatId: string) => boolean;
+  /** Why the chat is stopped and what Frink does next, when it waits to be carried on. */
+  waitOf: (subChatId: string) => Promise<string | null>;
 };
 
 /** Reports what chats do while Talk is open. What already waited when it opened is not news. */
@@ -74,10 +76,11 @@ export function watchNews(sources: NewsSources, onNews: (news: News) => void): (
   };
 }
 
-/** News with the names a person knows. `asks`: what the chat now waits for. */
+/** News with the names a person knows. `asks`: what the chat now waits for. `waits`: for a usage
+ * limit or a restart, not for the person. */
 export type NamedNews = {
   name: string;
-  kind: 'finished' | 'failed' | 'permission' | 'plan' | 'questions' | 'asks';
+  kind: 'finished' | 'failed' | 'waits' | 'permission' | 'plan' | 'questions' | 'asks';
   asks: string;
 };
 
@@ -85,6 +88,8 @@ const LIST = new Intl.ListFormat('en-GB');
 
 function aboutOne({ name, kind, asks }: NamedNews): string {
   switch (kind) {
+    case 'waits':
+      return `${name}: ${asks}`;
     case 'finished':
       return `${name} finished.`;
     case 'failed':
@@ -100,9 +105,10 @@ function aboutOne({ name, kind, asks }: NamedNews): string {
   }
 }
 
-function aboutMany(kind: NamedNews['kind'], names: string[]): string {
+function aboutMany({ kind, asks }: NamedNews, names: string[]): string {
   const count = `${names.length} chats`;
   const list = LIST.format(names);
+  if (kind === 'waits') return `${list}: ${asks}`;
   if (kind === 'finished') return `${count} finished: ${list}.`;
   if (kind === 'failed') return `${count} stopped with an error: ${list}.`;
   return `${count} need you: ${list}.`;
@@ -112,7 +118,8 @@ function aboutMany(kind: NamedNews['kind'], names: string[]): string {
 export function newsLine(news: NamedNews[]): string {
   const groups = new Map<string, NamedNews[]>();
   for (const item of news) {
-    const group = ['finished', 'failed'].includes(item.kind) ? item.kind : 'needs';
+    const own = item.kind === 'waits' ? item.asks : item.kind;
+    const group = ['finished', 'failed', 'waits'].includes(item.kind) ? own : 'needs';
     groups.set(group, [...(groups.get(group) ?? []), item]);
   }
   return [...groups.values()]
@@ -120,7 +127,7 @@ export function newsLine(news: NamedNews[]): string {
       items.length === 1
         ? aboutOne(items[0])
         : aboutMany(
-            items[0].kind,
+            items[0],
             items.map(({ name }) => name),
           ),
     )
@@ -129,6 +136,7 @@ export function newsLine(news: NamedNews[]): string {
 
 type Teller = {
   rowOfTab: (tab: OpenTab) => Promise<GatheredRow | null>;
+  waitOf: NewsSources['waitOf'];
   /** Nobody is speaking, and nothing is being answered. */
   isQuiet: () => boolean;
   /** The chat still waits for an answer. */
@@ -141,7 +149,7 @@ type Teller = {
 
 /** What Frink brings up by itself, once nobody is speaking. Claude has no part in it. */
 export function createTeller(deps: Teller) {
-  const { chats, rowOfTab, isQuiet, isAsking, dispatch, onTold } = deps;
+  const { chats, rowOfTab, waitOf, isQuiet, isAsking, dispatch, onTold } = deps;
   let news: News[] = [];
   let lines: string[] = [];
 
@@ -149,6 +157,8 @@ export function createTeller(deps: Teller) {
     const chat = chats.ofTab(subChatId);
     if (!chat?.tab) return null;
     const { name } = chat;
+    const wait = kind === 'failed' || kind === 'finished' ? await waitOf(subChatId) : null;
+    if (wait) return { name, kind: 'waits', asks: wait };
     if (kind === 'failed' || kind === 'permission') return { name, kind, asks: '' };
     const row = (await rowOfTab(chat.tab))?.row;
     if (row?.kind === 'plan') return { name, kind: 'plan', asks: '' };

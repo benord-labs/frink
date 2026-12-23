@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { talk } from '../../../brief/talk';
+import { isTalking } from '../../../brief/talk/current';
 import { publicProcedure, router } from '../../index';
 import { askingWindow } from '../voice';
 
@@ -8,6 +9,7 @@ const line = z.object({ id: z.string() });
 /** Talking to Frink. Its state reaches the panel on `talk:state`. */
 export const talkRouter = router({
   setup: publicProcedure.query(() => talk.setup()),
+  isOn: publicProcedure.query(() => isTalking()),
   accept: publicProcedure.mutation(() => talk.accept()),
   start: publicProcedure.mutation(({ ctx }) =>
     talk.start(ctx.senderWebContentsId, askingWindow(ctx.senderWebContentsId)),

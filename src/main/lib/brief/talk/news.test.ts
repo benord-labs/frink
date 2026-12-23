@@ -23,6 +23,7 @@ function setup(first: Partial<Live> = {}) {
       live: () => world.live,
       isBusy: (id) => world.busy.has(id),
       hasFailed: (id) => world.failed.has(id),
+      waitOf: async () => null,
     },
     (item) => news.push(item),
   );
@@ -118,5 +119,14 @@ it('tells several things in as few words as it can', () => {
     '3 chats finished: Docs, Search and Tests. Login stopped with an error. 2 chats need you: Payments and Menu.',
   );
   expect(newsLine([item('Payments', 'plan')])).toMatch(/has a plan for you to read/);
+  const limit = 'Claude usage limit reached. Carries on by itself at 3:05 PM.';
+  const other = 'Codex usage limit reached. It resets at 6:00 PM.';
+  expect(
+    newsLine([
+      item('Payments', 'waits', limit),
+      item('Docs', 'waits', limit),
+      item('Menu', 'waits', other),
+    ]),
+  ).toBe(`Payments and Docs: ${limit} Menu: ${other}`);
   expect(newsLine([])).toBe('');
 });
