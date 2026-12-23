@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { VoiceChunk, VoiceEnd } from '../../../shared/types/voice';
+import * as sentry from '../sentry';
 import { createAppRouter } from '../trpc/routers';
 import { createVoiceService } from './index';
 import type { InstalledFiles } from './local/install';
@@ -129,6 +130,7 @@ describe('voice service', () => {
 
   it('ends with the failure in plain words, and hides one that is not', async () => {
     const { service, local } = setup();
+    const report = vi.spyOn(sentry, 'captureContained').mockImplementation(() => {});
     service.settings.save({ engine: 'local' });
     local.engine.speak
       .mockResolvedValueOnce(audio)
@@ -141,6 +143,8 @@ describe('voice service', () => {
     const second = listen();
     service.speak({ id: 'b', text }, second.listener);
     expect((await second.ended).error).toBe('The voice stopped. Try again.');
+    // Only the one nobody planned for is reported.
+    expect(report.mock.calls).toEqual([[new Error('ENOENT /raw/path'), { surface: 'voice' }]]);
   });
 
   it('ends quietly on a stop, a newer request and a removal, sending no more audio', async () => {

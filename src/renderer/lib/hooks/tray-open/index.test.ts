@@ -4,7 +4,11 @@ import { getDefaultStore } from 'jotai';
 import { describe, expect, it, vi } from 'vitest';
 import type { TrayTarget } from '../../../../shared/types/tray';
 import { revealedCardAtom } from '../../agent-chat/agents/reveal-card';
-import { activeOverlayAtom } from '../../atoms';
+import {
+  activeOverlayAtom,
+  agentsSettingsDialogActiveTabAtom,
+  agentsSettingsDialogOpenAtom,
+} from '../../atoms';
 import { routeTrayTarget, useTrayOpen } from '.';
 
 function setup(overrides: { isMobile?: boolean; isSplitActive?: boolean } = {}) {
@@ -18,6 +22,7 @@ function setup(overrides: { isMobile?: boolean; isSplitActive?: boolean } = {}) 
   const destinations = {
     leaveOverlays: vi.fn(),
     openWorkQueue: vi.fn(),
+    openVoiceSettings: vi.fn(),
     revealMessage: vi.fn(),
   };
   return { route, destinations };
@@ -90,10 +95,13 @@ describe('useTrayOpen', () => {
 
     deliver?.({ chatId: 'a' });
     deliver?.({ view: 'workqueue' });
+    expect(getDefaultStore().get(activeOverlayAtom)).toBe('workqueue');
+    deliver?.({ view: 'voice-settings' });
     unmount();
 
     expect(route.selectChat).toHaveBeenCalledWith('a');
-    expect(getDefaultStore().get(activeOverlayAtom)).toBe('workqueue');
+    expect(getDefaultStore().get(agentsSettingsDialogOpenAtom)).toBe(true);
+    expect(getDefaultStore().get(agentsSettingsDialogActiveTabAtom)).toBe('voice');
     expect(unsubscribe).toHaveBeenCalled();
   });
 

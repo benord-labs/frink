@@ -1,7 +1,7 @@
 import { atom, useAtomValue } from 'jotai';
 import { selectAtom } from 'jotai/utils';
 import { useEffect, useMemo } from 'react';
-import { speakableText, splitSentences } from '../../../shared/lib/voice';
+import { splitSentences } from '../../../shared/lib/voice';
 import {
   VOICE_CHUNK,
   VOICE_END,
@@ -23,7 +23,14 @@ type ReadingTarget = {
   subChatId: string | null;
 };
 export type Reading = ReadingTarget &
-  ({ status: 'loading' | 'playing' | 'paused' } | { status: 'failed'; error: string });
+  (
+    | {
+        status: 'loading' | 'playing' | 'paused';
+        /** Which sentence of the text is being heard. */
+        sentence: number;
+      }
+    | { status: 'failed'; error: string }
+  );
 
 /** What this window is reading aloud; one thing at a time. */
 const readingAtom = atom<Reading | null>(null);
@@ -37,9 +44,9 @@ function playFromMain(
   id: string,
   text: string,
   speed: number,
-  { onStart, onFinish, onError }: PlaybackEvents,
+  { onError, ...events }: PlaybackEvents,
 ): Playback {
-  const player = createPcmPlayer(speed, { onStart, onFinish });
+  const player = createPcmPlayer(speed, events);
   const offChunk = window.desktopApi.on(VOICE_CHUNK, (data) => {
     // SAFETY: main sends only VoiceChunk on this channel.
     const chunk = data as VoiceChunk;
@@ -75,7 +82,7 @@ async function play(id: string, markdown: string, events: PlaybackEvents): Promi
   const voices = settings.engine === 'system' ? await installedVoices() : null;
   if (id !== activeId) return;
   if (!voices) {
-    playback = playFromMain(id, speakableText(markdown), settings.speed, events);
+    playback = playFromMain(id, markdown, settings.speed, events);
     return;
   }
   if (voices.length === 0) {
@@ -92,12 +99,19 @@ export function stopReading(): void {
   appStore.set(readingAtom, null);
 }
 
-/** Reads `markdown` aloud, in place of anything already being read. */
+/** Written when a window starts reading, which tells Frink's other windows to stop. */
+const LAST_READING_KEY = 'voice:lastReading';
+window.addEventListener('storage', ({ key }) => {
+  if (key === LAST_READING_KEY) stopReading();
+});
+
+/** Reads `markdown` aloud, in place of anything already being read in any window. */
 export function startReading(target: ReadingTarget, markdown: string): void {
   stopReading();
   const id = crypto.randomUUID();
+  localStorage.setItem(LAST_READING_KEY, id);
   activeId = id;
-  appStore.set(readingAtom, { ...target, status: 'loading' });
+  appStore.set(readingAtom, { ...target, status: 'loading', sentence: 0 });
   const onError = (error: string) => {
     if (id !== activeId) return;
     stopReading();
@@ -106,7 +120,11 @@ export function startReading(target: ReadingTarget, markdown: string): void {
   play(id, markdown, {
     onStart: () =>
       appStore.set(readingAtom, (now) =>
-        now?.status === 'loading' ? { ...target, status: 'playing' } : now,
+        now?.status === 'loading' ? { ...now, status: 'playing' } : now,
+      ),
+    onSentence: (sentence) =>
+      appStore.set(readingAtom, (now) =>
+        now && now.status !== 'failed' && now.sentence !== sentence ? { ...now, sentence } : now,
       ),
     onFinish: () => {
       playback = null;

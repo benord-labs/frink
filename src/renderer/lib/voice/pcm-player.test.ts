@@ -4,13 +4,14 @@ import { createPcmPlayer } from './pcm-player';
 
 const RATE = 1_000;
 /** A clip of `seconds`, recognisable by its level. */
-const clip = (seconds: number, level: number, speed = 1) => ({
+const clip = (seconds: number, level: number, speed = 1, index = 0) => ({
+  index,
   sampleRate: RATE,
   speed,
   pcm: new Int16Array(seconds * RATE).fill(level * 32_768).buffer,
 });
 
-const events = { onStart: vi.fn(), onFinish: vi.fn() };
+const events = { onStart: vi.fn(), onSentence: vi.fn(), onFinish: vi.fn() };
 
 beforeEach(() => {
   vi.stubGlobal('AudioContext', FakeAudioContext);
@@ -88,5 +89,22 @@ describe('createPcmPlayer', () => {
     context.advance(5);
     expect(context.state).toBe('closed');
     expect(events.onFinish).not.toHaveBeenCalled();
+  });
+
+  it('names the sentence being heard, not the ones scheduled after it, at any speed', () => {
+    const player = createPcmPlayer(1, events);
+    const context = FakeAudioContext.current;
+    // The voice had nothing to say for sentence 1.
+    for (const index of [0, 2, 3]) player.add(clip(2, 0.5, 1, index));
+    const heard = () => events.onSentence.mock.lastCall?.[0];
+
+    expect(heard()).toBe(0);
+    context.advance(1);
+    player.setSpeed(2);
+    expect(heard()).toBe(0);
+    context.advance(0.6);
+    expect(heard()).toBe(2);
+    context.advance(1);
+    expect(heard()).toBe(3);
   });
 });

@@ -30,7 +30,7 @@ const target = z.union([
     subChatId: z.string().optional(),
     messageId: z.string().optional(),
   }),
-  z.object({ view: z.literal('workqueue') }),
+  z.object({ view: z.enum(['workqueue', 'voice-settings']) }),
 ]);
 
 const lookTo = z.union([

@@ -44,7 +44,7 @@ function showFrink(search?: URLSearchParams): BrowserWindow | undefined {
   return window;
 }
 
-/** Opens Frink at a chat or the Work Queue, from outside its window. */
+/** Opens Frink at a chat, the Work Queue or its voice settings, from outside its window. */
 export function showFrinkAt(target: TrayTarget): void {
   showFrink(searchFor(target))?.webContents.send('tray:open', target);
 }
