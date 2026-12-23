@@ -23,6 +23,7 @@ export type ShortcutActionId =
   | 'new-agent'
   | 'new-agent-split'
   | 'close-split'
+  | 'explain-reply'
   | 'search-in-chat'
   | 'archive-agent'
   | 'focus-input'

@@ -729,6 +729,14 @@ describe('AssistantMessageItem rendering', () => {
     expect(screen.getAllByText(/Plan overview body/)).toHaveLength(1);
   });
 
+  it('offers to explain a reply that is only a plan, with nothing to copy or read aloud', () => {
+    const message = buildAssistantMessage('msg-only-plan', [awaitingApprovalPlanPart('only')]);
+    render(<AssistantMessageItem {...baseProps} message={message} />);
+
+    expect(screen.getByRole('button', { name: 'Explain in plain words' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Read aloud' })).toBeNull();
+  });
+
   it('keeps Approve & Run on every unapproved plan card (re-plan: pick either A or B)', () => {
     // Two distinct plans awaiting approval in one message — the user may approve EITHER, so both
     // cards must keep their buttons until one is accepted (epoch close), not gate on recency.

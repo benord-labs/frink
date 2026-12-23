@@ -13,6 +13,7 @@ import { claudeSettingsRouter } from './claude-settings';
 import { commandsRouter } from './commands';
 import { customNodesRouter } from './custom-nodes';
 import { debugRouter } from './debug';
+import { explainRouter } from './explain';
 import { externalRouter } from './external';
 import { filesRouter } from './files';
 import { flowsRouter } from './flows';
@@ -53,6 +54,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     terminal: terminalRouter,
     brief: briefRouter,
     browser: browserRouter,
+    explain: explainRouter,
     external: externalRouter,
     files: filesRouter,
     flows: flowsRouter,

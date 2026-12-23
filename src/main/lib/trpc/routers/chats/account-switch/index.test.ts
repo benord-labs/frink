@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as composer from '../../../../chat-composer';
+import { prepareExplain } from '../../../../claude/explain';
 import * as credentials from '../../../../credentials';
 import * as database from '../../../../db';
 import * as schema from '../../../../db/schema';
@@ -93,6 +94,21 @@ describe('switchChatAccount', () => {
     expect(spies.release).toHaveBeenCalledTimes(2);
     expect(spies.clearCodex).not.toHaveBeenCalled();
     expect(spies.broadcast).toHaveBeenCalledWith({ kind: 'accounts', projectId: 'p1' });
+  });
+
+  it('stops a Claude that waits on the old login for something to explain', async () => {
+    let waiting: AbortSignal | undefined;
+    prepareExplain('c1', {
+      findLogin: () => credentials.getClaudeCodeTokenById('personal'),
+      ask: async (_login, _question, { signal }) => {
+        waiting = signal;
+        return new Promise(() => {});
+      },
+    });
+    await vi.waitFor(() => expect(waiting?.aborted).toBe(false));
+
+    await switchChatAccount('c1', 'api-key');
+    expect(waiting?.aborted).toBe(true);
   });
 
   it('moves to another provider: sessions dropped, Codex cache cleared, Plan tabs back to Agent', async () => {

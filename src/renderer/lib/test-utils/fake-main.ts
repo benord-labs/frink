@@ -1,11 +1,12 @@
 import superjson from 'superjson';
+import type { ExplainText } from '../../../shared/types/explain';
 import type { LocalVoiceState, VoiceChunk, VoiceEnd } from '../../../shared/types/voice';
 
 type Value = Parameters<typeof superjson.serialize>[0];
 type Wire = ReturnType<typeof superjson.serialize>;
 /** Answers one tRPC call the way the main-process router would. */
 type Answer = (op: { path: string; input: Value }) => Promise<Value>;
-type Broadcast = VoiceChunk | VoiceEnd | LocalVoiceState;
+type Broadcast = VoiceChunk | VoiceEnd | LocalVoiceState | ExplainText;
 type Listener = (data: Broadcast) => void;
 type Reply = { id: number } & ({ result: { type: 'data'; data: Wire } } | { error: Wire });
 

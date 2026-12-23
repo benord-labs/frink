@@ -1,6 +1,7 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { ExplainSelection } from '../main/active-chat/hooks/use-explain';
 import { type TextSelectionSource, useTextSelection } from '../context/text-selection-context';
 import { overlayGlass } from '@/lib/overlay-styles';
 
@@ -8,12 +9,15 @@ type TextSelectionPopoverProps = {
   onAddToContext: (text: string, source: TextSelectionSource) => void;
   onQuickComment?: (text: string, source: TextSelectionSource, rect: DOMRect) => void;
   onFocusInput?: () => void;
+  /** Explains words selected in one of this chat's replies. */
+  explain?: ExplainSelection;
 };
 
 export function TextSelectionPopover({
   onAddToContext,
   onQuickComment,
   onFocusInput,
+  explain,
 }: TextSelectionPopoverProps) {
   const { selectedText, source, selectionRect, clearSelection } = useTextSelection();
   const [isVisible, setIsVisible] = useState(false);
@@ -98,17 +102,13 @@ export function TextSelectionPopover({
 
   // Calculate position - above the selection by default, below if not enough space
   const viewportWidth = window.innerWidth;
-  const popoverWidth = 120;
+  const canExplain = source.type === 'assistant-message' && explain?.covers(source.messageId);
+  const popoverWidth = canExplain ? 220 : 120;
   const popoverHeight = 28;
   let left = selectionRect.left + selectionRect.width / 2;
 
   // Clamp left position to prevent overflow
   left = Math.max(popoverWidth / 2 + 8, Math.min(left, viewportWidth - popoverWidth / 2 - 8));
-
-  // Calculate actual left position accounting for centering
-  const popoverWidthEstimate =
-    onQuickComment && (source.type === 'diff' || source.type === 'tool-edit') ? 160 : 100;
-  const centeredLeft = left - popoverWidthEstimate / 2;
 
   // Position above by default, below if not enough space above
   const spaceAbove = selectionRect.top;
@@ -119,7 +119,7 @@ export function TextSelectionPopover({
   const style: React.CSSProperties = {
     position: 'fixed',
     top,
-    left: centeredLeft,
+    left,
     zIndex: 100000,
   };
 
@@ -129,10 +129,26 @@ export function TextSelectionPopover({
     : 'animate-in fade-in-0 zoom-in-95 origin-top duration-100';
 
   const popoverContent = (
-    <div ref={popoverRef} style={style} data-native-view-occluder>
+    <div ref={popoverRef} style={style} className="-translate-x-1/2" data-native-view-occluder>
       <div
         className={`flex items-center gap-0.5 rounded-md border px-0.5 py-0.5 shadow-lg ${overlayGlass} ${animationClass}`}
       >
+        {canExplain && (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerEnter={explain?.prepare}
+              onFocus={explain?.prepare}
+              onClick={explain?.start}
+              className="rounded px-1.5 py-0.5 text-xs text-popover-foreground hover:bg-white/15 duration-100 active:scale-[0.97] h-auto"
+            >
+              {explain?.label}
+            </Button>
+            <div className="w-px h-3 bg-border" />
+          </>
+        )}
         <Button
           variant="ghost"
           size="sm"

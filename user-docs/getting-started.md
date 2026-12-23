@@ -45,6 +45,10 @@ The picker under the message box decides where files live:
 - **A finished reply folds its steps away.** They sit behind one "Worked for 2m 5s" line above the answer; click it to open them.
 - **Some things always stay visible:** questions, plans, images, Flow changes and runs, HTML previews, and subagents that are still running.
 
+## Have a reply explained
+
+Select words in a reply and click **Explain**, or click the question mark under a finished reply. A small panel says what they mean in plain English, and nothing is added to the chat. [Explain a reply](./explain.md) covers follow-ups and what is sent.
+
 ## Have a reply read aloud
 
 Click the speaker button under a finished reply. Code, tables and file paths are skipped. A small player above the message box pauses, stops and changes the speed; leaving the chat stops it too.
