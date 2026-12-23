@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -21,7 +20,6 @@ import {
   IDLE,
   managedReport,
   says,
-  TASKS_CHANGED,
   thinks,
   toolEnds,
   toolInterrupted,
@@ -360,50 +358,40 @@ describe('runCopilotAgent', () => {
     await vi.waitFor(() => expect(fake.calls).toEqual(['start', 'stop']));
   });
 
-  it('ends a command the turn left running that ignores the stop', async () => {
-    const command = spawn('/bin/sh', ['-c', "trap '' TERM HUP; sleep 30"], { detached: true });
-    const exited = once(command, 'exit');
+  const DEAF = "trap '' TERM HUP; sleep 30";
+
+  it.each([
+    { name: 'ignores the stop', command: DEAF, dies: false, errors: [] },
+    { name: 'a finished command left behind', command: `(${DEAF}) &`, dies: false, errors: [] },
+    {
+      name: 'outlived Copilot itself',
+      command: `(${DEAF}) &`,
+      dies: true,
+      errors: [COPILOT_STOPPED],
+    },
+  ])('ends what the turn left running: $name', async ({ command, dies, errors }) => {
+    let closed: Promise<unknown> | undefined;
     const fake = fakeCopilotClient({
-      commandPids: [command.pid ?? 0],
-      turn: ({ emit }) => emit(AGENT_IDLE),
-    });
-
-    await run(fake).chunks;
-
-    expect(await exited).toEqual([null, 'SIGKILL']);
-    expect(fake.calls).toEqual(['start', 'stop']);
-  });
-
-  it('ends a command Copilot lists only after it was stopped', async () => {
-    const command = spawn('/bin/sh', ['-c', "trap '' TERM HUP; sleep 30"], { detached: true });
-    const exited = once(command, 'exit');
-    let answer = () => {};
-    const fake = fakeCopilotClient({
-      commandPids: [command.pid ?? 0],
-      listedLate: new Promise((resolve) => (answer = resolve)),
-      turn: ({ emit }) => emit(AGENT_IDLE),
-    });
-
-    await run(fake).chunks;
-    await vi.waitFor(() => expect(fake.calls).toEqual(['start', 'stop']), { timeout: 5000 });
-    answer();
-
-    expect(await exited).toEqual([null, 'SIGKILL']);
-  });
-
-  it('ends a command it noted while the turn ran, after Copilot itself died', async () => {
-    const command = spawn('/bin/sh', ['-c', "trap '' TERM HUP; sleep 30"], { detached: true });
-    const exited = once(command, 'exit');
-    const fake = fakeCopilotClient({
-      commandPids: [command.pid ?? 0],
-      turn: ({ emit, crash }) => {
-        emit(TASKS_CHANGED);
-        crash();
+      turn: async ({ emit, crash, shell }) => {
+        // A leftover holds the output open, so it closes only once the leftover is gone too.
+        const child = shell(`echo started; ${command}`);
+        closed = once(child, 'close');
+        await once(child.stdout ?? child, 'data');
+        if (dies) crash();
+        else emit(AGENT_IDLE);
       },
     });
 
-    expect(errorsOf(await run(fake).chunks)).toEqual([COPILOT_STOPPED]);
-    expect(await exited).toEqual([null, 'SIGKILL']);
+    expect(errorsOf(await run(fake).chunks)).toEqual(errors);
+    await closed;
+    expect(fake.calls).toEqual(dies ? ['start', 'abort', 'stop'] : ['start', 'stop']);
+  });
+
+  it('still runs the turn when Copilot does not take the start-up script', async () => {
+    const fake = fakeCopilotClient({ scriptsRefused: true });
+
+    expect(errorsOf(await run(fake).chunks)).toEqual([]);
+    expect(fake.sent).toHaveLength(1);
   });
 
   it('continues the earlier session when Copilot still has it', async () => {
