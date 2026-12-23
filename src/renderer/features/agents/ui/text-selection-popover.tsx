@@ -77,6 +77,20 @@ export function TextSelectionPopover({
     }
   }, [isMouseDown, selectedText, source, selectionRect]);
 
+  // Escape would otherwise reach the chat, where it stops the agent.
+  useEffect(() => {
+    if (!isVisible) return;
+    const dismissOnEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.defaultPrevented) return;
+      if (!popoverRef.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      clearSelection();
+    };
+    document.addEventListener('keydown', dismissOnEscape, true);
+    return () => document.removeEventListener('keydown', dismissOnEscape, true);
+  }, [isVisible, clearSelection]);
+
   // Don't render if not visible
   if (!isVisible || !selectedText || !source || !selectionRect) {
     return null;
