@@ -273,7 +273,7 @@ describe('gitWatcherRegistry after the last listener leaves', () => {
     const { gitWatcherRegistry } = await import('./git-watcher');
     const leave = await gitWatcherRegistry.subscribe(worktreePath, () => {});
 
-    capturedCallback?.(new Error('Events were dropped by the FSEvents client.'), []);
+    capturedCallback?.(new Error('Too many events. File system must be re-scanned.'), []);
     expect(capture).not.toHaveBeenCalled();
     capturedCallback?.(new Error('watch lost'), []);
     leave();

@@ -275,8 +275,8 @@ class GitWatcherRegistry {
       // for a full refresh itself, so log and continue.
       watcher.on('error', (error: Error) => {
         log.warn('[GitWatcher]', worktreePath, error.message);
-        // Dropped events are routine under load and already recovered from.
-        if (!error.message.includes('dropped')) {
+        // An overflow ("… must be re-scanned") is routine under load and already recovered from.
+        if (!error.message.includes('re-scanned')) {
           captureMainException(error, { surface: 'git-watcher' });
         }
       });
