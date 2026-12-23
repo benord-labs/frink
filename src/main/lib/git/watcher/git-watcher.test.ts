@@ -221,6 +221,98 @@ describe('gitWatcherRegistry', () => {
   });
 });
 
+describe('gitWatcherRegistry after the last listener leaves', () => {
+  const worktreePath = '/tmp/test-worktree-idle';
+  const GRACE_MS = 30_000;
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('stops the watcher once the grace period passes', async () => {
+    const { gitWatcherRegistry } = await import('./git-watcher');
+    const leaveFirst = await gitWatcherRegistry.subscribe(worktreePath, () => {});
+    const leaveSecond = await gitWatcherRegistry.subscribe(worktreePath, () => {});
+
+    leaveFirst();
+    await vi.advanceTimersByTimeAsync(GRACE_MS);
+    expect(gitWatcherRegistry.has(worktreePath)).toBe(true);
+
+    leaveSecond();
+    await vi.advanceTimersByTimeAsync(GRACE_MS - 1);
+    expect(gitWatcherRegistry.has(worktreePath)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(gitWatcherRegistry.has(worktreePath)).toBe(false);
+  });
+
+  it('keeps the same watcher for a listener that returns in time', async () => {
+    const { gitWatcherRegistry } = await import('./git-watcher');
+    const leave = await gitWatcherRegistry.subscribe(worktreePath, () => {});
+    const watcher = await gitWatcherRegistry.getOrCreate(worktreePath);
+
+    leave();
+    await vi.advanceTimersByTimeAsync(GRACE_MS - 1);
+    await gitWatcherRegistry.subscribe(worktreePath, () => {});
+    await vi.advanceTimersByTimeAsync(GRACE_MS);
+
+    expect(await gitWatcherRegistry.getOrCreate(worktreePath)).toBe(watcher);
+  });
+
+  it('reports a watch that breaks or will not stop, but not dropped events', async () => {
+    const capture = vi.spyOn(await import('../../sentry/init'), 'captureMainException');
+    const parcel = await import('@parcel/watcher');
+    vi.mocked(parcel.subscribe).mockImplementationOnce(async (_path, callback) => {
+      capturedCallback = (error) => callback(error, []);
+      return { unsubscribe: () => Promise.reject(new Error('stuck')) };
+    });
+    const { gitWatcherRegistry } = await import('./git-watcher');
+    const leave = await gitWatcherRegistry.subscribe(worktreePath, () => {});
+
+    capturedCallback?.(new Error('Events were dropped by the FSEvents client.'), []);
+    expect(capture).not.toHaveBeenCalled();
+    capturedCallback?.(new Error('watch lost'), []);
+    leave();
+    await vi.advanceTimersByTimeAsync(GRACE_MS);
+    expect(capture.mock.calls.map(([, tags]) => tags?.surface)).toEqual([
+      'git-watcher',
+      'git-watcher-dispose',
+    ]);
+  });
+
+  it('gives a listener that returns during the stop a new watcher, and quit waits for the old', async () => {
+    const parcel = await import('@parcel/watcher');
+    let finishStop = () => {};
+    vi.mocked(parcel.subscribe).mockResolvedValueOnce({
+      unsubscribe: () =>
+        new Promise<void>((resolve) => {
+          finishStop = resolve;
+        }),
+    });
+    const { gitWatcherRegistry } = await import('./git-watcher');
+    const leave = await gitWatcherRegistry.subscribe(worktreePath, () => {});
+    const stopping = await gitWatcherRegistry.getOrCreate(worktreePath);
+    leave();
+    await vi.advanceTimersByTimeAsync(GRACE_MS);
+
+    await gitWatcherRegistry.subscribe(worktreePath, () => {});
+    expect(await gitWatcherRegistry.getOrCreate(worktreePath)).not.toBe(stopping);
+
+    let settled = false;
+    const disposed = gitWatcherRegistry.disposeAll().finally(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(false);
+    finishStop();
+    await disposed;
+  });
+});
+
 describe('GitWatcher ignore filtering', () => {
   const worktreePath = '/repos/app';
   type Change = { path: string; type: string };
@@ -296,6 +388,25 @@ describe('GitWatcher ignore filtering', () => {
 
     expect(keepUnignoredMock).toHaveBeenCalledTimes(1);
     expect(batches).toEqual([]);
+  });
+
+  // The system dropped events, so anything may have changed: the index path refreshes everything.
+  it.each([
+    ['with', [{ path: '/repos/app/src/a.ts', type: 'update' }]],
+    ['without', []],
+  ])('asks for a full refresh after dropped events %s survivors', async (_case, survivors) => {
+    const { batches } = await watch();
+
+    capturedCallback?.(new Error('Events were dropped by the FSEvents client.'), survivors);
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(batches).toEqual([
+      [
+        { path: '/repos/app/.git/index', type: 'change' },
+        ...survivors.map(({ path }) => ({ path, type: 'change' })),
+      ],
+    ]);
+    expect(resetMock).toHaveBeenCalledTimes(1);
   });
 
   it('emits only the paths the repository does not ignore', async () => {
