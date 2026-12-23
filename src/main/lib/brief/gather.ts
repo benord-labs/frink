@@ -137,14 +137,18 @@ function writtenLine(tab: Tab, row: BriefRow, stored: Stored) {
   return known?.textHash === row.reply?.textHash ? known?.line : undefined;
 }
 
+/** The chat's own Claude login, or null when its provider cannot answer Frink's questions. */
+export const claudeLoginOf = ({ accountId, provider }: Tab): string | null =>
+  answersOneShots(provider) ? accountId : null;
+
 /** The row in its plain words when they are written, or marked for its login to write. */
 function inPlainWords(tab: Tab, row: BriefRow, text: string, stored: Stored) {
   const line = writtenLine(tab, row, stored);
   // A plan keeps its own answer, because that exact answer approves it.
   const own = row.kind === 'plan' ? { options: row.options } : { asked: row.title };
   if (line) return { row: { ...row, ...line, ...own } };
-  if (!tab.accountId || !answersOneShots(tab.provider)) return { row };
-  return { row, unwritten: { accountId: tab.accountId, text } };
+  const accountId = claudeLoginOf(tab);
+  return accountId ? { row, unwritten: { accountId, text } } : { row };
 }
 
 function planRow(db: Db, tab: Tab, stored: Stored): GatheredRow | null {

@@ -2,12 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { and, inArray, isNull } from 'drizzle-orm';
 import log from 'electron-log';
 import type { Recap, RecapLine } from '../../../../shared/types/brief/recap';
-import { answersOneShots } from '../../claude/one-shot';
 import { getDatabase } from '../../db';
 import { getPreference, setPreference } from '../../db/repos/composer-settings';
 import { chats } from '../../db/schema';
 import { captureContained } from '../../sentry';
-import type { Gathered, Tab } from '../gather';
+import { claudeLoginOf, type Gathered, type Tab } from '../gather';
 import { readCatchUp, readLeftOut, readPlainWords } from '../store';
 import { isPast, movePoints, pointOf, type ReadPoints, readPoints } from '../read-points';
 import { readUnread } from './unread';
@@ -45,7 +44,7 @@ function toChat(tab: Tab, points: ReadPoints): RecapChat {
     chatId: tab.chatId,
     subChatId: tab.id,
     name: tab.chat,
-    accountId: answersOneShots(tab.provider) ? tab.accountId : null,
+    accountId: claudeLoginOf(tab),
     replies: readUnread(getDatabase(), tab.id, points[tab.id]),
     messageId: tab.reply.messageId,
   };

@@ -81,7 +81,7 @@ describe('writeRecap', () => {
     type: 'claude-code' as const,
   });
   const ask: typeof askClaudeOnce = async (credential, prompt) => {
-    const chats: Sent = JSON.parse(prompt);
+    const chats: Sent = JSON.parse(await prompt);
     sent.push({ login: 'token' in credential ? `${credential.token}` : '', chats });
     const structured = answer(chats);
     return structured && { text: '', structured };
