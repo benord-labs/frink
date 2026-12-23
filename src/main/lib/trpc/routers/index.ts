@@ -31,6 +31,7 @@ import { skillsRouter } from './skills';
 import { socketRouter } from './socket';
 import { tasksRouter } from './tasks';
 import { terminalRouter } from './terminal';
+import { talkRouter } from './talk';
 import { trayRouter } from './tray';
 import { triggerBindingsRouter } from './trigger-bindings';
 import { triggerRulesRouter } from './trigger-rules';
@@ -73,6 +74,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     power: powerRouter,
     limitWaits: limitWaitsRouter,
     listening: listeningRouter,
+    talk: talkRouter,
     tray: trayRouter,
     tasks: tasksRouter,
     integrations: integrationsRouter,

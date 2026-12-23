@@ -22,7 +22,7 @@ type Chat = { chatId: string; subChatId: string };
 const MAX_CHATS = 12;
 const MAX_PROJECTS = 5;
 
-/** Chats made for a picture that then could not be sent, so another try does not make a second. */
+/** Chats made for a message that then could not be sent, so another try does not make a second. */
 const unused = new Map<string, Chat>();
 
 const newChatIn = (project: string) => `New chat in ${project}`;
@@ -65,7 +65,12 @@ export async function assertCanTake({ to }: LookEntry): Promise<void> {
       throw new MobileApiError(409, 'This chat is still working. Wait for it, or choose another.');
     return assertLogin(to.chatId);
   }
-  if (!(await getNewChatAccountId(getDatabase(), to.projectId)))
+  return assertCanStart(to.projectId);
+}
+
+/** Throws when a new chat in the project would have no login to run on. */
+export async function assertCanStart(projectId: string): Promise<void> {
+  if (!(await getNewChatAccountId(getDatabase(), projectId)))
     throw new MobileApiError(409, 'Connect an AI account in Frink first.');
 }
 
@@ -94,12 +99,19 @@ export async function deliverLook(
   requestId: string,
 ): Promise<void> {
   if ('chatId' in to) return sendToChat(to, picture, text, requestId);
-  const { projectId } = to;
+  await inNewChat(to.projectId, (chat) => sendToChat(chat, picture, text, requestId));
+}
+
+/** Makes a chat and sends its first message. */
+export async function inNewChat(
+  projectId: string,
+  send: (chat: Chat) => Promise<void>,
+): Promise<void> {
   const made = unused.get(projectId);
   const chat = made ?? (await createMobileChat({ type: 'createChat', projectId }));
   unused.delete(projectId);
   try {
-    await sendToChat(chat, picture, text, requestId);
+    await send(chat);
   } catch (error) {
     // Kept for one more try only: the chat itself may be what is wrong.
     if (!made) unused.set(projectId, chat);

@@ -1,10 +1,9 @@
-import { tmpdir } from 'node:os';
 import type { Options, SDKAssistantMessage, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import log from 'electron-log';
 import { runtimeFor } from '../../../../shared/lib/ai-providers';
 import { type CredentialResult, isResolvedCredential } from '../../credentials';
-import { buildOneShotClaudeLaunch, getBundledClaudeBinaryPath } from '../env';
 import { claudeErrorText } from '../stream-classifiers';
+import { isolatedClaudeOptions } from './options';
 
 type OneShotOptions = Pick<
   Options,
@@ -47,28 +46,9 @@ export async function askClaudeOnce(
   const timer = setTimeout(() => abortController.abort(), timeoutMs);
   try {
     const { query } = await import('@anthropic-ai/claude-agent-sdk');
-    const { env, ...launch } = buildOneShotClaudeLaunch(credential);
     const stream = query({
       prompt,
-      options: {
-        ...options,
-        abortController,
-        // Never a project folder: the CLI would show the model its git status and recent commits.
-        cwd: tmpdir(),
-        ...launch,
-        env: { ...env, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' },
-        // The binary download-claude-binary.mjs asserts CLAUDE_SECURESTORAGE_CONFIG_DIR support on.
-        pathToClaudeCodeExecutable: getBundledClaudeBinaryPath(),
-        settingSources: [],
-        persistSession: false,
-        settings: { disableAllHooks: true },
-        tools: [],
-        mcpServers: {},
-        strictMcpConfig: true,
-        permissionMode: 'default',
-        includePartialMessages: false,
-        canUseTool: async () => ({ behavior: 'deny', message: 'Tools are off.' }),
-      },
+      options: { ...options, ...isolatedClaudeOptions(credential), abortController },
     });
     const answer = await readAnswer(stream);
     return abortController.signal.aborted ? null : answer;

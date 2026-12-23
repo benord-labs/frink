@@ -11,6 +11,7 @@ const CLOSED_KEY = 'brief.closedAt';
 const NOT_NEEDED_KEY = 'brief.unfinishedNotNeeded';
 const AGENT_WORKTREES_KEY = 'brief.agentWorktrees';
 const PLAIN_WORDS_KEY = 'brief.plainWords';
+const TALK_ACCEPTED_KEY = 'talk.accepted';
 
 /** A row's plain-words text. */
 export type WrittenLine = { title: string; why: string | null; options: string[] };
@@ -67,3 +68,8 @@ export const saveAgentWorktrees = (worktrees: Record<string, string>) =>
 
 export const readPlainWords = () => getPreference<boolean>(getDatabase(), PLAIN_WORDS_KEY) ?? true;
 export const savePlainWords = (on: boolean) => setPreference(getDatabase(), PLAIN_WORDS_KEY, on);
+
+/** Whether the person has read what Talk sends to Claude, and agreed to it. */
+export const readTalkAccepted = () =>
+  getPreference<boolean>(getDatabase(), TALK_ACCEPTED_KEY) ?? false;
+export const saveTalkAccepted = () => setPreference(getDatabase(), TALK_ACCEPTED_KEY, true);

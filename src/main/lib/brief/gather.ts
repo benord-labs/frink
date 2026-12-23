@@ -61,6 +61,7 @@ export function listOpenTabs(db: Db) {
   return db
     .select({
       id: subChats.id,
+      name: subChats.name,
       chatId: subChats.chatId,
       mode: subChats.mode,
       updatedAt: subChats.updatedAt,
@@ -337,9 +338,19 @@ async function readTabs(db: Db, tabs: Tab[], stored: Stored, limits: Waits) {
   return { rows, finished, carryingOn };
 }
 
+/** What one chat waits for now: an answer, or its plan to be approved. */
+export async function rowOfTab(tab: OpenTab): Promise<GatheredRow | null> {
+  const db = getDatabase();
+  const question = await questionRow(tab);
+  const [read] = question ? [] : withReplies(db, [tab]);
+  if (!read) return question;
+  const stored = readStoredRows();
+  return planRow(db, read, stored) ?? askRow(read, stored);
+}
+
 const chatsOf = (rows: GatheredRow[]) => new Set(rows.map(({ row }) => row.chatId));
 
-type Gathered = {
+export type Gathered = {
   brief: Omit<Brief, 'needs' | 'older' | 'unfinished' | 'writing'>;
   needs: GatheredRow[];
   older: GatheredRow[];

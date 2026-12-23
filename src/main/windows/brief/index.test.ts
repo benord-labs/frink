@@ -5,12 +5,14 @@ import type {
   DesktopCapturerSource,
   Display,
   NativeImage,
+  PowerMonitor,
   SourcesOptions,
   WebContents,
 } from 'electron';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { dropPictures, readPictures } from '../../lib/brief/look/pictures';
 import { readClosedAt, saveClosedAt } from '../../lib/brief/store';
+import { endTalk, setTalk } from '../../lib/brief/talk/current';
 import * as database from '../../lib/db';
 import { freshDb } from '../../lib/db/test-utils/fresh-db';
 import { windowManager } from '../window-manager';
@@ -32,6 +34,7 @@ type FakeMembers = Pick<
   | 'setVisibleOnAllWorkspaces'
   | 'focus'
   | 'show'
+  | 'showInactive'
   | 'hide'
   | 'blur'
   | 'destroy'
@@ -61,6 +64,7 @@ function fakeWindow({ height = 0 }: BrowserWindowConstructorOptions = {}): Brows
     setVisibleOnAllWorkspaces: () => undefined,
     focus: () => void (focused = true),
     show: () => void (visible = focused = true),
+    showInactive: () => void (visible = true),
     hide: () => void (visible = focused = false),
     blur: () => {
       focused = false;
@@ -131,6 +135,9 @@ function onPlatform(platform: NodeJS.Platform) {
 function start(platform: NodeJS.Platform = 'darwin') {
   onPlatform(platform);
   const onRecording = vi.fn<(listener: (recording: boolean) => void) => void>();
+  const power = Object.assign(new EventEmitter(), {
+    getSystemIdleState: vi.fn<PowerMonitor['getSystemIdleState']>(() => 'active'),
+  });
   const brief = createBrief({
     createWindow: (options) => {
       panels.push(fakeWindow(options));
@@ -144,6 +151,8 @@ function start(platform: NodeJS.Platform = 'darwin') {
     shortcuts: () => shortcuts,
     onRecording,
     onQuit: vi.fn(),
+    // SAFETY: the brief only listens to it and asks whether the screen is locked.
+    power: () => power as Pick<PowerMonitor, 'on'> & typeof power,
   });
   const main = fakeWindow();
   const attach = vi.fn();
@@ -154,7 +163,7 @@ function start(platform: NodeJS.Platform = 'darwin') {
     panel.emit('ready-to-show');
     return panel;
   };
-  return { brief, main, attach, openPanel, onRecording };
+  return { brief, main, attach, openPanel, onRecording, power };
 }
 
 beforeEach(() => {
@@ -167,6 +176,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   dropPictures();
+  endTalk();
   onPlatform(realPlatform);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -188,7 +198,7 @@ describe('the panel', () => {
       search: 'windowId=brief',
     });
     expect(panel.isVisible()).toBe(true);
-    expect(panel.webContents.send).toHaveBeenCalledWith('brief:shown');
+    expect(panel.webContents.send).toHaveBeenCalledWith('brief:shown', { view: 'brief' });
   });
 
   it("is never taken for Frink's own window", () => {
@@ -373,6 +383,59 @@ describe('a picture of the screen', () => {
   it('opens the page where macOS is told to allow it', async () => {
     await start().brief.openScreenSettings();
     expect(openExternal).toHaveBeenCalledWith(expect.stringMatching(/Privacy_ScreenCapture$/));
+  });
+});
+
+describe('Talk in the panel', () => {
+  /** An open conversation, shown the way the page asks for it. */
+  function openTalk(platform?: NodeJS.Platform) {
+    const { openPanel, ...started } = start(platform);
+    const panel = openPanel();
+    panel.webContents.ipc.emit('brief:show', {}, 'talk');
+    const ended = vi.fn();
+    setTalk(ended);
+    return { ...started, panel, ended };
+  }
+
+  it('stays while they work elsewhere, and no picture covers it', async () => {
+    const { brief, panel, ended } = openTalk();
+    panel.blur();
+    await brief.lookAtScreen(null);
+    expect(panel.isVisible()).toBe(true);
+    expect(getSources).not.toHaveBeenCalled();
+    expect(ended).not.toHaveBeenCalled();
+  });
+
+  it('ends when it is closed, leaving what finished meanwhile unseen', () => {
+    const { panel, ended } = openTalk();
+    panel.webContents.ipc.emit('brief:hide');
+    expect(ended).toHaveBeenCalledOnce();
+    expect(readClosedAt()).toBeUndefined();
+  });
+
+  it('ends when the system hides the panel', () => {
+    const { panel, ended } = openTalk();
+    panel.emit('hide');
+    expect(ended).toHaveBeenCalledOnce();
+  });
+
+  it.each(['suspend', 'lock-screen'])('ends and goes away on %s', (event) => {
+    const { panel, ended, power } = openTalk();
+    power.emit(event);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(panel.isVisible()).toBe(false);
+  });
+
+  it('ends on Linux once the screen is found locked', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const { panel, ended, power } = openTalk('linux');
+    vi.advanceTimersByTime(3_000);
+    expect(ended).not.toHaveBeenCalled();
+    power.getSystemIdleState.mockReturnValue('locked');
+    vi.advanceTimersByTime(3_000);
+    expect(ended).toHaveBeenCalledOnce();
+    expect(panel.isVisible()).toBe(false);
   });
 });
 
