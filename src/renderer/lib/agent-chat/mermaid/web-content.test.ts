@@ -17,6 +17,8 @@ it.each([
   ['an address split by a comment', 'A@{ img: "h\n%% x\nttps:/\n%% x\n/x.example" }'],
   ['an address split by a tab', 'A@{ img: "ht\ttps:/\t/x.example" }'],
   ['an address split by a written line break', String.raw`A@{ g: "ht\ntps:/\n/x.example" }`],
+  ['a character code alone', 'A["&#104;ello"]'],
+  ['an image source alone', 'A["src=a.png"]'],
   ['an image with no address in sight', 'A@{ img: "a.png" }'],
 ])('asks before drawing %s', (_name, code) => {
   expect(mayContactWeb(`flowchart TD\n${code}`)).toBe(true);

@@ -74,9 +74,8 @@ describe('MermaidBlock', () => {
     fireEvent.click(screen.getByRole('button', { name: /Click to draw it/ }));
     expect(screen.getByTestId('web-diagram')).toBeInTheDocument();
 
-    rerender(<MermaidBlock code={`${code}\n  A --> B`} isStreaming />);
-    expect(screen.queryByRole('button', { name: /Click to draw it/ })).not.toBeInTheDocument();
-    rerender(<MermaidBlock code={code.replace('secret', 'other')} />);
+    const grown = `${code}\n  B@{ img: "https://other.example/b.png" }`;
+    rerender(<MermaidBlock code={grown} isStreaming />);
     expect(screen.getByRole('button', { name: /Click to draw it/ })).toBeInTheDocument();
   });
 

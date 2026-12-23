@@ -56,8 +56,8 @@ function DiagramError({ code, message, invalid, onRetry }: DiagramErrorProps) {
 /** A ```mermaid block in chat. One that could contact a website is drawn only once the user asks. */
 export const MermaidBlock = memo(function MermaidBlock({ code, isStreaming }: MermaidBlockProps) {
   const [allowedCode, setAllowedCode] = useState<string>();
-  // A diagram still being written grows, and one click covers it.
-  if ((allowedCode && code.startsWith(allowedCode)) || !mayContactWeb(code)) {
+  // A click covers only the code it was made on: one still being written could add an address.
+  if (code === allowedCode || !mayContactWeb(code)) {
     return <Diagram code={code} isStreaming={isStreaming} />;
   }
   return (
