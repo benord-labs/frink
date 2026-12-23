@@ -102,6 +102,9 @@ export type BriefSettings = {
   /** The shortcut that opens the brief with a picture of the screen. */
   lookShortcut: string | null;
   lookShortcutTaken: boolean;
+  /** The shortcut that starts and ends Talk. */
+  talkShortcut: string | null;
+  talkShortcutTaken: boolean;
   /** Write each question in plain words with one short model call. */
   plainWords: boolean;
 };

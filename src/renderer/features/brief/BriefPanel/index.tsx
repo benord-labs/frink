@@ -193,6 +193,15 @@ function AnswerBox({ panel, inputRef }: AnswerBoxProps): ReactElement {
             Show it my screen
           </Button>
         )}
+        {!look.picture && (
+          <Button
+            variant="ghost"
+            className="px-2 text-muted-foreground"
+            onClick={() => window.desktopApi.brief.show('talk')}
+          >
+            Talk
+          </Button>
+        )}
         <Button
           variant="ghost"
           iconOnly

@@ -43,6 +43,7 @@ export function createBrief(host: BriefHost) {
   const shortcuts = createBriefShortcuts(host, {
     open: panel.toggle,
     look: () => void panel.lookAtScreen(null),
+    talk: panel.toggleTalk,
   });
   let isWatching = false;
   return {

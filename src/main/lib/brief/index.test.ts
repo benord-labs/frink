@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BRIEF_UNDO_MS } from '../../../shared/types/brief';
+import * as briefWindow from '../../windows/brief';
 import * as database from '../db';
 import { chats, claudeCodeCredentials, subChatMessages, subChats } from '../db/schema';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import * as limitWaits from '../limit-waits';
 import * as mobileChat from '../mobile/domain/chat';
 import { MobileApiError } from '../mobile/domain/errors';
-import { createBriefService } from '.';
+import { createBriefService, saveBriefSettings } from '.';
 import * as looseEnds from './loose-ends/scan';
 import * as routing from './route';
 import { saveClosedAt, savePlainWords } from './store';
@@ -158,4 +159,18 @@ it('leaves a chat that carries on after its limit out of unfinished work', async
     },
   ]);
   expect((await readBrief(false)).unfinished).toEqual([]);
+});
+
+it('saves each shortcut under its own name, and only what was changed', () => {
+  const off = { shortcut: null, taken: false };
+  vi.spyOn(briefWindow, 'getBriefShortcut').mockReturnValue(off);
+  const save = vi.spyOn(briefWindow, 'saveBriefShortcut').mockReturnValue(off);
+  saveBriefSettings({ talkShortcut: 'Alt+T' });
+  saveBriefSettings({ lookShortcut: 'Alt+L', shortcut: null });
+  expect(save.mock.calls).toEqual([
+    ['talk', 'Alt+T'],
+    ['open', null],
+    ['look', 'Alt+L'],
+  ]);
+  expect(saveBriefSettings({ plainWords: true }).plainWords).toBe(true);
 });

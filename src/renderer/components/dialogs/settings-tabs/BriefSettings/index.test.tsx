@@ -33,6 +33,8 @@ function renderSettings(initial: Partial<Settings> = {}) {
     shortcutTaken: false,
     lookShortcut: 'Alt+Shift+Space',
     lookShortcutTaken: false,
+    talkShortcut: 'Ctrl+Alt+V',
+    talkShortcutTaken: false,
     plainWords: true,
     ...initial,
   };

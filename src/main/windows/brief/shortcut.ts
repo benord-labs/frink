@@ -20,9 +20,18 @@ export type ShortcutHost = {
 const SHORTCUTS = {
   open: { key: 'brief.shortcut', keys: 'Ctrl+Alt+Space' },
   look: { key: 'brief.lookShortcut', keys: 'Ctrl+Alt+Shift+Space' },
+  talk: {
+    key: 'brief.talkShortcut',
+    // Off macOS, Ctrl+Alt with a letter types a character on some keyboards.
+    get keys() {
+      return process.platform === 'darwin' ? 'Ctrl+Alt+V' : 'Ctrl+Alt+Enter';
+    },
+  },
 };
-/** `open`: opens the brief. `look`: opens it with a picture of the screen. */
+/** `open`: opens the brief. `look`: opens it with a picture of the screen. `talk`: starts and ends
+ * a spoken conversation. */
 type ShortcutName = keyof typeof SHORTCUTS;
+const NAMES: ShortcutName[] = ['open', 'look', 'talk'];
 
 /** Off in an isolated copy such as the QA app, which would take the key from the one in use. */
 function defaultShortcut(name: ShortcutName): string | null {
@@ -69,16 +78,15 @@ export function createBriefShortcuts(
       // Nothing registers while handling is suspended, as it is until recording ends.
       shortcuts().setSuspended(false);
       register(name);
-      // The key given up may be the one the other shortcut was waiting for.
-      register(name === 'open' ? 'look' : 'open');
+      // The key given up may be the one another shortcut was waiting for.
+      for (const other of NAMES) if (other !== name) register(other);
       return get(name);
     },
     /** Turns the shortcuts on once; safe to call for every new window. */
     start(): void {
       if (started) return;
       started = true;
-      register('open');
-      register('look');
+      for (const name of NAMES) register(name);
       onRecording((recording) => shortcuts().setSuspended(recording));
       onQuit(() => shortcuts().unregisterAll());
     },

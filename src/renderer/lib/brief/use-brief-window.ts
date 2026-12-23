@@ -11,7 +11,8 @@ export function useBriefHeight(
     const content = inner?.firstElementChild;
     if (!outer || !inner || !content) return;
     const report = () => {
-      const fixed = outer.offsetHeight - inner.clientHeight;
+      // Exact, not rounded: a window half a pixel short shows a scrollbar for nothing.
+      const fixed = outer.getBoundingClientRect().height - inner.getBoundingClientRect().height;
       window.desktopApi.brief.resize(Math.ceil(fixed + content.scrollHeight));
     };
     const observer = new ResizeObserver(report);
@@ -42,13 +43,14 @@ export function useAnswerFocus(input: RefObject<HTMLInputElement | null>): void 
 export function useShowing() {
   const [shownAt, setShownAt] = useState(Date.now);
   const [showOlder, setShowOlder] = useState(false);
-  useEffect(
-    () =>
-      window.desktopApi.on(BRIEF_SHOWN, () => {
-        setShownAt(Date.now());
-        setShowOlder(false);
-      }),
-    [],
-  );
+  useEffect(() => {
+    const refresh = () => {
+      setShownAt(Date.now());
+      setShowOlder(false);
+    };
+    // Coming back from Talk, the panel was shown before this could hear of it.
+    refresh();
+    return window.desktopApi.on(BRIEF_SHOWN, refresh);
+  }, []);
   return { shownAt, showOlder, setShowOlder };
 }

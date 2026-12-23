@@ -21,7 +21,7 @@ const rowReply = z.object({
 });
 const target = z.union([
   z.object({ chatId: z.string(), subChatId: z.string().optional() }),
-  z.object({ view: z.literal('workqueue') }),
+  z.object({ view: z.enum(['workqueue', 'accounts']) }),
 ]);
 
 const lookTo = z.union([
@@ -75,6 +75,7 @@ export const briefRouter = router({
         .object({
           shortcut: z.string().nullable(),
           lookShortcut: z.string().nullable(),
+          talkShortcut: z.string().nullable(),
           plainWords: z.boolean(),
         })
         .partial(),

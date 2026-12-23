@@ -130,20 +130,24 @@ export const {
 export function readBriefSettings(): BriefSettings {
   const open = getBriefShortcut('open');
   const lookAt = getBriefShortcut('look');
+  const talk = getBriefShortcut('talk');
   return {
     shortcut: open.shortcut,
     shortcutTaken: open.taken,
     lookShortcut: lookAt.shortcut,
     lookShortcutTaken: lookAt.taken,
+    talkShortcut: talk.shortcut,
+    talkShortcutTaken: talk.taken,
     plainWords: readPlainWords(),
   };
 }
 
 export function saveBriefSettings(
-  change: Partial<Pick<BriefSettings, 'shortcut' | 'lookShortcut' | 'plainWords'>>,
+  change: Partial<Pick<BriefSettings, 'shortcut' | 'lookShortcut' | 'talkShortcut' | 'plainWords'>>,
 ): BriefSettings {
   if (change.shortcut !== undefined) saveBriefShortcut('open', change.shortcut);
   if (change.lookShortcut !== undefined) saveBriefShortcut('look', change.lookShortcut);
+  if (change.talkShortcut !== undefined) saveBriefShortcut('talk', change.talkShortcut);
   if (change.plainWords !== undefined) savePlainWords(change.plainWords);
   return readBriefSettings();
 }

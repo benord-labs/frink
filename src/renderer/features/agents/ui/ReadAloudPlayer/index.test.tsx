@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TALK_STARTED } from '../../../../../shared/types/talk';
 import { VOICE_CHUNK, VOICE_END, type VoiceSettings } from '../../../../../shared/types/voice';
 import { FakeAudioContext } from '../../../../lib/test-utils/fake-audio-context';
 import { renderWithTrpc } from '../../../../lib/test-utils/render-with-trpc';
@@ -121,6 +122,16 @@ describe('reading a reply aloud', () => {
     expect(firstContext.state).toBe('closed');
     expect(asked).toContainEqual({ path: 'voice.stop', id: first });
     expect(asked.at(-1)).toEqual({ path: 'voice.speak', id: second, text: 'Another reply.' });
+  });
+
+  it('stops when a conversation with Frink begins', async () => {
+    renderChat();
+    const id = await read();
+    speech(id, 0);
+    act(() => main.send(TALK_STARTED, {}));
+    expect(FakeAudioContext.current.state).toBe('closed');
+    expect(screen.queryByRole('group', { name: 'Read aloud' })).toBeNull();
+    await waitFor(() => expect(asked.at(-1)).toEqual({ path: 'voice.stop', id }));
   });
 
   it('stops when the chat is left', async () => {

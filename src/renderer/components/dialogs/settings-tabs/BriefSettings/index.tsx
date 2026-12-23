@@ -175,6 +175,13 @@ export function BriefSettings() {
             isTaken={data.lookShortcutTaken}
             onChange={(lookShortcut) => save.mutate({ lookShortcut })}
           />
+          <ShortcutRow
+            title="Talk shortcut"
+            hint="Press it in any app to talk to Frink about your chats, and again to stop. Your voice stays on this computer. Your words, and what your chats say, go to Claude on your own login, including chats that use another AI. With an ElevenLabs voice, what Frink says also goes to ElevenLabs"
+            shortcut={data.talkShortcut}
+            isTaken={data.talkShortcutTaken}
+            onChange={(talkShortcut) => save.mutate({ talkShortcut })}
+          />
           <div className="flex items-start justify-between gap-4 px-4 py-3">
             <div className="flex min-w-0 flex-col gap-1">
               <span className="text-sm font-medium text-foreground">{PLAIN_WORDS_LABEL}</span>

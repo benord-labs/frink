@@ -3,7 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { getDefaultStore } from 'jotai';
 import { describe, expect, it, vi } from 'vitest';
 import type { TrayTarget } from '../../../../shared/types/tray';
-import { activeOverlayAtom } from '../../atoms';
+import { activeOverlayAtom, agentsSettingsDialogActiveTabAtom } from '../../atoms';
 import { routeTrayTarget, useTrayOpen } from '.';
 
 function setup(overrides: { isMobile?: boolean; isSplitActive?: boolean } = {}) {
@@ -14,7 +14,7 @@ function setup(overrides: { isMobile?: boolean; isSplitActive?: boolean } = {}) 
     selectChat: vi.fn(),
     ...overrides,
   };
-  const destinations = { leaveOverlays: vi.fn(), openWorkQueue: vi.fn() };
+  const destinations = { leaveOverlays: vi.fn(), openWorkQueue: vi.fn(), openAccounts: vi.fn() };
   return { route, destinations };
 }
 
@@ -91,5 +91,25 @@ describe('useTrayOpen', () => {
 
     expect(getDefaultStore().get(activeOverlayAtom)).toBe('workqueue');
     expect(window.location.search).toBe('');
+  });
+
+  it('opens the AI accounts, in an open window and in a reopened one', () => {
+    let deliver: ((target: TrayTarget) => void) | undefined;
+    const onTrayOpen = (callback: (target: TrayTarget) => void) => {
+      deliver = callback;
+      return () => undefined;
+    };
+    Object.defineProperty(window, 'desktopApi', { configurable: true, value: { onTrayOpen } });
+    const store = getDefaultStore();
+    store.set(agentsSettingsDialogActiveTabAtom, 'preferences');
+    const { unmount } = renderHook(() => useTrayOpen(setup().route));
+    deliver?.({ view: 'accounts' });
+    expect(store.get(agentsSettingsDialogActiveTabAtom)).toBe('models');
+    unmount();
+
+    store.set(agentsSettingsDialogActiveTabAtom, 'preferences');
+    window.history.replaceState(null, '', '/?view=accounts');
+    renderHook(() => useTrayOpen(setup().route));
+    expect(store.get(agentsSettingsDialogActiveTabAtom)).toBe('models');
   });
 });

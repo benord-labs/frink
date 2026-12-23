@@ -10,7 +10,7 @@ export function Dictation(): ReactElement {
   return (
     <SettingsSection
       title="Dictation"
-      description="Press the microphone in a chat and talk. What you say stays on this computer and is never saved. Works in 25 European languages."
+      description="Press the microphone in a chat and talk. What you say stays on this computer and is never saved. Works in 25 European languages. Talk uses this too."
     >
       <SettingsCard>
         <DownloadRow name="Dictation" {...download} />
