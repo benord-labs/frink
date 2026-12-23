@@ -28,7 +28,7 @@ const OPEN_TAG = /(?:^|[^\w])(<[a-z][^<>]*)$|(<\/[^<>]*)$/i;
  *  is not one. */
 const TAG = /(^|[^\w])<[a-z][^<>]*>|<\/[a-z][^<>]*>/gi;
 /** A web address, without the stop or bracket that ends the sentence around it. */
-const URL = /https?:\/\/\S+?(?=[.,!?;:)\]'"”’]*(?:\s|$))/g;
+const WEB_ADDRESS = /https?:\/\/\S+?(?=[.,!?;:)\]'"”’]*(?:\s|$))/g;
 
 /** A line without its indent, quote marks, heading marks or list marker. */
 function bare(line: string): string {
@@ -69,7 +69,7 @@ function plainWords(text: string): string {
   return text
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(URL, 'a link')
+    .replace(WEB_ADDRESS, 'a link')
     .replace(TAG, '$1')
     .replace(/`/g, '')
     .replace(/\*\*|__|~~|\*/g, '');
