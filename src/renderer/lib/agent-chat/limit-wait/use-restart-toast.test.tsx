@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { getDefaultStore } from 'jotai';
 import { Toaster, toast } from 'sonner';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LimitWait } from '../../../../shared/types/limit-wait';
+import { splitViewAtom } from '../../atoms';
+import { selectedAgentChatIdAtom } from '../../atoms/agent-navigation-atoms';
 import { newTestQueryClient, renderWithTrpc } from '../../test-utils/render-with-trpc';
 import { useRestartToast } from './use-restart-toast';
 
@@ -13,10 +16,17 @@ vi.hoisted(() => {
   });
 });
 afterEach(() => {
+  open(null);
   toast.dismiss();
   cleanup();
   vi.restoreAllMocks();
 });
+
+/** Opens a chat, or a split view that leaves `selected` as the chat picked before the split. */
+function open(selected: string | null, chatIds: string[] = []) {
+  getDefaultStore().set(selectedAgentChatIdAtom, selected);
+  getDefaultStore().set(splitViewAtom, (view) => ({ ...view, chatIds }));
+}
 
 function Toasted() {
   useRestartToast();
@@ -59,6 +69,37 @@ it('counts the chats about to carry on, and one button stops them all and no oth
       { subChatId: 'two', armed: false },
     ]),
   );
+});
+
+it('opens at the top of the window, clear of the send button', async () => {
+  renderWithTrpc(<Toasted />, async () => [wait('one')]);
+  const said = await screen.findByText(/^1 chat was cut off/);
+  expect(said.closest('[data-sonner-toast]')?.getAttribute('data-y-position')).toBe('top');
+});
+
+it.each([
+  ['one chat', 'chat', []],
+  ['split view', 'gone', ['chat', 'other']],
+])('says nothing when each chat cut off is on screen in %s', async (_, selected, panes) => {
+  open(selected, panes);
+  const queryClient = newTestQueryClient();
+  const waits = [wait('one'), ...(panes.length ? [wait('two', { chatId: 'other' })] : [])];
+  renderWithTrpc(<Toasted />, async () => waits, queryClient);
+  await vi.waitFor(() => expect(queryClient.getQueriesData({})[0]?.[1]).toEqual(waits));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(screen.queryByText(/cut off when Frink closed/)).toBeNull();
+});
+
+it('counts the chat on screen along with one that is not', async () => {
+  open('chat');
+  renderWithTrpc(<Toasted />, async () => [wait('one'), wait('two', { chatId: 'other' })]);
+  await screen.findByText(/^2 chats were cut off/);
+});
+
+it('speaks up for the chat picked before a split view that no longer shows it', async () => {
+  open('chat', ['other', 'another']);
+  renderWithTrpc(<Toasted />, async () => [wait('one')]);
+  await screen.findByText(/^1 chat was cut off/);
 });
 
 it('goes when the minute is up, though a hidden window has stopped its own timer', async () => {
