@@ -73,6 +73,7 @@ function runnerParams(overrides: Partial<CopilotRunnerParams> = {}): CopilotRunn
 }
 
 type Fake = ReturnType<typeof fakeCopilotClient>;
+const failure = new Error('connection lost');
 
 function run(fake: Fake, params = runnerParams(), deps: CopilotRunnerDeps = {}) {
   const created: CopilotClientOptions[] = [];
@@ -693,11 +694,13 @@ describe('runCopilotAgent', () => {
     });
   });
 
-  it('reports a client that fails to stop, then force-stops it', async () => {
+  it.each([
+    ['lists what failed', () => Promise.resolve([failure])],
+    ['throws', () => Promise.reject(failure)],
+  ])('reports a client whose stop %s, then force-stops it', async (_how, stop) => {
     const report = vi.spyOn(sentry, 'captureMainException').mockClear();
     const fake = fakeCopilotClient();
-    const failure = new Error('connection lost');
-    vi.spyOn(fake.client, 'stop').mockRejectedValue(failure);
+    vi.spyOn(fake.client, 'stop').mockImplementation(stop);
 
     await run(fake).chunks;
 

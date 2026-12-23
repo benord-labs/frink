@@ -203,17 +203,15 @@ async function pingRunning(client: CopilotTurnClient): Promise<void> {
 async function closeClient(client: CopilotTurnClient, turn: CopilotTurn): Promise<void> {
   try {
     // Closing while an abort is still running can leave the stopped call unfinished in the history.
-    const stopped = Promise.resolve(turn.aborting)
-      .then(() => client.stop())
-      .then(
-        () => true,
-        (error) => {
-          log.warn("[Copilot] Didn't close cleanly", error);
-          captureMainException(error, { surface: 'copilot-close' });
-          return false;
-        },
-      );
-    if (!(await Promise.race([stopped, delay(STOP_GRACE_MS, false, { ref: false })]))) {
+    const stopped = Promise.resolve(turn.aborting).then(() => client.stop());
+    const tooSlow = [new Error('Copilot took too long to close')];
+    const [failure] = await Promise.race([
+      stopped,
+      delay(STOP_GRACE_MS, tooSlow, { ref: false }),
+    ]).catch((error: Error) => [error]);
+    if (failure) {
+      log.warn("[Copilot] Didn't close cleanly", failure);
+      captureMainException(failure, { surface: 'copilot-close' });
       await client.forceStop();
     }
   } finally {
