@@ -5,7 +5,7 @@
  * then `textarea` / `input`.  When `root` is omitted the whole document
  * is searched.
  */
-function findChatInput(root?: Element | Document | null): HTMLElement | null {
+export function findChatInput(root?: Element | Document | null): HTMLElement | null {
   const scope = root ?? document;
   return (
     (scope.querySelector('[data-chat-input="true"]') as HTMLElement) ??

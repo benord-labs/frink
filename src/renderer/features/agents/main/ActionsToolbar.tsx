@@ -6,11 +6,15 @@ import type { ModelVariant } from '../../../lib/ai-providers/chat-options';
 import { AgentSendButton } from '../components/agent-send-button';
 import { StagedAutoModeToggle } from '../components/auto-mode-toggle';
 import { ComposerAttachButton } from '../components/ComposerAttachButton';
+import { DictationButton } from '../components/DictationButton';
+import { DictationLine } from '../components/DictationLine';
 import { ModeSelector } from '../components/mode-selector';
 import { type ModelItem, ModelSelector } from '../components/model-selector';
 import { COMPOSER_ACTION_ROW_CLASS } from './chat-composer-shell-classes';
 
 type Props = {
+  /** Names this form's text box for dictation. */
+  composer: string;
   /** Codex Fast staged by this New Chat form for the chat it creates. */
   codexSpeedRef: { current: CodexSpeed };
   // Mode selector props
@@ -62,10 +66,9 @@ type Props = {
   onSend: () => void;
 };
 
-/**
- * Toolbar with mode selector, model selector, attach button, and send button
- */
+/** What dictation is doing, over a toolbar with mode, model, attach, dictate and send. */
 export function ActionsToolbar({
+  composer,
   codexSpeedRef,
   chatMode,
   onModeChange,
@@ -94,52 +97,56 @@ export function ActionsToolbar({
   onSend,
 }: Props): ReactElement {
   return (
-    <PromptInputActions
-      className="mt-0.5 w-full gap-2 border-t border-border/35 pt-2.5"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div className={COMPOSER_ACTION_ROW_CLASS}>
-        <ModeSelector
-          chatMode={chatMode}
-          onModeChange={onModeChange}
-          modeDropdownOpen={modeDropdownOpen}
-          onDropdownOpenChange={onModeDropdownOpenChange}
-          modeTooltip={modeTooltip}
-          onTooltipChange={onModeTooltipChange}
-          tooltipTimeoutRef={tooltipTimeoutRef}
-          hasShownTooltipRef={hasShownTooltipRef}
-          hiddenModes={hiddenModes}
-        />
-
-        <StagedAutoModeToggle {...autoMode} />
-
-        <ModelSelector
-          selectedModel={selectedModel}
-          availableModels={availableModels}
-          onModelChange={onModelChange}
-          modelVariant={modelVariant}
-          isOpen={isModelDropdownOpen}
-          onOpenChange={onModelDropdownOpenChange}
-          onOpenModelSettings={onOpenModelSettings}
-          newChatSpeedRef={codexSpeedRef}
-          hint={modelHint}
-        />
-      </div>
-
-      <div className="ml-auto flex shrink-0 items-center gap-0.5">
-        <input type="file" ref={fileInputRef} hidden multiple onChange={onFileInputChange} />
-        <ComposerAttachButton label="Attach files" onClick={onAttachClick} />
-        <div className="ml-1">
-          <AgentSendButton
-            isStreaming={false}
-            isSubmitting={isSubmitting}
-            disabled={Boolean(!hasContent || isUploading)}
-            onClick={onSend}
+    <>
+      <DictationLine composer={composer} />
+      <PromptInputActions
+        className="mt-0.5 w-full gap-2 border-t border-border/35 pt-2.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className={COMPOSER_ACTION_ROW_CLASS}>
+          <ModeSelector
             chatMode={chatMode}
-            hasContent={hasContent}
+            onModeChange={onModeChange}
+            modeDropdownOpen={modeDropdownOpen}
+            onDropdownOpenChange={onModeDropdownOpenChange}
+            modeTooltip={modeTooltip}
+            onTooltipChange={onModeTooltipChange}
+            tooltipTimeoutRef={tooltipTimeoutRef}
+            hasShownTooltipRef={hasShownTooltipRef}
+            hiddenModes={hiddenModes}
+          />
+
+          <StagedAutoModeToggle {...autoMode} />
+
+          <ModelSelector
+            selectedModel={selectedModel}
+            availableModels={availableModels}
+            onModelChange={onModelChange}
+            modelVariant={modelVariant}
+            isOpen={isModelDropdownOpen}
+            onOpenChange={onModelDropdownOpenChange}
+            onOpenModelSettings={onOpenModelSettings}
+            newChatSpeedRef={codexSpeedRef}
+            hint={modelHint}
           />
         </div>
-      </div>
-    </PromptInputActions>
+
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <input type="file" ref={fileInputRef} hidden multiple onChange={onFileInputChange} />
+          <ComposerAttachButton label="Attach files" onClick={onAttachClick} />
+          <DictationButton composer={composer} />
+          <div className="ml-1">
+            <AgentSendButton
+              isStreaming={false}
+              isSubmitting={isSubmitting}
+              disabled={Boolean(!hasContent || isUploading)}
+              onClick={onSend}
+              chatMode={chatMode}
+              hasContent={hasContent}
+            />
+          </div>
+        </div>
+      </PromptInputActions>
+    </>
   );
 }

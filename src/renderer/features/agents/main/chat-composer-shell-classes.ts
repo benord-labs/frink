@@ -34,11 +34,15 @@ export function agentsChatUserBubbleShellClass(): string {
 const COMPOSER_CONTROL_BASE_CLASS =
   'h-7 gap-1.5 rounded-md pl-1.5 pr-2 text-muted-foreground transition-[background-color,color] duration-150 ease-out hover:bg-foreground/5 hover:text-foreground';
 
-/** Composer controls: icon + label on a wide composer, icon-only below the measured 34rem tier.
+/** The square icon buttons beside Send. */
+export const COMPOSER_ICON_BUTTON_CLASS =
+  'h-7 w-7 shrink-0 rounded-md text-muted-foreground outline-offset-2 hover:bg-foreground/5 hover:text-foreground focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring/70';
+
+/** Composer controls: icon + label on a wide composer, icon-only below the measured 36rem tier.
  *  Keyed on the `@container/composer` wrapper; see docs/decisions/chat-composer-narrow-pane-layout. */
-export const COMPOSER_CONTROL_CLASS = `${COMPOSER_CONTROL_BASE_CLASS} shrink-0 @max-[34rem]/composer:w-7 @max-[34rem]/composer:gap-0 @max-[34rem]/composer:px-0`;
+export const COMPOSER_CONTROL_CLASS = `${COMPOSER_CONTROL_BASE_CLASS} shrink-0 @max-[36rem]/composer:w-7 @max-[36rem]/composer:gap-0 @max-[36rem]/composer:px-0`;
 /** The text half of a control; only the icon survives below the tier. */
-export const COMPOSER_CONTROL_LABEL_CLASS = 'text-sm @max-[34rem]/composer:hidden';
+export const COMPOSER_CONTROL_LABEL_CLASS = 'text-sm @max-[36rem]/composer:hidden';
 
 /** The model is the row's elastic control and its last label to go: the name holds to 260px of
  *  composer, where Opus 5 still fits beside the context ring (measured; see the decision axis). */
@@ -48,13 +52,13 @@ export const COMPOSER_MODEL_LABEL_CLASS =
 /** Tier suffix and chevron go before the name, at the widest Claude or Codex label's measured fit;
  *  an Ultra label is a word longer, so it has its own tier. */
 export const COMPOSER_MODEL_DETAIL_CLASS = '@max-[25.25rem]/composer:hidden';
-export const COMPOSER_MODEL_ULTRA_DETAIL_CLASS = '@max-[28rem]/composer:hidden';
+export const COMPOSER_MODEL_ULTRA_DETAIL_CLASS = '@max-[30rem]/composer:hidden';
 /** Between the detail and name tiers the tier reads as a short effort token ("Opus 5.5 · XH");
  *  19.5rem holds it beside every Opus and Fable name (text widths measured in Electron). */
 export const COMPOSER_MODEL_EFFORT_CLASS =
   'hidden @max-[25.25rem]/composer:inline @max-[19.5rem]/composer:hidden';
 export const COMPOSER_MODEL_ULTRA_EFFORT_CLASS =
-  'hidden @max-[28rem]/composer:inline @max-[19.5rem]/composer:hidden';
+  'hidden @max-[30rem]/composer:inline @max-[19.5rem]/composer:hidden';
 /** Once the word "Ultra" is gone its chroma moves onto what is left: the name, then the glyph. */
 export const COMPOSER_ULTRA_NAME_CLASS =
   '@max-[19.5rem]/composer:chroma-text @max-[19.5rem]/composer:chroma-text-animate';
@@ -67,6 +71,9 @@ export const HIDE_CONTEXT_RING_TIER = '@max-[13.5rem]/composer:hidden';
 /** `sr-only`, not `hidden`: out of the row but still in the tab order, so Tab + Enter opens the
  *  file picker at a width with no room for the button; mouse users still paste or drop. */
 export const HIDE_ATTACH_TIER = '@max-[11.5rem]/composer:sr-only';
+/** The microphone leaves before any label does, so every narrower tier keeps its measured fit. Its
+ *  shortcut and Tab still reach it. */
+export const HIDE_DICTATION_TIER = '@max-[27.25rem]/composer:sr-only';
 
 /** The toolbar's left group, shared by both composers: one line, never wrapping, and clipped so it
  *  can never paint over the send button when even the icon row does not fit. */

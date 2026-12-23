@@ -92,6 +92,11 @@ else
   set --
 fi
 
+# The microphone hears a test tone, or this recording. Chromium's sandbox cannot read the file.
+if [ -n "${FRINK_QA_SPEECH:-}" ]; then
+  set -- "$@" --no-sandbox
+fi
+
 # Runtime env the app reads via process.env (backend URLs, OAuth client id, PostHog/Sentry keys).
 # Under `electron-vite dev` the CLI's loadEnv() put .env into Electron's environment; a direct
 # launch does not (nor does `electron-vite preview --skipBuild`, which skips the config entirely).

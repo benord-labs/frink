@@ -55,6 +55,8 @@ export function KeyboardShortcutsManager({
       // Escape to dismiss a mention/slash-command popup would also fire abandon-edit /
       // stop-stream on the same key event.
       if (e.defaultPrevented || !chatOwnsKeyboardShortcuts(chatRef.current)) return;
+      // Held down, the Escape that closed something else must not go on to stop the agent.
+      if (e.repeat) return;
 
       let shouldStop = false;
       let shouldSkipQuestions = false;
