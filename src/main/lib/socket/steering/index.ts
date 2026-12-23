@@ -124,8 +124,8 @@ async function markSteerInTranscript(
 ): Promise<void> {
   try {
     const { getDatabase } = await import('../../db');
-    const { getSubChatById } = await import('../../db/repos/sub-chats');
-    const subChat = await getSubChatById(getDatabase(), subChatId);
+    const { readSubChatRow } = await import('../../db/repos/sub-chats');
+    const subChat = readSubChatRow(getDatabase(), subChatId);
     if (!subChat) return;
     // Guarded on BOTH liveness and identity across the DB await. Identity alone is not enough:
     // a turn's end clears `busy` but deliberately leaves `currentTurn` pointing at the turn

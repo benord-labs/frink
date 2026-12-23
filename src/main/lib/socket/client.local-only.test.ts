@@ -38,7 +38,7 @@ vi.mock('../credentials', () => ({
 // must export the module's REAL names or the aliased import resolves to nothing.
 vi.mock('../db/repos/sub-chats', () => ({
   appendUserMessage: vi.fn(async () => {}),
-  getSubChatById: vi.fn(async () => ({ sessionId: null })),
+  readSubChatRow: vi.fn(() => ({ sessionId: null })),
   listSubChatsByChat: vi.fn(async () => []),
   markPlanApproved: vi.fn(async () => {}),
   pickOldestSubChat: vi.fn(() => null),

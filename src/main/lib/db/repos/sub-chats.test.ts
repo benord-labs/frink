@@ -9,6 +9,7 @@ import {
 import { __resetSubChatLocks } from './sub-chat-mutex';
 import {
   appendHtmlArtifactMessage,
+  appendUserMessage,
   clearStreamIdIfCurrent,
   createSubChat,
   finalizeAssistantMessage,
@@ -17,6 +18,7 @@ import {
   getSubChatMode,
   listSubChatsByChat,
   markPlanApproved,
+  type Message,
   pickOldestSubChat,
   resolveSendMode,
   type SubChatHydrated,
@@ -806,5 +808,32 @@ describe('createSubChat id conflicts', () => {
     const orphan = createSubChat(db, { id: 'sub-dup-0002', chatId: 'no-chat' });
     await expect(orphan).rejects.toBeInstanceOf(Error);
     await expect(orphan).rejects.not.toSatisfy(isPrimaryKeyConflict);
+  });
+});
+
+describe('appendUserMessage', () => {
+  const message = (id: string): Message => ({ id, role: 'user', parts: [] });
+  beforeEach(async () => {
+    db = freshDb();
+    await db.insert(schema.chats).values({ id: 'chat-1' });
+    const messages = JSON.stringify([message('u1')]);
+    await createSubChat(db, { id: 's1', chatId: 'chat-1', messages });
+  });
+  const stored = async () => (await getSubChatById(db, 's1'))?.messages;
+
+  it('keeps a message whose id is already saved', async () => {
+    await appendUserMessage(db, 's1', message('u1'));
+    expect(await stored()).toEqual([message('u1'), message('u1')]);
+  });
+
+  it('replaces a corrupt last message', async () => {
+    db.insert(schema.subChatMessages).values({ subChatId: 's1', seq: 1, message: '{' }).run();
+    await appendUserMessage(db, 's1', message('u2'));
+    expect(await stored()).toEqual([message('u1'), message('u2')]);
+    expect(db.select().from(schema.subChatMessages).all()).toHaveLength(2);
+  });
+
+  it('ignores a chat that no longer exists', async () => {
+    await expect(appendUserMessage(db, 'gone', message('u2'))).resolves.toBeUndefined();
   });
 });
