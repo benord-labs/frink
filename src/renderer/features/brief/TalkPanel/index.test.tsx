@@ -200,6 +200,12 @@ describe('a conversation', () => {
     expect(brief.hide).toHaveBeenCalledOnce();
   });
 
+  it('ends Talk from its button, handing main nothing it cannot be sent', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: /^End/ }));
+    expect(brief.hide.mock.calls).toEqual([[]]);
+  });
+
   it('puts the exact words and both answers in front of the person', async () => {
     await open();
     show({ ask: { id: 'a1', kind: 'send', chat: 'Payments API', text: 'Use SQLite for now' } });

@@ -298,7 +298,7 @@ function Footer({ state, shortcut }: FooterProps): ReactElement {
       <Button
         variant="ghost"
         className="h-7 px-2 text-xs text-muted-foreground"
-        onClick={window.desktopApi.brief.hide}
+        onClick={() => window.desktopApi.brief.hide()}
       >
         {state ? 'End' : 'Close'}
         {keys.length > 0 && (
