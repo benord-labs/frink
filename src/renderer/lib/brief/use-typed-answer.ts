@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { mayAnswerSeveral } from '../../../shared/lib/brief/naming';
 import { BRIEF_SHOWN, type BriefRow } from '../../../shared/types/brief';
 import { trpc } from '../trpc';
-import { asksWhatIsRunning } from './brief-text';
+import { asksToCatchUp, asksWhatIsRunning } from './brief-text';
 
 type RowAnswer = { row: BriefRow; text: string };
 
@@ -20,12 +20,13 @@ type TypedAnswerInput = {
   setDrafts: (change: (drafts: Record<string, string>) => Record<string, string>) => void;
   select: (key: string) => void;
   send: (row: BriefRow, text: string) => void;
+  catchUp: () => void;
 };
 
 /** Where typed words go: to the open row, to several rows, or nowhere because they were a question
  * for the panel itself. */
 export function useTypedAnswer(input: TypedAnswerInput) {
-  const { openKey, waiting, drafts, setDrafts, select, send } = input;
+  const { openKey, waiting, drafts, setDrafts, select, send, catchUp } = input;
   const [reply, setReply] = useState<(BoxReplyState & { rowKey: string }) | null>(null);
   const utils = trpc.useUtils();
   const route = trpc.brief.route.useMutation();
@@ -89,6 +90,11 @@ export function useTypedAnswer(input: TypedAnswerInput) {
       void utils.brief.get.invalidate();
       setDraft(openKey, '');
       setReply({ kind: 'running', rowKey: openKey });
+      return true;
+    }
+    if (asksToCatchUp(text)) {
+      setDraft(openKey, '');
+      catchUp();
       return true;
     }
     if (said?.kind === 'sorting') return true;

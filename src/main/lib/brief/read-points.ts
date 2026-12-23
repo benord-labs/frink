@@ -48,11 +48,13 @@ export const isPast = (point: ReadPoint | undefined, newest: ReadPoint): boolean
 function moves(subChatId: string, old: ReadPoint | undefined, next: ReadPoint): boolean {
   if (!old || next.seq > old.seq) return true;
   if (next.seq < old.seq) return !transcriptHasMessage(getDatabase(), subChatId, old.messageId);
-  return next.messageId !== old.messageId || next.chars > old.chars || next.failed !== old.failed;
+  if (next.messageId !== old.messageId || next.chars > old.chars) return true;
+  // A failure is marked last, so a point without the mark is the earlier one.
+  return next.failed && !old.failed;
 }
 
 /** Marks tabs read up to these points, writing only when one moved. */
-function movePoints(next: ReadPoints): void {
+export function movePoints(next: ReadPoints): void {
   const points = readPoints();
   const moved = Object.entries(next).filter(([id, point]) => moves(id, points[id], point));
   if (moved.length > 0) savePoints({ ...points, ...Object.fromEntries(moved) });

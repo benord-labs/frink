@@ -1,4 +1,5 @@
 import type { TrayTarget } from '../tray';
+import type { Recap } from './recap';
 
 /** Which last reply a row answers, so an answer never lands on a newer one. */
 export type BriefReplyKey = { messageId: string; textHash: string };
@@ -41,6 +42,8 @@ export type Brief = {
   unfinished: BriefRow[];
   /** Repeated runs of one scheduled chat that asked for nothing, folded into one line each. */
   quiet: BriefLine[];
+  /** How the chats the person had not read turned out, until they have seen it for a while. */
+  recap: Recap | null;
   /** Plain-words lines are still being written and will arrive as `brief:changed`. */
   writing: boolean;
 };
@@ -104,6 +107,8 @@ export type BriefSettings = {
   lookShortcutTaken: boolean;
   /** Write each question in plain words with one short model call. */
   plainWords: boolean;
+  /** Tell the person what finished when they come back after half an hour away. */
+  catchUp: boolean;
 };
 
 export const BRIEF_CHANGED = 'brief:changed';

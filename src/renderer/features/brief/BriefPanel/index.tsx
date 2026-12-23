@@ -17,6 +17,8 @@ import { BriefRowItem } from './BriefRowItem';
 import { LookProblem } from './LookProblem';
 import { LookSends } from './LookSends';
 import { LookView } from './LookView';
+import { RecapControls, RecapNotes } from './RecapControls';
+import { RecapSection } from './RecapSection';
 import { UnfinishedRows } from './UnfinishedRows';
 
 /** What needs the person, answered in place. Fills its own small window. */
@@ -42,9 +44,13 @@ export function BriefPanel(): ReactElement {
         '[--glass-opacity:100%]',
       )}
     >
-      <h1 className="px-5 pt-5 pb-2 text-xl leading-snug font-semibold tracking-tight">
-        {headline.lead} <span className="text-muted-foreground">{headline.rest}</span>
-      </h1>
+      <div className="flex items-start gap-3 pt-5 pr-3 pb-2 pl-5">
+        <h1 className="min-w-0 flex-1 text-xl leading-snug font-semibold tracking-tight text-balance">
+          {headline.lead} <span className="text-muted-foreground">{headline.rest}</span>
+        </h1>
+        {!panel.look.picture && <RecapControls recap={panel.recap} />}
+      </div>
+      {!panel.look.picture && <RecapNotes recap={panel.recap} />}
       <div ref={scroller} className="min-h-0 overflow-y-auto px-2">
         <div className="pb-2">
           <LookSends look={panel.look} />
@@ -100,7 +106,7 @@ function LoadingRows(): ReactElement {
 }
 
 function BriefBody({ brief, panel }: { brief: Brief; panel: BriefPanelState }): ReactElement {
-  const { needs, older, olderOpen, waitingCount, showOlder, open } = panel;
+  const { needs, older, olderOpen, waitingCount, showOlder, open, recap } = panel;
   return (
     <>
       <Rows label="Needs you" rows={needs} panel={panel} writing={brief.writing} />
@@ -116,7 +122,8 @@ function BriefBody({ brief, panel }: { brief: Brief; panel: BriefPanelState }): 
           {panel.query.isPlaceholderData ? 'Looking for older questions.' : 'No older questions.'}
         </p>
       )}
-      {waitingCount === 0 && panel.reply?.kind !== 'running' && (
+      <RecapSection panel={panel} />
+      {(waitingCount === 0 || recap.recap) && panel.reply?.kind !== 'running' && (
         <BriefLines label="Working" lines={brief.working} onOpen={open} />
       )}
       <BriefLines label="Finished" lines={brief.finished} onOpen={open} />

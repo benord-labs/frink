@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { BriefAnswer, BriefRow } from '../../../shared/types/brief';
 import type { TrayTarget } from '../../../shared/types/tray';
+import { useRecap } from './recap/use-recap';
 import { useBrief } from './use-brief';
 import { useBriefRows } from './use-brief-rows';
 import { useShowing } from './use-brief-window';
@@ -22,12 +23,21 @@ export function useBriefPanel() {
   const { rows, unfinished, waiting, answerOf } = shown;
   const selection = useRowSelection(waiting);
   const { selected, option, select } = selection;
-  const look = useLook(selection.picked?.subChatId ?? null, shownAt);
+  const look = useLook(selection.picked, shownAt);
+  const recap = useRecap(brief);
   const openKey = selected?.key ?? '';
   const draft = drafts[openKey] ?? '';
   const sendTo = (row: BriefRow, text: string) =>
     send.mutate({ rowKey: row.key, reply: row.reply, text });
-  const typed = useTypedAnswer({ openKey, waiting, drafts, setDrafts, select, send: sendTo });
+  const typed = useTypedAnswer({
+    openKey,
+    waiting,
+    drafts,
+    setDrafts,
+    select,
+    send: sendTo,
+    catchUp: recap.catchUp,
+  });
   const { setDraft } = typed;
   // During render, so the panel never counts as done, and hides, before the words are back.
   const refused = [...answerOf.values()].find(
@@ -119,6 +129,7 @@ export function useBriefPanel() {
     showOlder: () => setShowOlder(true),
     lastAnswer: [...answerOf.values()].at(-1) ?? null,
     look,
+    recap,
     undoLast,
     ...selection,
     draft,

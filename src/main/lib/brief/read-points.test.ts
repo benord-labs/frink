@@ -7,7 +7,7 @@ import { chats, subChatMessages, subChats } from '../db/schema';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import * as mobileChat from '../mobile/domain/chat';
 import * as sentry from '../sentry';
-import { isPast, noteSeen, pointOf, readPoints, startReadPoints } from './read-points';
+import { isPast, movePoints, noteSeen, pointOf, readPoints, startReadPoints } from './read-points';
 
 let db: TestDb;
 
@@ -91,6 +91,15 @@ it('moves forward only, and ignores a message that is not stored yet', () => {
   noteSeen('tab', 'm0');
   noteSeen('tab', 'temporary-id');
   expect(readPoints()).toEqual(read);
+});
+
+it('keeps a later point in the same reply when an older recap is seen after it', () => {
+  startReadPoints([]);
+  const older = { messageId: 'm0', seq: 0, chars: 10, failed: false };
+  const later = { ...older, chars: 20, failed: true };
+  movePoints({ tab: later });
+  movePoints({ tab: older });
+  expect(readPoints()).toEqual({ tab: later });
 });
 
 it('follows a chat that was rolled back', () => {
