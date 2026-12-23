@@ -299,7 +299,14 @@ class CopilotTurn {
 
   /** Ends every noted group that still has a process. */
   async endCommands(): Promise<void> {
-    for (const pid of await this.liveGroups()) signalGroup(pid, 'SIGKILL');
+    const giveUpAt = Date.now() + STOP_GRACE_MS;
+    let groups = await this.liveGroups();
+    // Repeated, as a signal can miss a process its group is just starting.
+    while (groups.length > 0 && Date.now() < giveUpAt) {
+      for (const pid of groups) signalGroup(pid, 'SIGKILL');
+      await delay(10);
+      groups = await this.liveGroups();
+    }
     await rm(this.notesFolder, { recursive: true, force: true });
   }
 
