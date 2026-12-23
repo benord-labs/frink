@@ -1,7 +1,7 @@
 import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { JsonValue } from '@github/copilot-sdk';
+import type { JsonValue } from '@microsoft/copilot-sdk';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { CodexApprovalCheck } from '../codex/codex-approvals';
 import type { ApprovalOutcome, CodexApprovalRequest } from '../codex/codex-events';
