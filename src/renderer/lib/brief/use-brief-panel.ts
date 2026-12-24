@@ -24,7 +24,12 @@ export function useBriefPanel() {
   const selection = useRowSelection(waiting);
   const { selected, option, select } = selection;
   const look = useLook(selection.picked, shownAt);
-  const recap = useRecap(brief);
+  const recap = useRecap({
+    brief,
+    headline: shown.headline,
+    needs: shown.waitingNeeds,
+    isCovered: look.picture !== null,
+  });
   const openKey = selected?.key ?? '';
   const draft = drafts[openKey] ?? '';
   const sendTo = (row: BriefRow, text: string) =>
@@ -50,6 +55,7 @@ export function useBriefPanel() {
   const held = [...answerOf.values()].filter(({ state }) => state === 'held');
   const isPending =
     look.isPending ||
+    recap.isReading ||
     held.length > 0 ||
     waiting.some(({ key }) => drafts[key]?.trim()) ||
     unfinished.some(({ key }) => answerOf.get(key)?.state === 'refused');

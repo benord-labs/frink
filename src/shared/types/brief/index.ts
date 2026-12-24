@@ -114,6 +114,8 @@ export type BriefSettings = {
 export const BRIEF_CHANGED = 'brief:changed';
 /** Sent to the panel each time it is shown, so it reads fresh data and takes focus. */
 export const BRIEF_SHOWN = 'brief:shown';
+/** Sent to the panel each time it hides, so nothing keeps talking unseen. */
+export const BRIEF_HIDDEN = 'brief:hidden';
 export const BRIEF_UNDO_MS = 5_000;
 
 /** IPC the brief's panel and its shortcut setting send to the main process. */

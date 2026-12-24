@@ -32,6 +32,8 @@ A catch-up says how each chat you have not read turned out, one line or two for 
 - **When you come back:** after half an hour without touching the computer, Frink writes a catch-up if something finished while you were away. If the brief is closed, a notification says how many chats finished and how many need you. Click it to open the brief.
 - **When you ask:** click **Catch me up** in the brief, or type "catch me up" and press **Enter**. If nothing is new, the last catch-up comes back, for up to a day.
 
+Click **Play** to have it read aloud, starting with what needs you. The line you are hearing is marked. **Pause**, **Stop reading** and **Esc** work while it plays, and the brief stays open until it ends, even if you click away. It uses the voice you chose in Settings → Voice; see [Have a reply read aloud](./getting-started.md#have-a-reply-read-aloud).
+
 Once you have seen a catch-up, the chats in it count as read, and it stays for another half an hour. Being open is not enough: its last line has to be in front of you for two seconds before you move the mouse, scroll, click or press a key. It covers chats that stopped in the last week. Scheduled chats, and chats that already show under Needs you, are not in it.
 
 A chat counts as read once its end has been on your screen and you then did something in Frink. Reading a chat on your phone does not count yet.

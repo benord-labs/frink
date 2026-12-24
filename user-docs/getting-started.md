@@ -61,7 +61,7 @@ Select words in a reply and click **Explain**, or click the question mark under 
 
 ## Have a reply read aloud
 
-Click the speaker button under a finished reply. Code, tables and file paths are skipped. A small player above the message box pauses, stops and changes the speed; leaving the chat stops it too.
+Click the speaker button under a finished reply. Code, tables, and lines that are only a file path are skipped. A small player above the message box pauses, stops and changes the speed; leaving the chat stops it too.
 
 The first time, Frink asks you to download its free voice. **Settings → Voice** has three choices:
 

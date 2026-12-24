@@ -3,7 +3,7 @@ import { CornerDownLeft } from 'lucide-react';
 import { type ReactElement, useRef } from 'react';
 import { Kbd } from '@/components/ui/kbd';
 import { Skeleton } from '@/components/ui/skeleton';
-import { answerText, briefHeadline } from '@/lib/brief/brief-text';
+import { answerText } from '@/lib/brief/brief-text';
 import { onBriefKey } from '@/lib/brief/on-brief-key';
 import { useDropOldFailure } from '@/lib/brief/recap/use-drop-old-failure';
 import { type BriefPanelState, useBriefPanel } from '@/lib/brief/use-brief-panel';
@@ -52,7 +52,12 @@ export function BriefPanel(): ReactElement {
         </h1>
         {!panel.look.picture && <RecapControls recap={panel.recap} />}
       </div>
-      {!panel.look.picture && <RecapNotes recap={panel.recap} />}
+      {!panel.look.picture && (
+        <RecapNotes
+          recap={panel.recap}
+          onOpenVoiceSettings={() => panel.open({ view: 'voice-settings' })}
+        />
+      )}
       <div ref={scroller} className="min-h-0 overflow-y-auto px-2">
         <div className="pb-2">
           <LookSends look={panel.look} />
@@ -69,9 +74,9 @@ export function BriefPanel(): ReactElement {
   );
 }
 
-function headlineOf({ look, query, waitingCount }: BriefPanelState) {
+function headlineOf({ look, query, headline }: BriefPanelState) {
   if (look.picture) return { lead: 'What do you want to ask?', rest: '' };
-  if (query.data) return briefHeadline(query.data, waitingCount);
+  if (headline) return headline;
   if (query.isError) return { lead: 'Something went wrong.', rest: '' };
   return { lead: 'One moment.', rest: 'Looking through your chats.' };
 }
@@ -126,7 +131,12 @@ function BriefBody({ brief, panel }: { brief: Brief; panel: BriefPanelState }): 
       )}
       <RecapSection panel={panel} />
       {(waitingCount === 0 || recap.recap) && panel.reply?.kind !== 'running' && (
-        <BriefLines label="Working" lines={brief.working} onOpen={open} />
+        <BriefLines
+          label="Working"
+          lines={brief.working}
+          onOpen={open}
+          playingKey={recap.playingKey}
+        />
       )}
       <BriefLines label="Finished" lines={brief.finished} onOpen={open} />
       <UnfinishedRows panel={panel} />

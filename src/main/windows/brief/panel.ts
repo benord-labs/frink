@@ -1,5 +1,10 @@
 import type { BrowserWindow, BrowserWindowConstructorOptions, Screen } from 'electron';
-import { BRIEF_CHANGED, BRIEF_PANEL_CHANNELS, BRIEF_SHOWN } from '../../../shared/types/brief';
+import {
+  BRIEF_CHANGED,
+  BRIEF_HIDDEN,
+  BRIEF_PANEL_CHANNELS,
+  BRIEF_SHOWN,
+} from '../../../shared/types/brief';
 import { dropPictures, isLooking, showPicture, showProblem } from '../../lib/brief/look/pictures';
 import { saveClosedAt } from '../../lib/brief/store';
 import { loadRendererPage, RENDERER_WEB_PREFERENCES } from '../renderer-window';
@@ -46,6 +51,7 @@ export function createBriefPanel(host: PanelHost) {
   function hide(window: BrowserWindow): void {
     if (capturing || !window.isVisible()) return;
     window.hide();
+    window.webContents.send(BRIEF_HIDDEN);
     saveClosedAt(Date.now());
     if (dropPictures()) window.webContents.send(BRIEF_CHANGED, {});
   }
@@ -115,6 +121,7 @@ export function createBriefPanel(host: PanelHost) {
     try {
       if (open) {
         open.hide();
+        open.webContents.send(BRIEF_HIDDEN);
         await new Promise((resolve) => setTimeout(resolve, GONE_MS));
       }
       const { image, problem } = await captureScreen(host);

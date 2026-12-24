@@ -30,6 +30,7 @@ export function RecapSection({ panel }: { panel: BriefPanelState }): ReactElemen
           label={label}
           lines={lines.filter((line) => line.kind === kind).map(toRow)}
           onOpen={panel.open}
+          playingKey={panel.recap.playingKey}
           isWrapped
         />
       ))}

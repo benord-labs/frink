@@ -18,7 +18,7 @@ function countWord(count: number): string {
   return NUMBER_WORDS[count] ?? String(count);
 }
 
-type BriefHeadline = { lead: string; rest: string };
+export type BriefHeadline = { lead: string; rest: string };
 
 /** How many chats finished, and how many of them hit a problem, in one sentence. Empty for none. */
 function finishedText({ finished, recap }: Brief): string {

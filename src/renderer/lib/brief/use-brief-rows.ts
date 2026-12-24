@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Brief, BriefAnswer, BriefRow } from '../../../shared/types/brief';
 import { currentAnswers, keepRows } from './brief-rows';
+import { briefHeadline } from './brief-text';
 
 type SeenRows = {
   brief: Brief | undefined;
@@ -42,6 +43,8 @@ export function useBriefRows({ brief, answers, drafts, shownAt, showOlder }: Bri
   const isWaiting = ({ key }: BriefRow) =>
     !answerOf.has(key) || answerOf.get(key)?.state === 'refused';
 
+  const waitingNeeds = needs.filter(isWaiting);
+
   function forget(row: BriefRow) {
     const without = (list: BriefRow[]) => list.filter(({ key }) => key !== row.key);
     setSeen({
@@ -59,7 +62,9 @@ export function useBriefRows({ brief, answers, drafts, shownAt, showOlder }: Bri
     olderOpen,
     rows,
     waiting: rows.filter(isWaiting),
-    waitingCount: needs.filter(isWaiting).length,
+    waitingNeeds,
+    waitingCount: waitingNeeds.length,
+    headline: brief && briefHeadline(brief, waitingNeeds.length),
     answerOf,
     forget,
   };
