@@ -9,9 +9,9 @@ import { createListeningService } from './service';
 function setup({ installed = true, allowed = true } = {}) {
   const missing: DownloadState = { kind: 'missing', size: 1 };
   const order: string[] = [];
-  const session = { audio: vi.fn(), finish: vi.fn(), cancel: vi.fn() };
+  const session = { audio: vi.fn(), hurry: vi.fn(), finish: vi.fn(), cancel: vi.fn() };
   const start = vi.fn(
-    (_id: string, _files: ListeningFiles, _onHeard: (heard: Heard) => void) => session,
+    (_request: { id: string }, _files: ListeningFiles, _onHeard: (heard: Heard) => void) => session,
   );
   let present = installed;
   const service = createListeningService({

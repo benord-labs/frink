@@ -16,13 +16,15 @@ type Script = {
   pace?: number;
   finished?: Ears['isFinished'];
   late?: number;
+  /** When the words so far are asked for, in seconds. */
+  hurries?: number[];
+  quick?: boolean;
 };
 
 /** Plays `length` seconds to a hearing whose samples hold their own time, so a pass can be read. */
-function play(
-  length: number,
-  { speech, words = [], pace = 0, finished = () => true, late = LATE }: Script,
-) {
+function play(length: number, script: Script) {
+  const { speech, words = [], pace = 0, finished = () => true, late = LATE } = script;
+  let { hurries = [] } = script;
   const heard: { time: number; event: Heard }[] = [];
   const passes: { from: number; to: number }[] = [];
   let clock = 0;
@@ -47,11 +49,14 @@ function play(
     isFinished: finished,
     now: () => clock,
   };
-  const hearing = createHearing(ears, (event) =>
-    heard.push({ time: sent / LISTENING_RATE, event }),
+  const hearing = createHearing(
+    ears,
+    (event) => heard.push({ time: sent / LISTENING_RATE, event }),
+    script.quick ?? false,
   );
   for (; sent < at(length); sent += LISTENING_BLOCK) {
     const from = sent;
+    for (; hurries[0] <= sent / LISTENING_RATE; hurries = hurries.slice(1)) hearing.hurry();
     hearing.hear(Float32Array.from({ length: LISTENING_BLOCK }, (_, n) => (from + n) / 16_000));
   }
   const events = () => heard.map(({ event }) => event);
@@ -70,10 +75,41 @@ describe('hearing', () => {
     ]);
   });
 
+  it('gives the words so far when hurried, but not the same words twice', () => {
+    const script: Script = { speech: [[1, 1.8]], words: ['', 'stop'], hurries: [1.45, 1.45] };
+    const { passes, timeOf } = play(2, script);
+    expect(timeOf('live')).toBeLessThan(1.5);
+    expect(passes).toHaveLength(1);
+  });
+
   it('settles a finished thought after a short pause', () => {
     const { timeOf } = play(5, { speech: [[1, 2]], words: ['', 'hello'] });
     expect(timeOf('final')).toBeGreaterThanOrEqual(2.4);
     expect(timeOf('final')).toBeLessThan(2.8);
+  });
+
+  it('settles sooner for someone waiting, once the words end a sentence', () => {
+    const script: Script = { speech: [[1, 2]], words: ['', 'Hello.'], quick: true };
+    const { timeOf, passes } = play(5, script);
+    expect(timeOf('final')).toBeLessThan(2.4);
+    // Once while they spoke and once after: the words that settle are not heard again.
+    expect(passes).toHaveLength(2);
+    // The model often leaves the full stop out, which only takes a longer pause to be sure of.
+    const without = play(5, { ...script, words: ['', 'hello'] }).timeOf('final');
+    expect(without).toBeGreaterThan(3.3);
+    expect(without).toBeLessThan(3.7);
+    // A thought that merely stops for breath, though it sounds finished.
+    const { events } = play(8, {
+      ...script,
+      speech: [
+        [1, 2],
+        [3, 4],
+      ],
+      words: ['', 'Tell the docs chat', '', 'yes.'],
+    });
+    expect(events().filter(({ kind }) => kind === 'final')).toEqual([
+      { kind: 'final', text: 'Tell the docs chat  yes.', more: false },
+    ]);
   });
 
   it('shows an unfinished thought at once but waits for the rest of it', () => {

@@ -26,7 +26,7 @@ function createService() {
   const service = createListeningService({
     install: createInstall(
       join(frinkUserHome(), '.frink', 'listening'),
-      'reason' in files ? files : { ...files, spareBytes: 200_000_000, name: 'Dictation' },
+      'reason' in files ? files : { ...files, spareBytes: 200_000_000, name: 'Listening' },
     ),
     listener: createListener(forkListener, (stop) => app.once('will-quit', stop)),
     microphone: createMicrophone({

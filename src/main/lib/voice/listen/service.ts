@@ -11,8 +11,9 @@ type ListeningDeps = {
   microphone: ReturnType<typeof createMicrophone>;
 };
 
-/** A session's id, chosen by the caller, and the window whose microphone it listens to. */
-export type ListeningRequest = { id: string; senderId: number | undefined };
+/** A session's id, chosen by the caller, and the window whose microphone it listens to. `quick`:
+ * a conversation, where each thought is waited for. */
+export type ListeningRequest = { id: string; senderId: number | undefined; quick?: boolean };
 
 export function createListeningService({ install, listener, microphone }: ListeningDeps) {
   let open: (ListeningRequest & { session: Session }) | null = null;
@@ -38,7 +39,7 @@ export function createListeningService({ install, listener, microphone }: Listen
         words: found.at(WORDS),
         backend: found.backend,
       };
-      open = { ...request, session: listener.start(request.id, files, onHeard) };
+      open = { ...request, session: listener.start(request, files, onHeard) };
       return 'started';
     },
     /** The session with this id, while it is the open one. */
