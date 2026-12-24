@@ -28,10 +28,16 @@ vi.mock('./codex-binary', () => ({
 }));
 vi.mock('./app-server-registry', () => ({
   getCodexAppServer: vi.fn(),
+  releaseCodexAppServer: vi.fn(),
   disposeCodexAppServerSession: vi.fn(),
 }));
 
-import { disposeCodexAppServerSession, getCodexAppServer } from './app-server-registry';
+import { CodexAppServerClient } from './app-server-client';
+import {
+  disposeCodexAppServerSession,
+  getCodexAppServer,
+  releaseCodexAppServer,
+} from './app-server-registry';
 import { resolveCodexBinary } from './codex-binary';
 import {
   CODEX_APPROVAL_POLICY,
@@ -1662,6 +1668,65 @@ describe('runCodexAgent', () => {
     });
     // Abort interrupts the turn only — the persistent server stays warm (registry owns teardown).
     expect(disposeCodexAppServerSession).not.toHaveBeenCalled();
+  });
+
+  it('Stop ends the turn even when its server is already gone', async () => {
+    const fake = startedFakeClient();
+    const abortController = new AbortController();
+    const gen = runCodexAgent(params({ abortController, sessionKey: 'sub-1' }));
+    await gen.next(); // start
+    await gen.next(); // message-metadata
+    const gone = new CodexAppServerClient({
+      binary: 'codex',
+      clientInfo: { name: 'frink', version: '0' },
+    });
+    fake.client.sendRequest = (method, request) => gone.sendRequest(method, request);
+
+    abortController.abort();
+    const ended = await Promise.race([
+      drain(gen).then(() => 'ended'),
+      new Promise((resolve) => setTimeout(resolve, 500, 'still running')),
+    ]);
+
+    expect(ended).toBe('ended');
+    expect(disposeCodexAppServerSession).toHaveBeenCalledWith('/repo', 'codex-default', 'sub-1');
+  });
+
+  it('Stop pressed while the server is still starting never starts the turn', async () => {
+    const fake = startedFakeClient();
+    const abortController = new AbortController();
+    const start = vi.mocked(getCodexAppServer).getMockImplementation();
+    vi.mocked(getCodexAppServer).mockImplementation((...args) => {
+      abortController.abort();
+      return start?.(...args) ?? Promise.reject(new Error('no fake server'));
+    });
+    const sendRequest = vi.spyOn(fake.client, 'sendRequest');
+    await drain(runCodexAgent(params({ abortController, sessionKey: 'sub-1' })));
+    expect(sendRequest).not.toHaveBeenCalled();
+    // The turn sent after it may already be waiting on the same server.
+    expect(disposeCodexAppServerSession).not.toHaveBeenCalled();
+    expect(releaseCodexAppServer).toHaveBeenCalledExactlyOnceWith(fake.client);
+  });
+
+  it('holds its server until the turn ends, then lets it go once', async () => {
+    const { fake, a, b } = await twoConcurrentTurns();
+    expect(releaseCodexAppServer).not.toHaveBeenCalled();
+    fake.fireTo('th1', 'turn/completed', { turn: { status: 'completed' } });
+    await drain(a);
+    expect(vi.mocked(releaseCodexAppServer).mock.calls).toEqual([[fake.client]]);
+    fake.fireTo('th2', 'turn/completed', { turn: { status: 'completed' } });
+    await drain(b);
+    expect(releaseCodexAppServer).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets its server go when the server dies before the turn can start', async () => {
+    const fake = startedFakeClient();
+    fake.client.onClose = () => {
+      throw new Error('Codex app-server not started');
+    };
+    const chunks = await drain(runCodexAgent(params()));
+    expect(chunks).toContainEqual({ type: 'error', errorText: 'Codex app-server not started' });
+    expect(releaseCodexAppServer).toHaveBeenCalledExactlyOnceWith(fake.client);
   });
 
   it('ends the turn with an error chunk if the app-server connection closes mid-turn', async () => {
