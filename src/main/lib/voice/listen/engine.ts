@@ -120,7 +120,7 @@ export function createListener(
   }
 
   async function stop(): Promise<void> {
-    if (current) cancel(current);
+    if (current) cancel(current, { kind: 'failed', reason: STOPPED });
     clearTimeout(idle);
     const stopping = running;
     running = null;

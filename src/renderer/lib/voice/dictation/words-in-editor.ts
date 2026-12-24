@@ -1,7 +1,7 @@
 export type EditorWords = {
   /** Shows the words heard so far, in place of the ones shown before. */
   live: (text: string) => void;
-  /** Makes `text`, or else the words shown, an ordinary part of the message. */
+  /** Makes `text`, or else the words shown, an ordinary part of the message; '' removes them. */
   settle: (text?: string) => void;
 };
 
@@ -99,11 +99,11 @@ export function createEditorWords(root: HTMLElement): EditorWords {
       changed(root);
     },
     settle(text) {
-      if (text === undefined && !shown?.isConnected) return;
+      if (!text && !shown?.isConnected) return;
       const span = element();
-      const words = text === undefined ? (span.textContent ?? '') : spaced(root, span, text);
+      const words = text === undefined ? span.textContent : text && spaced(root, span, text);
       shown = null;
-      if (document.activeElement === root) type(span, words);
+      if (words && document.activeElement === root) type(span, words);
       else {
         // Replacing it in one step would leave the caret in front of the words.
         span.before(words);

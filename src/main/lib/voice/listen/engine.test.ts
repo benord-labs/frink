@@ -174,7 +174,8 @@ describe('listening engine', () => {
     const { started, listener, listen } = setup();
     const session = listen('a');
     await listener.stop();
-    expect(session.kinds()).toEqual(['closed']);
+    // Not `closed`, which would send a message that still waits for its last words.
+    expect(session.kinds()).toEqual(['failed']);
     expect(started[0].killed).toBe(true);
   });
 

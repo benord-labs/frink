@@ -207,6 +207,18 @@ describe('dictation', () => {
     expect(box()).toHaveTextContent('First, tell the');
   });
 
+  it('takes a word away again when it turns out that nobody spoke', async () => {
+    renderWithTrpc(<Composer />, main.answer);
+    box().textContent = 'Ship it.';
+    await dictate();
+    hear({ kind: 'speech' }, { kind: 'live', text: 'Oh' });
+    expect(box().textContent).toBe('Ship it. Oh');
+    hear({ kind: 'quiet' });
+    expect(box().textContent).toBe('Ship it.');
+    hear({ kind: 'speech' }, { kind: 'final', text: 'Now.', more: false });
+    expect(box().textContent).toBe('Ship it. Now.');
+  });
+
   it('sends another chat’s message at once', async () => {
     const onSend = vi.fn();
     renderWithTrpc(

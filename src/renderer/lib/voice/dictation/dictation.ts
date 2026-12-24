@@ -141,7 +141,8 @@ function onHeard(to: Session, heard: Heard): void {
       to.said += `${heard.text} `;
       return;
     case 'quiet':
-      to.words.settle();
+      // Nobody spoke: a word shown until now was a noise.
+      to.words.settle('');
       return;
     case 'closed':
       close(to, to.notice && !to.afterwards ? { text: to.notice } : undefined);
