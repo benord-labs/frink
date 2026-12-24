@@ -45,14 +45,28 @@ export function readTranscript(db: Db, subChatId: string): StoredTranscript {
   return { rows, messages: parseRows(subChatId, rows) };
 }
 
-/** The newest `limit` messages, oldest first, or null when a row it read is corrupt so the caller
- * falls back to the whole transcript (which skips and reports it). */
-export function readTranscriptTail(db: Db, subChatId: string, limit: number) {
+/** The newest `limit` messages (those before `beforeId`, when given), oldest first, or null when a
+ * row it read is corrupt so the caller falls back to the whole transcript. */
+export function readTranscriptTail(db: Db, subChatId: string, limit: number, beforeId?: string) {
+  const { message, seq } = subChatMessages;
+  const ofSubChat = eq(subChatMessages.subChatId, subChatId);
+  const hasId = sql`json_valid(${message}) AND json_extract(${message}, '$.id') = ${beforeId}`;
+  const before =
+    beforeId === undefined
+      ? undefined
+      : db
+          .select({ seq })
+          .from(subChatMessages)
+          .where(and(ofSubChat, hasId))
+          .orderBy(desc(seq))
+          .limit(1)
+          .get();
+  if (beforeId !== undefined && !before) return { messages: [], hasMore: false };
   const rows = db
-    .select({ message: subChatMessages.message })
+    .select({ message })
     .from(subChatMessages)
-    .where(eq(subChatMessages.subChatId, subChatId))
-    .orderBy(desc(subChatMessages.seq))
+    .where(and(ofSubChat, before && lt(seq, before.seq)))
+    .orderBy(desc(seq))
     .limit(limit + 1)
     .all()
     .map((row) => row.message)
@@ -117,6 +131,23 @@ export function readTranscripts(db: Db, subChatIds: string[]): Map<string, Messa
     rowsById.set(id, stored);
   }
   return new Map([...rowsById].map(([id, stored]) => [id, parseRows(id, stored)]));
+}
+
+/** How many user messages a sub-chat holds, reading from its oldest and stopping at `limit`. */
+export function countUserMessages(db: Db, subChatId: string, limit: number): number {
+  const { message, seq } = subChatMessages;
+  return db
+    .select({ seq })
+    .from(subChatMessages)
+    .where(
+      and(
+        eq(subChatMessages.subChatId, subChatId),
+        sql`json_valid(${message}) AND json_extract(${message}, '$.role') = 'user'`,
+      ),
+    )
+    .orderBy(asc(seq))
+    .limit(limit)
+    .all().length;
 }
 
 export type NewestReply = { messageId: string; role: string; text: string };

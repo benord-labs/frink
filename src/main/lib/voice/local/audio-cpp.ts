@@ -13,12 +13,12 @@ export type SpeechModel = {
   speak: (text: string, language: string, options: Record<string, string>) => Audio;
 };
 
-/** The parts of audio.cpp's C interface that text to speech needs. */
+/** The parts of audio.cpp's C interface that speaking and listening need. */
 function bind(libraryPath: string) {
   const lib = koffi.load(libraryPath);
   const handle = () => koffi.pointer(koffi.opaque());
   const out = (type: string | TypeObject) => koffi.out(koffi.pointer(type));
-  const [Registry, Model, Session, Request, Result] = Array.from({ length: 5 }, handle);
+  const [Registry, Model, Session, Request, Result, Event] = Array.from({ length: 6 }, handle);
   const Backend = koffi.struct({ backend: 'const char *', device: 'int', threads: 'int' });
   const audioOut = [out('void *'), out('size_t'), out('int'), out('int')];
   return {
@@ -63,16 +63,47 @@ function bind(libraryPath: string) {
       'const char *',
       'const char *',
     ]),
+    requestSetAudio: lib.func('audiocpp_request_set_audio', 'int', [
+      Request,
+      'const float *',
+      'size_t',
+      'int',
+      'int',
+    ]),
+    resultText: lib.func('audiocpp_result_text', 'int', [
+      Result,
+      out('const char *'),
+      out('const char *'),
+    ]),
+    resultSchema: lib.func('audiocpp_result_custom_schema', 'int', [
+      Result,
+      out('const char *'),
+      out('const char *'),
+    ]),
+    streamStart: lib.func('audiocpp_stream_start', 'int', [Session, Request]),
+    streamPush: lib.func('audiocpp_stream_push', 'int', [
+      Session,
+      'const float *',
+      'size_t',
+      'int',
+      'int',
+      'int64_t',
+      out(Event),
+    ]),
+    eventFree: lib.func('audiocpp_event_free', 'void', [Event]),
+    activityCount: lib.func('audiocpp_event_voice_activity_count', 'size_t', [Event]),
+    activity: lib.func('audiocpp_event_voice_activity', 'int', [
+      Event,
+      'size_t',
+      out('int'),
+      out('int64_t'),
+      out('float'),
+    ]),
   };
 }
 
-/** Loads the model onto `backend`. Nothing is freed: the process that calls this is ended instead. */
-export function openSpeechModel(
-  libraryPath: string,
-  modelPath: string,
-  backend: string,
-  threads: number,
-): SpeechModel {
+/** Loads the engine. Nothing it opens is freed: the process that calls this is ended instead. */
+export function openEngine(libraryPath: string) {
   const native = bind(libraryPath);
   // The major version these signatures describe.
   if (native.abiVersion() >>> 16 !== 0) throw new Error('Unsupported audio.cpp version');
@@ -83,11 +114,37 @@ export function openSpeechModel(
   };
   const registry = [null];
   check(native.registryCreate(null, registry), 'start');
-  const model = [null];
-  check(native.modelLoad(registry[0], modelPath, null, null, model), 'model load');
-  const session = [null];
-  const config = { backend, device: 0, threads };
-  check(native.sessionCreate(model[0], 'tts', 'offline', config, null, session), `${backend} open`);
+
+  /** Loads a model onto `backend`, ready for one kind of task. */
+  function session(
+    modelPath: string,
+    task: 'tts' | 'asr' | 'vad' | 'turn',
+    mode: 'offline' | 'streaming',
+    backend: string,
+    threads: number,
+  ): Pointer {
+    const model = [null];
+    check(native.modelLoad(registry[0], modelPath, null, null, model), `${task} model load`);
+    const opened = [null];
+    const config = { backend, device: 0, threads };
+    check(
+      native.sessionCreate(model[0], task, mode, config, null, opened),
+      `${task} ${backend} open`,
+    );
+    return opened[0];
+  }
+
+  return { native, check, session };
+}
+
+export function openSpeechModel(
+  libraryPath: string,
+  modelPath: string,
+  backend: string,
+  threads: number,
+): SpeechModel {
+  const { native, check, session } = openEngine(libraryPath);
+  const voice = session(modelPath, 'tts', 'offline', backend, threads);
 
   const readAudio = (result: Pointer): Audio => {
     const [samples, frames, sampleRate, channels] = [[null], [0], [0], [0]];
@@ -116,7 +173,7 @@ export function openSpeechModel(
         check(native.requestSetText(request, text, language), 'text');
         for (const [key, value] of Object.entries(options))
           check(native.requestSetOption(request, key, value), key);
-        check(native.sessionRun(session[0], request, result), 'speech');
+        check(native.sessionRun(voice, request, result), 'speech');
         return readAudio(result[0]);
       } finally {
         if (result[0]) native.resultFree(result[0]);

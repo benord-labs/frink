@@ -180,20 +180,24 @@ export function planRefusal(
 export const NOT_A_WEB_PAGE =
   'That page is not a web site, so you may not use it. Open a web address with browser_navigate.';
 
+const NO_BLANK_PAGE_SCRIPTS =
+  'Scripts cannot run on a blank page. Open a web address first with browser_navigate.';
+
 /** The origin the page's document runs as; null for a blank page no site made. */
 export function pageOrigin(page: BrowserPage): string | null {
   const frameOrigin = page.tier === 'discarded' ? undefined : mainFrameOrigin(page.webContents);
   return topDocumentOrigin(page.state().url, frameOrigin);
 }
 
-/** Gates an origin for this turn; null when allowed. A blank page has nothing to protect. */
+/** Gates an origin for this turn; null when allowed. A blank page has nothing to protect, but a
+ * script there could still reach any site, with no site for a rule or a person to judge. */
 export async function gateOrigin(
   ctx: BrowserToolContext,
   deps: BrowserToolDeps,
   origin: string | null,
   kind: BrowserGrantKind = 'site',
 ): Promise<McpToolResult | null> {
-  if (!origin) return null;
+  if (!origin) return kind === 'script' ? failure(NO_BLANK_PAGE_SCRIPTS) : null;
   if (origin === OPAQUE_ORIGIN) return failure(NOT_A_WEB_PAGE);
   const decision = await deps.gate(ctx, kind, origin);
   return decision.allowed ? null : failure(decision.message);

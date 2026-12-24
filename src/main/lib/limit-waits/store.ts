@@ -2,8 +2,9 @@ import { and, asc, eq, isNotNull, lt, sql } from 'drizzle-orm';
 import type { getDatabase } from '../db';
 import { getPreference, setPreference } from '../db/repos/composer-settings';
 import { chats, subChats } from '../db/schema';
-import { limitWaits } from '../db/schema/limit-waits';
+import { limitWaits, openTurns } from '../db/schema/limit-waits';
 import type { LimitWaitsChangedPayload } from '../../../shared/types/limit-wait';
+import type { OpenTurn } from './open-turns';
 
 export type Db = ReturnType<typeof getDatabase>;
 export type LimitWaitRow = typeof limitWaits.$inferSelect;
@@ -119,4 +120,22 @@ export function lineUpBehind(
     .set({ resumeAt })
     .where(and(ofLogin, lt(limitWaits.resumeAt, resumeAt)))
     .run();
+}
+
+/** Keeps the tab's open turn as it is now, or forgets it once it has ended. */
+export function saveOpenTurn(db: Db, subChatId: string, turn: OpenTurn | null, now: number): void {
+  if (!turn) {
+    db.delete(openTurns).where(eq(openTurns.subChatId, subChatId)).run();
+    return;
+  }
+  const row = { ...turn, subChatId, seenAt: now };
+  db.insert(openTurns)
+    .values(row)
+    .onConflictDoUpdate({ target: openTurns.subChatId, set: row })
+    .run();
+}
+
+/** Says Frink was still running at `now`, for every chat it is running. */
+export function stampOpenTurns(db: Db, now: number): void {
+  db.update(openTurns).set({ seenAt: now }).run();
 }

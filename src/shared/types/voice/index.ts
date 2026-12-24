@@ -12,8 +12,8 @@ export type VoiceSettings = {
   speed: number;
 };
 
-/** The local voice's one-time download. Sizes are bytes. */
-export type LocalVoiceState =
+/** A one-time download, for a voice or for listening. Sizes are bytes. */
+export type DownloadState =
   | { kind: 'unsupported'; reason: string }
   | { kind: 'missing'; size: number }
   | { kind: 'downloading'; received: number; size: number }

@@ -46,6 +46,15 @@ The picker under the message box decides where files live:
 - **Some things always stay visible:** questions, plans, images, Flow changes and runs, HTML previews, and subagents that are still running.
 - **Pictures from the web wait for a click:** an image from a website, or a diagram that could load one, shows as a line of text until you click it. Loading it tells that website, so nothing is sent until you choose.
 
+## Talk instead of typing
+
+Click the microphone beside the send button, or press **Cmd+Shift+S** (**Ctrl+Shift+S** on Windows and Linux), and talk. Your words appear in the message box as you speak, where the cursor is. Nothing is sent until you send it.
+
+- **Stop** with the same button, the same keys or **Esc**. Sending also stops it, and waits for your last words first. After a minute of quiet it stops by itself. It also stops, and keeps your words, when you click into another text box or have something read aloud.
+- **Undo** takes back one phrase at a time.
+- The first time, Frink asks you to download it: about 1 GB, once. It is free, understands 25 European languages and runs on your computer, so what you say stays there and is never saved. **Settings → Voice** shows the download and can remove it.
+- Words show up while you talk on a computer with a graphics chip Frink can use. On others they appear when you pause.
+
 ## Have a reply read aloud
 
 Click the speaker button under a finished reply. Code, tables and file paths are skipped. A small player above the message box pauses, stops and changes the speed; leaving the chat stops it too.

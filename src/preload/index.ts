@@ -14,11 +14,14 @@ import type {
 import type { TaskChatReadyData } from '../shared/types/task-chat-ready';
 import type { TrayTarget } from '../shared/types/tray';
 import type { VoiceChannel } from '../shared/types/voice';
+import type { ListeningChannel } from '../shared/types/voice/listening';
 import { type ArtifactPreviewApi, artifactPreviewApi } from './artifact-preview';
 import { type BriefApi, type BriefChannel, createBriefApi } from './brief';
 import { browserBridge } from './browser';
 import { type LeaveGuardApi, leaveGuardApi } from './leave-guard';
+import { createListeningApi, type ListeningApi } from './listening';
 import { initPreloadSentry } from './sentry';
+import type { UpdateInfo, UpdateProgress } from './update-types';
 
 void initPreloadSentry();
 
@@ -44,6 +47,7 @@ type DesktopBroadcastChannel =
   | 'socket:agent-activity-changed'
   | 'composer:changed'
   | VoiceChannel
+  | ListeningChannel
   | BriefChannel;
 
 type MoveChatRequest = Omit<PendingMoveChatProjection, 'operation'>;
@@ -175,6 +179,7 @@ contextBridge.exposeInMainWorld('desktopApi', {
   windowIsFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
   artifactPreview: artifactPreviewApi,
   brief: createBriefApi(ipcRenderer),
+  listening: createListeningApi(ipcRenderer),
   browser: browserBridge,
   setWindowFramePreference: (useNativeFrame: boolean) =>
     ipcRenderer.invoke('window:set-frame-preference', useNativeFrame),
@@ -588,20 +593,6 @@ contextBridge.exposeInMainWorld('desktopApi', {
 });
 
 // Type definitions
-export type UpdateInfo = {
-  version: string;
-  releaseDate?: string;
-  releaseNotes?: string | null;
-  silent?: boolean;
-};
-
-export type UpdateProgress = {
-  percent: number;
-  bytesPerSecond: number;
-  transferred: number;
-  total: number;
-};
-
 export type DesktopApi = LeaveGuardApi & {
   platform: NodeJS.Platform;
   arch: string;
@@ -643,6 +634,7 @@ export type DesktopApi = LeaveGuardApi & {
   windowIsFullscreen: () => Promise<boolean>;
   artifactPreview: ArtifactPreviewApi;
   brief: BriefApi;
+  listening: ListeningApi;
   browser: typeof browserBridge;
   setWindowFramePreference: (useNativeFrame: boolean) => Promise<boolean>;
   getWindowFrameState: () => Promise<boolean>;

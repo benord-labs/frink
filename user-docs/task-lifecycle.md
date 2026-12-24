@@ -28,7 +28,18 @@ If Frink's window process crashes while a Claude task is running, Frink reloads 
 
 This protection is deliberately narrow: it covers one recoverable renderer-only crash, not a Frink main-process exit, app quit, machine restart or repeated renderer failure. If the reload cannot restore the task safely, Frink stops that execution and surfaces the interruption instead of leaving an invisible background process.
 
-Closing the Frink window is different from quitting the app. On macOS, a running main-owned task keeps going after you close the window and appears again when you open a new one; quitting Frink stops it. An intentional hard reload still interrupts the active run rather than silently attaching it to a new document.
+Closing the Frink window is different from quitting the app. On macOS, a running main-owned task keeps going after you close the window and appears again when you open a new one; quitting Frink stops it (see [below](#when-frink-closes-while-a-chat-is-working)). An intentional hard reload still interrupts the active run rather than silently attaching it to a new document.
+
+### When Frink closes while a chat is working
+
+If you quit Frink, it crashes, or it restarts for an update while a chat is working, the chat carries on by itself about a minute after you open Frink again. This also covers a chat that was waiting for its own background work: the agent is told what stopped, so it can start again what it still needs. The chat says what happened, and notes "Carried on by itself at …, after Frink closed" above the new reply.
+
+- **To stop it**, press **Don't carry on** in the chat before the minute is up. When Frink opens, a message with the same button stops every chat at once.
+- **Questions wait for you.** If the agent was waiting for your answer, the chat doesn't carry on by itself. Press **Continue** and it asks again. A permission request is asked again once the chat carries on.
+- **After more than a day**, the chat waits for you to press **Continue** or **Retry**.
+- **If carrying on fails 3 times**, or Frink closes again soon after each of 3 tries, Frink stops trying and says so.
+- **Turn it off** in **Settings → Preferences → Carry on by itself**. The same switch covers [usage limits](ai-accounts.md#when-a-chat-hits-its-limit). It's on by default.
+- Carrying on uses your plan like any other message. Chats inside a Flow keep their own [restart recovery](flows.md#restart-recovery).
 
 ## How the agent signals completion
 
@@ -87,7 +98,7 @@ Commands an agent runs can start programs of their own. Frink ends those program
 - **Codex, Cursor and OpenCode chats:** when the agent process ends. That is when a Cursor turn finishes, when an OpenCode agent is stopped, when Codex closes or crashes, and when you quit Frink.
 - **GitHub Copilot chats:** when the agent's turn ends.
 
-A program the agent started on purpose to keep running, such as a dev server that writes to its own log file, keeps running once the command that started it has finished, unless the agent ends within a few seconds of that. In Claude chats, a program still writing into the command's output ends with the session. On Windows, Frink doesn't do this yet.
+A program the agent started on purpose to keep running, such as a dev server that writes to its own log file, keeps running once the command that started it has finished, unless the agent ends within a few seconds of that. In GitHub Copilot chats, it ends with the turn. In Claude chats, a program still writing into the command's output ends with the session. On Windows, Frink doesn't do this yet.
 
 ### Cancel or Delete in the work queue
 

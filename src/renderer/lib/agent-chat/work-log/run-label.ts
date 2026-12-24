@@ -69,8 +69,12 @@ export function finishedRunLabel(parts: readonly LabelPart[]): string | undefine
     const headline = headlinesOf(parts[i])[0];
     if (headline) return headline;
   }
-  const described = parts.map((part) => briefPhrase(commandDescription(part))).find(Boolean);
-  return described && asDone(described);
+  for (const part of parts) {
+    const described = briefPhrase(commandDescription(part));
+    // A command cut off part way must not read as one that finished.
+    if (described) return isDone(part) ? asDone(described) : described;
+  }
+  return undefined;
 }
 
 /** Each run's lead-in: the thoughts that closed the run before it, which sit above the narration

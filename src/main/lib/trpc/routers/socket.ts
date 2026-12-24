@@ -52,6 +52,7 @@ const messageSchema = z.object({
       totalTokens: z.number().optional(),
       totalCostUsd: z.number().optional(),
       durationMs: z.number().optional(),
+      startedAt: z.number().optional(),
       resultSubtype: z.string().optional(),
       finalTextId: z.string().optional(),
       // Display-only provenance for an answered-question card. Listed explicitly because this
@@ -130,7 +131,8 @@ export const socketRouter = router({
     ...listPendingMoveChatRequests(),
   ]),
 
-  getLiveStreamSeed: publicProcedure
+  /** Raw, so a running reply's tool inputs keep the key names the chat's cards read. */
+  getLiveStreamSeed: publicProcedureRaw
     .input(z.object({ subChatId: z.string().min(1) }))
     .query(({ input }) => ({
       ...getLiveStreamSeed(input.subChatId),

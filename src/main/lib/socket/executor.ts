@@ -426,7 +426,7 @@ export async function handleRemoteExecute(
   } = createExecutionSenders(() => ({
     streamEpoch: executionStreamEpoch,
     signal: executionAbortController?.signal,
-    failed: isFlowExecutionTurn || executionFailed || completionHasProviderError || !!signalFailure,
+    failed: executionFailed || completionHasProviderError || !!signalFailure,
     flow: isFlowExecutionTurn,
   }));
   let linkedTaskSignalFinalization: Promise<void> | null = null;

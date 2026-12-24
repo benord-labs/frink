@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import type { ChatMode } from '../../../../../shared/types/chat-mode';
 import { getChatById } from '../../../db/repos/chats';
-import { getSubChatById } from '../../../db/repos/sub-chats';
+import { readSubChatRow } from '../../../db/repos/sub-chats';
 import { buildFrinkSystemPromptAppend } from '../../../frink-system-prompt';
 import { getMultiProjectContext } from '../../../multi-project-prompt';
 import { getSession } from '../../claude-session-registry';
@@ -43,7 +43,7 @@ export function registerComposerPrewarmTests(
   /** Asks as a composer does, before `chats.create` has inserted its chat and sub-chat. */
   const composerPrewarm = (mode: ChatMode = 'agent', chatId = fixture.payload().chatId) => {
     const { subChatId, projectId = null } = fixture.payload();
-    vi.mocked(getSubChatById).mockResolvedValueOnce(null);
+    vi.mocked(readSubChatRow).mockReturnValueOnce(undefined);
     const newChat = { projectId, accountId: 'acc-1' };
     return prewarmClaudeSession({ chatId, subChatId, mode, newChat });
   };
@@ -102,7 +102,7 @@ export function registerComposerPrewarmTests(
 
   it('a composer asking while its CLI still waits on MCP servers replaces it with what it carries', async () => {
     // The queued request reads the composer's ids again when it runs.
-    vi.mocked(getSubChatById).mockResolvedValue(null);
+    vi.mocked(readSubChatRow).mockReturnValue(undefined);
     const warm = mockQuery(claudeQueryMock, answeringCli());
     mockQuery(claudeQueryMock, answeringCli());
     mcpConnectingUntilClosed(warm);

@@ -102,7 +102,7 @@ async function checkAgentSdks(root) {
   if (!Number.isInteger(PROTOCOL_VERSION)) throw new Error('ACP SDK has no PROTOCOL_VERSION');
   console.log(`[smoke-native] ACP SDK OK (protocol ${PROTOCOL_VERSION})`);
   // Its platform runtime is left out of the build; the client must load without it.
-  const { CopilotClient } = await importPacked(root, '@github/copilot-sdk');
+  const { CopilotClient } = await importPacked(root, '@microsoft/copilot-sdk');
   if (!CopilotClient) throw new Error('GitHub Copilot SDK has no CopilotClient');
   console.log('[smoke-native] GitHub Copilot SDK OK');
 }

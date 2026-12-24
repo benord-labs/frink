@@ -6,6 +6,11 @@ import {
   __resetAgentActivityForTest,
   noteAgentActivityFrame,
 } from '../../socket/agent-activity/record';
+import {
+  _clearLiveStreamRegistryForTests,
+  recordLiveStreamChunk,
+  recordLiveStreamStart,
+} from '../../socket/streaming/live-stream/registry';
 import type { Context } from '../index';
 import { socketRouter } from './socket';
 
@@ -216,6 +221,32 @@ describe('socketRouter renderer recovery projections', () => {
         },
       ],
     });
+  });
+
+  it("hands a chat its running reply with each tool's own input keys", async () => {
+    const stream = {
+      chatId: 'chat-1',
+      subChatId: 'sub-1',
+      assistantMessageId: 'assistant-1',
+      streamEpoch: 'epoch-1',
+    };
+    const command = {
+      type: 'tool-Bash',
+      input: { command: 'bun test', run_in_background: true },
+    };
+    recordLiveStreamStart(stream);
+    recordLiveStreamChunk({
+      ...stream,
+      messageIndex: 0,
+      parts: [command],
+      chunk: { type: 'tool-input-available' },
+    });
+    const caller = socketRouter.createCaller({ getWindow: () => null } satisfies Context);
+
+    const seed = await caller.getLiveStreamSeed({ subChatId: 'sub-1' });
+    _clearLiveStreamRegistryForTests();
+
+    expect(seed.streams[0]?.parts).toEqual([command]);
   });
 });
 
