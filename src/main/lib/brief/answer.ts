@@ -20,12 +20,14 @@ import { type GatheredRow, questionKey } from './gather';
 import { replyKey } from './store';
 
 const MAX_KEPT = 20;
+const LEAVE_WAIT_MS = 15_000;
+const LEAVE_POLL_MS = 250;
 const WINDOW_WAIT_MS = 20_000;
 const WINDOW_POLL_MS = 250;
 const APPROVES = /^approve(?: (?:the|this) plan)?[.!]?$/i;
 const MOVED_ON = 'This chat has moved on since you saw this. Open it to see the latest.';
 
-const sameKey = (a: BriefReplyKey | null | undefined, b: BriefReplyKey | null) =>
+export const sameKey = (a: BriefReplyKey | null | undefined, b: BriefReplyKey | null) =>
   !!a && !!b && a.messageId === b.messageId && a.textHash === b.textHash;
 
 /** Throws when the chat's login is gone: a message saved in such a chat would never be read. */
@@ -108,6 +110,8 @@ type AnswerDeps<Entry> = {
   changed: () => void;
   /** An answer that was held has been refused. */
   notSent: (chat: string, reason: string) => void;
+  /** False while the person may still be taking it back out loud. */
+  mayLeave?: () => boolean;
 };
 
 /** Runs a step of sending an answer: why it was refused, or null once it went through. */
@@ -130,6 +134,7 @@ export function createBriefAnswers<Entry extends Answerable>({
   deliver,
   changed,
   notSent,
+  mayLeave = () => true,
 }: AnswerDeps<Entry>) {
   const answers = new Map<string, BriefAnswer>();
   const timers = new Map<string, NodeJS.Timeout>();
@@ -140,6 +145,16 @@ export function createBriefAnswers<Entry extends Answerable>({
     const answer = answers.get(id);
     if (answer) answers.set(id, { ...answer, ...change });
     changed();
+  }
+
+  /** Sends once the undo time is over, waiting a while longer for a person who is still speaking. */
+  function sendAfter(ms: number, answer: BriefAnswer, entry: Entry) {
+    const isLate = () => Date.now() >= answer.sendsAt + LEAVE_WAIT_MS;
+    const timer = setTimeout(() => {
+      if (mayLeave() || isLate()) void send(answer, entry);
+      else sendAfter(LEAVE_POLL_MS, answer, entry);
+    }, ms);
+    timers.set(answer.id, timer);
   }
 
   async function send(answer: BriefAnswer, entry: Entry) {
@@ -185,15 +200,14 @@ export function createBriefAnswers<Entry extends Answerable>({
           throw new MobileApiError(409, MOVED_ON);
         await check(entry);
         replace(answer);
-        timers.set(
-          answer.id,
-          setTimeout(() => void send(answer, entry), BRIEF_UNDO_MS),
-        );
+        sendAfter(BRIEF_UNDO_MS, answer, entry);
       });
       if (reason !== null) replace({ ...answer, state: 'refused', reason });
       changed();
       return answers.get(answer.id) ?? answer;
     },
+    /** False once it has begun to leave, which can be a while before it is sent. */
+    canUndo: (id: string): boolean => timers.has(id),
     /** Null when it is too late: the answer has left or was already settled. */
     undo(id: string): BriefAnswer | null {
       if (!timers.has(id)) return null;

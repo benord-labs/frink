@@ -13,6 +13,7 @@ const AGENT_WORKTREES_KEY = 'brief.agentWorktrees';
 const PLAIN_WORDS_KEY = 'brief.plainWords';
 const CATCH_UP_KEY = 'brief.catchUp';
 const LEFT_OUT_KEY = 'brief.leftOut';
+const TALK_ACCEPTED_KEY = 'talk.accepted';
 
 /** A row's plain-words text. */
 export type WrittenLine = { title: string; why: string | null; options: string[] };
@@ -80,3 +81,8 @@ export const saveLeftOut = (chatId: string, leftOut: boolean) => {
   const others = readLeftOut().filter((id) => id !== chatId);
   setPreference(getDatabase(), LEFT_OUT_KEY, leftOut ? [...others, chatId] : others);
 };
+
+/** Whether the person has read what Talk sends to Claude, and agreed to it. */
+export const readTalkAccepted = () =>
+  getPreference<boolean>(getDatabase(), TALK_ACCEPTED_KEY) ?? false;
+export const saveTalkAccepted = () => setPreference(getDatabase(), TALK_ACCEPTED_KEY, true);

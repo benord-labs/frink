@@ -9,6 +9,7 @@ import {
   type VoiceChunk,
   type VoiceEnd,
 } from '../../../../shared/types/voice';
+import type { TalkState } from '../../../../shared/types/talk';
 import type { ListeningHeard } from '../../../../shared/types/voice/listening';
 import { getVoiceService } from '../../voice';
 import { publicProcedure, router } from '../index';
@@ -23,8 +24,10 @@ export function askingWindow(senderId: number | undefined) {
   };
   return {
     isOpen: () => live() !== null,
-    send: (channel: string, payload: VoiceChunk | VoiceEnd | DownloadState | ListeningHeard) =>
-      live()?.send(channel, payload),
+    send: (
+      channel: string,
+      payload: VoiceChunk | VoiceEnd | DownloadState | ListeningHeard | TalkState,
+    ) => live()?.send(channel, payload),
   };
 }
 

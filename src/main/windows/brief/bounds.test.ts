@@ -14,6 +14,16 @@ describe('briefBounds', () => {
     expect(briefBounds(display, 5000)).toMatchObject({ y: -900, height: 800 });
   });
 
+  it('keeps Talk near the bottom edge, growing upwards', () => {
+    expect(briefBounds(display, 200, 'talk')).toEqual({
+      x: -1060,
+      y: -224,
+      width: 520,
+      height: 200,
+    });
+    expect(briefBounds(display, 300, 'talk')).toMatchObject({ y: -324, height: 300 });
+  });
+
   it('never gets wider than the display', () => {
     expect(briefBounds({ x: 0, y: 0, width: 500, height: 900 }, 300)).toMatchObject({
       x: 0,

@@ -116,11 +116,15 @@ export const BRIEF_CHANGED = 'brief:changed';
 export const BRIEF_SHOWN = 'brief:shown';
 /** Sent to the panel each time it hides, so nothing keeps talking unseen. */
 export const BRIEF_HIDDEN = 'brief:hidden';
+/** What the one panel is showing: the list of what needs the person, or a spoken conversation. */
+export type BriefView = 'brief' | 'talk';
+export type BriefShown = { view: BriefView };
 export const BRIEF_UNDO_MS = 5_000;
 
 /** IPC the brief's panel and its shortcut setting send to the main process. */
 export const BRIEF_PANEL_CHANNELS = {
   setPending: 'brief:set-pending',
+  show: 'brief:show',
   hide: 'brief:hide',
   resize: 'brief:resize',
   recordShortcut: 'brief:record-shortcut',
