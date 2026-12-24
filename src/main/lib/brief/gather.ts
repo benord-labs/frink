@@ -141,6 +141,10 @@ function writtenLine(tab: Tab, row: BriefRow, stored: Stored) {
 export const claudeLoginOf = ({ accountId, provider }: Tab): string | null =>
   answersOneShots(provider) ? accountId : null;
 
+/** False for a Claude chat whose login was deleted: its words must not reach a different one. */
+export const canSend = ({ accountId, provider }: Tab): boolean =>
+  accountId !== null || !answersOneShots(provider);
+
 /** The row in its plain words when they are written, or marked for its login to write. */
 function inPlainWords(tab: Tab, row: BriefRow, text: string, stored: Stored) {
   const line = writtenLine(tab, row, stored);
