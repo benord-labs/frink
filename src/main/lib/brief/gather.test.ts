@@ -85,6 +85,7 @@ function waitForLimit(id: string, state: LimitWait['state']) {
     provider: 'claude-code',
     state,
     kind: 'continue',
+    restart: null,
     resetsAt: state === 'unknown' ? null : at,
     resumeAt: state === 'waiting' ? at : null,
     keepsAwake: false,

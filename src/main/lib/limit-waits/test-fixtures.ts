@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { LimitWaitsChangedPayload } from '../../../shared/types/limit-wait';
 import { createSubChat, updateSubChatMessages } from '../db/repos/sub-chats';
 import * as schema from '../db/schema';
+import { openTurns } from '../db/schema/limit-waits';
 import { freshDb } from '../db/test-utils/fresh-db';
 import type { sendMessage } from '../socket/client';
 import type { LoopDeps } from './loop';
@@ -77,7 +78,14 @@ export function limitWaitWorld() {
     await createSubChat(db, { id, chatId, sessionId, messages: JSON.stringify(messages) });
   }
 
-  return { world, deps, tab };
+  /** The tab's turn was open when Frink closed, a moment ago unless `turn` says otherwise. */
+  function open(id: string, turn: Partial<typeof openTurns.$inferInsert> = {}): void {
+    const at = { startedAt: world.clock - MINUTE, seenAt: world.clock };
+    const row = { subChatId: id, messageId: `a-${id}`, running: true, ...at, ...turn };
+    db.insert(openTurns).values(row).run();
+  }
+
+  return { world, deps, tab, open };
 }
 
 /** The plan part of a settled turn: its reset read, and who was signed in when it started. */
@@ -102,6 +110,11 @@ export async function rollBack(db: Db, id: string): Promise<void> {
   await updateSubChatMessages(db, id, () => []);
 }
 
+/** Parts of a reply cut off while its command ran. */
+export const CUT_SHORT = [
+  { type: 'text', text: 'Starting the release.' },
+  { type: 'tool-Bash', toolCallId: 't1', state: 'input-available', input: {} },
+];
 /** Parts of a reply that did some work before the limit notice. */
 export const WORKED = [
   { type: 'text', text: 'Starting on the release notes.' },

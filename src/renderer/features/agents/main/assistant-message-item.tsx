@@ -19,13 +19,11 @@ import { useReadImageFile } from '../../../lib/code-editor/files/use-read-image-
 import { useCollapseBoundary } from '../../../lib/agent-chat/collapse/use-collapse-boundary';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import { isLiveStatus } from '../../../lib/agent-chat/agents/agents-atoms';
-import { COMMAND_KINDS } from '../../../lib/agent-chat/agents/now-line';
 import { useRevealedMessage } from '../../../lib/agent-chat/agents/reveal-card';
 import {
   agentActivityAtomFamily,
   heldSubChatsAtom,
 } from '../../../lib/stores/active-transport-registry';
-import { formatWorkedLabel } from '../../../lib/agent-chat/elapsed-time/format-elapsed-time';
 import { segmentWorkLog } from '../../../lib/agent-chat/work-log/segment-work-log';
 import { useStableStreaming } from '../../../lib/agent-chat/work-log/use-stable-streaming';
 import * as FlowPatch from '../../../lib/flows/flow-change-tool';
@@ -59,6 +57,7 @@ import {
 } from '../ui/agent-tool-registry';
 import { AgentWebFetchTool } from '../ui/agent-web-fetch-tool';
 import { AgentWebSearchCollapsible } from '../ui/agent-web-search-collapsible';
+import { ExplainButton } from '../ui/ExplainPanel/ExplainButton';
 import { ReadAloudButton } from '../ui/ReadAloudPlayer/ReadAloudButton';
 import {
   CopyButton,
@@ -66,20 +65,17 @@ import {
   MarkdownToggleButton,
 } from '../ui/message-action-buttons';
 import { MessageJsonDisplay } from '../ui/message-json-display';
+import { WorkedLabel } from '../ui/WorkedLabel';
 import { WorkLog } from '../ui/WorkLog';
 import { CollapsibleSteps } from '../CollapsibleSteps';
 import { buildNestedToolsMap, getAnswerText } from './active-chat/utils';
 import { toAgentPlanToolPartFromFrinkPlan } from './assistant-message-item-plan-part';
 import { MemoizedTextPart } from './memoized-text-part';
 
-/** What a tool call can leave running that keeps its card in plain sight: a subagent, or a command
- * left running in the background, whose card is its only home. */
-const STAYS_A_CARD: ReadonlySet<AgentActivity['kind']> = new Set(['agent', ...COMMAND_KINDS]);
-
-/** While it runs; and a background command that failed stays too, its card the only place saying so. */
+/** A running subagent keeps its card in plain sight. A command folds like any step, however long it
+ * runs: the status line names it and opens its card. */
 function staysACard({ kind, status }: AgentActivity): boolean {
-  if (status === 'failed') return COMMAND_KINDS.has(kind);
-  return isLiveStatus(status) && STAYS_A_CARD.has(kind);
+  return kind === 'agent' && isLiveStatus(status);
 }
 
 /** The tool calls among `ids` whose card stays out of the folded steps, by main's agent record. */
@@ -102,7 +98,7 @@ type AssistantMessageItemProps = {
   status: string;
   isMobile: boolean;
   subChatId: string;
-  /** Unused — kept for plumbing parity with messages-list/isolated-message-group. */
+  /** Empty in a view of another agent's own messages, which have no chat to explain them in. */
   chatId: string;
   /** Whose todo list a TodoWrite card syncs with; another agent's view keeps its own. */
   todoScopeId?: string;
@@ -142,11 +138,13 @@ const AssistantMessageJsonDebug = memo(function AssistantMessageJsonDebug({
 /** Copy / read aloud / usage row for assistant messages. */
 const AssistantMessageFooterRow = memo(function AssistantMessageFooterRow({
   message,
+  chatId,
   subChatId,
   isStreaming,
   isMobile,
 }: {
   message: Message;
+  chatId: string;
   subChatId: string;
   isStreaming: boolean;
   isMobile: boolean;
@@ -159,8 +157,13 @@ const AssistantMessageFooterRow = memo(function AssistantMessageFooterRow({
   return (
     <div className="flex justify-between items-center h-6 px-2 mt-1">
       <div className="flex items-center gap-0.5">
-        <CopyButton text={text} isMobile={isMobile} />
-        <ReadAloudButton messageId={message.id} subChatId={subChatId} text={answer} />
+        {text && (
+          <>
+            <CopyButton text={text} isMobile={isMobile} />
+            <ReadAloudButton messageId={message.id} subChatId={subChatId} text={answer} />
+          </>
+        )}
+        {chatId && <ExplainButton chatId={chatId} subChatId={subChatId} />}
         {showToggle && <MarkdownToggleButton rendered={renderMarkdown} onToggle={toggle} />}
       </div>
       <AgentMessageUsage metadata={msgMetadata} isStreaming={isStreaming} isMobile={isMobile} />
@@ -175,10 +178,11 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   isStreaming,
   status,
   isMobile,
+  chatId,
   subChatId,
   todoScopeId = subChatId,
 }: AssistantMessageItemProps) {
-  const root = useRevealedMessage<HTMLDivElement>(message?.id);
+  const root = useRevealedMessage<HTMLDivElement>(message.id, subChatId);
   const messageParts = message?.parts || [];
   const { interruptedBy, peerMessage } = (message?.metadata ?? {}) as AgentMessageMetadata;
 
@@ -207,8 +211,8 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
     [messagePartsForRender],
   );
 
-  // Running subagents and background commands stay cards after the turn's stream ends; once
-  // finished they fold into the run like any step, unless a background command failed.
+  // Running subagents stay cards after the turn's stream ends; once finished they fold into the run
+  // like any step.
   const callIds = useMemo(
     () =>
       messagePartsForRender.flatMap(({ type, toolCallId }) =>
@@ -256,6 +260,10 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
     [collapsedStepEntries, nestedToolIds, isAlwaysShown],
   );
   const visibleStepsCount = collapsedSegments.length;
+  const foldedCallIds = useMemo(
+    () => collapsedStepEntries.flatMap(({ part }) => part.toolCallId ?? []),
+    [collapsedStepEntries],
+  );
 
   const finalSegments = useMemo(() => {
     const start = shouldCollapse ? collapseBeforeIndex : 0;
@@ -265,8 +273,11 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
     return segmentWorkLog(entries, nestedToolIds, isAlwaysShown);
   }, [messagePartsForRender, shouldCollapse, collapseBeforeIndex, nestedToolIds, isAlwaysShown]);
 
-  const hasTextContent = useMemo(
-    () => messagePartsForRender.some((p: MessagePart) => p.type === 'text' && p.text?.trim()),
+  const hasTextOrPlan = useMemo(
+    () =>
+      messagePartsForRender.some(
+        ({ type, text }) => (type === 'text' && text?.trim()) || isFrinkPlanMessagePartType(type),
+      ),
     [messagePartsForRender],
   );
 
@@ -499,7 +510,9 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
       }
 
       if (part.type?.startsWith('tool-')) {
-        return <AgentGenericToolCall key={idx} part={part} chatStatus={status} />;
+        return (
+          <AgentGenericToolCall key={idx} part={part} subChatId={subChatId} chatStatus={status} />
+        );
       }
 
       return null;
@@ -529,7 +542,17 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         {peerMessage && <PeerMessageQuote message={peerMessage} />}
         <div className="flex flex-col gap-1.5">
           {shouldCollapse && visibleStepsCount > 0 && (
-            <CollapsibleSteps label={formatWorkedLabel(message.metadata?.durationMs, continuing)}>
+            <CollapsibleSteps
+              label={
+                <WorkedLabel
+                  durationMs={message.metadata?.durationMs}
+                  startedAt={message.metadata?.startedAt}
+                  continuing={continuing}
+                />
+              }
+              toolCallIds={foldedCallIds}
+              subChatId={subChatId}
+            >
               <WorkLog segments={collapsedSegments} isLive={false} {...workLogContext} />
             </CollapsibleSteps>
           )}
@@ -548,9 +571,10 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         {interruptedBy && <AgentTurnInterrupted reason={interruptedBy} />}
 
         {/* One action row per TURN: isLastAssistantMessage is per-group, not chat-wide. */}
-        {hasTextContent && isLastAssistantMessage && (!isStreaming || !isLastMessage) && (
+        {hasTextOrPlan && isLastAssistantMessage && (!isStreaming || !isLastMessage) && (
           <AssistantMessageFooterRow
             message={message}
+            chatId={chatId}
             subChatId={subChatId}
             isStreaming={isStreaming}
             isMobile={isMobile}

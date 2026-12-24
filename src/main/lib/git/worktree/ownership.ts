@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { readdir, readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import log from 'electron-log';
 import { getGitEnv } from '../shell-env';
@@ -64,12 +66,30 @@ export async function persistFrinkOwnershipFlag(
 }
 
 /**
+ * False only when the worktree's own config file is certain not to hold the marker. Anything
+ * unexpected is true, which leaves the answer to git.
+ */
+async function mayHoldOwnershipFlag(worktreePath: string): Promise<boolean> {
+  try {
+    const pointer = (await readFile(join(worktreePath, '.git'), 'utf8')).trim();
+    if (!pointer.startsWith('gitdir:')) return true;
+    const gitDir = resolve(worktreePath, pointer.slice('gitdir:'.length).trim());
+    if (!(await readdir(gitDir)).includes('config.worktree')) return false;
+    return /managed/i.test(await readFile(join(gitDir, 'config.worktree'), 'utf8'));
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Positive ownership check for destructive boot recovery.
  *
  * `--worktree` deliberately restricts the read to this linked worktree's config. A same-named
  * repository/global value is not ownership, and missing/unreadable metadata always fails safe.
  */
 export async function isFrinkManagedWorktree(worktreePath: string): Promise<boolean> {
+  // Two git processes per worktree would hold back the app window at launch
+  if (!(await mayHoldOwnershipFlag(worktreePath))) return false;
   try {
     const env = await getGitEnv();
     const { stdout: extension } = await execFileAsync(

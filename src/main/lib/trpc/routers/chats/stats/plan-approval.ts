@@ -6,6 +6,26 @@ import { findNewestInTranscript } from '../../../../db/repos/sub-chat-messages';
 import { subChats as subChatsTable } from '../../../../db/schema';
 import { publicProcedure, router } from '../../../index';
 
+/** Each plan chat's last scan, and the `updated_at` it was read at: the sidebar polls every one. */
+const lastScans = new Map<string, { updatedAt: number; open: boolean }>();
+
+function isPlanOpen(
+  db: ReturnType<typeof getDatabase>,
+  subChatId: string,
+  updatedAt: number,
+): boolean {
+  const last = lastScans.get(subChatId);
+  if (last?.updatedAt === updatedAt) return last.open;
+  const open =
+    findNewestInTranscript(db, subChatId, (message) =>
+      // SAFETY: a stored message has the role and typed parts that planEpochDecision reads.
+      planEpochDecision(message as PlanMessageLike),
+    ) === true;
+  // updated_at holds whole seconds, so a write later in the same second would go unseen.
+  if (Date.now() - updatedAt >= 2000) lastScans.set(subChatId, { updatedAt, open });
+  return open;
+}
+
 /**
  * Phase 1 local-first migration: pending plan-approval scanning runs against local SQLite.
  */
@@ -18,7 +38,11 @@ export const planApprovalRouter = router({
 
       const db = getDatabase();
       const rows = await db
-        .select({ id: subChatsTable.id, chatId: subChatsTable.chatId })
+        .select({
+          id: subChatsTable.id,
+          chatId: subChatsTable.chatId,
+          updatedAt: subChatsTable.updatedAt,
+        })
         .from(subChatsTable)
         .where(and(eq(subChatsTable.mode, 'plan'), inArray(subChatsTable.chatId, chatIds)));
 
@@ -26,10 +50,8 @@ export const planApprovalRouter = router({
 
       for (const row of rows) {
         if (!row.id || !row.chatId) continue;
-        const open = findNewestInTranscript(db, row.id, (message) =>
-          planEpochDecision(message as PlanMessageLike),
-        );
-        if (open === true) pendingApprovals.push({ subChatId: row.id, chatId: row.chatId });
+        if (isPlanOpen(db, row.id, row.updatedAt?.getTime() ?? Date.now()))
+          pendingApprovals.push({ subChatId: row.id, chatId: row.chatId });
       }
 
       return pendingApprovals;

@@ -90,15 +90,24 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Downloaded voice (not bundled)
+## Downloaded voice and dictation (not bundled)
 
-Settings → Voice can download a voice that runs on the computer. None of it is in Frink's
-installer; it is fetched only when asked for, and runs in a process of its own.
+Settings → Voice can download a voice, and dictation, that run on the computer. None of it is in
+Frink's installer; each is fetched only when asked for, and runs in a process of its own.
 
 - **audio.cpp** (the engine): Apache License 2.0, https://github.com/pingdotgg/audio.cpp. It
   contains **eSpeak NG**, GNU General Public License v3, https://github.com/espeak-ng/espeak-ng.
   The download holds both licenses; the engine's release page has the eSpeak NG source.
 - **Kokoro 82M** (the voice model): Apache License 2.0, https://huggingface.co/hexgrad/Kokoro-82M.
+- **Parakeet TDT 0.6B v3** (writes down speech): by NVIDIA, licensed under Creative Commons
+  Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/),
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3. Used in a converted, 8-bit form.
+- **FireRedVAD** (hears when speech starts): Apache License 2.0,
+  https://huggingface.co/FireRedTeam/FireRedVAD. Used in a converted form.
+- **Smart Turn v3** (hears when a thought is finished): BSD 2-Clause License,
+  https://huggingface.co/pipecat-ai/smart-turn-v3. Used in a converted form.
+
+The converted files come from https://huggingface.co/audio-cpp/audio.cpp-gguf.
 
 ## Shiki
 
@@ -141,7 +150,8 @@ SOFTWARE.
 - **Copyright:** Copyright (c) 2026 Lovecast Inc.
 
 Frink adapts Orca's way of running Claude's own sign-in in the background (start it with stdin
-held open, time it out, stop it on request) in `src/main/lib/claude/login/`.
+held open, time it out, stop it on request) in `src/main/lib/claude/login/`, and its way of bringing
+microphone audio to 16 kHz in `src/renderer/lib/voice/capture/resample.ts`.
 
 ```text
 MIT License

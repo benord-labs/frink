@@ -2,13 +2,15 @@ import { chmod, mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   CopilotSession,
+  CreateSessionOptions,
   GetAuthStatusResponse,
   GetStatusResponse,
   ManagedSettingsResolvedData,
-  ResumeSessionConfig,
-  SessionConfig,
+  ResumeSessionOptions,
   SessionEvent,
-} from '@github/copilot-sdk';
+  SessionInferenceOptions,
+  SessionOptionsBase,
+} from '@microsoft/copilot-sdk';
 import log from 'electron-log';
 import type { FrinkToolsServer } from '../../mcp/runtime/frink-tools-server';
 import type { createCopilotGate } from './copilot-gate';
@@ -28,14 +30,13 @@ export type CheckedSession = {
 export type CopilotSessionHost<Session extends CheckedSession> = {
   getStatus(): Promise<GetStatusResponse>;
   getAuthStatus(): Promise<GetAuthStatusResponse>;
-  createSession(config: SessionConfig): Promise<Session>;
-  resumeSession(sessionId: string, config: ResumeSessionConfig): Promise<Session>;
+  createSession(config: CreateSessionOptions): Promise<Session>;
+  resumeSession(sessionId: string, config: ResumeSessionOptions): Promise<Session>;
 };
 
 type Versions = { floor: string; below: string };
 type Refused = { ok: false; reason: string };
 
-const PROTOCOL_VERSION = 3;
 const MANAGED_WAIT_MS = 5_000;
 const VERSION = /^\d+\.\d+\.\d+$/;
 const KEPT_STATE = /^(?:session-state|session-store\.db.*)$/;
@@ -51,8 +52,6 @@ const NOT_APPLIED =
 const NOT_MANUAL = 'GitHub Copilot started without asking before changes, so Frink stopped it.';
 const NO_PLAN =
   "GitHub Copilot couldn't turn Plan mode on or off as asked, so Frink didn't send your message.";
-const NEW_PROTOCOL =
-  "This GitHub Copilot release talks to apps in a way Frink doesn't support yet.";
 
 // Approve-all and Copilot's own assisted approval stay off; the SDK passes this to Copilot as is.
 const FRINK_POLICY = {
@@ -62,8 +61,20 @@ const FRINK_POLICY = {
 // Keyed by the SDK's session options, so an option Copilot adds or drops fails typecheck here.
 // Every option Frink leaves unset runs at Copilot's own default.
 type AssertNone<T extends never> = T;
-type RoutedOption = keyof typeof sessionOptionRoutes;
-type CopilotOption = keyof SessionConfig | keyof ResumeSessionConfig;
+type Routes = typeof sessionOptionRoutes;
+type RoutedOption = {
+  [Key in keyof Routes]: Routes[Key] extends string ? Key : `${Key}.${keyof Routes[Key] & string}`;
+}[keyof Routes];
+type MemberOf<Options, Key> = Key extends keyof Options
+  ? keyof NonNullable<Options[Key]> & string
+  : never;
+/** An option by name, or by `group.name` where the routes list the group's own options. */
+type OptionIn<Key extends string> = Key extends keyof Routes
+  ? Routes[Key] extends string
+    ? Key
+    : `${Key}.${MemberOf<CreateSessionOptions, Key> | MemberOf<ResumeSessionOptions, Key>}`
+  : Key;
+type CopilotOption = OptionIn<keyof CreateSessionOptions | keyof ResumeSessionOptions>;
 type _Unrouted = AssertNone<Exclude<CopilotOption, RoutedOption>>;
 type _Dropped = AssertNone<Exclude<RoutedOption, CopilotOption>>;
 export const COPILOT_SESSION_OPTIONS = sessionOptionRoutes;
@@ -76,29 +87,34 @@ export function copilotSessionOptions(input: {
   gate: ReturnType<typeof createCopilotGate>;
   onEvent: (event: SessionEvent) => void;
   model?: string;
-  reasoningEffort?: SessionConfig['reasoningEffort'];
+  reasoningEffort?: SessionInferenceOptions['reasoningEffort'];
   frinkTools?: FrinkToolsServer;
-}): SessionConfig {
+}): SessionOptionsBase {
   const { frinkTools } = input;
   return {
     workingDirectory: input.cwd,
     configDirectory: input.configDirectory,
     // MCP tools come only from Frink's server; the gate names each Frink tool it lets through.
-    availableTools: [...Object.keys(input.tools), ...(frinkTools ? ['mcp:*'] : [])],
-    mcpServers: frinkTools && {
-      [frinkTools.name]: { type: 'http', url: frinkTools.url, tools: ['*'] },
+    tools: { availableTools: [...Object.keys(input.tools), ...(frinkTools ? ['mcp:*'] : [])] },
+    mcp: {
+      servers: frinkTools && {
+        [frinkTools.name]: { type: 'http', url: frinkTools.url, tools: ['*'] },
+      },
     },
-    enableFileHooks: false,
     enableConfigDiscovery: false,
-    remoteSession: 'off',
-    managedSettings: FRINK_POLICY,
-    streaming: true,
-    hooks: { onPreToolUse: input.gate.onPreToolUse },
+    policy: { managedSettings: FRINK_POLICY },
+    hooks: {
+      enableRepositoryHooks: false,
+      enableHostHooks: false,
+      handlers: { onPreToolUse: input.gate.onPreToolUse },
+    },
     // Frink decides in its hook; anything that still reaches Copilot's own check is refused.
-    onPermissionRequest: () => ({ kind: 'reject', feedback: 'Frink decides before each step.' }),
-    onEvent: input.onEvent,
+    permissions: {
+      onRequest: () => ({ kind: 'reject', feedback: 'Frink decides before each step.' }),
+    },
+    events: { streaming: true, onEvent: input.onEvent },
     model: input.model,
-    reasoningEffort: input.reasoningEffort,
+    inference: { reasoningEffort: input.reasoningEffort },
   };
 }
 
@@ -113,9 +129,7 @@ export function managedLayerProblem(data: ManagedSettingsResolvedData): string |
 
 const byVersion = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
-function versionProblem(status: GetStatusResponse, { floor, below }: Versions) {
-  const { version, protocolVersion } = status;
-  if (protocolVersion !== PROTOCOL_VERSION) return NEW_PROTOCOL;
+function versionProblem({ version }: GetStatusResponse, { floor, below }: Versions) {
   if (VERSION.test(version) && byVersion(version, floor) >= 0 && byVersion(version, below) < 0) {
     return undefined;
   }
@@ -124,24 +138,27 @@ function versionProblem(status: GetStatusResponse, { floor, below }: Versions) {
 }
 
 /** Wraps a session's events so any failing managed-settings report while it opens is kept. */
-function watchManagedSettings(options: SessionConfig) {
+function watchManagedSettings(options: SessionOptionsBase) {
   let reported = false;
   let failure: string | undefined;
   let settle = () => {};
   const firstReport = new Promise<void>((resolve) => {
     settle = resolve;
   });
-  const { onEvent } = options;
+  const { events } = options;
   return {
     options: {
       ...options,
-      onEvent: (event: SessionEvent) => {
-        if (event.type === 'session.managed_settings_resolved') {
-          reported = true;
-          failure ??= managedLayerProblem(event.data);
-          settle();
-        }
-        onEvent?.(event);
+      events: {
+        ...events,
+        onEvent: (event: SessionEvent) => {
+          if (event.type === 'session.managed_settings_resolved') {
+            reported = true;
+            failure ??= managedLayerProblem(event.data);
+            settle();
+          }
+          events?.onEvent?.(event);
+        },
       },
     },
     async waitForReport() {
@@ -156,7 +173,7 @@ function watchManagedSettings(options: SessionConfig) {
 // Each attempt gets its own watch, so a failed resume's report never vouches for the new session.
 async function openSession<Session extends CheckedSession>(
   client: CopilotSessionHost<Session>,
-  options: SessionConfig,
+  options: SessionOptionsBase,
   resumeSessionId: string | undefined,
 ) {
   if (resumeSessionId) {
@@ -207,7 +224,12 @@ async function modeProblem(session: CheckedSession, plan: boolean) {
  */
 export async function openCheckedSession<Session extends CheckedSession>(
   client: CopilotSessionHost<Session>,
-  input: { options: SessionConfig; resumeSessionId?: string; plan: boolean; versions: Versions },
+  input: {
+    options: SessionOptionsBase;
+    resumeSessionId?: string;
+    plan: boolean;
+    versions: Versions;
+  },
 ): Promise<{ ok: true; session: Session; resumed: boolean } | Refused> {
   const refuse = (reason: string): Refused => ({ ok: false, reason });
   const outdated = versionProblem(await client.getStatus(), input.versions);

@@ -12,6 +12,8 @@ function createFakeAudioContext() {
     currentTime: 0,
     state: 'running',
     destination: {},
+    /** What the meter reads: every sample alike. */
+    loudness: 0,
     heard,
     suspend: async () => void (context.state = 'suspended'),
     resume: async () => void (context.state = 'running'),
@@ -24,6 +26,11 @@ function createFakeAudioContext() {
       };
       return buffer;
     },
+    createAnalyser: () => ({
+      fftSize: 0,
+      connect: () => {},
+      getFloatTimeDomainData: (samples: Samples) => void samples.fill(context.loudness),
+    }),
     createBufferSource() {
       const source = {
         buffer: SILENCE,

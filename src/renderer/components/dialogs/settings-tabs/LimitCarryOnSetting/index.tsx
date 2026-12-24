@@ -2,9 +2,9 @@ import { toast } from 'sonner';
 import { trpc } from '../../../../lib/trpc';
 import { Switch } from '../../../ui/switch';
 
-const LABEL = 'Carry on after usage limits';
+const LABEL = 'Carry on by itself';
 
-/** The Preferences row for carrying chats on by themselves once their plan's usage limit resets. */
+/** The Preferences row for carrying chats on by themselves after a usage limit or Frink closing. */
 export function LimitCarryOnSetting() {
   const utils = trpc.useUtils();
   const { data } = trpc.limitWaits.setting.useQuery();
@@ -17,9 +17,9 @@ export function LimitCarryOnSetting() {
       <div className="flex flex-col gap-1 min-w-0">
         <span className="text-sm font-medium text-foreground">{LABEL}</span>
         <span className="text-xs text-muted-foreground leading-relaxed">
-          When a chat reaches its AI plan's usage limit, Frink waits for the limit to reset and
-          carries on by itself. Frink needs to be open then; if it's closed or your computer is
-          asleep, it carries on once it's back, unless that is over a day later
+          When a chat is cut off, because its AI plan's usage limit is reached or because Frink
+          closed, Frink carries it on by itself once it can. This uses your plan. Chats cut off over
+          a day ago wait for you
         </span>
       </div>
       <Switch

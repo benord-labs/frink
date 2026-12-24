@@ -59,7 +59,7 @@ const NAME_GEN_TIMEOUT_MS = 15_000;
 // still-placeholder build (the goal is stated early). Past this, the build stays "New project"
 // and the sidebar Rename hatch covers it. The name===placeholder gate stops attempts globally
 // the instant any message names the project.
-const PROJECT_NAME_REATTEMPT_MAX = 5;
+export const PROJECT_NAME_REATTEMPT_MAX = 5;
 
 /**
  * Whether to attempt naming a still-placeholder build from this sub-chat's Nth user message.

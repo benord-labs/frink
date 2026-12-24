@@ -1,5 +1,4 @@
-import { splitSentences } from '../../../shared/lib/voice';
-import type { SpeakRequest, VoiceChunk, VoiceEnd } from '../../../shared/types/voice';
+import type { VoiceChunk, VoiceEnd } from '../../../shared/types/voice';
 import { plainReason, type Speech } from './speech';
 
 /** Where a request's audio goes. `isOpen` turns false once its window has closed. */
@@ -8,6 +7,9 @@ export type Listener = {
   chunk: (chunk: VoiceChunk) => void;
   end: (end: VoiceEnd) => void;
 };
+/** Sentences to read: a finished text's, or a reply's as they are written. */
+export type Sentences = Iterable<string> | AsyncIterable<string>;
+type Reading = { id: string; sentences: Sentences };
 export type SaySentence = (sentence: string, signal: AbortSignal) => Promise<Speech>;
 
 /** Reads one request at a time, sentence by sentence; a new request ends the one before it. */
@@ -15,17 +17,20 @@ export function createSpeaker() {
   let current: { id: string; controller: AbortController } | null = null;
 
   async function read(
-    { id, text }: SpeakRequest,
+    { id, sentences }: Reading,
     say: SaySentence,
     listener: Listener,
     signal: AbortSignal,
   ): Promise<void> {
     let error: string | null = null;
     try {
-      for (const [index, sentence] of splitSentences(text).entries()) {
+      let index = 0;
+      for await (const sentence of sentences) {
+        if (signal.aborted) break;
         const speech = await say(sentence, signal);
         if (signal.aborted || !listener.isOpen()) break;
         listener.chunk({ id, index, ...speech });
+        index += 1;
       }
     } catch (cause) {
       if (!signal.aborted) error = plainReason(cause, 'The voice stopped. Try again.');
@@ -35,7 +40,7 @@ export function createSpeaker() {
   }
 
   return {
-    speak(request: SpeakRequest, say: SaySentence, listener: Listener): Promise<void> {
+    speak(request: Reading, say: SaySentence, listener: Listener): Promise<void> {
       current?.controller.abort();
       const controller = new AbortController();
       current = { id: request.id, controller };

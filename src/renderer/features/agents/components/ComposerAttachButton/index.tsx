@@ -1,7 +1,10 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { Plus } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import { HIDE_ATTACH_TIER } from '../../main/chat-composer-shell-classes';
+import {
+  COMPOSER_ICON_BUTTON_CLASS,
+  HIDE_ATTACH_TIER,
+} from '../../main/chat-composer-shell-classes';
 
 type Props = { label: string; onClick: () => void; disabled?: boolean };
 
@@ -12,10 +15,7 @@ export function ComposerAttachButton({ label, onClick, disabled = false }: Props
       variant="ghost"
       size="sm"
       iconOnly
-      className={cn(
-        'h-7 w-7 shrink-0 rounded-md text-muted-foreground outline-offset-2 hover:bg-foreground/5 hover:text-foreground focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-ring/70',
-        HIDE_ATTACH_TIER,
-      )}
+      className={cn(COMPOSER_ICON_BUTTON_CLASS, HIDE_ATTACH_TIER)}
       onClick={onClick}
       disabled={disabled}
       aria-label={label}

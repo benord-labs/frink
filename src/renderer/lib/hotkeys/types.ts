@@ -23,12 +23,14 @@ export type ShortcutActionId =
   | 'new-agent'
   | 'new-agent-split'
   | 'close-split'
+  | 'explain-reply'
   | 'search-in-chat'
   | 'archive-agent'
   | 'focus-input'
   | 'toggle-focus'
   | 'stop-generation'
   | 'switch-model'
+  | 'dictate'
   | 'toggle-terminal'
   | 'toggle-terminal-mode'
   | 'open-diff'
@@ -97,6 +99,14 @@ export type ShortcutActionId =
  * Category for organizing shortcuts in the UI
  */
 export type ShortcutCategory = 'general' | 'workspaces' | 'agents' | 'files';
+
+/** Category labels for UI. */
+export const CATEGORY_LABELS: Record<ShortcutCategory, string> = {
+  general: 'General',
+  workspaces: 'Workspaces',
+  agents: 'Agents',
+  files: 'File Tree',
+};
 
 /**
  * Definition of a configurable shortcut action

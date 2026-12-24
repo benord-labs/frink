@@ -13,6 +13,9 @@ The app runs off screen: no window, no Dock or menu bar icon, no notifications, 
 takes focus. It still draws and animates, so DevTools screenshots, recordings, clicks and typing work.
 To see it, stop it and boot with `FRINK_QA_VISIBLE=1 bash scripts/qa/boot.sh`.
 
+The microphone is never the real one: the app hears a test tone. `FRINK_QA_SPEECH=/path/to/speech.wav`
+plays a recording into it instead, again and again; add `%noloop` to the path to play it once.
+
 Each worktree can run its own instance at the same time. Give `seed.sh` and `boot.sh` the same free
 port, for example `FRINK_QA_PORT=40010`: that instance gets DevTools on that port and its own profile
 (`Frink Dev-40010`). Without it you get the default instance (port 9223). Run one instance per

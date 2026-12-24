@@ -50,7 +50,7 @@ function LimitWaitActions({ chatId, wait, now }: { chatId: string; wait: LimitWa
   const continues = wait.kind === 'continue';
   return (
     <div className="ml-auto flex max-w-full flex-wrap justify-end gap-1">
-      <ContinueAfterUsageLimit chatId={chatId} usageLimited onRetry={recover} />
+      <ContinueAfterUsageLimit chatId={chatId} usageLimited={!wait.restart} onRetry={recover} />
       {waiting && (
         <RetryActionButton
           icon={X}
@@ -74,7 +74,7 @@ function LimitWaitActions({ chatId, wait, now }: { chatId: string; wait: LimitWa
           {...(continues && { icon: Play })}
           label={continues ? (waiting ? 'Carry on now' : 'Continue') : 'Retry'}
           ariaLabel={continues ? 'Continue from where the chat stopped' : 'Send your message again'}
-          tooltipText={waiting ? NOW_TOOLTIP[wait.kind] : undefined}
+          tooltipText={waiting && !wait.restart ? NOW_TOOLTIP[wait.kind] : undefined}
           disabled={carryOnNow.isPending}
           onClick={recover}
         />
@@ -83,8 +83,8 @@ function LimitWaitActions({ chatId, wait, now }: { chatId: string; wait: LimitWa
   );
 }
 
-/** The recovery row of a chat stopped at its usage limit: what happens next, in plain words, and
- * the choices. A chat moved to another login shows its choices alone. */
+/** The recovery row of a chat stopped at its usage limit or cut off by Frink closing: what happens
+ * next, in plain words, and the choices. A chat moved to another login shows its choices alone. */
 export function LimitWaitLine({ chatId, wait }: { chatId: string; wait: LimitWait }) {
   const now = useNowUntil([wait.resumeAt, wait.resetsAt]);
   const copy = limitWaitCopy(wait, now, isMacOS());

@@ -9,21 +9,14 @@ import {
   normalizeFrinkPlanMessagePartType,
 } from '../../../../shared/types/plan';
 import { appStore } from '../../../lib/jotai-store';
+import type { AssistantMessageMetadata } from '../../../../shared/types/assistant-message';
 import { approvedPlanIdsAtomFamily } from '../atoms';
 import { toDisplayPart } from '../lib/message-parts';
 import { selectSubChatsForChat, useAgentSubChatStore } from './sub-chat-store';
 
 // Types
-export type MessageMetadata = {
-  sessionId?: string;
+export type MessageMetadata = AssistantMessageMetadata & {
   sdkMessageUuid?: string;
-  inputTokens?: number;
-  outputTokens?: number;
-  totalTokens?: number;
-  totalCostUsd?: number;
-  durationMs?: number;
-  resultSubtype?: string;
-  finalTextId?: string;
   cacheReadInputTokens?: number;
   cacheCreationInputTokens?: number;
   reasoningTokens?: number;
@@ -579,15 +572,14 @@ export const hasUnapprovedPlanAtom = atom((get) => {
 // Track previous message state to detect changes
 // Key format: "subChatId:msgId" to isolate per chat
 //
-// NOTE: This is a simplified change detection optimized for streaming performance.
-// It only checks the LAST part (partsLength + lastPartText + lastPartState).
-// During streaming, only the last part changes, so this is sufficient and fast.
+// Runs for every message on every streamed update, so text and input are compared on the last part
+// only. States are compared on every part, since parallel tools finish in any order.
 const previousMessageState = new Map<
   string,
   {
     partsLength: number;
     lastPartText: string | undefined;
-    lastPartState: string | undefined;
+    partStates: string;
     lastPartInputJson: string | undefined;
     metadataJson: string | undefined;
   }
@@ -599,18 +591,16 @@ function hasMessageChanged(subChatId: string, msgId: string, msg: UIMessage | Me
   const parts = msg.parts || [];
   const lastPart = parts[parts.length - 1];
 
-  // Extract text, state, and input from lastPart (handles both UIMessagePart and MessagePart)
+  // Extract text and input from lastPart (handles both UIMessagePart and MessagePart)
   const lastPartText =
     lastPart && 'text' in lastPart ? lastPart.text : (lastPart as MessagePart | undefined)?.text;
-  const lastPartState =
-    lastPart && 'state' in lastPart ? lastPart.state : (lastPart as MessagePart | undefined)?.state;
   const lastPartInput =
     lastPart && 'input' in lastPart ? lastPart.input : (lastPart as MessagePart | undefined)?.input;
 
   const current = {
     partsLength: parts.length,
     lastPartText,
-    lastPartState,
+    partStates: parts.map((part) => ('state' in part ? part.state : '')).join(),
     lastPartInputJson: lastPartInput ? JSON.stringify(lastPartInput) : undefined,
     metadataJson: msg.metadata ? JSON.stringify(msg.metadata) : undefined,
   };
@@ -623,7 +613,7 @@ function hasMessageChanged(subChatId: string, msgId: string, msg: UIMessage | Me
   const changed =
     prev.partsLength !== current.partsLength ||
     prev.lastPartText !== current.lastPartText ||
-    prev.lastPartState !== current.lastPartState ||
+    prev.partStates !== current.partStates ||
     prev.lastPartInputJson !== current.lastPartInputJson ||
     prev.metadataJson !== current.metadataJson;
 
@@ -775,12 +765,9 @@ export const syncMessagesWithStatusAtom = atom(
     const prependedIds = get(perSubChatPrependedIdsAtomFamily(currentSubChatId));
     const prependedSet = new Set(prependedIds);
     const previousIds = activeMessageIdsByChat.get(currentSubChatId) ?? new Set();
-    for (const oldId of previousIds) {
-      if (!newIdsSet.has(oldId) && !prependedSet.has(oldId)) {
-        messageAtomFamily.remove(oldId);
-        previousMessageState.delete(`${currentSubChatId}:${oldId}`);
-      }
-    }
+    const gone = [...previousIds].filter((id) => !newIdsSet.has(id) && !prependedSet.has(id));
+    // Runs for every streamed word, so other chats are looked through only when a message goes.
+    if (gone.length > 0) forgetMessages(currentSubChatId, gone);
     activeMessageIdsByChat.set(currentSubChatId, newIdsSet);
 
     // ===================================================================
@@ -865,21 +852,27 @@ export const executionErrorRollbackSubChatIdAtom = atom<string | null>(null);
 // CLEANUP - For clearing store when switching chats
 // ============================================================================
 
+/** Lets go of a chat's messages, except any another open chat shows: a fork keeps copied ids. */
+function forgetMessages(subChatId: string, ids: string[]): void {
+  const shownElsewhere = new Set<string>();
+  for (const [other, mainIds] of activeMessageIdsByChat) {
+    if (other === subChatId) continue;
+    for (const id of mainIds) shownElsewhere.add(id);
+    for (const id of appStore.get(perSubChatPrependedIdsAtomFamily(other))) shownElsewhere.add(id);
+  }
+  for (const id of ids) {
+    previousMessageState.delete(`${subChatId}:${id}`);
+    if (!shownElsewhere.has(id)) messageAtomFamily.remove(id);
+  }
+}
+
 /**
  * Clear only the prepended (older) message slice for a sub-chat.
  * Call after rollback so the timeline does not retain stale prepended messages.
  */
 export function clearPrependedForSubChat(subChatId: string): void {
   const prependedIdsAtom = perSubChatPrependedIdsAtomFamily(subChatId);
-  try {
-    const ids = appStore.get(prependedIdsAtom);
-    for (const id of ids) {
-      messageAtomFamily.remove(id);
-      previousMessageState.delete(`${subChatId}:${id}`);
-    }
-  } catch {
-    // Atom may not be initialized
-  }
+  forgetMessages(subChatId, appStore.get(prependedIdsAtom));
   userMsgIdsCachePerSubChat.delete(subChatId);
   messageGroupsCachePerSubChat.delete(subChatId);
   hiddenApprovalPlanIdsCache.delete(subChatId);
@@ -894,24 +887,9 @@ export function clearSubChatCaches(subChatId: string) {
 
   // Clear message atoms (main + prepended)
   const activeIds = activeMessageIdsByChat.get(subChatId);
-  if (activeIds) {
-    for (const id of activeIds) {
-      messageAtomFamily.remove(id);
-      previousMessageState.delete(`${subChatId}:${id}`);
-    }
-    activeMessageIdsByChat.delete(subChatId);
-  }
-  // Remove prepended message atoms (prepended IDs are not in activeMessageIdsByChat)
-  const prependedIds = perSubChatPrependedIdsAtomFamily(subChatId);
-  try {
-    const ids = appStore.get(prependedIds);
-    for (const id of ids) {
-      messageAtomFamily.remove(id);
-      previousMessageState.delete(`${subChatId}:${id}`);
-    }
-  } catch {
-    // Atom may not be initialized
-  }
+  const prependedIds = appStore.get(perSubChatPrependedIdsAtomFamily(subChatId));
+  forgetMessages(subChatId, [...(activeIds ?? []), ...prependedIds]);
+  activeMessageIdsByChat.delete(subChatId);
 
   // Clear other caches
   lastAssistantCacheByChat.delete(subChatId);

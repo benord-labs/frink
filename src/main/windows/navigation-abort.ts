@@ -63,6 +63,10 @@ export function _resetRendererReloadCooldownForTests(): void {
   lastRendererReloadAt.clear();
 }
 
+/** A computer shutting down can end this window before it asks Frink to quit. Aborting at once would
+ * record its turns as over, and the next launch would not carry them on. */
+const TEARDOWN_ABORT_DELAY_MS = 5_000;
+
 function canAttemptRendererRecovery(wc: WebContents, reason: string, now: number): boolean {
   if (wc.isDestroyed()) return false;
   return shouldAutoReloadRenderer(reason, wc.id, now);
@@ -74,8 +78,18 @@ function canAttemptRendererRecovery(wc: WebContents, reason: string, now: number
  * frame behind — no timer will resurrect it — so that case additionally reaches Sentry.
  */
 function abortDeadRenderer(wc: WebContents, reason: string): void {
-  abortActiveExecutionsForWebContents(wc.id, 'renderer-crashed');
-  if (wc.isDestroyed() || !AUTO_RELOAD_REASONS.has(reason)) return;
+  const { id } = wc;
+  if (!AUTO_RELOAD_REASONS.has(reason)) {
+    const abort = setTimeout(
+      () => abortActiveExecutionsForWebContents(id, 'renderer-crashed'),
+      TEARDOWN_ABORT_DELAY_MS,
+    );
+    // A reload settles these turns itself, and the page it brings back starts new ones.
+    wc.once('did-start-navigation', () => clearTimeout(abort));
+    return;
+  }
+  abortActiveExecutionsForWebContents(id, 'renderer-crashed');
+  if (wc.isDestroyed()) return;
   log.error('[Window] Renderer crash within reload cooldown — frame left dead');
   captureContained(new Error(`renderer dead frame (${reason}) within reload cooldown`), {
     surface: 'renderer-dead-frame',

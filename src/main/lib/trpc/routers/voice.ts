@@ -2,27 +2,28 @@ import { webContents } from 'electron';
 import { z } from 'zod';
 import {
   LOCAL_VOICE_CHANGED,
-  type LocalVoiceState,
+  type DownloadState,
   VOICE_CHUNK,
   VOICE_END,
   VOICE_ENGINES,
   type VoiceChunk,
   type VoiceEnd,
 } from '../../../../shared/types/voice';
+import type { ListeningHeard } from '../../../../shared/types/voice/listening';
 import { getVoiceService } from '../../voice';
 import { publicProcedure, router } from '../index';
 
 const requestId = z.object({ id: z.string() });
 
 /** The window that asked, for as long as it is open. */
-function askingWindow(senderId: number | undefined) {
+export function askingWindow(senderId: number | undefined) {
   const live = () => {
     const contents = senderId === undefined ? undefined : webContents.fromId(senderId);
     return contents && !contents.isDestroyed() ? contents : null;
   };
   return {
     isOpen: () => live() !== null,
-    send: (channel: string, payload: VoiceChunk | VoiceEnd | LocalVoiceState) =>
+    send: (channel: string, payload: VoiceChunk | VoiceEnd | DownloadState | ListeningHeard) =>
       live()?.send(channel, payload),
   };
 }
@@ -45,7 +46,7 @@ export const voiceRouter = router({
   localState: publicProcedure.query(() => getVoiceService().install.state()),
   downloadLocal: publicProcedure.mutation(({ ctx }) => {
     const asking = askingWindow(ctx.senderWebContentsId);
-    return getVoiceService().install.download((state: LocalVoiceState) =>
+    return getVoiceService().install.download((state: DownloadState) =>
       asking.send(LOCAL_VOICE_CHANGED, state),
     );
   }),

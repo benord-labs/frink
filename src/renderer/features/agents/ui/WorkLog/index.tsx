@@ -1,4 +1,6 @@
-import { Fragment, type ReactNode } from 'react';
+import { atom, useAtomValue } from 'jotai';
+import { Fragment, type ReactNode, useMemo } from 'react';
+import { COMMAND_KINDS } from '../../../../lib/agent-chat/agents/now-line';
 import {
   type IndexedPart,
   newestPending,
@@ -13,6 +15,7 @@ import {
   runLeadIns,
 } from '../../../../lib/agent-chat/work-log/run-label';
 import { summarizeWorkRun } from '../../../../lib/agent-chat/work-log/summarize-work-run';
+import { agentActivityAtomFamily } from '../../../../lib/stores/active-transport-registry';
 import {
   groupExploringTools,
   groupTaskTools,
@@ -122,19 +125,52 @@ function WorkRunBody({
   });
 }
 
+/** How many of a run's steps failed. A background command's own call succeeds as it launches, so
+ * only main's agent record says it crashed later. */
+function useFailedCount({
+  entries,
+  chatStatus,
+  subChatId,
+}: RunContext & Pick<RunProps, 'entries'>) {
+  return useAtomValue(
+    useMemo(
+      () =>
+        atom((get) => {
+          const crashed = new Set(
+            get(agentActivityAtomFamily(subChatId))?.flatMap(({ kind, status, toolCallId }) =>
+              status === 'failed' && COMMAND_KINDS.has(kind) ? [toolCallId] : [],
+            ),
+          );
+          return entries.filter(
+            ({ part }) =>
+              getToolStatus(part, chatStatus).isError ||
+              (part.toolCallId && crashed.has(part.toolCallId)),
+          ).length;
+        }),
+      [entries, chatStatus, subChatId],
+    ),
+  );
+}
+
 /** A row names its work in the agent's own words where its thoughts give them, else by its steps. */
 function WorkLogRun({ running, isLive, leadIn, ...context }: WorkLogRunProps) {
   const renderBody = () => <WorkRunBody {...context} isActive={running !== undefined} />;
-  const parts = context.entries.map(({ part }) => part);
+  const { entries } = context;
+  const failedCount = useFailedCount(context);
+  const toolCallIds = useMemo(
+    () => entries.flatMap(({ part }) => part.toolCallId ?? []),
+    [entries],
+  );
+  const parts = entries.map(({ part }) => part);
   const named = [...leadIn, ...parts];
   const label = isLive ? liveRunLabel(named, liveStepLabel) : finishedRunLabel(named);
   return (
     <WorkRun
       label={label ?? summarizeWorkRun(parts)}
       isActive={isLive}
-      failedCount={
-        running ? 0 : parts.filter((part) => getToolStatus(part, context.chatStatus).isError).length
-      }
+      failedCount={running ? 0 : failedCount}
+      toolCallIds={toolCallIds}
+      subChatId={context.subChatId}
       renderBody={renderBody}
     />
   );

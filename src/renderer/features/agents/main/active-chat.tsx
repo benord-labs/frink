@@ -1410,10 +1410,10 @@ const ChatViewInner = memo(function ChatViewInner({
           isMobile={isMobile}
           subChatName={subChatName}
           subChatId={subChatId}
-          hasMessages={messages.length > 0}
           handleRenameSubChat={handleRenameSubChat}
           splitPaneIndex={splitPaneIndex}
-          isActive={isActive}
+          chatId={parentChatId}
+          stopScroll={stopScroll}
         />
 
         <ChatDock
