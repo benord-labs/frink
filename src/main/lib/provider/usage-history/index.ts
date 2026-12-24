@@ -13,6 +13,7 @@ import {
   readTranscript,
   type TranscriptFile,
 } from './reader';
+import { addRecords, emptyUsage, indexOwners, type MessageOwners, messageIds } from './totals';
 import type { UsageProvider } from './transcripts';
 
 /** Re-scan at most this often; a scan re-reads only transcripts that changed. */
@@ -55,39 +56,43 @@ async function codexTarget(
   if (!origin) return { read: false, changed: false };
   if (!origin.fromFrink) {
     cache.set(file.path, {
+      ...emptyUsage('codex', null),
       size: file.size,
       mtimeMs: file.mtimeMs,
       position: null,
-      conversation: null,
-      records: [],
     });
     return { read: false, changed: true };
   }
   return { read: true, conversation: origin.subagent ? null : basename(file.path) };
 }
 
-function entryAfterRead(
+/** One scan's view of the cache. `owners` is built only once messages that can repeat are read. */
+type Scan = { cache: ScanCache; owners: MessageOwners | null };
+
+async function entryAfterRead(
+  scan: Scan,
   file: TranscriptFile,
+  provider: UsageProvider,
   read: NonNullable<Awaited<ReturnType<typeof readTranscript>>>,
   conversation: string | null,
-  cached: CacheEntry | undefined,
-): CacheEntry {
-  const earlier = read.resumed ? (cached?.records ?? []) : [];
-  return {
-    size: file.size,
-    mtimeMs: file.mtimeMs,
-    position: read.position,
-    conversation,
-    records: [...earlier, ...read.records],
-  };
+): Promise<CacheEntry> {
+  const repeatable = read.records.some((record) => record.dedupeKey !== null);
+  if (repeatable) scan.owners ??= await indexOwners(scan.cache);
+  const owners = scan.owners ?? new Map<string, string>();
+  const cached = scan.cache.get(file.path);
+  if (cached && !read.resumed) for (const id of messageIds(cached)) owners.delete(id);
+  const usage = cached && read.resumed ? cached : emptyUsage(provider, conversation);
+  addRecords(usage, read.records, file.path, owners);
+  return { ...usage, size: file.size, mtimeMs: file.mtimeMs, position: read.position };
 }
 
 /** Re-reads one transcript if it changed since the cache saw it. True when the cache changed. */
 async function scanFile(
-  cache: ScanCache,
+  scan: Scan,
   file: TranscriptFile,
   provider: UsageProvider,
 ): Promise<boolean> {
+  const { cache } = scan;
   const cached = cache.get(file.path);
   if (cached?.size === file.size && cached.mtimeMs === file.mtimeMs) return false;
   const target =
@@ -96,8 +101,23 @@ async function scanFile(
       : await codexTarget(cache, file, cached);
   if (!target.read) return target.changed;
   const read = await readTranscript(file.path, provider, cached?.position ?? undefined);
-  if (read) cache.set(file.path, entryAfterRead(file, read, target.conversation, cached));
+  if (read) {
+    cache.set(file.path, await entryAfterRead(scan, file, provider, read, target.conversation));
+  }
   return read !== null;
+}
+
+/** Drops transcripts no longer on disk, and any that left messages to a dropped one to count, so
+ * the scan reads those again and counts them there. True when anything was dropped. */
+function forgetDeleted(cache: ScanCache, seen: Set<string>, unreadable: string[]): boolean {
+  const before = cache.size;
+  // A root that couldn't be listed keeps its entries: a failed read is not a deletion.
+  const keep = (path: string) => seen.has(path) || unreadable.some((root) => path.startsWith(root));
+  for (const path of cache.keys()) if (!keep(path)) cache.delete(path);
+  for (const [path, { copiedFrom }] of cache) {
+    if (copiedFrom.some((source) => !cache.has(source))) cache.delete(path);
+  }
+  return cache.size < before;
 }
 
 /** Brings `cache` up to date with the transcripts on disk. True when anything changed. */
@@ -106,35 +126,26 @@ async function scanInto(cache: ScanCache): Promise<boolean> {
     ['claude', usageHistoryDeps.claudeRoot()],
     ['codex', usageHistoryDeps.codexRoot()],
   ];
-  const seen = new Set<string>();
+  const found: Array<[UsageProvider, TranscriptFile]> = [];
   const unreadable: string[] = [];
-  let changed = false;
   for (const [provider, root] of roots) {
     const files = await listTranscriptFiles(root);
     if (!files) unreadable.push(root);
-    for (const file of files ?? []) {
-      seen.add(file.path);
-      changed = (await scanFile(cache, file, provider)) || changed;
-    }
+    for (const file of files ?? []) found.push([provider, file]);
   }
-  // A root that couldn't be listed keeps its entries: a failed read is not a deletion.
-  const keep = (path: string) => seen.has(path) || unreadable.some((root) => path.startsWith(root));
-  for (const path of cache.keys()) {
-    if (!keep(path)) changed = cache.delete(path) || changed;
+  let changed = forgetDeleted(cache, new Set(found.map(([, file]) => file.path)), unreadable);
+  const scan: Scan = { cache, owners: null };
+  for (const [provider, file] of found) {
+    changed = (await scanFile(scan, file, provider)) || changed;
   }
   return changed;
-}
-
-function summarize(cache: ScanCache): UsageHistory {
-  const transcripts = [...cache.values()].filter((entry) => entry.records.length > 0);
-  return summarizeUsage(transcripts, usageHistoryDeps.now());
 }
 
 async function refresh(current: ScanCache): Promise<void> {
   lastScanAt = usageHistoryDeps.now().getTime();
   try {
     const changed = await scanInto(current);
-    summary = summarize(current);
+    summary = summarizeUsage(current.values(), usageHistoryDeps.now());
     if (changed) await saveScanCache(usageHistoryDeps.cachePath(), current);
   } catch (err) {
     captureMainException(err, { surface: 'usage-history-scan' });
@@ -148,7 +159,7 @@ async function refresh(current: ScanCache): Promise<void> {
 export async function getUsageHistory(): Promise<UsageHistory> {
   // Only the saved cache or a finished scan sets `summary`, never a scan still in progress.
   cacheLoad ??= loadScanCache(usageHistoryDeps.cachePath()).then((loaded) => {
-    if (loaded.size > 0) summary = summarize(loaded);
+    if (loaded.size > 0) summary = summarizeUsage(loaded.values(), usageHistoryDeps.now());
     return loaded;
   });
   const current = await cacheLoad;
@@ -159,7 +170,7 @@ export async function getUsageHistory(): Promise<UsageHistory> {
   }
   if (summary) return summary;
   await scanning;
-  return summary ?? summarize(current);
+  return summary ?? summarizeUsage(current.values(), usageHistoryDeps.now());
 }
 
 /** Test-only: forget the cache and the last result. */

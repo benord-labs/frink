@@ -8,18 +8,19 @@ export type UsageProvider = 'claude' | 'codex';
 
 /** One model response's tokens. `inputTokens` is new input only: cache reads and writes are
  * earlier context being sent again, so they are never counted as usage. */
-export type UsageRecord = {
-  provider: UsageProvider;
-  timestampMs: number;
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
+export const usageRecordSchema = z.object({
+  provider: z.enum(['claude', 'codex']),
+  timestampMs: z.number(),
+  model: z.string(),
+  inputTokens: z.number(),
+  outputTokens: z.number(),
   /** The API response this record belongs to when the transcript can repeat it; null when the
    * record is unique by construction. */
-  dedupeKey: string | null;
+  dedupeKey: z.string().nullable(),
   /** `skill:<name>` / `mcp:<server>` for integrations the user's setup provides. */
-  tools: string[];
-};
+  tools: z.array(z.string()),
+});
+export type UsageRecord = z.infer<typeof usageRecordSchema>;
 
 /** Lines without one of these substrings can't affect usage, so they are never JSON-parsed. A
  * quote inside a JSON string value is escaped, so string content never matches by accident. */
