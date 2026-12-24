@@ -114,6 +114,26 @@ afterEach(() => {
   localStorage.clear();
 });
 
+it('a new chat keeps listening while its own buttons are used, and Esc from one still stops it', async () => {
+  renderWithTrpc(
+    <TooltipProvider>
+      <NewChatForm />
+    </TooltipProvider>,
+    answer,
+  );
+  await sayHalf();
+  const attach = screen.getByRole('button', { name: 'Attach files' });
+  act(() => attach.focus());
+  expect(screen.getByText(/Getting ready/)).toBeVisible();
+  fireEvent.keyDown(attach, { key: 'Escape' });
+  expect(screen.getByText('Writing down the last words.')).toBeVisible();
+  await waitFor(() => expect(finished).toBe(true));
+  close();
+  const chord = { key: 's', code: 'KeyS', shiftKey: true, ctrlKey: true };
+  fireEvent.keyDown(attach, chord);
+  expect(await screen.findByText(/Getting ready/)).toBeVisible();
+});
+
 describe('sending while dictating', () => {
   it.each([
     ['Enter', 'sent', (box: HTMLElement) => fireEvent.keyDown(box, { key: 'Enter' })],

@@ -11,7 +11,11 @@ export function useDictationDownload(): DownloadControl {
   });
   const options = {
     onSuccess: (next: DownloadState) => utils.listening.state.setData(undefined, next),
-    onError: (error: { message: string }) => toast.error(error.message),
+    onError: (error: { message: string }) => {
+      toast.error(error.message);
+      // A removal that failed may have deleted some of the files.
+      void utils.listening.state.invalidate();
+    },
   };
   const download = trpc.listening.download.useMutation(options);
   const cancel = trpc.listening.cancelDownload.useMutation(options);

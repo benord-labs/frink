@@ -74,9 +74,12 @@ function cardLabels(part: MessagePart, launched: LaunchedTask | null) {
  */
 export const AgentGenericToolCall = memo(function AgentGenericToolCall({
   part,
+  subChatId,
   chatStatus,
 }: {
   part: MessagePart;
+  /** The chat this card is in. A fork's copy of it is in another than the one it was launched from. */
+  subChatId: string;
   chatStatus?: string;
 }) {
   const { isPending: statusPending, isError } = getToolStatus(part, chatStatus);
@@ -97,13 +100,18 @@ export const AgentGenericToolCall = memo(function AgentGenericToolCall({
   if (!launched || !part.toolCallId) return card;
   if (COMMAND_KINDS.has(launched.kind)) {
     return (
-      <WatchCard toolCallId={part.toolCallId} launched={launched}>
+      <WatchCard toolCallId={part.toolCallId} subChatId={subChatId} launched={launched}>
         {card}
       </WatchCard>
     );
   }
   return (
-    <LaunchedCard toolCallId={part.toolCallId} launched={launched} label={subtitle || title}>
+    <LaunchedCard
+      toolCallId={part.toolCallId}
+      subChatId={subChatId}
+      launched={launched}
+      label={subtitle || title}
+    >
       {card}
     </LaunchedCard>
   );
@@ -113,16 +121,18 @@ export const AgentGenericToolCall = memo(function AgentGenericToolCall({
  * opens in its tab. */
 function LaunchedCard({
   toolCallId,
+  subChatId,
   launched,
   label,
   children,
 }: {
   toolCallId: string;
+  subChatId: string;
   launched: LaunchedTask;
   label: string;
   children: ReactNode;
 }) {
-  const cardRef = useRevealedCard<HTMLDivElement>(toolCallId);
+  const cardRef = useRevealedCard<HTMLDivElement>(toolCallId, subChatId);
   return (
     <div ref={cardRef} className="flex items-start gap-1">
       <div className="min-w-0 flex-1">{children}</div>
@@ -135,15 +145,17 @@ function LaunchedCard({
  * opens to its live output and a Stop, and the status line opens it. */
 function WatchCard({
   toolCallId,
+  subChatId,
   launched,
   children,
 }: {
   toolCallId: string;
+  subChatId: string;
   launched: LaunchedTask;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const cardRef = useRevealedCard<HTMLDivElement>(toolCallId, () => setOpen(true));
+  const cardRef = useRevealedCard<HTMLDivElement>(toolCallId, subChatId, () => setOpen(true));
   if (!launched.running) return <div ref={cardRef}>{children}</div>;
   return (
     <div ref={cardRef}>

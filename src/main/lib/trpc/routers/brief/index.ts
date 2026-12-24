@@ -3,13 +3,18 @@ import { lookAtScreen, openScreenSettings, showBrief } from '../../../../windows
 import { showFrinkAt } from '../../../../windows/tray';
 import {
   answerRow,
+  catchUp,
   dismissRow,
   listAnswers,
   look,
+  noteRecapSeen,
+  noteSeenHere,
   readBrief,
   readBriefSettings,
+  readLeftOut,
   routeAnswer,
   saveBriefSettings,
+  setLeftOut,
   undoAnswer,
 } from '../../../brief';
 import { cropPicture, removePicture } from '../../../brief/look/pictures';
@@ -20,8 +25,12 @@ const rowReply = z.object({
   reply: z.object({ messageId: z.string(), textHash: z.string() }).nullable(),
 });
 const target = z.union([
-  z.object({ chatId: z.string(), subChatId: z.string().optional() }),
-  z.object({ view: z.literal('workqueue') }),
+  z.object({
+    chatId: z.string(),
+    subChatId: z.string().optional(),
+    messageId: z.string().optional(),
+  }),
+  z.object({ view: z.enum(['workqueue', 'voice-settings']) }),
 ]);
 
 const lookTo = z.union([
@@ -54,6 +63,20 @@ export const briefRouter = router({
     .mutation(({ input }) => undoAnswer(input.id)),
   answers: publicProcedure.query(() => listAnswers()),
   dismiss: publicProcedure.input(rowReply).mutation(({ input }) => dismissRow(input)),
+  /** The person has seen the end of a tab, whose newest message is `messageId`. */
+  seen: publicProcedure
+    .input(z.object({ subChatId: z.string(), messageId: z.string() }))
+    .mutation(({ input }) => noteSeenHere(input.subChatId, input.messageId)),
+  catchUp: publicProcedure.mutation(() => catchUp()),
+  /** The person has seen a finished catch-up. */
+  recapSeen: publicProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(({ input }) => noteRecapSeen(input.id)),
+  /** Chats the person keeps out of catch-ups, by id. */
+  leftOut: publicProcedure.query(() => readLeftOut()),
+  setLeftOut: publicProcedure
+    .input(z.object({ chatId: z.string(), leftOut: z.boolean() }))
+    .mutation(({ input }) => setLeftOut(input.chatId, input.leftOut)),
   look: publicProcedure.query(() => look.read()),
   /** `subChatId`: the row the person chose, whose chat is offered first. */
   showScreen: publicProcedure
@@ -76,6 +99,7 @@ export const briefRouter = router({
           shortcut: z.string().nullable(),
           lookShortcut: z.string().nullable(),
           plainWords: z.boolean(),
+          catchUp: z.boolean(),
         })
         .partial(),
     )

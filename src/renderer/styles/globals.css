@@ -623,6 +623,11 @@ html.theme-switching *::after {
   color: hsl(0 0% 5%) !important;
 }
 
+/* The words the Explain panel is about. */
+::highlight(explained) {
+  background-color: hsl(var(--foreground) / 0.12);
+}
+
 /* Monaco local diff markers (working tree vs HEAD), glyph margin lane only */
 
 .monaco-editor .frink-diff-glyphbar-added,

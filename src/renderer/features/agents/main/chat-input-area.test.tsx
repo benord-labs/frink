@@ -189,14 +189,30 @@ describe('ChatInputArea with only an attached file', () => {
     expect(props.onSend).toHaveBeenCalledTimes(sends);
   });
 
-  it('sends the file rather than the queue head when a turn is queued', () => {
+  const quote = {
+    id: 't1',
+    text: 'the footer',
+    sourceMessageId: 'm1',
+    preview: 'the footer',
+    createdAt: new Date(0),
+  };
+
+  it.each([
+    ['the file', { pastedTexts: [report] }],
+    ['quoted text', { textContexts: [quote] }],
+    ['a quoted change', { diffTextContexts: [{ ...quote, filePath: '/repo/a.ts' }] }],
+  ])('sends %s rather than the queue head when a turn is queued', (_name, attached) => {
     const onSendFromQueue = vi.fn();
-    const { props } = renderComposer({
-      pastedTexts: [report],
+    const { props, container } = renderComposer({
+      ...attached,
       queueLength: 1,
       firstQueueItemId: 'q1',
       onSendFromQueue,
     });
+    const editor = container.querySelector<HTMLElement>('[contenteditable="true"]');
+    if (!editor) throw new Error('composer editor not found');
+    editor.textContent = ' ';
+    fireEvent.input(editor);
 
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
 

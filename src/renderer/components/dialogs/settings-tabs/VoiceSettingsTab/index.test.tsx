@@ -149,6 +149,19 @@ describe('VoiceSettingsTab', () => {
     expect(await screen.findByText('Not downloaded yet.')).toBeVisible();
   });
 
+  it('offers the download again when removing dictation fails part way', async () => {
+    dictation = { kind: 'ready', size: 967_000_000 };
+    const { answer } = main;
+    main.answer = async (call) => {
+      if (call.path !== 'listening.remove') return answer(call);
+      dictation = { kind: 'missing', size: 967_000_000 };
+      throw new Error('One file is in use.');
+    };
+    renderTab('system');
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    expect(await screen.findByRole('button', { name: 'Download 967 MB' })).toBeEnabled();
+  });
+
   it('plays a sample and stops it from the same button', async () => {
     localVoice = { kind: 'ready', size: SIZE };
     renderTab('local');

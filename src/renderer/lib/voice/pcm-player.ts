@@ -2,15 +2,20 @@ import type { VoiceChunk } from '../../../shared/types/voice';
 import { changeSpeed } from './change-speed';
 import type { Playback, PlaybackEvents } from './playback';
 
-/** `madeAt` is the speed the voice already spoke it at. */
-type Clip = { samples: Float32Array<ArrayBuffer>; sampleRate: number; madeAt: number };
+/** `index` is its sentence; `madeAt` is the speed the voice already spoke it at. */
+type Clip = {
+  index: number;
+  samples: Float32Array<ArrayBuffer>;
+  sampleRate: number;
+  madeAt: number;
+};
 type Scheduled = { clip: Clip; source: AudioBufferSourceNode; startsAt: number; endsAt: number };
 
 /** Clips handed to the audio clock ahead of time, so one starts exactly as the last ends. */
 const AHEAD = 2;
 
 type PcmPlayer = Playback & {
-  add: (chunk: Pick<VoiceChunk, 'pcm' | 'sampleRate' | 'speed'>) => void;
+  add: (chunk: Omit<VoiceChunk, 'id'>) => void;
   /** No more audio is coming: finish once everything added has played. */
   end: () => void;
   /** How loud it is right now, from 0 to 1. */
@@ -23,9 +28,10 @@ export function createPcmPlayer(
   initialSpeed: number,
   {
     onStart,
+    onSentence,
     onFinish,
     onPlayed,
-  }: Pick<PlaybackEvents, 'onStart' | 'onFinish'> & { onPlayed?: () => void },
+  }: Omit<PlaybackEvents, 'onError'> & { onPlayed?: () => void },
 ): PcmPlayer {
   const context = new AudioContext();
   const meter = context.createAnalyser();
@@ -56,6 +62,7 @@ export function createPcmPlayer(
 
   function fill(): void {
     for (const clip of waiting.splice(0, AHEAD - scheduled.length)) play(clip);
+    if (scheduled[0]) onSentence(scheduled[0].clip.index);
     if (ended && scheduled.length === 0) {
       void context.close();
       onFinish();
@@ -71,10 +78,10 @@ export function createPcmPlayer(
   }
 
   return {
-    add({ pcm, sampleRate, speed: madeAt }) {
+    add({ index, pcm, sampleRate, speed: madeAt }) {
       if (pcm.byteLength === 0) return;
       const samples = Float32Array.from(new Int16Array(pcm), (value) => value / 32_768);
-      waiting.push({ samples, sampleRate, madeAt });
+      waiting.push({ index, samples, sampleRate, madeAt });
       fill();
       onStart();
     },

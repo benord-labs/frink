@@ -8,6 +8,7 @@ import {
   agentChatIndexAtom,
 } from '../../../../lib/stores/active-transport-registry';
 
+import { cardReveal, revealedCardAtom } from '../../../../lib/agent-chat/agents/reveal-card';
 import { AgentGenericToolCall, firstSubtitle, humanizeToolName } from './index';
 
 type CommandOutputInput = { subChatId: string; commandId: string };
@@ -65,6 +66,7 @@ describe('AgentGenericToolCall', () => {
     // specific class, so a restyle of the pending treatment does not silently void the guarantee.
     const pending = render(
       <AgentGenericToolCall
+        subChatId="sub-1"
         part={{ type: 'tool-SomeUnmappedTool', state: 'input-available' }}
         chatStatus="streaming"
       />,
@@ -75,6 +77,7 @@ describe('AgentGenericToolCall', () => {
 
     const settled = render(
       <AgentGenericToolCall
+        subChatId="sub-1"
         part={{ type: 'tool-SomeUnmappedTool', state: 'output-available', output: { ok: true } }}
         chatStatus="ready"
       />,
@@ -102,6 +105,7 @@ describe('AgentGenericToolCall', () => {
     const settledPart = { type: 'tool-Workflow', state: 'output-available', output: {} } as const;
     const idle = render(
       <AgentGenericToolCall
+        subChatId="sub-1"
         part={{ ...settledPart, toolCallId: 'tool-done' }}
         chatStatus="ready"
       />,
@@ -110,6 +114,7 @@ describe('AgentGenericToolCall', () => {
     idle.unmount();
     const running = render(
       <AgentGenericToolCall
+        subChatId="sub-1"
         part={{ ...settledPart, toolCallId: 'tool-running-task' }}
         chatStatus="ready"
       />,
@@ -117,7 +122,8 @@ describe('AgentGenericToolCall', () => {
     expect(running.container.innerHTML).not.toBe(idleMarkup);
   });
 
-  it('opens a watch left running to its live output', () => {
+  it('opens a watch left running to its live output, but not for a request to its fork', () => {
+    getDefaultStore().set(revealedCardAtom, cardReveal('tool-watch', 'fork'));
     getDefaultStore().set(agentChatIndexAtom, new Map([['sub-1', 'chat-1']]));
     getDefaultStore().set(agentActivityAtomFamily('sub-1'), [
       {
@@ -134,6 +140,7 @@ describe('AgentGenericToolCall', () => {
     ]);
     render(
       <AgentGenericToolCall
+        subChatId="sub-1"
         part={{ type: 'tool-Monitor', state: 'output-available', toolCallId: 'tool-watch' }}
         chatStatus="ready"
       />,
@@ -150,6 +157,7 @@ describe('AgentGenericToolCall', () => {
     // invisible — the same written-but-never-read trap that hid failed codex subagent jobs.
     render(
       <AgentGenericToolCall
+        subChatId="sub-1"
         part={{
           type: 'tool-ImageGeneration',
           state: 'output-error',
@@ -166,6 +174,7 @@ describe('AgentGenericToolCall', () => {
   it('surfaces the tool input as the card subtitle', () => {
     render(
       <AgentGenericToolCall
+        subChatId="sub-1"
         part={{
           type: 'tool-SubagentStarted',
           state: 'output-available',

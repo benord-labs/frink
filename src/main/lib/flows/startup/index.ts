@@ -41,6 +41,12 @@ export async function recoverWorktreesOnBoot(): Promise<void> {
  * Order matters: the run-terminal listeners precede the flow/task recovery sweep + task-completion watcher so no terminal event fires unobserved, and the worktree sweep follows them so in-flight-on-boot work has settled.
  */
 export async function runStartupRecoveryAndLoops(): Promise<void> {
+  // First, while no turn can be running: plain chats cut off when Frink closed carry on shortly.
+  await step('chats cut off by the last close', async () => {
+    const { carryOnAfterRestart } = await import('../../limit-waits');
+    carryOnAfterRestart((listener) => app.once('will-quit', listener));
+  });
+
   // Local turn dispatch plus the renderer's approve/deny return path. Registered before any
   // window exists so an early permission answer always finds a listener.
   await step('local dispatch listeners register', () => {
@@ -125,7 +131,7 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
     startScheduleTriggerLoop();
   });
 
-  // Carries chats stopped at a usage limit on once it resets.
+  // Carries chats stopped at a usage limit on once it resets, and those a close cut off.
   await step('limit waits loop start', async () => {
     const { startLimitWaitLoop } = await import('../../limit-waits');
     startLimitWaitLoop((listener) => powerMonitor.on('resume', listener));
@@ -176,5 +182,11 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
   await step('loose ends start', async () => {
     const { startLooseEnds } = await import('../../brief');
     startLooseEnds();
+  });
+
+  // Follows what the person has read, to tell them what finished while they were away.
+  await step('catch-ups start', async () => {
+    const { startCatchUps } = await import('../../brief');
+    startCatchUps();
   });
 }

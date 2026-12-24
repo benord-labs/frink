@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import type { BriefAnswer, BriefLook, LookArea, LookTarget } from '../../../shared/types/brief';
+import type {
+  BriefAnswer,
+  BriefLook,
+  BriefRow,
+  LookArea,
+  LookTarget,
+} from '../../../shared/types/brief';
 import { trpc } from '../trpc';
 
 export type LookState = ReturnType<typeof useLook>;
@@ -9,7 +15,7 @@ const NO_LOOK: BriefLook = { picture: null, problem: null, sends: [] };
 export const lookTargetKey = ({ to }: LookTarget) => ('chatId' in to ? to.subChatId : to.projectId);
 
 /** The picture of the screen being asked about: its words, its chat, and what was sent. */
-export function useLook(pickedSubChatId: string | null, shownAt: number) {
+export function useLook(picked: BriefRow | null, shownAt: number) {
   const utils = trpc.useUtils();
   // Returned, so a change counts as pending until the panel shows what came of it.
   const changed = { onSettled: () => utils.brief.look.invalidate() };
@@ -50,7 +56,7 @@ export function useLook(pickedSubChatId: string | null, shownAt: number) {
     },
     isLarge: picture !== null && largeUrl === picture.url,
     setLarge: (large: boolean) => setLargeUrl(large ? (picture?.url ?? null) : null),
-    capture: () => showScreen.mutate({ subChatId: pickedSubChatId }),
+    capture: () => showScreen.mutate({ subChatId: picked?.subChatId ?? null }),
     crop: (area: LookArea) => crop.mutate({ id, ...area }),
     remove: () => remove.mutate({ id }),
     undo: (answer: BriefAnswer) => undo.mutate({ id: answer.id }),

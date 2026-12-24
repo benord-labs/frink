@@ -67,7 +67,7 @@ function insertTextAtCursor(text: string, editableElement: Element): void {
 
 /** The write is async, so focus may have moved: keep the fallback in the input that was pasted
  * into rather than wherever the caret now is. */
-function placeCaretAtEndUnlessInside(editableElement: Element): void {
+export function placeCaretAtEndUnlessInside(editableElement: Element): void {
   const selection = window.getSelection();
   if (!selection) return;
   const anchor = selection.rangeCount > 0 ? selection.getRangeAt(0).startContainer : null;

@@ -251,9 +251,10 @@ The agent can use the [in-app browser](./browser.md) without a card. What asks i
 
 - **Local pages are always allowed**: `localhost`, any `127.` address, `::1` and names ending in `.localhost`. No rule can block them.
 - **Any other site needs a `BrowserOrigin` rule.** With none, the card asks "Let the agent use example.com in the browser?". **Always allow** saves `BrowserOrigin(https://example.com)` for the project or the machine; the dropdown and Settings → Permissions show it as "example.com in the browser".
-- **Running the agent's own code on a site needs a `BrowserEval` rule**, asked separately ("Let the agent run its own code on example.com in the browser?"). A `BrowserOrigin` rule never covers it. On local pages it doesn't ask.
+- **Running the agent's own code on a site needs a `BrowserEval` rule**, asked separately ("Let the agent run its own code on example.com in the browser?"). Allowing a site with `BrowserOrigin` never covers it, but denying a site blocks scripts there too. On local pages it doesn't ask.
 - **The content is the site's address**: the scheme, the host and any port, such as `https://example.com` or `http://192.168.1.20:8080`. It must match exactly; `http` and `https`, other ports and other subdomains are different sites. A `deny` rule blocks the site without a card. `BrowserOrigin` or `BrowserEval` with no address covers every site: as an allow rule that is broad, as a deny rule it blocks all sites but local pages.
-- **Auto never answers a site card**, and **a Flow run never asks**: with no saved rule, the Flow step is refused. Save the rule from a chat first.
+- **In a Claude chat with Auto on, Claude's reviewer answers instead of a card**, for sites and for scripts, including where you saved an `ask` rule. Deny rules still block. Other tools keep the card in Auto.
+- **A Flow run never asks**: with no saved rule, the Flow step is refused. Save the rule from a chat first.
 - **A chat with no folder at all can only use local pages.** A general chat works from your home folder, so it asks like any other chat.
 - **In Plan mode** the agent can open and read pages and take screenshots, but not click, type, upload or run code.
 

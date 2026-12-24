@@ -9,6 +9,7 @@ import {
   latestAnsweredDispatchTaskIds,
   latestDispatchTaskIds,
   newestReplies,
+  proseFrom,
   readTranscripts,
   readTranscriptTail,
   transcriptHasMessage,
@@ -48,7 +49,43 @@ describe('sub-chat transcript access', () => {
     await db.insert(schema.subChatMessages).values({ subChatId: 'sub-1', seq: 1, message });
 
     const replies = newestReplies(db, ['sub-1', 'sub-2', 'missing']);
-    expect([...replies]).toEqual([['sub-1', { messageId: 'm2', role: 'assistant', text: 'Last' }]]);
+    const newest = {
+      messageId: 'm2',
+      role: 'assistant',
+      text: 'Last',
+      seq: 1,
+      chars: 11,
+      failed: false,
+    };
+    expect([...replies]).toEqual([['sub-1', newest]]);
+  });
+
+  it('reads the prose of the newest messages from a point, and which turns were cut off', async () => {
+    const said = (seq: number, text: string, metadata = {}) => ({
+      subChatId: 'sub-1',
+      seq,
+      message: JSON.stringify({
+        id: `r${seq}`,
+        role: 'assistant',
+        parts: [{ type: 'text', text }, { type: 'tool-Bash' }, { type: 'text', text: '🚀' }],
+        metadata,
+      }),
+    });
+    await db
+      .insert(schema.subChatMessages)
+      .values([
+        said(1, 'One'),
+        said(2, 'Two', { resultSubtype: 'error_during_execution' }),
+        { subChatId: 'sub-1', seq: 3, message: '{corrupt' },
+        said(4, 'Four', { resultSubtype: 'success' }),
+      ]);
+
+    const reply = { role: 'assistant', messageId: 'r4', seq: 4, chars: 5, failed: false };
+    expect(proseFrom(db, 'sub-1', 1, 2)).toEqual([
+      { ...reply, messageId: 'r2', seq: 2, chars: 4, texts: ['Two', '🚀'], failed: true },
+      { ...reply, texts: ['Four', '🚀'] },
+    ]);
+    expect(proseFrom(db, 'sub-1', 5)).toEqual([]);
   });
 
   it('answers whether a message exists, and null for a missing sub-chat', () => {

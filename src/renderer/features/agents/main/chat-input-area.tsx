@@ -472,6 +472,8 @@ export const ChatInputArea = memo(function ChatInputArea({
       !editorRef.current?.getValue().trim() &&
       images.length === 0 &&
       pastedTexts.length === 0 &&
+      textContexts.length === 0 &&
+      !diffTextContexts?.length &&
       queueLength > 0 &&
       onSendFromQueue &&
       firstQueueItemId

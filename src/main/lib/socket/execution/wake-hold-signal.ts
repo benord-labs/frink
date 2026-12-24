@@ -8,7 +8,8 @@ import { Cron } from 'croner';
 import log from 'electron-log';
 import { isInvoluntaryAbortReason } from '../../../../shared/lib/user-abort-error';
 import type { TaskSignalPayload, TaskSignalState } from '../../../../shared/types/task-signal';
-import type { WakeHoldState } from '../../../../shared/types/wake-hold';
+import type { LostWork } from '../../../../shared/types/limit-wait';
+import type { WakeHoldItem, WakeHoldState } from '../../../../shared/types/wake-hold';
 import { captureMainException, captureMainMessage } from '../../sentry/init';
 import type { StopPendingWork } from '../../task-stop-hook';
 import { type ClaudeSession, chatFence } from '../claude-session-registry';
@@ -115,16 +116,25 @@ function describeLostWorkCause(cause: string): string {
   );
 }
 
+/** Kinds an agent can pick up again by id once their process is gone. */
+const RESUMABLE_LABELS: ReadonlySet<string> = new Set(['Agent', 'Workflow']);
+
+/** Background work named for people and for the agent, never by its command line. */
+export function nameWaitingOn(items: WakeHoldItem[]): LostWork[] {
+  return items.map(({ id, label, description }) => {
+    const text = description.trim();
+    const name = text ? `${label} “${text.length > 80 ? `${text.slice(0, 79)}…` : text}”` : label;
+    return { name, id: RESUMABLE_LABELS.has(label) ? id : null };
+  });
+}
+
 /** What the chat is told, at once, when Frink ends a session over running background work. Null
  * when nothing was pending or the user asked for it: the allow-list that decides the alert. */
 export function lostWorkNotice(pendingWork: StopPendingWork | null, cause: string): string | null {
   if (!pendingWork || !alertsOnDroppedWork(cause)) return null;
   const items = summarizePendingWork(pendingWork).waitingOn;
   if (items.length === 0) return null;
-  const named = items.map(({ label, description }) => {
-    const text = description.trim();
-    return text ? `${label} “${text.length > 80 ? `${text.slice(0, 79)}…` : text}”` : label;
-  });
+  const named = nameWaitingOn(items).map(({ name }) => name);
   const workflow = pendingWork.backgroundTasks.some((task) => task.type === 'workflow');
   return [
     `Background work stopped: ${describeLostWorkCause(cause)}, which ended ${named.join(', ')} before it finished.`,

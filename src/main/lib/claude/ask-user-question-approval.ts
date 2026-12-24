@@ -1,6 +1,7 @@
 import log from 'electron-log';
 import { isPlainObject } from '../../../shared/lib/case-converter';
 import type { AgentUserQuestion, TaskSignalPayload } from '../../../shared/types/task-signal';
+import { noteAsking } from '../limit-waits/open-turns';
 import { PERMISSION_PROMPT_TIMEOUT_MS } from '../permissions/constants';
 import { agentUserQuestionsSchema, QUESTION_TEXT_MAX } from '../trpc/routers/frink-task-signal';
 import type { UIMessageChunk } from './types';
@@ -227,7 +228,9 @@ export async function holdQuestionUntilAnswered(params: {
     }, PERMISSION_PROMPT_TIMEOUT_MS);
 
     pendingToolApprovals.set(toolUseID, pending);
+    noteAsking(subChatId, true);
   });
+  noteAsking(subChatId, listPendingQuestionProjections(subChatId).length > 0);
 
   // Resolved WITHOUT an answer means the user skipped, or the run was paused/stopped/superseded —
   // every teardown path resolves its pending approvals that way. That is a genuine refusal and the

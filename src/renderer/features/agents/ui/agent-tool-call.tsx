@@ -4,13 +4,13 @@ import { TextShimmer } from '../../../components/ui/text-shimmer';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip';
 import { cn } from '../../../lib/utils';
 
-/** Sanitize tool subtitle for safe innerHTML (allows span+style for formatDiffSubtitle). */
+/** Keeps only classed spans, which formatDiffSubtitle needs. A style could name a web image. */
 function sanitizeSubtitle(html: string): string {
   return DOMPurify.sanitize(html, {
     // biome-ignore lint/style/useNamingConvention: DOMPurify API property name
     ALLOWED_TAGS: ['span'],
     // biome-ignore lint/style/useNamingConvention: DOMPurify API property name
-    ALLOWED_ATTR: ['style'],
+    ALLOWED_ATTR: ['class'],
   });
 }
 
@@ -63,7 +63,7 @@ export const AgentToolCall = memo(
           <TooltipTrigger asChild>
             <span
               className={subtitleClassName}
-              // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify (ALLOWED_TAGS: span, ALLOWED_ATTR: style)
+              // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify (ALLOWED_TAGS: span, ALLOWED_ATTR: class)
               dangerouslySetInnerHTML={{ __html: sanitizedSubtitle }}
             />
           </TooltipTrigger>
@@ -79,7 +79,7 @@ export const AgentToolCall = memo(
       ) : (
         <span
           className={subtitleClassName}
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify (ALLOWED_TAGS: span, ALLOWED_ATTR: style)
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized with DOMPurify (ALLOWED_TAGS: span, ALLOWED_ATTR: class)
           dangerouslySetInnerHTML={{ __html: sanitizedSubtitle }}
         />
       )

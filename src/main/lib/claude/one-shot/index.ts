@@ -1,6 +1,12 @@
-import type { Options, SDKAssistantMessage, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  Options,
+  SDKAssistantMessage,
+  SDKMessage,
+  SDKPartialAssistantMessage,
+  SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk';
 import log from 'electron-log';
-import { runtimeFor } from '../../../../shared/lib/ai-providers';
+import { answersOneShots } from '../../../../shared/lib/ai-providers';
 import { type CredentialResult, isResolvedCredential } from '../../credentials';
 import { claudeErrorText } from '../stream-classifiers';
 import { isolatedClaudeOptions } from './options';
@@ -10,17 +16,41 @@ type OneShotOptions = Pick<
   'model' | 'thinking' | 'effort' | 'systemPrompt' | 'outputFormat'
 > & {
   timeoutMs: number;
+  /** Called as the answer arrives, each time with the whole of it so far. */
+  onText?: (text: string) => void;
+  signal?: AbortSignal;
 };
 type OneShotAnswer = { text: string; structured?: unknown };
 
 const textOf = ({ content }: SDKAssistantMessage['message']) =>
   content.map((block) => ('text' in block ? block.text : '')).join('');
 
+/** The words heard so far in the message now arriving. */
+function hear(
+  event: SDKPartialAssistantMessage['event'],
+  heard: string,
+  onText: OneShotOptions['onText'],
+): string {
+  if (event.type === 'message_start') return '';
+  if (event.type !== 'content_block_delta' || event.delta.type !== 'text_delta') return heard;
+  const now = heard + event.delta.text;
+  onText?.(now);
+  return now;
+}
+
 /** The whole reply, or null as soon as any message reports an error. */
-async function readAnswer(stream: AsyncIterable<SDKMessage>): Promise<OneShotAnswer | null> {
+export async function readAnswer(
+  stream: AsyncIterable<SDKMessage>,
+  onText?: OneShotOptions['onText'],
+): Promise<OneShotAnswer | null> {
   const answer: OneShotAnswer = { text: '' };
+  let heard = '';
   for await (const message of stream) {
-    if (message.type === 'assistant') {
+    if (message.type === 'stream_event') {
+      heard = hear(message.event, heard, onText);
+      // Only the last try counts, as a retry says it all again.
+      if (!heard) answer.text = '';
+    } else if (message.type === 'assistant') {
       if (message.error) return null;
       answer.text += textOf(message.message);
     } else if (message.type === 'result') {
@@ -31,29 +61,40 @@ async function readAnswer(stream: AsyncIterable<SDKMessage>): Promise<OneShotAns
   return answer;
 }
 
-/** Whether a login of this provider type can answer `askClaudeOnce`. */
-export const answersOneShots = (provider: string) => runtimeFor(provider) === 'claude';
+/** Starts Claude while the question is still on its way. */
+async function* whenReady(prompt: Promise<string>): AsyncGenerator<SDKUserMessage> {
+  const content = await prompt;
+  yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null };
+}
 
 /** One question to Claude on one login: no tools, no saved session, none of the user's settings or
  * hooks. Null on any failure, so a limit or sign-in notice is never read as the answer. */
 export async function askClaudeOnce(
   credential: CredentialResult,
-  prompt: string,
-  { timeoutMs, ...options }: OneShotOptions,
+  /** A promise starts Claude now, so that it is ready by the time the question comes. */
+  prompt: string | Promise<string>,
+  { timeoutMs, onText, signal = new AbortController().signal, ...options }: OneShotOptions,
 ): Promise<OneShotAnswer | null> {
   if (!answersOneShots(credential.type) || !isResolvedCredential(credential)) return null;
+  if (signal.aborted) return null;
   const abortController = new AbortController();
+  signal.addEventListener('abort', () => abortController.abort());
   const timer = setTimeout(() => abortController.abort(), timeoutMs);
   try {
     const { query } = await import('@anthropic-ai/claude-agent-sdk');
     const stream = query({
-      prompt,
-      options: { ...options, ...isolatedClaudeOptions(credential), abortController },
+      prompt: prompt instanceof Promise ? whenReady(prompt) : prompt,
+      options: {
+        ...options,
+        ...isolatedClaudeOptions(credential),
+        includePartialMessages: Boolean(onText),
+        abortController,
+      },
     });
-    const answer = await readAnswer(stream);
+    const answer = await readAnswer(stream, onText);
     return abortController.signal.aborted ? null : answer;
   } catch (error) {
-    log.warn('[claude-one-shot] failed', claudeErrorText(error));
+    if (!signal.aborted) log.warn('[claude-one-shot] failed', claudeErrorText(error));
     return null;
   } finally {
     clearTimeout(timer);
