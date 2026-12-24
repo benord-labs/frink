@@ -24,7 +24,7 @@ const STOP_KEYS = [
 
 describe('KeyboardShortcutsManager', () => {
   it.each(STOP_KEYS)(
-    'stops a streaming chat for %s, but never while a flow run owns Stop',
+    'stops a streaming chat for one press of %s, but never while a flow run owns Stop',
     async (_name, key) => {
       const stop = vi.fn(async () => undefined);
       const manager = (suppressRawStop: boolean) => (
@@ -42,9 +42,9 @@ describe('KeyboardShortcutsManager', () => {
           suppressRawStop={suppressRawStop}
         />
       );
-      const press = () =>
+      const press = (repeat = false) =>
         act(async () => {
-          fireEvent.keyDown(document.body, key);
+          fireEvent.keyDown(document.body, { ...key, repeat });
           await Promise.resolve();
         });
 
@@ -53,6 +53,8 @@ describe('KeyboardShortcutsManager', () => {
       expect(stop).not.toHaveBeenCalled();
 
       rerender(manager(false));
+      await press(true);
+      expect(stop).not.toHaveBeenCalled();
       await press();
       expect(stop).toHaveBeenCalledOnce();
     },

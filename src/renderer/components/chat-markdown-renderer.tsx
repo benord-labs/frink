@@ -492,6 +492,8 @@ function buildStreamdownComponents(
     code: createCodeComponent(codeTheme, size, sizeStyles[size], isStreaming),
     a: MarkdownLink,
     img: MarkdownImage,
+    // A <picture> source loads its address with no click. The image inside still asks.
+    source: () => null,
     [MENTION_ELEMENT]: MarkdownMention,
     [FILE_LINK_ELEMENT]: MarkdownFileLink,
   };

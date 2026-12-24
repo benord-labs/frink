@@ -213,6 +213,11 @@ export function runtimeFor(
   return agentRunnable(row, flags, platform) ? row.runtime : undefined;
 }
 
+/** Whether a login of this provider type can answer Frink's own one-off questions to Claude. */
+export function answersOneShots(type: string | null | undefined): boolean {
+  return runtimeFor(type) === 'claude';
+}
+
 /** Providers a person may pick or connect, in table order. */
 export function selectableProviderIds(
   flags: LaunchFlags = LAUNCH_FLAGS,

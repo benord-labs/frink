@@ -11,6 +11,7 @@ import { broadcastToRenderer, sendMessage } from '../socket/client';
 import { getActiveExecution } from '../socket/streaming/execution-registry';
 import { carryOn } from './carry-on';
 import { startLoop, tickNow } from './loop';
+import { freezeOpenTurns, openTurnsFrozen, saveOpenTurnsWith } from './open-turns';
 import {
   type SettledTurn,
   setCarryOnEnabled,
@@ -19,7 +20,8 @@ import {
   tabAwaitsLimit,
   type TurnPlan,
 } from './record';
-import { carryOnEnabled, type LimitWaitRow } from './store';
+import { restoreCutOffChats } from './restart';
+import { carryOnEnabled, type LimitWaitRow, saveOpenTurn } from './store';
 import { listWaits } from './view';
 
 export type { SettledTurn, TurnPlan };
@@ -38,8 +40,9 @@ const deps = {
   },
 };
 
+/** A turn that quitting ends has not moved its chat on, so its wait and tries stay as they are. */
 export const settleLimitWait = (turn: SettledTurn): Promise<void> =>
-  settleWait(turn, deps).then(tickNow);
+  openTurnsFrozen() ? Promise.resolve() : settleWait(turn, deps).then(tickNow);
 export const carryOnNow = (subChatId: string): Promise<void> => carryOn(subChatId, false, deps);
 export function armLimitWait(subChatId: string, armed: boolean): void {
   setLimitWaitArmed(subChatId, armed, deps);
@@ -53,6 +56,14 @@ export function saveCarryOnSetting(enabled: boolean): void {
 export const listLimitWaits = () => listWaits(deps, getKeepAwakeEnabled());
 export const awaitsLimit = (subChatId: string, queuedAt?: number): Promise<boolean> =>
   tabAwaitsLimit(subChatId, deps, queuedAt);
+
+/** Before any turn can start: queues the chats the last close cut off to carry on, then records
+ * what is open from now on until Frink quits. */
+export function carryOnAfterRestart(onQuit: (listener: () => void) => void): void {
+  restoreCutOffChats(deps);
+  saveOpenTurnsWith((subChatId, turn) => saveOpenTurn(deps.db(), subChatId, turn, deps.now()));
+  onQuit(freezeOpenTurns);
+}
 
 /** Starts the minute loop. Turns run in main, so it carries chats on with no window open too. */
 export function startLimitWaitLoop(onResume: (listener: () => void) => void): void {

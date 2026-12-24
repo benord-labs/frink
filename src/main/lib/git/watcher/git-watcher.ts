@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
+import * as path from 'node:path';
 import type { AsyncSubscription, SubscribeCallback } from '@parcel/watcher';
 import log from 'electron-log';
+import { captureMainException } from '../../sentry/init';
 import { isGitDirPointerFile, resolveGitDir } from './git-dir';
 import { isGitIndexPath, isGitPointerRelatedPath } from './git-head-path';
 import { findIdeConfigPattern } from './ide-config-path';
@@ -66,6 +68,9 @@ export function shouldProcessWatcherPath(eventPath: string): boolean {
 
   return true;
 }
+
+/** How long a watcher nobody listens to is kept, so switching back to a chat does not restart it. */
+const IDLE_WATCHER_GRACE_MS = 30_000;
 
 type GitWatcherConfig = {
   worktreePath: string;
@@ -164,7 +169,9 @@ class GitWatcher extends EventEmitter {
       (err, events) => {
         if (err) {
           this.emit('error', err);
-          return;
+          // Events were lost, so ask for git status and the file list again, as an index change does
+          this.pendingChanges.set(path.join(this.worktreePath, '.git', 'index'), 'change');
+          this.flushChanges();
         }
 
         // Cheap path filter first; the repository's own ignore rules apply at flush.
@@ -218,10 +225,14 @@ class GitWatcher extends EventEmitter {
     // Wait for init to complete before disposing
     await this.initPromise.catch(() => {});
 
-    await this.watcher?.unsubscribe();
-    await this.gitDirWatcher?.unsubscribe();
+    // Stop both even if one fails: the registry has let go, so nothing would try the other again
+    const stops = await Promise.allSettled([
+      this.watcher?.unsubscribe(),
+      this.gitDirWatcher?.unsubscribe(),
+    ]);
     this.pendingChanges.clear();
     this.removeAllListeners();
+    for (const stop of stops) if (stop.status === 'rejected') throw stop.reason;
   }
 }
 
@@ -232,6 +243,9 @@ class GitWatcher extends EventEmitter {
 class GitWatcherRegistry {
   private watchers: Map<string, GitWatcher> = new Map();
   private listeners: Map<string, Set<(event: GitWatchEvent) => void>> = new Map();
+  private idleTimers: Map<string, NodeJS.Timeout> = new Map();
+  /** Stops still in flight, which quitting must wait for. */
+  private disposals: Set<Promise<void>> = new Set();
 
   /**
    * Get or create a watcher for the given worktree path.
@@ -261,10 +275,14 @@ class GitWatcherRegistry {
 
       // Must have an 'error' listener — otherwise EventEmitter turns emit('error', ...)
       // into an uncaughtException. @parcel/watcher surfaces recoverable FSEvents
-      // queue-overflow here ("Events were dropped ... re-scanned"); future events
-      // still come through, so log and continue.
+      // queue-overflow here ("Events were dropped ... re-scanned"); the watcher asks
+      // for a full refresh itself, so log and continue.
       watcher.on('error', (error: Error) => {
         log.warn('[GitWatcher]', worktreePath, error.message);
+        // An overflow ("… must be re-scanned") is routine under load and already recovered from.
+        if (!error.message.includes('re-scanned')) {
+          captureMainException(error, { surface: 'git-watcher' });
+        }
       });
 
       // Wait for the watcher to be ready
@@ -295,12 +313,29 @@ class GitWatcherRegistry {
       this.listeners.set(worktreePath, listeners);
     }
     listeners.add(callback);
+    this.clearIdleTimer(worktreePath);
 
     // Return unsubscribe function
     return () => {
-      listeners?.delete(callback);
-      // Keep watcher alive for potential reuse
+      if (!listeners.delete(callback) || listeners.size > 0) return;
+      if (this.listeners.get(worktreePath) === listeners) this.disposeWhenIdle(worktreePath);
     };
+  }
+
+  private disposeWhenIdle(worktreePath: string): void {
+    const timer = setTimeout(() => {
+      this.dispose(worktreePath).catch((error) => {
+        log.warn('[GitWatcher] dispose failed:', error);
+        captureMainException(error, { surface: 'git-watcher-dispose' });
+      });
+    }, IDLE_WATCHER_GRACE_MS);
+    timer.unref();
+    this.idleTimers.set(worktreePath, timer);
+  }
+
+  private clearIdleTimer(worktreePath: string): void {
+    clearTimeout(this.idleTimers.get(worktreePath));
+    this.idleTimers.delete(worktreePath);
   }
 
   /**
@@ -314,11 +349,18 @@ class GitWatcherRegistry {
    * Dispose a specific watcher.
    */
   async dispose(worktreePath: string): Promise<void> {
+    this.clearIdleTimer(worktreePath);
     const watcher = this.watchers.get(worktreePath);
-    if (watcher) {
-      await watcher.dispose();
-      this.watchers.delete(worktreePath);
-      this.listeners.delete(worktreePath);
+    if (!watcher) return;
+    // Removed before the wait, so a subscribe meanwhile starts a new watcher
+    this.watchers.delete(worktreePath);
+    this.listeners.delete(worktreePath);
+    const disposal = watcher.dispose();
+    this.disposals.add(disposal);
+    try {
+      await disposal;
+    } finally {
+      this.disposals.delete(disposal);
     }
   }
 
@@ -326,13 +368,14 @@ class GitWatcherRegistry {
    * Dispose all watchers. Call this when the app is shutting down.
    */
   async disposeAll(): Promise<void> {
-    const disposals = Array.from(this.watchers.values()).map((watcher) => watcher.dispose());
+    const inFlight = Array.from(this.disposals);
+    const disposals = Array.from(this.watchers.keys(), (worktreePath) =>
+      this.dispose(worktreePath),
+    );
     // Wait for every watcher: one failing must not end the wait while others are still stopping.
-    for (const result of await Promise.allSettled(disposals)) {
+    for (const result of await Promise.allSettled([...inFlight, ...disposals])) {
       if (result.status === 'rejected') log.warn('[GitWatcher] dispose failed:', result.reason);
     }
-    this.watchers.clear();
-    this.listeners.clear();
   }
 
   /**

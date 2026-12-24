@@ -16,6 +16,7 @@ import {
   clearCodeSelectionContextAtomFamily,
   codeSelectionContextAtomFamily,
 } from '@/lib/code-editor/state';
+import { useAfterWords } from '@/lib/voice/dictation/dictation';
 import { commandFetcher } from '@/lib/commands/command-fetcher';
 import { expandSlashCommand } from '@/lib/commands/expand-slash-command';
 import {
@@ -640,6 +641,7 @@ export function NewChatForm({
   }, []);
 
   const splitActivePaneIndex = useAtomValue(splitViewActivePaneIndexAtom);
+  const sendAfterWords = useAfterWords(terminalId, handleSend);
   const isActivePane = splitPaneIndex === undefined || splitPaneIndex === splitActivePaneIndex;
 
   const projectSelectionProps = {
@@ -787,13 +789,14 @@ export function NewChatForm({
                         onSlashTrigger={editorHandlers.handleSlashTrigger}
                         onCloseSlashTrigger={editorHandlers.handleCloseSlashTrigger}
                         onContentChange={handleContentChange}
-                        onSubmit={handleSend}
+                        onSubmit={sendAfterWords}
                         onShiftTab={cycleChatMode}
                         onPaste={editorHandlers.handlePaste}
                         onFocus={() => editorHandlers.setIsFocused(true)}
                         onBlur={() => editorHandlers.setIsFocused(false)}
                       >
                         <ActionsToolbar
+                          composer={terminalId}
                           codexSpeedRef={staging.codexSpeed}
                           chatMode={chatMode}
                           onModeChange={setChatMode}
@@ -837,7 +840,7 @@ export function NewChatForm({
                           hasContent={hasContent || !!codeSelectionContext || hasAttachments}
                           isUploading={isUploading}
                           isSubmitting={createChatMutation.isPending || scaffoldProject.isPending}
-                          onSend={handleSend}
+                          onSend={sendAfterWords}
                         />
                       </EditorSection>
 

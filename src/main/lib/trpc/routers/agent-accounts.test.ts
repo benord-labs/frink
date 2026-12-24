@@ -113,7 +113,7 @@ describe('agentAccounts', () => {
 
   it.each([
     ['opencode', ON, '1.19.4'],
-    ['copilot', COPILOT_ON, '1.0.97'],
+    ['copilot', COPILOT_ON, '1.0.129'],
   ])('finds an installed %s on Linux too', async (type, flags, version) => {
     env.FAKE_VERSION = version;
     await expect(caller(flags, 'linux').detect({ type })).resolves.toEqual({
@@ -202,10 +202,10 @@ describe('agentAccounts', () => {
   });
 
   it('finds and connects the GitHub Copilot CLI installed here, with no stored sign-in', async () => {
-    env.FAKE_VERSION = '1.0.97';
+    env.FAKE_VERSION = '1.0.129';
     await expect(caller(COPILOT_ON).detect({ type: 'copilot' })).resolves.toEqual({
       available: true,
-      version: '1.0.97',
+      version: '1.0.129',
     });
     await caller(COPILOT_ON).connect({ type: 'copilot' });
     expect(rows()).toEqual([
@@ -221,7 +221,7 @@ describe('agentAccounts', () => {
   it('refuses a GitHub Copilot version Frink has not checked, in plain words', async () => {
     env.FAKE_VERSION = '1.1.0';
     const reason =
-      "Frink has checked GitHub Copilot 1.0.96 and later 1.0 releases. You have 1.1.0, which Frink hasn't checked yet. To use GitHub Copilot in Frink now, go back to GitHub Copilot 1.0.";
+      "Frink has checked GitHub Copilot 1.0.120 and later 1.0 releases. You have 1.1.0, which Frink hasn't checked yet. To use GitHub Copilot in Frink now, go back to GitHub Copilot 1.0.";
 
     await expect(caller(COPILOT_ON).detect({ type: 'copilot' })).resolves.toEqual({
       available: false,

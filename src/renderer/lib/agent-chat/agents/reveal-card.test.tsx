@@ -9,6 +9,7 @@ import {
   revealedCardAtom,
   useAskedTab,
   useReleaseForReveal,
+  useOpenForRevealedCard,
   usePageToRevealedCard,
   useRevealedCard,
   useRevealedMessage,
@@ -30,6 +31,13 @@ function Card({ onReveal }: { onReveal: () => void }) {
 function ForkedCard({ onReveal }: { onReveal: () => void }) {
   const ref = useRevealedCard<HTMLDivElement>('call-old', 'fork', onReveal);
   return <div ref={ref}>bun run dev</div>;
+}
+
+const FOLDED = ['call-old'];
+/** A fold in the fork that holds the same card. */
+function ForkedFold({ onOpen }: { onOpen: () => void }) {
+  useOpenForRevealedCard(FOLDED, 'fork', onOpen);
+  return null;
 }
 
 /** Sub-chat `sc1` with three older pages; the card is on the second. */
@@ -86,16 +94,19 @@ describe('usePageToRevealedCard', () => {
     const store = createStore();
     const onReveal = vi.fn();
     const onForkReveal = vi.fn();
+    const onForkOpen = vi.fn();
     render(
       <Provider store={store}>
         <Transcript loadOlder={vi.fn()} onReveal={onReveal} />
         <ForkedCard onReveal={onForkReveal} />
+        <ForkedFold onOpen={onForkOpen} />
       </Provider>,
     );
 
     act(() => store.set(revealedCardAtom, cardReveal('call-old', 'sc1')));
     await waitFor(() => expect(onReveal).toHaveBeenCalled());
     expect(onForkReveal).not.toHaveBeenCalled();
+    expect(onForkOpen).not.toHaveBeenCalled();
   });
 
   it('serves a request made while an earlier one is still paging', async () => {

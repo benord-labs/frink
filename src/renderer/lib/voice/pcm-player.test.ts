@@ -35,6 +35,22 @@ describe('createPcmPlayer', () => {
     expect(context.state).toBe('closed');
   });
 
+  it('reports each clip as it ends, and how loud it is meanwhile', () => {
+    const onPlayed = vi.fn();
+    const player = createPcmPlayer(1, { ...events, onPlayed });
+    const context = FakeAudioContext.current;
+    for (const level of [0.125, 0.25]) player.add(clip(2, level));
+    context.advance(1);
+    expect(onPlayed).not.toHaveBeenCalled();
+    context.advance(1);
+    expect(onPlayed).toHaveBeenCalledOnce();
+    expect(player.level()).toBe(0);
+    context.loudness = 0.1;
+    expect(player.level()).toBeCloseTo(0.5);
+    context.loudness = 0.9;
+    expect(player.level()).toBe(1);
+  });
+
   it('waits for a late clip instead of finishing', () => {
     const player = createPcmPlayer(1, events);
     const context = FakeAudioContext.current;

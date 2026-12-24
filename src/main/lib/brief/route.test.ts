@@ -133,7 +133,7 @@ describe('askForRoute', () => {
     expect(ask).toHaveBeenCalledOnce();
     const [login, prompt] = ask.mock.calls[0] ?? [];
     expect(login?.token).toBe('work');
-    expect(JSON.parse(prompt ?? '')).toMatchObject({
+    expect(JSON.parse((await prompt) ?? '')).toMatchObject({
       typed: TEXT,
       chats: [
         { id: 0, chat: 'Navigation', open: true },

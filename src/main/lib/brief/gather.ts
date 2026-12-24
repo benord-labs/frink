@@ -1,4 +1,5 @@
 import { desc, eq, isNull } from 'drizzle-orm';
+import { answersOneShots } from '../../../shared/lib/ai-providers';
 import { limitWaitCopy } from '../../../shared/lib/limit-wait';
 import type { Brief, BriefLine, BriefRow } from '../../../shared/types/brief';
 import type { LimitWait } from '../../../shared/types/limit-wait';
@@ -6,7 +7,6 @@ import { findApprovablePlan, type PlanMessageLike } from '../../../shared/types/
 import type { MobileQuestion } from '../../../shared/types/remote/mobile';
 import { buildTrayModel, chatIdsIn, type TrayRow } from '../../windows/tray/model';
 import { readTrayLive, readTraySaved } from '../../windows/tray/sources';
-import { answersOneShots } from '../claude/one-shot';
 import { getDatabase } from '../db';
 import { getActiveFlowRunForSubChat, listChatIdsWithActiveFlowRun } from '../db/repos/flow-runs';
 import { listPrWatchRows } from '../db/repos/pr-watches';

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Tabs } from '@/components/ui/tabs';
@@ -132,6 +132,14 @@ describe('SidePanel tabs', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Browser/ }), { button: 0 });
     expect(screen.queryByTestId('changes-view')).not.toBeInTheDocument();
     expect(store.get(chatPanelsAtomFamily(CHAT)).tab).toBe('browser');
+  });
+
+  it('keeps the asked-for tab when focus lands on another tab', () => {
+    const store = renderPanel({ panels: { open: true, tab: 'changes' }, withChanges: true });
+    // A narrow pane focuses the panel's first control as it opens, and a window switch refocuses it.
+    act(() => screen.getByRole('tab', { name: /Browser/ }).focus());
+    expect(store.get(chatPanelsAtomFamily(CHAT)).tab).toBe('changes');
+    expect(screen.getByTestId('changes-view')).toBeInTheDocument();
   });
 
   it('keeps the Browser tab named and lit while an agent drives it', () => {

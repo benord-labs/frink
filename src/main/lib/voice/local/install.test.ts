@@ -6,9 +6,9 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { LocalVoiceState } from '../../../../shared/types/voice';
+import type { DownloadState } from '../../../../shared/types/voice';
 import type { LocalFiles } from './files';
-import { createLocalInstall } from './install';
+import { createInstall, createLocalInstall } from './install';
 
 let dir: string;
 let root: string;
@@ -74,8 +74,10 @@ const allFiles = (): LocalFiles => ({
 });
 
 /** Downloads to the end; resolves with every state the window was told. */
-function finish(install: ReturnType<typeof createLocalInstall>): Promise<LocalVoiceState[]> {
-  const told: LocalVoiceState[] = [];
+function finish(
+  install: Pick<ReturnType<typeof createInstall>, 'download'>,
+): Promise<DownloadState[]> {
+  const told: DownloadState[] = [];
   return new Promise((resolve) => {
     install.download((state) => {
       told.push(state);
@@ -129,7 +131,7 @@ describe('local voice download', () => {
 
   it('goes on from where a broken connection left off', async () => {
     const install = createLocalInstall(root, allFiles());
-    const broken = new Promise<LocalVoiceState>((resolve) => {
+    const broken = new Promise<DownloadState>((resolve) => {
       stallModelAt = 100_000;
       install.download((state) => {
         if (state.kind === 'failed') resolve(state);
@@ -189,6 +191,23 @@ describe('local voice download', () => {
       reason: expect.stringContaining('free disk space'),
     });
     expect(asked).toEqual([]);
+  });
+
+  it('asks only for the room that is still missing, plus what it was told to spare', async () => {
+    const { engine, model } = allFiles();
+    const huge = { ...model, size: 1e17 };
+    mkdirSync(root);
+    writeFileSync(join(root, 'model.gguf'), 'already here');
+    const plan = { engine, files: [huge], name: 'Dictation' };
+    const install = createInstall(root, { ...plan, spareBytes: 1 });
+    expect((await finish(install)).at(-1)).toMatchObject({ kind: 'ready' });
+    expect(install.installed()?.at(huge)).toBe(join(root, 'model.gguf'));
+
+    rmSync(root, { recursive: true });
+    const full = createInstall(root, { ...plan, files: [model], spareBytes: 1e17 });
+    expect((await finish(full)).at(-1)).toMatchObject({
+      reason: expect.stringMatching(/^Dictation needs/),
+    });
   });
 
   it('stays unsupported with its reason where the voice cannot run', async () => {

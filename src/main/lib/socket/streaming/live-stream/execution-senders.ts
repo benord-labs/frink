@@ -34,13 +34,16 @@ export function createExecutionSenders(
     chunk: (payload: Parameters<typeof sendStreamChunkDirect>[0]) =>
       sendStreamChunkDirect(withEpoch(payload)),
     complete: (payload: Parameters<typeof sendExecuteCompleteDirect>[0]) => {
-      const { streamEpoch, signal, failed } = current();
+      const { streamEpoch, signal, failed, flow } = current();
       const completion = withEpoch(payload);
       if (streamEpoch)
-        armLiveStreamNotification({ ...completion, streamEpoch }, failed ? undefined : signal);
+        armLiveStreamNotification(
+          { ...completion, streamEpoch },
+          failed || flow ? undefined : signal,
+        );
       // A wake burst extends a turn already told; its wait's own end is what finishes it.
       if (!signal?.aborted && !payload.wakeBurst)
-        announceEnd(payload, { held: payload.continuesWakeHold === true, failed: false });
+        announceEnd(payload, { held: payload.continuesWakeHold === true, failed });
       return sendExecuteCompleteDirect(completion);
     },
     error: (

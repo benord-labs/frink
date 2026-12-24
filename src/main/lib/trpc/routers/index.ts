@@ -13,12 +13,14 @@ import { claudeSettingsRouter } from './claude-settings';
 import { commandsRouter } from './commands';
 import { customNodesRouter } from './custom-nodes';
 import { debugRouter } from './debug';
+import { explainRouter } from './explain';
 import { externalRouter } from './external';
 import { filesRouter } from './files';
 import { flowsRouter } from './flows';
 import { hooksRouter } from './hooks';
 import { integrationsRouter } from './integrations';
 import { limitWaitsRouter } from './limit-waits';
+import { listeningRouter } from './listening';
 import { mcpRouter } from './mcp';
 import { mobileRouter } from './mobile';
 import { permissionsRouter } from './permissions';
@@ -53,6 +55,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     terminal: terminalRouter,
     brief: briefRouter,
     browser: browserRouter,
+    explain: explainRouter,
     external: externalRouter,
     files: filesRouter,
     flows: flowsRouter,
@@ -71,6 +74,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     plugins: pluginsRouter,
     power: powerRouter,
     limitWaits: limitWaitsRouter,
+    listening: listeningRouter,
     tray: trayRouter,
     tasks: tasksRouter,
     integrations: integrationsRouter,

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT } from '../../../../../shared/types';
+import * as transcripts from '../../../db/repos/sub-chat-messages';
 import * as schema from '../../../db/schema';
 import {
   _resetCorruptTranscriptReportsForTests,
@@ -144,5 +145,31 @@ describe('planApprovalRouter.getPendingPlanApprovals', () => {
     await expect(caller().getPendingPlanApprovals({ chatIds: ['chat-1'] })).resolves.toEqual([
       { subChatId: 'sub-1', chatId: 'chat-1' },
     ]);
+  });
+
+  it('reads an unchanged chat once, and again after its next message', async () => {
+    const idleSince = new Date(Date.now() - 60_000);
+    rows.push({ id: 'idle', chatId: 'chat-1', mode: 'plan', messages: '[{"role":"user"}]' });
+    db.update(schema.subChats).set({ updatedAt: idleSince }).run();
+    const scan = vi.spyOn(transcripts, 'findNewestInTranscript');
+    const poll = () => caller().getPendingPlanApprovals({ chatIds: ['chat-1'] });
+
+    expect([await poll(), await poll()]).toEqual([[], []]);
+    expect(scan).toHaveBeenCalledOnce();
+
+    seedRow('idle', 1, JSON.stringify(JSON.parse(planMessage('plan-1'))[0]));
+    transcripts.touchSubChat(db, 'idle');
+    expect(await poll()).toEqual([{ subChatId: 'idle', chatId: 'chat-1' }]);
+  });
+
+  it('sees a plan saved within the same second as the last poll', async () => {
+    rows.push({ id: 'busy', chatId: 'chat-1', mode: 'plan', messages: '[{"role":"user"}]' });
+    const poll = () => caller().getPendingPlanApprovals({ chatIds: ['chat-1'] });
+    expect(await poll()).toEqual([]);
+
+    // updated_at stores whole seconds, so this write leaves it as the poll read it.
+    seedRow('busy', 1, JSON.stringify(JSON.parse(planMessage('plan-1'))[0]));
+
+    expect(await poll()).toEqual([{ subChatId: 'busy', chatId: 'chat-1' }]);
   });
 });

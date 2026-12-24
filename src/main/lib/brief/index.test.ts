@@ -156,6 +156,7 @@ it('leaves a chat that carries on after its limit out of unfinished work', async
       provider: 'claude-code',
       state: 'waiting',
       kind: 'continue',
+      restart: null,
       resetsAt: resumeAt,
       resumeAt,
       keepsAwake: false,

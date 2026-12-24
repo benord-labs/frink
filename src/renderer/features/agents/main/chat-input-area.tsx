@@ -22,6 +22,7 @@ import { wakeHoldAdoptedAtomFamily } from '../../../lib/stores/active-transport-
 import { trpc } from '../../../lib/trpc';
 import { isPrimaryChord } from '../../../lib/hotkeys';
 import { cn } from '../../../lib/utils';
+import { useAfterWords } from '../../../lib/voice/dictation/dictation';
 import { runChatShortcutAction } from '../../../lib/work-queue/chat-owns-keyboard-shortcuts';
 import { lastSelectedModelIdAtomFamily, splitViewAtom } from '../atoms';
 import {
@@ -35,6 +36,8 @@ import { AttachedTask } from '../components/AttachedTask';
 import { AgentSendButton } from '../components/agent-send-button';
 import { ChatAutoModeToggle } from '../components/auto-mode-toggle';
 import { ComposerAttachButton } from '../components/ComposerAttachButton';
+import { DictationButton } from '../components/DictationButton';
+import { DictationLine } from '../components/DictationLine';
 import { EditorContextChip } from '../components/EditorContextChip';
 import { ModeSelector } from '../components/mode-selector';
 import { ModelSelector } from '../components/model-selector';
@@ -460,13 +463,27 @@ export const ChatInputArea = memo(function ChatInputArea({
     onSend,
   ]);
 
-  const handlePromptInputSubmit = useCallback(() => {
-    onSend();
-  }, [onSend]);
-
-  const handleMentionsEditorSubmit = useCallback(() => {
-    handleEditorSubmit();
-  }, [handleEditorSubmit]);
+  const handlePromptInputSubmit = useAfterWords(subChatId, onSend);
+  const handleMentionsEditorSubmit = useAfterWords(subChatId, handleEditorSubmit);
+  const handleForceSubmit = useAfterWords(subChatId, onForceSend);
+  const handleSendClick = useAfterWords(subChatId, () => {
+    // If input is empty and queue has items, send first queue item
+    if (
+      !editorRef.current?.getValue().trim() &&
+      images.length === 0 &&
+      pastedTexts.length === 0 &&
+      textContexts.length === 0 &&
+      !diffTextContexts?.length &&
+      queueLength > 0 &&
+      onSendFromQueue &&
+      firstQueueItemId
+    ) {
+      onSendFromQueue(firstQueueItemId, false);
+    } else {
+      // getValue() automatically encodes command-highlight blocks
+      onSend();
+    }
+  });
 
   // Mention select handler
   const handleMentionSelect = useCallback(
@@ -747,7 +764,7 @@ export const ChatInputArea = memo(function ChatInputArea({
                 onCloseSlashTrigger={handleCloseSlashTrigger}
                 onContentChange={handleContentChange}
                 onSubmit={handleMentionsEditorSubmit}
-                onForceSubmit={onForceSend}
+                onForceSubmit={handleForceSubmit}
                 onShiftTab={handleEditorShiftTab}
                 placeholder={composerPlaceholder}
                 className={cn(
@@ -760,6 +777,7 @@ export const ChatInputArea = memo(function ChatInputArea({
                 slashActiveDescendantId={slashActiveDescendantId}
                 slashCommandListboxId={showSlashDropdown ? SLASH_COMMAND_LISTBOX_ID : undefined}
               />
+              <DictationLine composer={subChatId} />
               <PromptInputActions
                 className="mt-0.5 w-full gap-2 border-t border-border/35 pt-2.5"
                 onClick={(e) => e.stopPropagation()}
@@ -827,6 +845,7 @@ export const ChatInputArea = memo(function ChatInputArea({
                     label="Attach files"
                     onClick={() => fileInputRef.current?.click()}
                   />
+                  <DictationButton composer={subChatId} />
 
                   {/* Send/Stop button */}
                   <div className="ml-1">
@@ -850,22 +869,7 @@ export const ChatInputArea = memo(function ChatInputArea({
                         textContexts.length > 0 ||
                         (diffTextContexts?.length ?? 0) > 0
                       }
-                      onClick={() => {
-                        // If input is empty and queue has items, send first queue item
-                        if (
-                          !hasContent &&
-                          images.length === 0 &&
-                          pastedTexts.length === 0 &&
-                          queueLength > 0 &&
-                          onSendFromQueue &&
-                          firstQueueItemId
-                        ) {
-                          onSendFromQueue(firstQueueItemId, false);
-                        } else {
-                          // getValue() automatically encodes command-highlight blocks
-                          onSend();
-                        }
-                      }}
+                      onClick={handleSendClick}
                       onStop={onStop}
                       chatMode={chatMode}
                     />

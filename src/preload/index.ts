@@ -4,6 +4,7 @@ import { exposeElectronTRPC } from 'trpc-electron/main';
 import type { ShellOpenExternalResult } from '../shared/shell-external-url';
 import type { TranscriptTerminalDurability } from '../shared/types/assistant-message';
 import type { ChatMode } from '../shared/types/chat-mode';
+import type { DesktopBroadcastChannel } from '../shared/types/desktop-channel';
 import type { FlowConsentPromptData } from '../shared/types/flows/flow-consent';
 import type {
   PendingMoveChatProjection,
@@ -13,12 +14,13 @@ import type {
 } from '../shared/types/permissions';
 import type { TaskChatReadyData } from '../shared/types/task-chat-ready';
 import type { TrayTarget } from '../shared/types/tray';
-import type { VoiceChannel } from '../shared/types/voice';
 import { type ArtifactPreviewApi, artifactPreviewApi } from './artifact-preview';
 import { type BriefApi, type BriefChannel, createBriefApi } from './brief';
 import { browserBridge } from './browser';
 import { type LeaveGuardApi, leaveGuardApi } from './leave-guard';
+import { createListeningApi, type ListeningApi } from './listening';
 import { initPreloadSentry } from './sentry';
+import type { UpdateInfo, UpdateProgress } from './update-types';
 
 void initPreloadSentry();
 
@@ -28,23 +30,6 @@ if (process.env.FRINK_QA_SKIP_WELCOME) {
   window.localStorage.setItem('frink:has-seen-welcome', 'true');
 }
 if (process.env.FRINK_CDP_PORT) contextBridge.exposeInMainWorld('__FRINK_QA__', true);
-
-/** Channels the generic `desktopApi.on` bridge accepts; its implementation and type share it. */
-type DesktopBroadcastChannel =
-  | 'socket:error'
-  | 'git:status-changed'
-  | 'chats:name-updated'
-  | 'chats:linked-projects-changed'
-  | 'pr-watch:changed'
-  | 'projects:name-updated'
-  | 'socket:wake-hold-changed'
-  | 'limit-waits:changed'
-  | 'socket:stream-settled'
-  | 'socket:turn-ended'
-  | 'socket:agent-activity-changed'
-  | 'composer:changed'
-  | VoiceChannel
-  | BriefChannel;
 
 type MoveChatRequest = Omit<PendingMoveChatProjection, 'operation'>;
 
@@ -175,6 +160,7 @@ contextBridge.exposeInMainWorld('desktopApi', {
   windowIsFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
   artifactPreview: artifactPreviewApi,
   brief: createBriefApi(ipcRenderer),
+  listening: createListeningApi(ipcRenderer),
   browser: browserBridge,
   setWindowFramePreference: (useNativeFrame: boolean) =>
     ipcRenderer.invoke('window:set-frame-preference', useNativeFrame),
@@ -571,16 +557,13 @@ contextBridge.exposeInMainWorld('desktopApi', {
   onSubChatModeChanged: (
     callback: (data: { chatId: string; subChatId: string; mode: ChatMode }) => void,
   ) => {
-    const handler = (
-      _event: unknown,
-      data: { chatId: string; subChatId: string; mode: ChatMode },
-    ) => callback(data);
+    const handler = (_event: unknown, data: Parameters<typeof callback>[0]) => callback(data);
     ipcRenderer.on('socket:sub-chat-mode-changed', handler);
     return () => ipcRenderer.removeListener('socket:sub-chat-mode-changed', handler);
   },
 
   // Socket connection status events
-  on: (channel: DesktopBroadcastChannel, callback: (data?: unknown) => void) => {
+  on: (channel: DesktopBroadcastChannel | BriefChannel, callback: (data?: unknown) => void) => {
     const handler = (_event: unknown, data?: unknown) => callback(data);
     ipcRenderer.on(channel, handler);
     return () => ipcRenderer.removeListener(channel, handler);
@@ -588,20 +571,6 @@ contextBridge.exposeInMainWorld('desktopApi', {
 });
 
 // Type definitions
-export type UpdateInfo = {
-  version: string;
-  releaseDate?: string;
-  releaseNotes?: string | null;
-  silent?: boolean;
-};
-
-export type UpdateProgress = {
-  percent: number;
-  bytesPerSecond: number;
-  transferred: number;
-  total: number;
-};
-
 export type DesktopApi = LeaveGuardApi & {
   platform: NodeJS.Platform;
   arch: string;
@@ -643,6 +612,7 @@ export type DesktopApi = LeaveGuardApi & {
   windowIsFullscreen: () => Promise<boolean>;
   artifactPreview: ArtifactPreviewApi;
   brief: BriefApi;
+  listening: ListeningApi;
   browser: typeof browserBridge;
   setWindowFramePreference: (useNativeFrame: boolean) => Promise<boolean>;
   getWindowFrameState: () => Promise<boolean>;
@@ -678,7 +648,10 @@ export type DesktopApi = LeaveGuardApi & {
   onShortcutNewAgent: (callback: () => void) => () => void;
   onTrayOpen: (callback: (target: TrayTarget) => void) => () => void;
   // Socket connection status events
-  on: (channel: DesktopBroadcastChannel, callback: (data?: unknown) => void) => () => void;
+  on: (
+    channel: DesktopBroadcastChannel | BriefChannel,
+    callback: (data?: unknown) => void,
+  ) => () => void;
   // File changes
   onFileChanged: (
     callback: (data: { filePath: string; type: string; subChatId: string }) => void,

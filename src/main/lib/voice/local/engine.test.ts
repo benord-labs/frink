@@ -147,6 +147,43 @@ describe('local voice engine', () => {
     expect(started).toHaveLength(2);
   });
 
+  it('loads ahead of the first sentence, and stays until the last one who asked lets go', async () => {
+    const { engine, started, speak } = engineWith(answers);
+    const [release, releaseOther] = [engine.keepWarm(files), engine.keepWarm(files)];
+    expect(started).toHaveLength(1);
+    await speak();
+    release();
+    release();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(started[0].killed).toBe(false);
+    releaseOther();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(started[0].killed).toBe(true);
+  });
+
+  it.each(['before', 'after'])('outlives a long sentence stopped %s it is kept', async (when) => {
+    const { engine, started, speak } = engineWith((process) => process.say({ kind: 'open' }));
+    if (when === 'after') engine.keepWarm(files);
+    const controller = new AbortController();
+    const speaking = speak(controller.signal);
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    if (when === 'before') engine.keepWarm(files);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(started[0].killed).toBe(false);
+    started[0].say({ kind: 'audio', audio });
+    await speaking;
+  });
+
+  it('is started afresh when it could not open while nobody was waiting', async () => {
+    const { engine, started, speak } = engineWith(() => {}, answers);
+    engine.keepWarm(files);
+    started[0].say({ kind: 'failed', reason: 'x' });
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(speak()).resolves.toBe(audio);
+    expect(started).toHaveLength(2);
+  });
+
   it('never starts for a sentence stopped while it waited', async () => {
     const { started, speak } = engineWith(answers);
     await expect(speak(AbortSignal.abort())).rejects.toThrow('aborted');
