@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/electron/renderer';
 import type { Voice } from '../../../shared/types/voice';
 import type { Playback, PlaybackEvents } from './playback';
 
@@ -35,7 +36,7 @@ type SystemVoiceOptions = PlaybackEvents & {
  *  through long text. A new speed starts at the next sentence. */
 export function playSystemVoice(
   sentences: readonly string[],
-  { voice, speed: initialSpeed, onStart, onFinish, onError }: SystemVoiceOptions,
+  { voice, speed: initialSpeed, onStart, onSentence, onFinish, onError }: SystemVoiceOptions,
 ): Playback {
   let speed = initialSpeed;
 
@@ -43,12 +44,20 @@ export function playSystemVoice(
     const utterance = new SpeechSynthesisUtterance(sentences[index]);
     utterance.voice = voice;
     utterance.rate = speed;
-    utterance.onstart = onStart;
+    utterance.onstart = () => {
+      onStart();
+      onSentence(index);
+    };
     utterance.onend = () => {
       if (index + 1 < sentences.length) current = read(index + 1);
       else onFinish();
     };
-    utterance.onerror = () => onError("Your computer's voice stopped working. Try again.");
+    utterance.onerror = ({ error }) => {
+      Sentry.captureException(new Error(`System voice failed: ${error}`), {
+        tags: { surface: 'voice' },
+      });
+      onError("Your computer's voice stopped working. Try again.");
+    };
     speechSynthesis.speak(utterance);
     return utterance;
   }

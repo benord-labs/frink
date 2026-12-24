@@ -2,13 +2,11 @@ import type { Query, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import log from 'electron-log';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../claude', () => ({
-  // Wake bursts each create a transformer; identity mapping keeps assertions simple.
-  createTransformer: () =>
-    function* (m: unknown) {
-      yield m as never;
-    },
-}));
+// Wake bursts each create a transformer; identity mapping keeps assertions simple.
+const createTransformer = vi.hoisted(() =>
+  vi.fn((..._args: unknown[]) => (m: unknown) => [m]),
+);
+vi.mock('../claude', () => ({ createTransformer }));
 vi.mock('../trpc/routers/frink-task-signal-persist', () => ({
   markLinkedTaskQuietEnd: vi.fn(async () => true),
   persistLinkedTaskSignal: vi.fn(async () => true),
@@ -463,6 +461,7 @@ describe('claude-wake-hold — disposal identity guards (ABA)', () => {
     // The deny-floor gates on the ACTIVE turn's eligibility, so a burst must carry it too.
     expect(held.currentTurn?.planAutoReview).toBe(true);
     expect(held.currentTurn?.isWakeBurst).toBe(true);
+    expect(createTransformer.mock.lastCall?.[1]).toBe(Date.parse(armingTurn.startedAt));
     ch.end();
     await new Promise((r) => setTimeout(r, 0));
   });

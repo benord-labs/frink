@@ -4,6 +4,7 @@ import type { VoiceEnd } from '../../../../shared/types/voice';
 import type { Heard, ListeningStart } from '../../../../shared/types/voice/listening';
 import { BRIEF_UNDO_MS } from '../../../../shared/types/brief';
 import { MobileApiError } from '../../mobile/domain/errors';
+import type { OpenTab } from '../gather';
 import type { Brain, BrainEvents } from './brain';
 import { type ConversationDeps, openConversation } from './conversation';
 import { createHeld } from './acts';
@@ -52,6 +53,7 @@ async function setup({ hasVoice = true, started = 'started', allowed }: SetupOpt
   };
   const completions = new Set<(event: { subChatId: string }) => void>();
   const states: TalkState[] = [];
+  let failed = false;
   const live: ReturnType<ConversationDeps['news']['live']> = {
     permissions: [],
     questions: [],
@@ -93,7 +95,8 @@ async function setup({ hasVoice = true, started = 'started', allowed }: SetupOpt
       },
       live: () => live,
       isBusy: () => false,
-      hasFailed: () => false,
+      hasFailed: () => failed,
+      waitOf: async (id: string) => world.waits.get(id) ?? null,
     },
     rowOfTab: vi.fn<ConversationDeps['rowOfTab']>(async () => null),
     open: vi.fn(),
@@ -129,6 +132,14 @@ async function setup({ hasVoice = true, started = 'started', allowed }: SetupOpt
     states,
     soon,
     last: () => states[states.length - 1],
+    /** A chat's turn ends with an error, as one that meets its usage limit does. */
+    async fails({ chatId, id: subChatId }: OpenTab) {
+      live.working = [{ chatId, subChatId, held: false, activity: '' }];
+      await soon(2_000);
+      failed = true;
+      live.working = [];
+      await soon(4_000);
+    },
     complete: (subChatId: string) => {
       for (const listener of completions) listener({ subChatId });
     },
@@ -452,6 +463,22 @@ describe('news', () => {
     talk.heard({ kind: 'final', text: '', more: false });
     await talk.soon(2_000);
     expect(talk.last().caption?.text).toBe('Search ranking finished.');
+  });
+
+  it('says a chat waits for its usage limit, not that it broke or finished', async () => {
+    const line = 'Claude usage limit reached. Carries on by itself at 3:05 PM.';
+    const broken = await setup();
+    await broken.fails(SEARCH);
+    expect(broken.last().caption?.text).toBe('Search ranking stopped with an error.');
+    const failed = await setup();
+    failed.world.waits.set(SEARCH.id, line);
+    await failed.fails(SEARCH);
+    expect(failed.last().caption?.text).toBe(`Search ranking: ${line}`);
+    const completed = await setup();
+    completed.world.waits.set(SEARCH.id, line);
+    completed.complete(SEARCH.id);
+    await completed.soon(6_000);
+    expect(completed.last().caption?.text).toBe(`Search ranking: ${line}`);
   });
 
   it('tells of a chat that asks several questions, unless it was answered meanwhile', async () => {

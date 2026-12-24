@@ -3,10 +3,12 @@ import { Check, ChevronRight } from 'lucide-react';
 import { type ReactElement, useEffect, useId, useRef } from 'react';
 import { Kbd } from '@/components/ui/kbd';
 import { waitingText } from '@/lib/brief/brief-text';
+import { usePlayingRow } from '@/lib/brief/recap/use-playing-row';
 import type { BriefPanelState } from '@/lib/brief/use-brief-panel';
 import { cn } from '@/lib/utils';
 import { isMacOS } from '@/lib/utils/platform';
 import type { BriefAnswer, BriefRow } from '../../../../../shared/types/brief';
+import { PlayingMark } from '../BriefLines';
 
 type BriefRowItemProps = { row: BriefRow; panel: BriefPanelState; writing: boolean };
 
@@ -69,13 +71,23 @@ function WaitingRow({
   const open = panel.selected?.key === row.key;
   const item = useRef<HTMLLIElement>(null);
   const detailId = useId();
+  const isPlaying = panel.recap.playingKey === row.key;
+  usePlayingRow(item, isPlaying);
 
   useEffect(() => {
     if (open) item.current?.scrollIntoView({ block: 'nearest' });
   }, [open]);
 
   return (
-    <li ref={item} className={cn('rounded-[10px] text-sm', open && 'bg-accent/50')}>
+    <li
+      ref={item}
+      aria-current={isPlaying || undefined}
+      className={cn(
+        'rounded-[10px] text-sm',
+        open && 'bg-accent/50',
+        isPlaying && 'bg-foreground/5',
+      )}
+    >
       <button
         type="button"
         aria-expanded={open}
@@ -91,6 +103,7 @@ function WaitingRow({
             {row.chat} · {waitingText(row.since)}
           </span>
         </span>
+        {isPlaying && <PlayingMark />}
         <ChevronRight
           className={cn(
             'size-4 shrink-0 text-muted-foreground motion-safe:transition-transform',

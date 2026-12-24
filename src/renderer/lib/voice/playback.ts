@@ -8,6 +8,8 @@ export type Playback = {
 
 export type PlaybackEvents = {
   onStart: () => void;
+  /** The sentence at this place in the text is being heard. */
+  onSentence: (index: number) => void;
   onFinish: () => void;
   onError: (message: string) => void;
 };

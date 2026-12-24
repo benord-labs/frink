@@ -1,5 +1,6 @@
 import superjson from 'superjson';
 import type { BriefShown } from '../../../shared/types/brief';
+import type { ExplainText } from '../../../shared/types/explain';
 import type { TalkState } from '../../../shared/types/talk';
 import type { DownloadState, VoiceChunk, VoiceEnd } from '../../../shared/types/voice';
 import type { ListeningAudio, ListeningHeard } from '../../../shared/types/voice/listening';
@@ -12,6 +13,7 @@ type Broadcast =
   | VoiceChunk
   | VoiceEnd
   | DownloadState
+  | ExplainText
   | ListeningHeard
   | TalkState
   | BriefShown

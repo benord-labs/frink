@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { dayKey, summarizeUsage, type TranscriptUsage } from './aggregate';
+import { dayKey, summarizeUsage as summarizeTotals } from './aggregate';
 import { integrationLabel, modelLabel } from './labels';
+import { addRecords, emptyUsage } from './totals';
 import type { UsageRecord } from './transcripts';
 
 const NOW = new Date(2026, 8, 23, 15, 0); // Wed 23 Sep 2026, local time
@@ -17,13 +18,26 @@ function rec(day: Date, overrides: Partial<UsageRecord> = {}): UsageRecord {
     ...overrides,
   };
 }
+
+type Transcript = { conversation: string | null; records: UsageRecord[] };
+
+function summarizeUsage(transcripts: Transcript[], now: Date) {
+  const owners = new Map<string, string>();
+  const totals = transcripts.map(({ conversation, records }, i) => {
+    const usage = emptyUsage(records[0].provider, conversation);
+    addRecords(usage, records, `${i}.jsonl`, owners);
+    return usage;
+  });
+  return summarizeTotals(totals, now);
+}
+
 const daysAgo = (n: number, hour = 10) =>
   new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - n, hour);
 
 describe('summarizeUsage', () => {
   it('counts a repeated Claude message once, even across transcripts', () => {
     const repeated = rec(daysAgo(0), { dedupeKey: 'msg:req' });
-    const transcripts: TranscriptUsage[] = [
+    const transcripts: Transcript[] = [
       { conversation: 'chat-a', records: [repeated, repeated] },
       { conversation: 'chat-a', records: [repeated] },
     ];
@@ -33,12 +47,12 @@ describe('summarizeUsage', () => {
   it('counts a streamed message at its fullest snapshot, not its first', () => {
     const early = rec(daysAgo(0), { dedupeKey: 'msg:req', outputTokens: 3 });
     const final = rec(daysAgo(0), { dedupeKey: 'msg:req', outputTokens: 400 });
-    const transcripts: TranscriptUsage[] = [{ conversation: 'a', records: [early, final, early] }];
+    const transcripts: Transcript[] = [{ conversation: 'a', records: [early, final, early] }];
     expect(summarizeUsage(transcripts, NOW).totalTokens).toBe(410);
   });
 
   it('ranks integrations by how many conversations used them', () => {
-    const transcripts: TranscriptUsage[] = [
+    const transcripts: Transcript[] = [
       {
         conversation: 'a',
         records: [rec(daysAgo(0), { tools: ['mcp:shortcut', 'mcp:shortcut'] })],
@@ -58,7 +72,7 @@ describe('summarizeUsage', () => {
   });
 
   it("counts each day's chats per provider, once per conversation", () => {
-    const transcripts: TranscriptUsage[] = [
+    const transcripts: Transcript[] = [
       { conversation: 'a', records: [rec(daysAgo(0)), rec(daysAgo(0))] },
       { conversation: 'b', records: [rec(daysAgo(0), { provider: 'codex' })] },
       { conversation: null, records: [rec(daysAgo(0), { provider: 'codex' })] },
@@ -68,7 +82,7 @@ describe('summarizeUsage', () => {
   });
 
   it('keeps a streak going through today even before today has any usage', () => {
-    const transcripts: TranscriptUsage[] = [
+    const transcripts: Transcript[] = [
       { conversation: 'a', records: [1, 2, 3, 6, 7].map((n) => rec(daysAgo(n))) },
     ];
     const summary = summarizeUsage(transcripts, NOW);
@@ -77,11 +91,12 @@ describe('summarizeUsage', () => {
   });
 
   it('lays out 53 Sunday-first weeks ending today, with later days left blank', () => {
-    const transcripts: TranscriptUsage[] = [
+    const transcripts: Transcript[] = [
       {
         conversation: 'a',
-        records: [rec(daysAgo(0)), rec(daysAgo(0)), rec(daysAgo(2), { provider: 'codex' })],
+        records: [rec(daysAgo(0)), rec(daysAgo(0))],
       },
+      { conversation: 'b', records: [rec(daysAgo(2), { provider: 'codex' })] },
     ];
     const { weeks, since, busiestDay, providers } = summarizeUsage(transcripts, NOW);
     expect(weeks).toHaveLength(53);
@@ -99,7 +114,7 @@ describe('summarizeUsage', () => {
   });
 
   it('reports the busiest local hour and the top model by share of tokens', () => {
-    const transcripts: TranscriptUsage[] = [
+    const transcripts: Transcript[] = [
       {
         conversation: 'a',
         records: [
@@ -114,7 +129,7 @@ describe('summarizeUsage', () => {
   });
 
   it('starts the history on the first day with real usage, not a zero-token message', () => {
-    const transcripts: TranscriptUsage[] = [
+    const transcripts: Transcript[] = [
       {
         conversation: 'a',
         records: [rec(daysAgo(9), { inputTokens: 0, outputTokens: 0 }), rec(daysAgo(2))],

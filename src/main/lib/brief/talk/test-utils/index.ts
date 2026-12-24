@@ -14,6 +14,7 @@ function tab(id: string, chat: string, project = 'shop'): OpenTab {
     mode: 'agent',
     at: 1,
     updatedAt: new Date(1),
+    createdAt: new Date(1),
     projectPath: `/${project}`,
     taskId: null,
     accountId: null,
@@ -24,6 +25,14 @@ function tab(id: string, chat: string, project = 'shop'): OpenTab {
     prUrl: null,
   };
 }
+
+/** A copy of a chat, as forking it makes: the same names, begun later. */
+export const forkOf = (tab: OpenTab): OpenTab => ({
+  ...tab,
+  id: `${tab.id}-fork`,
+  chatId: `${tab.chatId}-fork`,
+  createdAt: new Date(2_000),
+});
 
 /** What a chat waits for. */
 export function asks(
@@ -68,6 +77,8 @@ export function fakeChats() {
     ],
     tabs: [PAYMENTS, DOCS, SEARCH, LOGIN],
     reply: 'All done.',
+    /** What each stopped chat waits for, by tab. */
+    waits: new Map<string, string>(),
   };
   const sources: ChatSources = {
     gather: async () => ({
@@ -81,6 +92,7 @@ export function fakeChats() {
       { id: 'p-website', name: 'website' },
     ],
     isWorking: (id) => id === SEARCH.id,
+    waits: () => world.waits,
     read: () => ({ person: 'Tidy it up.', reply: world.reply }),
   };
   const hands = {

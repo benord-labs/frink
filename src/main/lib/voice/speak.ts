@@ -1,5 +1,6 @@
 import type { VoiceChunk, VoiceEnd } from '../../../shared/types/voice';
-import { plainReason, type Speech } from './speech';
+import { captureContained } from '../sentry';
+import { plainReason, type Speech, VoiceError } from './speech';
 
 /** Where a request's audio goes. `isOpen` turns false once its window has closed. */
 export type Listener = {
@@ -33,7 +34,11 @@ export function createSpeaker() {
         index += 1;
       }
     } catch (cause) {
-      if (!signal.aborted) error = plainReason(cause, 'The voice stopped. Try again.');
+      if (!signal.aborted) {
+        error = plainReason(cause, 'The voice stopped. Try again.');
+        // The others already say what the person can do about them.
+        if (!(cause instanceof VoiceError)) captureContained(cause, { surface: 'voice' });
+      }
     }
     if (current?.id === id) current = null;
     if (listener.isOpen()) listener.end({ id, error });

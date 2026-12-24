@@ -35,6 +35,7 @@ const SETTINGS: BriefSettings = {
   talkShortcut: 'Ctrl+Alt+V',
   talkShortcutTaken: false,
   plainWords: true,
+  catchUp: true,
 };
 const TARGET = { chatId: 'c', subChatId: 's' };
 

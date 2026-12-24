@@ -1,16 +1,17 @@
+import { type ChildProcess, spawn } from 'node:child_process';
 import type {
   GetAuthStatusResponse,
   GetStatusResponse,
   JsonValue,
   ManagedSettingsResolvedData,
   MessageOptions,
-  ModelInfo,
+  Model,
   PermissionMode,
-  SessionConfigBase,
   SessionEvent,
   SessionHooks,
   SessionMode,
-} from '@github/copilot-sdk';
+  SessionOptionsBase,
+} from '@microsoft/copilot-sdk';
 import type { CopilotTurnClient, CopilotTurnSession } from './copilot-runner';
 import { FRINK_MCP_KEY } from '../../../../shared/lib/mcp-tool-name';
 
@@ -113,11 +114,6 @@ export const RECORDED_COPILOT_FRINK_TOOL: SessionEvent[] = [
 ];
 /** The main agent is done while a command it started still runs. */
 export const AGENT_IDLE: SessionEvent = { ...EVENT_BASE, type: 'assistant.idle', data: {} };
-export const TASKS_CHANGED: SessionEvent = {
-  ...EVENT_BASE,
-  type: 'session.background_tasks_changed',
-  data: {},
-};
 
 type HookAnswer = Awaited<ReturnType<NonNullable<SessionHooks['onPreToolUse']>>>;
 
@@ -126,6 +122,8 @@ type FakeTurn = {
   message: MessageOptions;
   emit(event: SessionEvent): void;
   preToolUse(toolName: string, toolArgs: JsonValue): Promise<HookAnswer>;
+  /** Starts a shell command as Copilot does: in its own process group, after the init scripts. */
+  shell(command: string): ChildProcess;
   /** The CLI process dies: its connection stops answering. */
   crash(): void;
 };
@@ -149,31 +147,16 @@ type FakeCopilotSetup = {
   sendHangs?: boolean;
   /** Copilot finishes starting once this settles. */
   started?: Promise<void>;
+  /** Copilot does not take the scripts Frink asks each command to start with. */
+  scriptsRefused?: boolean;
   /** The client's graceful stop never finishes. */
   stopHangs?: boolean;
-  /** Background commands the session lists until the client stops or crashes. */
-  commandPids?: number[];
-  /** The command listing answers only once this settles, even after the client stopped. */
-  listedLate?: Promise<void>;
-  models?: ModelInfo[];
+  models?: Model[];
   /** The session's history when asked; it may emit events, throw or never answer. */
   history?: (play: Omit<FakeTurn, 'message'>) => Promise<SessionEvent[]>;
 };
 
-type TaskInfo = Awaited<ReturnType<CopilotTurnSession['rpc']['tasks']['list']>>['tasks'][number];
-
-const shellTask = (pid: number): TaskInfo => ({
-  type: 'shell',
-  id: `shell-${pid}`,
-  description: 'Background command',
-  status: 'running',
-  startedAt: new Date(0).toISOString(),
-  command: 'sleep',
-  attachmentMode: 'attached',
-  pid,
-});
-
-type OpenedSession = { how: 'create' | 'resume'; sessionId?: string; config: SessionConfigBase };
+type OpenedSession = { how: 'create' | 'resume'; sessionId?: string; config: SessionOptionsBase };
 
 /** A Copilot client double that records how each session was opened and how it was stopped. */
 export function fakeCopilotClient(setup: FakeCopilotSetup = {}) {
@@ -183,13 +166,14 @@ export function fakeCopilotClient(setup: FakeCopilotSetup = {}) {
   const calls: string[] = [];
   let mode: SessionMode = setup.mode ?? 'interactive';
   let crashed = false;
-  let lastConfig: SessionConfigBase | undefined;
-  const report = (config: SessionConfigBase | undefined, data: ManagedSettingsResolvedData) =>
-    config?.onEvent?.(managedReport(data));
+  let initScripts: string[] = [];
+  let lastConfig: SessionOptionsBase | undefined;
+  const report = (config: SessionOptionsBase | undefined, data: ManagedSettingsResolvedData) =>
+    config?.events?.onEvent?.(managedReport(data));
   const play: Omit<FakeTurn, 'message'> = {
-    emit: (event) => lastConfig?.onEvent?.(event),
+    emit: (event) => lastConfig?.events?.onEvent?.(event),
     preToolUse: async (toolName, toolArgs) =>
-      lastConfig?.hooks?.onPreToolUse?.(
+      lastConfig?.hooks?.handlers?.onPreToolUse?.(
         {
           sessionId: session.sessionId,
           timestamp: new Date(0),
@@ -198,6 +182,14 @@ export function fakeCopilotClient(setup: FakeCopilotSetup = {}) {
           toolArgs,
         },
         { sessionId: session.sessionId },
+      ),
+    shell: (command) =>
+      spawn(
+        '/bin/bash',
+        ['-c', [...initScripts.map((file) => `. '${file}'`), command].join('\n')],
+        {
+          detached: true,
+        },
       ),
     crash: () => {
       crashed = true;
@@ -220,11 +212,10 @@ export function fakeCopilotClient(setup: FakeCopilotSetup = {}) {
           return { status: 'applied', modelChanged: false };
         },
       },
-      tasks: {
-        list: async () => {
-          if (setup.listedLate) await setup.listedLate;
-          else if (crashed || calls.includes('stop')) throw new Error('Connection is closed.');
-          return { tasks: (setup.commandPids ?? []).map(shellTask) };
+      options: {
+        update: async ({ tools }) => {
+          initScripts = (tools?.shell?.initScripts ?? []).map((script) => script.path);
+          return { success: !setup.scriptsRefused };
         },
       },
     },
@@ -246,7 +237,7 @@ export function fakeCopilotClient(setup: FakeCopilotSetup = {}) {
       return setup.history?.(play) ?? [];
     },
   };
-  const open = (config: SessionConfigBase, sessionId: string) => {
+  const open = (config: SessionOptionsBase, sessionId: string) => {
     lastConfig = config;
     session.sessionId = sessionId;
     const data = setup.managed === undefined ? CLIENT_ONLY_POLICY : setup.managed;
@@ -266,12 +257,20 @@ export function fakeCopilotClient(setup: FakeCopilotSetup = {}) {
     forceStop: async () => {
       calls.push('forceStop');
     },
-    ping: async () => {
-      if (crashed) throw new Error('Connection is closed.');
-      return { message: 'pong', timestamp: new Date(0).toISOString() };
+    // As in the SDK: reading `rpc` throws once the client is stopped.
+    get rpc() {
+      if (calls.includes('stop') || calls.includes('forceStop')) {
+        throw new Error('Client is not connected. Call start() first.');
+      }
+      return {
+        ping: async () => {
+          if (crashed) throw new Error('Connection is closed.');
+          return { message: 'pong', timestamp: new Date(0).toISOString(), protocolVersion: 4 };
+        },
+      };
     },
     listModels: async () => setup.models ?? [],
-    getStatus: async () => setup.status ?? { version: '1.0.97', protocolVersion: 3 },
+    getStatus: async () => setup.status ?? { version: '1.0.129', protocolVersion: 4 },
     getAuthStatus: async () =>
       setup.auth ?? { isAuthenticated: true, authType: 'user', host: 'https://github.com' },
     createSession: async (config) => {

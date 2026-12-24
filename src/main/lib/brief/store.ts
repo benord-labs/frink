@@ -11,6 +11,8 @@ const CLOSED_KEY = 'brief.closedAt';
 const NOT_NEEDED_KEY = 'brief.unfinishedNotNeeded';
 const AGENT_WORKTREES_KEY = 'brief.agentWorktrees';
 const PLAIN_WORDS_KEY = 'brief.plainWords';
+const CATCH_UP_KEY = 'brief.catchUp';
+const LEFT_OUT_KEY = 'brief.leftOut';
 const TALK_ACCEPTED_KEY = 'talk.accepted';
 
 /** A row's plain-words text. */
@@ -68,6 +70,17 @@ export const saveAgentWorktrees = (worktrees: Record<string, string>) =>
 
 export const readPlainWords = () => getPreference<boolean>(getDatabase(), PLAIN_WORDS_KEY) ?? true;
 export const savePlainWords = (on: boolean) => setPreference(getDatabase(), PLAIN_WORDS_KEY, on);
+
+/** Whether coming back after a while away brings a recap by itself. */
+export const readCatchUp = () => getPreference<boolean>(getDatabase(), CATCH_UP_KEY) ?? true;
+export const saveCatchUp = (on: boolean) => setPreference(getDatabase(), CATCH_UP_KEY, on);
+
+/** Chats the person keeps out of recaps, by id. */
+export const readLeftOut = () => getPreference<string[]>(getDatabase(), LEFT_OUT_KEY) ?? [];
+export const saveLeftOut = (chatId: string, leftOut: boolean) => {
+  const others = readLeftOut().filter((id) => id !== chatId);
+  setPreference(getDatabase(), LEFT_OUT_KEY, leftOut ? [...others, chatId] : others);
+};
 
 /** Whether the person has read what Talk sends to Claude, and agreed to it. */
 export const readTalkAccepted = () =>

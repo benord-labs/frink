@@ -15,7 +15,7 @@ const COPILOT_ROW: InstalledAgentRow = {
   name: 'GitHub Copilot',
   binary: 'copilot',
   fallbacks: ['.local/bin/copilot'],
-  versions: { floor: '1.0.96', below: '1.1.0' },
+  versions: { floor: '1.0.120', below: '1.1.0' },
   versionPattern: /^GitHub Copilot CLI (\d+\.\d+\.\d+)/m,
   installHint: 'npm install -g @github/copilot',
 };

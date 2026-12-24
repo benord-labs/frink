@@ -23,9 +23,11 @@ import {
   CONTINUE_NUDGE,
 } from '../../../../shared/lib/message-markers/hidden-wake-marker';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
+import { useAskedTab, useReleaseForReveal } from '../../../lib/agent-chat/agents/reveal-card';
 import { deriveFlowChatBottomSurface } from '../../../lib/agent-chat/flow-chat-surface-state';
 import { useClaudePrewarm } from '../../../lib/agent-chat/prewarm/use-claude-prewarm';
 import { classifyDurableMessageRehydration } from '../../../lib/agent-chat/rehydration';
+import { useReportSeen } from '../../../lib/agent-chat/seen';
 import { useSteerOrQueue } from '../../../lib/agent-chat/steer';
 import { isRunBusy } from '../../../lib/agent-chat/steer/run-busy';
 import { useFlowSurfaceQuery } from '../../../lib/agent-chat/use-flow-surface-query';
@@ -1361,6 +1363,9 @@ const ChatViewInner = memo(function ChatViewInner({
 
   // Message sync and search scroll managed by MessageSyncManager component
   useSearchScrollManager(chatContainerRef, stopScroll, splitPaneIndex);
+  useReleaseForReveal(subChatId, stopScroll);
+  const lastMessageId = messages.at(-1)?.id;
+  useReportSeen({ subChatId, lastMessageId, isShown: isActive, isAtBottom });
 
   return (
     <>
@@ -1405,10 +1410,10 @@ const ChatViewInner = memo(function ChatViewInner({
           isMobile={isMobile}
           subChatName={subChatName}
           subChatId={subChatId}
-          hasMessages={messages.length > 0}
           handleRenameSubChat={handleRenameSubChat}
           splitPaneIndex={splitPaneIndex}
-          isActive={isActive}
+          chatId={parentChatId}
+          stopScroll={stopScroll}
         />
 
         <ChatDock
@@ -1623,9 +1628,12 @@ export const ChatView = memo(function ChatView({
     }
   }, [chatId, isAgentChatLoading, agentChat, setSelectedChatId, setShowNewChatForm]);
 
+  const askedTab = useAskedTab(agentSubChats);
   const effectiveActiveSubChatId = useMemo(
-    () => getEffectiveActiveSubChatId(isSplitActive, agentSubChats, activeSubChatId),
-    [isSplitActive, agentSubChats, activeSubChatId],
+    () =>
+      (isSplitActive && askedTab?.subChatId) ||
+      getEffectiveActiveSubChatId(isSplitActive, agentSubChats, activeSubChatId),
+    [isSplitActive, askedTab, agentSubChats, activeSubChatId],
   );
 
   // Paginated messages for the active sub-chat (initial page only; loadOlder used by sentinel in messages list)
@@ -1988,16 +1996,16 @@ export const ChatView = memo(function ChatView({
     // setChatId is a no-op for the current chat; re-read the active id it may have loaded.
     store.setChatId(chatId);
     const freshState = useAgentSubChatStore.getState();
-    // The server's sub-chat wins. Until it arrives, a handed-off id (e.g. a Work Queue jump to a
-    // just-created chat) stays active as a placeholder so the pane can render.
-    const subChatId = agentSubChats[0]?.id ?? freshState.activeSubChatId;
+    // The tab asked for wins, then the server's first. Until it arrives, a handed-off id (e.g. a
+    // Work Queue jump to a just-created chat) stays active as a placeholder so the pane can render.
+    const subChatId = askedTab?.subChatId ?? agentSubChats[0]?.id ?? freshState.activeSubChatId;
     freshState.setSubChatsForChat(chatId, buildSubChatList(agentSubChats, subChatId, chatId));
     if (subChatId && subChatId !== freshState.activeSubChatId) {
       freshState.setActiveSubChat(subChatId);
     }
     // `agentChat` identity tracks the sub-chat list; `agentSubChats` is a fresh array each
     // render when subChats is nullish, so depending on it would loop.
-  }, [isSplitActive, agentChat, chatId]);
+  }, [isSplitActive, agentChat, chatId, askedTab]);
 
   const notifyAgentCompleteForSubChatId = useCallback(
     (id: string) => {

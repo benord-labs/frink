@@ -85,6 +85,7 @@ function waitForLimit(id: string, state: LimitWait['state']) {
     provider: 'claude-code',
     state,
     kind: 'continue',
+    restart: null,
     resetsAt: state === 'unknown' ? null : at,
     resumeAt: state === 'waiting' ? at : null,
     keepsAwake: false,
@@ -293,8 +294,13 @@ describe('gatherBrief', () => {
     seedChat('run-1', DONE, { name: 'Watch 2026-12-21T09:00:00.000Z' });
     seedChat('run-2', DONE, { name: 'Watch 2026-12-21T13:00:00.000Z', ago: HOUR / 2 });
 
-    const { finished, quiet } = (await gatherBrief(false)).brief;
-    expect(finished).toMatchObject([{ title: 'Chat after', detail: DONE }]);
+    const { brief, done } = await gatherBrief(false);
+    const { finished, quiet } = brief;
+    expect(finished).toMatchObject([
+      { title: 'Chat after', detail: DONE, target: { messageId: 'after-m' } },
+    ]);
+    // A catch-up goes back further than the last look, and leaves scheduled runs out.
+    expect(done.map(({ chatId }) => chatId).sort()).toEqual(['after', 'before']);
     expect(quiet).toMatchObject([
       { title: 'Watch', detail: 'Ran 2 times, nothing needed', target: { chatId: 'run-2' } },
     ]);
@@ -304,14 +310,15 @@ describe('gatherBrief', () => {
     stopAtLimit('a', 'waiting');
     stopAtLimit('run', 'waiting', { name: 'Watch 2026-12-21T09:00:00.000Z' });
     stopAtLimit('weekly', 'waiting', { ago: 8 * DAY });
+    say('weekly', 1, 'user', 'Carry on.');
     db.insert(prWatches).values(watch('a', 'ready')).run();
 
     const { needs, brief } = await gatherBrief(false);
     expect(needs).toEqual([]);
     expect(brief).toMatchObject({ finished: [], quiet: [] });
     expect(brief.working.map(({ target }) => target)).toEqual([
-      { chatId: 'a', subChatId: 'a-1' },
-      { chatId: 'run', subChatId: 'run-1' },
+      { chatId: 'a', subChatId: 'a-1', messageId: 'a-m' },
+      { chatId: 'run', subChatId: 'run-1', messageId: 'run-m' },
       { chatId: 'weekly', subChatId: 'weekly-1' },
     ]);
     expect(brief.working[0]).toMatchObject({

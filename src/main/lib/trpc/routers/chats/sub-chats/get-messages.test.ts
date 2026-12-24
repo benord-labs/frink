@@ -53,8 +53,9 @@ describe('getSubChatMessages', () => {
     expect(whole).not.toHaveBeenCalled();
   });
 
-  it('pages older messages before an id exactly as before', async () => {
+  it('pages older messages before an id without reading the whole transcript', async () => {
     await seed(['m1', 'm2', 'm3', 'm4', 'm5'].map(message));
+    const whole = vi.spyOn(transcripts, 'readTranscript');
 
     const page = (beforeMessageId: string) =>
       caller.getSubChatMessages({ subChatId: 's1', limit: 2, beforeMessageId });
@@ -64,7 +65,9 @@ describe('getSubChatMessages', () => {
       hasMore: true,
     });
     expect(await page('m2')).toMatchObject({ messages: [message('m1')], hasMore: false });
+    expect(await page('m1')).toMatchObject({ messages: [], hasMore: false });
     expect(await page('missing')).toMatchObject({ messages: [], hasMore: false });
+    expect(whole).not.toHaveBeenCalled();
   });
 
   const corrupt = (...seqs: number[]) =>
@@ -88,6 +91,19 @@ describe('getSubChatMessages', () => {
       beforeMessageId: 'm2',
     });
     expect(older).toMatchObject({ messages: [message('m1')], hasMore: false });
+  });
+
+  it('fills an older page past a corrupt row inside it', async () => {
+    await seed(['m1', 'm2', 'm3', 'm4', 'm5'].map(message));
+    await corrupt(2);
+
+    const older = await caller.getSubChatMessages({
+      subChatId: 's1',
+      limit: 2,
+      beforeMessageId: 'm5',
+    });
+
+    expect(older).toMatchObject({ messages: [message('m2'), message('m4')], hasMore: true });
   });
 
   it('returns the older message when every newest row is corrupt', async () => {

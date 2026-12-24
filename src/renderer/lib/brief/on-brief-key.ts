@@ -6,6 +6,7 @@ function onPanelKey(event: KeyboardEvent, panel: BriefPanelState): boolean {
   const { look } = panel;
   if (event.key === 'Escape') {
     if (look.isLarge) look.setLarge(false);
+    else if (panel.recap.isReading) panel.recap.stop();
     else window.desktopApi.brief.hide();
     return true;
   }

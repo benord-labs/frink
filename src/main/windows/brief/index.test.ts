@@ -217,7 +217,9 @@ describe('the panel', () => {
     brief.show();
 
     expect(panel.isVisible()).toBe(true);
-    expect(panel.webContents.send).toHaveBeenCalledTimes(2);
+    // The page hears of both, so a voice reading in it stops with the panel.
+    const told = ['brief:shown', 'brief:hidden', 'brief:shown'];
+    expect(vi.mocked(panel.webContents.send).mock.calls.map(([channel]) => channel)).toEqual(told);
     expect(panels).toHaveLength(1);
   });
 
@@ -333,6 +335,7 @@ describe('a picture of the screen', () => {
       return [source('7')];
     });
     await brief.lookAtScreen('tab');
+    expect(panel.webContents.send).toHaveBeenCalledWith('brief:hidden');
 
     expect(panel.isVisible()).toBe(true);
     expect(readPictures().picture?.picked).toBe('tab');

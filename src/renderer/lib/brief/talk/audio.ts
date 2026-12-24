@@ -78,6 +78,7 @@ export function createTalkAudio({ onMicrophone, onPlayed }: AudioEvents) {
       current.player = createPcmPlayer(chunk.speed, {
         onStart: () => undefined,
         onFinish: () => undefined,
+        onSentence: () => undefined,
         onPlayed: onClip,
       });
       if (isPaused) current.player.pause();

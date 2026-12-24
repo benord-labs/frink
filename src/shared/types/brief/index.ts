@@ -1,4 +1,5 @@
 import type { TrayTarget } from '../tray';
+import type { Recap } from './recap';
 
 /** Which last reply a row answers, so an answer never lands on a newer one. */
 export type BriefReplyKey = { messageId: string; textHash: string };
@@ -41,6 +42,8 @@ export type Brief = {
   unfinished: BriefRow[];
   /** Repeated runs of one scheduled chat that asked for nothing, folded into one line each. */
   quiet: BriefLine[];
+  /** How the chats the person had not read turned out, until they have seen it for a while. */
+  recap: Recap | null;
   /** Plain-words lines are still being written and will arrive as `brief:changed`. */
   writing: boolean;
 };
@@ -107,11 +110,15 @@ export type BriefSettings = {
   talkShortcutTaken: boolean;
   /** Write each question in plain words with one short model call. */
   plainWords: boolean;
+  /** Tell the person what finished when they come back after half an hour away. */
+  catchUp: boolean;
 };
 
 export const BRIEF_CHANGED = 'brief:changed';
 /** Sent to the panel each time it is shown, so it reads fresh data and takes focus. */
 export const BRIEF_SHOWN = 'brief:shown';
+/** Sent to the panel each time it hides, so nothing keeps talking unseen. */
+export const BRIEF_HIDDEN = 'brief:hidden';
 /** What the one panel is showing: the list of what needs the person, or a spoken conversation. */
 export type BriefView = 'brief' | 'talk';
 export type BriefShown = { view: BriefView };

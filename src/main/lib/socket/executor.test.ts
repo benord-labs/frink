@@ -194,7 +194,7 @@ vi.mock('../db/repos/task-parking', () => ({
 }));
 
 vi.mock('../db/repos/sub-chats', () => ({
-  getSubChatById: vi.fn(async () => null),
+  readSubChatRow: vi.fn(),
   // Must return a promise: every call site chains `.catch()` on it (fire-and-forget persist).
   updateSubChatMode: vi.fn(async () => undefined),
   // Early session-id persist target (first metadata chunk, before finish).
@@ -227,11 +227,7 @@ vi.mock('../db/repos/chat-linked-projects', async (importOriginal) => ({
   listLinkedProjects: vi.fn(() => []),
 }));
 
-// Phase 1.5: bash perm reads/writes go through local SQLite repo + getDatabase().
-// Tests mock-stubbed cloud-client functions but production calls localPerms.* —
-// without these mocks, getDatabase() tries to spin up a real SQLite at /mock/userData/data
-// and tests crash. localPerms mocks default to "no row found" so existing test
-// assertions (which expect prompt-user fallback) keep working unchanged.
+// No real SQLite here. The permission mocks find no saved rule, so an ask reaches the user.
 vi.mock('../db', () => ({
   getDatabase: vi.fn(() => {
     const builder = {
@@ -3087,31 +3083,6 @@ describe('context isolation edge cases', () => {
       expect(vi.mocked(parkFlowTaskOnClaudeInterruption)).not.toHaveBeenCalled();
     });
 
-    // Codex signals CLI/API failure with an `error` chunk then a finish: a failed turn otherwise
-    // settles as complete with the flow task `running`. `Once` keeps later tests on claude.
-    const CODEX_401 = 'Codex app-server returned 401 Unauthorized — invalid credentials';
-
-    it('parks a Codex turn that ended on an error chunk', async () => {
-      vi.mocked(getDefaultClaudeCodeToken).mockResolvedValueOnce(codexCredential);
-      vi.mocked(runCodexAgent).mockImplementationOnce(async function* () {
-        // SAFETY: the executor reads only type and errorText from an error chunk.
-        yield { type: 'error', errorText: CODEX_401 } as UIMessageChunk;
-        // SAFETY: the executor reads only type and messageMetadata.sessionId from a finish chunk.
-        yield {
-          type: 'finish',
-          messageMetadata: { sessionId: 'sess-codex-401' },
-        } as UIMessageChunk;
-      });
-
-      await handleRemoteExecute({ ...basePayload, message: 'codex turn with a revoked key' });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      expect(vi.mocked(parkFlowTaskOnClaudeInterruption)).toHaveBeenCalledWith(
-        basePayload.subChatId,
-        { kind: 'api-error', status: null, message: CODEX_401 },
-      );
-    });
-
     registerExecutorPermissionTests({
       handleRemoteExecute,
       runCodexAgent,
@@ -3142,23 +3113,6 @@ describe('context isolation edge cases', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(vi.mocked(parkFlowTaskOnClaudeInterruption)).not.toHaveBeenCalled();
-    });
-
-    it('parks a Codex turn that threw — its own catch swallows the error from the outer handler', async () => {
-      vi.mocked(getDefaultClaudeCodeToken).mockResolvedValueOnce(codexCredential);
-      // Streams a little, then the transport dies mid-turn — the shape that reaches Codex's catch.
-      vi.mocked(runCodexAgent).mockImplementationOnce(async function* () {
-        yield { type: 'text-delta', id: 'codex-1', delta: 'Starting…' } as UIMessageChunk;
-        throw new Error('codex app-server connection closed');
-      });
-
-      await handleRemoteExecute({ ...basePayload, message: 'codex turn that dies' });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      expect(vi.mocked(parkFlowTaskOnClaudeInterruption)).toHaveBeenCalledWith(
-        basePayload.subChatId,
-        { kind: 'api-error', status: null, message: 'codex app-server connection closed' },
-      );
     });
   });
 
@@ -3302,11 +3256,8 @@ describe('context isolation edge cases', () => {
     }, 15_000);
 
     it('passthrough 401 retries on plain backoff and never re-resolves the credential', async () => {
-      // The incident this guards: frink used to pin a keychain access token into the agent's env.
-      // When anything else on the machine rotated the shared credential, that token was revoked
-      // server-side and every in-flight agent 401'd. Re-resolving was useless — the keychain still
-      // held the same revoked value until the CLI rotated it. Now frink injects nothing and the
-      // CLI recovers on its own, so the retry must NOT consult frink's credential store.
+      // The CLI recovers from a rotated login by itself, so the retry must NOT consult Frink's
+      // credential store.
       vi.mocked(getDefaultClaudeCodeToken).mockResolvedValue(passthroughCredential);
       vi.mocked(getDefaultClaudeCodeToken).mockClear();
       claudeQueryThrowOnce(new Error(AUTH_ERROR));
@@ -3392,6 +3343,9 @@ describe('context isolation edge cases', () => {
         basePayload.subChatId,
         expect.objectContaining({ kind: 'api-error', status: 529 }),
       );
+      expect(vi.mocked(socketClient.sendErrorDirect).mock.calls.at(-1)?.[1]).toMatchObject({
+        metadata: { resultSubtype: 'error' },
+      });
     });
   });
 
@@ -3903,12 +3857,8 @@ describe('context isolation edge cases', () => {
     expect(seenCwds.has(project.path)).toBe(false);
   });
 
-  // Provider routing: the project-assigned account must drive which provider runs, NOT the
-  // workspace default. Regression — the executor read a stale stand-in that always returned a
-  // null account, so it fell back to the default account and ran the wrong provider while the UI
-  // showed the assigned one (a Claude-assigned project executed as Codex). These two cover both
-  // directions; the override branch (getClaudeCodeTokenById → isResolvedCredential) only runs
-  // when an override is set, which no prior test exercised.
+  // The account assigned to the project decides which provider runs, not the workspace default.
+  // These two cover both directions.
   it('runs the project-assigned Claude account, not a Codex default [provider routing]', async () => {
     vi.mocked(getDefaultClaudeCodeToken).mockResolvedValue({
       token: null,

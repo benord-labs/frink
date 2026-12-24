@@ -1,6 +1,7 @@
 import type { BrowserWindow, BrowserWindowConstructorOptions, Screen } from 'electron';
 import {
   BRIEF_CHANGED,
+  BRIEF_HIDDEN,
   BRIEF_PANEL_CHANNELS,
   BRIEF_SHOWN,
   type BriefShown,
@@ -66,6 +67,7 @@ export function createBriefPanel(host: PanelHost) {
     endTalk();
     if (capturing || !window.isVisible()) return;
     window.hide();
+    window.webContents.send(BRIEF_HIDDEN);
     // Talk does not list what finished, so closing it leaves all of that unseen.
     if (view === 'brief') saveClosedAt(Date.now());
     if (dropPictures()) window.webContents.send(BRIEF_CHANGED, {});
@@ -157,6 +159,7 @@ export function createBriefPanel(host: PanelHost) {
     try {
       if (open) {
         open.hide();
+        open.webContents.send(BRIEF_HIDDEN);
         await new Promise((resolve) => setTimeout(resolve, GONE_MS));
       }
       const { image, problem } = await captureScreen(host);

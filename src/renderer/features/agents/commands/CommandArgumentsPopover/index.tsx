@@ -2,20 +2,9 @@ import { Button } from '@benord-labs/frink-primitives';
 import { type CSSProperties, type ReactElement, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { fillCommandArguments } from '../../../../../shared/commands/fill-command-arguments';
+import { currentRange, restoreRange } from '@/lib/agent-chat/composer-input/caret';
 import type { SlashCommandOption } from '@/lib/commands/types';
 import { overlayGlass } from '@/lib/overlay-styles';
-
-function currentRange(): Range | null {
-  const selection = window.getSelection();
-  return selection && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
-}
-
-function restoreRange(range: Range | null): void {
-  const selection = window.getSelection();
-  if (!range || !selection) return;
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
 
 type Props = {
   command: SlashCommandOption;

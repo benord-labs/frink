@@ -3,8 +3,9 @@ import { CornerDownLeft } from 'lucide-react';
 import { type ReactElement, useRef } from 'react';
 import { Kbd } from '@/components/ui/kbd';
 import { Skeleton } from '@/components/ui/skeleton';
-import { answerText, briefHeadline } from '@/lib/brief/brief-text';
+import { answerText } from '@/lib/brief/brief-text';
 import { onBriefKey } from '@/lib/brief/on-brief-key';
+import { useDropOldFailure } from '@/lib/brief/recap/use-drop-old-failure';
 import { type BriefPanelState, useBriefPanel } from '@/lib/brief/use-brief-panel';
 import { useAnswerFocus, useBriefHeight } from '@/lib/brief/use-brief-window';
 import { overlayGlass } from '@/lib/overlay-styles';
@@ -17,6 +18,8 @@ import { BriefRowItem } from './BriefRowItem';
 import { LookProblem } from './LookProblem';
 import { LookSends } from './LookSends';
 import { LookView } from './LookView';
+import { RecapControls, RecapNotes } from './RecapControls';
+import { RecapSection } from './RecapSection';
 import { UnfinishedRows } from './UnfinishedRows';
 
 /** What needs the person, answered in place. Fills its own small window. */
@@ -27,6 +30,7 @@ export function BriefPanel(): ReactElement {
   const input = useRef<HTMLInputElement>(null);
   useBriefHeight(root, scroller);
   useAnswerFocus(input);
+  useDropOldFailure(panel.recap);
 
   const headline = headlineOf(panel);
   return (
@@ -42,9 +46,18 @@ export function BriefPanel(): ReactElement {
         '[--glass-opacity:100%]',
       )}
     >
-      <h1 className="px-5 pt-5 pb-2 text-xl leading-snug font-semibold tracking-tight">
-        {headline.lead} <span className="text-muted-foreground">{headline.rest}</span>
-      </h1>
+      <div className="flex items-start gap-3 pt-5 pr-3 pb-2 pl-5">
+        <h1 className="min-w-0 flex-1 text-xl leading-snug font-semibold tracking-tight text-balance">
+          {headline.lead} <span className="text-muted-foreground">{headline.rest}</span>
+        </h1>
+        {!panel.look.picture && <RecapControls recap={panel.recap} />}
+      </div>
+      {!panel.look.picture && (
+        <RecapNotes
+          recap={panel.recap}
+          onOpenVoiceSettings={() => panel.open({ view: 'voice-settings' })}
+        />
+      )}
       <div ref={scroller} className="min-h-0 overflow-y-auto px-2">
         <div className="pb-2">
           <LookSends look={panel.look} />
@@ -61,9 +74,9 @@ export function BriefPanel(): ReactElement {
   );
 }
 
-function headlineOf({ look, query, waitingCount }: BriefPanelState) {
+function headlineOf({ look, query, headline }: BriefPanelState) {
   if (look.picture) return { lead: 'What do you want to ask?', rest: '' };
-  if (query.data) return briefHeadline(query.data, waitingCount);
+  if (headline) return headline;
   if (query.isError) return { lead: 'Something went wrong.', rest: '' };
   return { lead: 'One moment.', rest: 'Looking through your chats.' };
 }
@@ -100,7 +113,7 @@ function LoadingRows(): ReactElement {
 }
 
 function BriefBody({ brief, panel }: { brief: Brief; panel: BriefPanelState }): ReactElement {
-  const { needs, older, olderOpen, waitingCount, showOlder, open } = panel;
+  const { needs, older, olderOpen, waitingCount, showOlder, open, recap } = panel;
   return (
     <>
       <Rows label="Needs you" rows={needs} panel={panel} writing={brief.writing} />
@@ -116,8 +129,14 @@ function BriefBody({ brief, panel }: { brief: Brief; panel: BriefPanelState }): 
           {panel.query.isPlaceholderData ? 'Looking for older questions.' : 'No older questions.'}
         </p>
       )}
-      {waitingCount === 0 && panel.reply?.kind !== 'running' && (
-        <BriefLines label="Working" lines={brief.working} onOpen={open} />
+      <RecapSection panel={panel} />
+      {(waitingCount === 0 || recap.recap) && panel.reply?.kind !== 'running' && (
+        <BriefLines
+          label="Working"
+          lines={brief.working}
+          onOpen={open}
+          playingKey={recap.playingKey}
+        />
       )}
       <BriefLines label="Finished" lines={brief.finished} onOpen={open} />
       <UnfinishedRows panel={panel} />

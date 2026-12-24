@@ -1,4 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  _resetOpenTurnsForTests,
+  noteTurnRunning,
+  saveOpenTurnsWith,
+} from '../limit-waits/open-turns';
 import { PERMISSION_PROMPT_TIMEOUT_MS } from '../permissions/constants';
 import { QUESTION_TEXT_MAX } from '../trpc/routers/frink-task-signal';
 import {
@@ -216,6 +221,20 @@ describe('holdQuestionUntilAnswered', () => {
   // — so clean up after each test, or these leftovers are counted by the next describe.
   afterEach(() => {
     pendingToolApprovals.clear();
+  });
+
+  it('marks the chat as asking until its last open question is answered', async () => {
+    _resetOpenTurnsForTests();
+    const asking: Array<boolean | undefined> = [];
+    saveOpenTurnsWith((_, turn) => asking.push(turn?.asking));
+    noteTurnRunning('sub-1', 'a-1');
+    const [first, second] = [hold('tu-1'), hold('tu-2')];
+    resolvePendingToolApproval('tu-1', { approved: true });
+    await first;
+    resolvePendingToolApproval('tu-2', { approved: true });
+    await second;
+    _resetOpenTurnsForTests();
+    expect(asking).toEqual([false, true, true, true, false]);
   });
 
   it('projects only the answerable UI fields and retires them with the provider hold', async () => {

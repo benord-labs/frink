@@ -1,4 +1,4 @@
-import { Notification } from 'electron';
+import { Notification, powerMonitor } from 'electron';
 import {
   BRIEF_CHANGED,
   type Brief,
@@ -14,15 +14,27 @@ import {
   showBrief,
 } from '../../windows/brief';
 import { showFrinkAt } from '../../windows/tray';
+import { getDatabase } from '../db';
+import { createAwayWatch, type PowerState } from '../power/away';
 import { broadcastToRenderer } from '../socket/client';
 import { subscribeTurnFinalized } from '../socket/streaming/live-stream/completion-events';
 import { assertCurrent, createBriefAnswers, deliverAnswer } from './answer';
-import { type GatheredRow, gatherBrief } from './gather';
+import { type GatheredRow, gatherBrief, listOpenTabs, type Tab } from './gather';
 import { createLook } from './look';
 import { createLooseEnds } from './loose-ends';
 import { noteAgentWorktrees } from './loose-ends/agent-worktrees';
+import { createRecaps } from './recap';
+import { noteSeen, startReadPoints } from './read-points';
 import { askForRoute } from './route';
-import { readPlainWords, savePlainWords, storeRows } from './store';
+import {
+  readCatchUp,
+  readLeftOut,
+  readPlainWords,
+  saveCatchUp,
+  saveLeftOut,
+  savePlainWords,
+  storeRows,
+} from './store';
 import { createLineWriter } from './summarise';
 
 type RowReply = { rowKey: string; reply: BriefReplyKey | null };
@@ -35,12 +47,20 @@ type BriefHost = {
   changed: () => void;
   /** Shows a system notification that opens the brief. */
   notify: (title: string, body: string) => void;
+  power: PowerState;
 };
 
 /** What the panel shows, and the answers and pictures it sends. */
-export function createBriefService({ isVisible, changed, notify }: BriefHost) {
+export function createBriefService({ isVisible, changed, notify, power }: BriefHost) {
   const writer = createLineWriter(changed);
   const looseEnds = createLooseEnds(changed);
+  const recaps = createRecaps({
+    gather: () => gatherBrief(false),
+    isVisible,
+    changed,
+    notify,
+  });
+  const awayWatch = createAwayWatch(power, recaps.onReturn);
   /** With the panel hidden, nothing else would say that an answer never left. */
   function notSent(chat: string, reason: string): void {
     if (!isVisible()) notify(`Not sent to ${chat}`, reason);
@@ -51,6 +71,12 @@ export function createBriefService({ isVisible, changed, notify }: BriefHost) {
     changed,
     notSent,
   });
+  /** The finished tabs the brief lists: not those a recap tells, or that the person left out. */
+  function listed(done: Tab[]): Tab[] {
+    const leftOut = readLeftOut();
+    const isTold = recaps.told();
+    return done.filter((tab) => !leftOut.includes(tab.chatId) && !isTold(tab));
+  }
   /** Every row shown since launch, so an answer acts on the row the person read. */
   const shown = new Map<string, GatheredRow>();
 
@@ -62,8 +88,22 @@ export function createBriefService({ isVisible, changed, notify }: BriefHost) {
       subscribeTurnFinalized(noteAgentWorktrees);
       looseEnds.start();
     },
+    /** Follows what the person has read, and notices when they come back after a while. */
+    startCatchUps(): void {
+      startReadPoints(listOpenTabs(getDatabase()).map(({ id }) => id));
+      awayWatch.start();
+    },
+    /** The person has just seen a tab's end in Frink. A return is noticed first, so the chat they
+     * left in front of them still counts as unread. */
+    noteSeenHere(subChatId: string, messageId: string): void {
+      awayWatch.check(Date.now());
+      noteSeen(subChatId, messageId);
+    },
+    /** Everything that finished unread, told chat by chat. Null when nothing is new. */
+    catchUp: recaps.catchUp,
+    noteRecapSeen: recaps.noteSeen,
     async readBrief(includeOlder: boolean): Promise<Brief> {
-      const { brief, needs, older } = await gatherBrief(includeOlder);
+      const { brief, needs, older } = await gatherBrief(includeOlder, listed);
       const rows = [...needs, ...older];
       // A chat still at work, or due to carry on after its usage limit, left nothing behind.
       const working = brief.working.map(({ target }) =>
@@ -77,6 +117,7 @@ export function createBriefService({ isVisible, changed, notify }: BriefHost) {
       writer.start(rows);
       return {
         ...brief,
+        recap: recaps.read(),
         finished: brief.finished.filter(
           ({ target }) => !target || !('chatId' in target) || !leftBehind.has(target.chatId),
         ),
@@ -106,26 +147,44 @@ export function createBriefService({ isVisible, changed, notify }: BriefHost) {
   };
 }
 
+/** Held on to, because a notification nothing refers to can lose its click. */
+let notification: Notification | null = null;
+
 function notify(title: string, body: string): void {
-  const notification = new Notification({ title, body });
+  notification = new Notification({ title, body });
   notification.on('click', showBrief);
   notification.show();
 }
 
 export const {
   answerRow,
+  catchUp,
   dismissRow,
   listAnswers,
   look,
+  noteRecapSeen,
+  noteSeenHere,
   readBrief,
   routeAnswer,
+  startCatchUps,
   startLooseEnds,
   undoAnswer,
 } = createBriefService({
   isVisible: isBriefVisible,
   changed: () => broadcastToRenderer(BRIEF_CHANGED, {}),
   notify,
+  power: {
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    state: () => powerMonitor.getSystemIdleState(1),
+  },
 });
+
+export { readLeftOut };
+
+export function setLeftOut(chatId: string, leftOut: boolean): void {
+  saveLeftOut(chatId, leftOut);
+  broadcastToRenderer(BRIEF_CHANGED, {});
+}
 
 export function readBriefSettings(): BriefSettings {
   const open = getBriefShortcut('open');
@@ -139,15 +198,19 @@ export function readBriefSettings(): BriefSettings {
     talkShortcut: talk.shortcut,
     talkShortcutTaken: talk.taken,
     plainWords: readPlainWords(),
+    catchUp: readCatchUp(),
   };
 }
 
 export function saveBriefSettings(
-  change: Partial<Pick<BriefSettings, 'shortcut' | 'lookShortcut' | 'talkShortcut' | 'plainWords'>>,
+  change: Partial<
+    Pick<BriefSettings, 'shortcut' | 'lookShortcut' | 'talkShortcut' | 'plainWords' | 'catchUp'>
+  >,
 ): BriefSettings {
   if (change.shortcut !== undefined) saveBriefShortcut('open', change.shortcut);
   if (change.lookShortcut !== undefined) saveBriefShortcut('look', change.lookShortcut);
   if (change.talkShortcut !== undefined) saveBriefShortcut('talk', change.talkShortcut);
   if (change.plainWords !== undefined) savePlainWords(change.plainWords);
+  if (change.catchUp !== undefined) saveCatchUp(change.catchUp);
   return readBriefSettings();
 }

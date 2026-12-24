@@ -1,4 +1,4 @@
-import type { SessionEvent, ToolExecutionStartData } from '@github/copilot-sdk';
+import type { SessionEvent, ToolExecutionStartData } from '@microsoft/copilot-sdk';
 import { z } from 'zod';
 import { FRINK_MCP_KEY, frinkToolPartName } from '../../../../shared/lib/mcp-tool-name';
 import type { UIMessageChunk } from '../../claude/types';

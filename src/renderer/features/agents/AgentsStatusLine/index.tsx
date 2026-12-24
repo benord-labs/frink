@@ -12,7 +12,7 @@ import type {
   StatusLine,
   StatusNoun,
 } from '../../../lib/agent-chat/agents/status-line';
-import { revealedCardAtom } from '../../../lib/agent-chat/agents/reveal-card';
+import { cardReveal, revealedCardAtom } from '../../../lib/agent-chat/agents/reveal-card';
 import { openAgentAtom } from '../../../lib/atoms/side-panel-dock';
 import { cn } from '../../../lib/utils';
 import { RunStatusRow } from '../RunStatusRow';
@@ -84,7 +84,7 @@ function ViewButton({ chatId, action }: { chatId: string; action: StatusAction }
           if (subChats.activeSubChatId !== action.subChatId) {
             subChats.setActiveSubChat(action.subChatId);
           }
-          revealCard({ toolCallId: action.card, subChatId: action.subChatId, at: Date.now() });
+          revealCard(cardReveal(action.card, action.subChatId));
         }
       : () => openAgent({ chatId, tab: action.tab, agent: action.target });
   return (

@@ -152,6 +152,7 @@ beforeEach(() => {
     unfinished: [],
     quiet: [],
     writing: false,
+    recap: null,
   };
   older = [];
   answers = [];
@@ -184,6 +185,17 @@ describe('BriefPanel', () => {
     expect(screen.getByText('Why shop asks.')).toBeInTheDocument();
     expect(box()).toHaveFocus();
     expect(box()).toHaveAccessibleName(`Your answer to: ${SHOP.title}`);
+  });
+
+  it('asks for a window that fits text of part-pixel heights, with nothing left to scroll', async () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return new DOMRect(0, 0, 755, this.tagName === 'MAIN' ? 700.4 : 531.8);
+    });
+    await openPanel();
+    expect(preload.resize).toHaveBeenLastCalledWith(701);
+    vi.restoreAllMocks();
   });
 
   it('answers from the keyboard: down to the next question, right to its second answer', async () => {

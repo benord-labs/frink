@@ -3,7 +3,7 @@ import { BRIEF_UNDO_MS } from '../../../../shared/types/brief';
 import { MobileApiError } from '../../mobile/domain/errors';
 import { createActs, createHeld } from './acts';
 import { createTalkChats } from './chats';
-import { asks, DOCS, fakeChats, LOGIN, PAYMENTS, SEARCH } from './test-utils';
+import { asks, DOCS, fakeChats, forkOf, LOGIN, PAYMENTS, SEARCH } from './test-utils';
 
 /** The chats' numbers, in the order they are first listed. */
 const [PAY, DOC, SEA, LOG] = [1, 2, 3, 4];
@@ -63,6 +63,40 @@ describe('sending', () => {
     await undoTime();
     expect(hands.answer).toHaveBeenCalledOnce();
   });
+
+  it('always asks when two open chats share a name, and says which one it means', async () => {
+    const { acts, chats, deps, hands, world } = await setup();
+    world.tabs = [...world.tabs, forkOf(LOGIN)];
+    await chats.refresh();
+    const fork = chats.ofTab(forkOf(LOGIN).id)?.number ?? 0;
+    acts.heard('Tell login page to add a footer.');
+    await acts.send(LOG, 'add a footer');
+    await acts.confirm(false);
+    await acts.send(fork, 'add a footer');
+    expect(deps.asked.mock.calls).toEqual([
+      ['send', 'To Login page, the one started first: add a footer. Send it?'],
+      ['send', 'To Login page, the one started second: add a footer. Send it?'],
+    ]);
+    await acts.confirm(true);
+    await undoTime();
+    expect(hands.message.mock.calls.map(([tab]) => tab.id)).toEqual([forkOf(LOGIN).id]);
+  });
+
+  it.each([null, ''])(
+    'asks which of two tabs is meant when neither has a name: %j',
+    async (name) => {
+      const { acts, chats, deps, world } = await setup();
+      const tabs = [LOGIN, { ...LOGIN, id: 'login-2', createdAt: new Date(2_000) }];
+      world.tabs = tabs.map((tab) => ({ ...tab, name }));
+      await chats.refresh();
+      acts.heard('Tell login page untitled to add a footer.');
+      await acts.send(LOG, 'add a footer');
+      expect(deps.asked).toHaveBeenCalledExactlyOnceWith(
+        'send',
+        'To Login page, untitled, the one started first: add a footer. Send it?',
+      );
+    },
+  );
 
   it('asks before using a chat they did not name', async () => {
     const { acts, deps } = await setup();

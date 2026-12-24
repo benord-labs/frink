@@ -71,7 +71,9 @@ function BackgroundBashCard({ toolCallId, ...props }: AgentBashToolProps & { too
   const launched = useAtomValue(launchedTaskAtomFamily(toolCallId));
   const expanded = useState(false);
   const [, setExpanded] = expanded;
-  const cardRef = useRevealedCard<HTMLDivElement>(toolCallId, () => setExpanded(true));
+  const cardRef = useRevealedCard<HTMLDivElement>(toolCallId, props.subChatId, () =>
+    setExpanded(true),
+  );
   return <BashCard {...props} launched={launched} cardRef={cardRef} expanded={expanded} />;
 }
 

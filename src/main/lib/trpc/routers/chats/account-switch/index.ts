@@ -8,6 +8,7 @@ import {
 } from '../../../../../../shared/lib/ai-providers';
 import type { ChatMode } from '../../../../../../shared/types/chat-mode';
 import { broadcastComposerChange } from '../../../../chat-composer';
+import { dropPreparedExplain } from '../../../../claude/explain';
 import { getClaudeCodeTokenById, isResolvedCredential } from '../../../../credentials';
 import { getDatabase } from '../../../../db';
 import { getChatById } from '../../../../db/repos/chats';
@@ -103,6 +104,7 @@ export async function switchChatAccount(
     if (result === 'not-found') {
       throw new TRPCError({ code: 'NOT_FOUND', message: 'Chat or account not found' });
     }
+    dropPreparedExplain(chatId);
     const providerChanged = result === 'other-provider';
     if (providerChanged) clearCodexSession(chatId);
     const modesReset = providerChanged

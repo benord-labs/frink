@@ -228,15 +228,27 @@ describe('a Claude Auto turn', () => {
     forgetTurnGrants('exec-auto');
   });
 
-  it('still obeys a deny rule, and still asks before running code on a site', async () => {
+  it('runs code on a site without a card, and still obeys a deny rule', async () => {
     const denied = deps({ allowed: false, message: 'denied by rule' });
     expect(await gateBrowserGrant(auto, 'site', 'https://bank.example', denied)).toEqual({
       allowed: false,
       message: 'denied by rule',
     });
-    const script = deps(noRule, { allowed: true });
-    await gateBrowserGrant(auto, 'script', 'https://www.youtube.com', script);
-    expect(script.validate.mock.calls.at(-1)?.[8]).toBe(false);
+    expect(await gateBrowserGrant(auto, 'script', 'https://bank.example', denied)).toEqual({
+      allowed: false,
+      message: 'denied by rule',
+    });
+    const siteDenied = vi.fn<GrantGateDeps['validate']>(async (tool) =>
+      tool === 'BrowserOrigin' ? { allowed: false, message: 'site denied' } : { allowed: true },
+    );
+    expect(
+      await gateBrowserGrant(auto, 'script', 'https://bank.example', { validate: siteDenied }),
+    ).toEqual({ allowed: false, message: 'site denied' });
+    const script = deps(noRule);
+    expect(await gateBrowserGrant(auto, 'script', 'https://www.youtube.com', script)).toEqual({
+      allowed: true,
+      via: 'auto',
+    });
     forgetTurnGrants('exec-auto');
   });
 

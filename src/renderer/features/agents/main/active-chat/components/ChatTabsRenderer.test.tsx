@@ -4,6 +4,7 @@ import type { Chat } from '@ai-sdk/react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { getDefaultStore } from 'jotai';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { heldSubChatsAtom } from '../../../../../lib/stores/active-transport-registry';
 import type { SubChatMeta } from '../../../stores/sub-chat-store';
@@ -29,6 +30,7 @@ const stubSubChatMessages: UseSubChatMessagesResult = {
 };
 
 type RenderParams = {
+  subChatId?: string;
   agentSubChats: SubChatMeta[];
   allSubChats: SubChatMeta[];
   getOrCreateChat?: (id: string, isWakeHeld: boolean) => Chat<UIMessage> | null;
@@ -36,15 +38,18 @@ type RenderParams = {
   projectPath?: string;
 };
 
-function renderTabsRenderer(params: RenderParams) {
-  const ChatViewInnerStub = ({
-    initialSubChatName,
-    loadOlderMessages,
-    hasOlderMessages,
-    isLoadingOlderMessages,
-    projectPath,
-  }: ChatViewInnerProps) => (
+const ChatViewInnerStub = ({
+  subChatId,
+  initialSubChatName,
+  loadOlderMessages,
+  hasOlderMessages,
+  isLoadingOlderMessages,
+  projectPath,
+}: ChatViewInnerProps) => {
+  const [builtFor] = useState(subChatId);
+  return (
     <div>
+      <div data-testid="built-for">{builtFor}</div>
       <div data-testid="inner-title">{initialSubChatName ?? ''}</div>
       <div data-testid="inner-project-path">{projectPath ?? ''}</div>
       {hasOlderMessages && <div data-testid="has-older">true</div>}
@@ -56,10 +61,12 @@ function renderTabsRenderer(params: RenderParams) {
       )}
     </div>
   );
+};
 
-  return render(
+function tabsRenderer(params: RenderParams) {
+  return (
     <ChatTabsRenderer
-      subChatId="subchat-1"
+      subChatId={params.subChatId ?? 'subchat-1'}
       agentSubChats={params.agentSubChats}
       allSubChats={params.allSubChats}
       getOrCreateChat={params.getOrCreateChat ?? (() => ({ id: 'subchat-1' }) as Chat<UIMessage>)}
@@ -72,9 +79,11 @@ function renderTabsRenderer(params: RenderParams) {
       isResolvedExecutionAccountReady
       handleRestoreWorkspace={vi.fn()}
       ChatViewInnerComponent={ChatViewInnerStub}
-    />,
+    />
   );
 }
+
+const renderTabsRenderer = (params: RenderParams) => render(tabsRenderer(params));
 
 const defaultSubChats: SubChatMeta[] = [{ id: 'subchat-1', name: 'Test Chat' }];
 
@@ -115,6 +124,16 @@ describe('ChatTabsRenderer', () => {
     const layer = screen.getByTestId('inner-title').closest<HTMLElement>('[style]');
     expect(layer?.style.willChange).toBe('transform');
     expect(layer?.style.opacity).toBe('');
+  });
+
+  it('builds the conversation again for another tab of the same chat', () => {
+    const tabs = [...defaultSubChats, { id: 'subchat-2', name: 'Second' }];
+    const shown = { agentSubChats: tabs, allSubChats: tabs };
+    const { rerender } = renderTabsRenderer(shown);
+
+    rerender(tabsRenderer({ ...shown, subChatId: 'subchat-2' }));
+
+    expect(screen.getByTestId('built-for')).toHaveTextContent('subchat-2');
   });
 
   it('passes projectPath through to ChatViewInner', () => {

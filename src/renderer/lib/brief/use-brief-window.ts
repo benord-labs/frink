@@ -11,9 +11,11 @@ export function useBriefHeight(
     const content = inner?.firstElementChild;
     if (!outer || !inner || !content) return;
     const report = () => {
-      // Exact, not rounded: a window half a pixel short shows a scrollbar for nothing.
-      const fixed = outer.getBoundingClientRect().height - inner.getBoundingClientRect().height;
-      window.desktopApi.brief.resize(Math.ceil(fixed + content.scrollHeight));
+      // Whole-pixel sizes would add up to one too few, and show a scroll bar for it.
+      const [all, visible, needed] = [outer, inner, content].map(
+        (part) => part.getBoundingClientRect().height,
+      );
+      window.desktopApi.brief.resize(Math.ceil(all - visible + needed));
     };
     const observer = new ResizeObserver(report);
     // The heading and the footer wrap too, and the window has to grow with them.

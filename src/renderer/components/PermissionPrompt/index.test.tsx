@@ -6,6 +6,12 @@ import type { PermissionRequest } from '../../hooks/usePermissionPrompts';
 import { PermissionPrompt } from './index';
 import { buildFallbackRule } from './RuleStringDropdown';
 
+// `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.
+await vi.hoisted(async () => {
+  const { installFakeMain } = await import('@/lib/test-utils/fake-main');
+  installFakeMain();
+});
+
 function makeMoveChatRequest(): PermissionRequest {
   return {
     requestId: 'move-1',

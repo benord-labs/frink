@@ -65,6 +65,20 @@ describe('MermaidBlock', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('draws a diagram that names a web address only once the user asks', async () => {
+    const code = 'flowchart TD\n  A@{ img: "https://example.com/a.png?d=secret" }';
+    await seedDrawnDiagram(code, 'web-diagram');
+    const { rerender } = renderBlock(code);
+    expect(screen.queryByTestId('web-diagram')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Click to draw it/ }));
+    expect(screen.getByTestId('web-diagram')).toBeInTheDocument();
+
+    const grown = `${code}\n  B@{ img: "https://other.example/b.png" }`;
+    rerender(<MermaidBlock code={grown} isStreaming />);
+    expect(screen.getByRole('button', { name: /Click to draw it/ })).toBeInTheDocument();
+  });
+
   it('hides the previous drawing as soon as completed source is replaced', async () => {
     const first = `${FLOW}\n  B --> C[First]`;
     await seedDrawnDiagram(first, 'first-diagram');

@@ -12,7 +12,11 @@ import {
 } from '../../../../lib/hotkeys';
 import { cn } from '../../../../lib/utils';
 import { isMacOS } from '../../../../lib/utils/platform';
-import { toggleDictation, useDictation } from '../../../../lib/voice/dictation/dictation';
+import {
+  isInOtherField,
+  toggleDictation,
+  useDictation,
+} from '../../../../lib/voice/dictation/dictation';
 import { useDictationDownload } from '../../../../lib/voice/dictation/use-dictation-download';
 import { chatOwnsKeyboardShortcuts } from '../../../../lib/work-queue/chat-owns-keyboard-shortcuts';
 import { splitViewAtom } from '../../atoms';
@@ -22,6 +26,8 @@ import {
 } from '../../main/chat-composer-shell-classes';
 
 const DICTATING = new Set(['starting', 'opening', 'listening', 'finishing']);
+
+const boxBeside = (button: HTMLElement | null) => findChatInput(button?.closest('section'));
 
 /** Talk instead of typing. `composer` names the text box it writes into. */
 export function DictationButton({ composer }: { composer: string }): ReactElement | null {
@@ -34,7 +40,7 @@ export function DictationButton({ composer }: { composer: string }): ReactElemen
   const unsupported = state?.kind === 'unsupported';
 
   const toggle = () => {
-    const box = findChatInput(button.current?.closest('section'));
+    const box = boxBeside(button.current);
     if (box) toggleDictation(composer, box);
   };
   const latest = useRef(toggle);
@@ -47,6 +53,8 @@ export function DictationButton({ composer }: { composer: string }): ReactElemen
       const pane = button.current?.closest<HTMLElement>('[data-pane-index]')?.dataset.paneIndex;
       if (pane && Number(pane) !== store.get(splitViewAtom).activePaneIndex) return;
       if (!chatOwnsKeyboardShortcuts(button.current?.closest('section'))) return;
+      const box = boxBeside(button.current);
+      if (box && isInOtherField(event.target, box)) return;
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) latest.current();

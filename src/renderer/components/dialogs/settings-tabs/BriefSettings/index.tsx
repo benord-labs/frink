@@ -12,8 +12,6 @@ import { useHotkeyRecorder } from '../../../../lib/hotkeys/use-hotkey-recorder';
 import { trpc } from '../../../../lib/trpc';
 import { Switch } from '../../../ui/switch';
 
-const PLAIN_WORDS_LABEL = 'Put each question in plain words';
-
 type ShortcutRecorderProps = {
   /** What the shortcut is called, in lower case. */
   name: string;
@@ -129,6 +127,25 @@ function ShortcutRow({ title, hint, shortcut, isTaken, onChange }: ShortcutRowPr
   );
 }
 
+type SwitchRowProps = {
+  title: string;
+  hint: string;
+  isOn: boolean;
+  onChange: (isOn: boolean) => void;
+};
+
+function SwitchRow({ title, hint, isOn, onChange }: SwitchRowProps) {
+  return (
+    <div className="flex items-start justify-between gap-4 px-4 py-3">
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="text-sm font-medium text-foreground">{title}</span>
+        <span className="text-xs leading-relaxed text-muted-foreground">{hint}</span>
+      </div>
+      <Switch aria-label={title} checked={isOn} onCheckedChange={onChange} className="shrink-0" />
+    </div>
+  );
+}
+
 /** Preferences for the floating "What needs me?" panel. */
 export function BriefSettings() {
   const utils = trpc.useUtils();
@@ -182,22 +199,18 @@ export function BriefSettings() {
             isTaken={data.talkShortcutTaken}
             onChange={(talkShortcut) => save.mutate({ talkShortcut })}
           />
-          <div className="flex items-start justify-between gap-4 px-4 py-3">
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-sm font-medium text-foreground">{PLAIN_WORDS_LABEL}</span>
-              <span className="text-xs leading-relaxed text-muted-foreground">
-                Claude writes one short line and a few suggested answers for each waiting chat, and
-                works out which chats you mean when you answer several at once. This uses a little
-                of your Claude allowance
-              </span>
-            </div>
-            <Switch
-              aria-label={PLAIN_WORDS_LABEL}
-              checked={data.plainWords}
-              onCheckedChange={(plainWords) => save.mutate({ plainWords })}
-              className="shrink-0"
-            />
-          </div>
+          <SwitchRow
+            title="Put each question in plain words"
+            hint="Claude writes one short line and a few suggested answers for each waiting chat, and works out which chats you mean when you answer several at once. This uses a little of your Claude allowance"
+            isOn={data.plainWords}
+            onChange={(plainWords) => save.mutate({ plainWords })}
+          />
+          <SwitchRow
+            title="Catch me up when I come back"
+            hint={`After half an hour away, Frink tells you what finished and what needs you${data.plainWords ? '. Claude reads the new replies to write it, including those from chats on other providers, and this uses a little of your Claude allowance' : ', in each chat’s own words. Nothing is sent to Claude while plain words are off'}. You can leave a chat out from its menu`}
+            isOn={data.catchUp}
+            onChange={(catchUp) => save.mutate({ catchUp })}
+          />
         </div>
       </SettingsCard>
     </SettingsSection>

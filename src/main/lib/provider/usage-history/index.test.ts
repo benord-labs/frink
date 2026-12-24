@@ -1,7 +1,18 @@
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as sentry from '../../sentry/init';
+import { loadScanCache } from './cache';
 import { getUsageHistory, resetUsageHistoryForTests, usageHistoryDeps } from './index';
 import { listTranscriptFiles, readCodexOrigin, readTranscript } from './reader';
 
@@ -102,6 +113,79 @@ describe('getUsageHistory', () => {
     clock += 61_000;
     await getUsageHistory();
     await expect.poll(async () => (await getUsageHistory()).totalTokens).toBe(0);
+  });
+});
+
+describe('the saved scan', () => {
+  const forkFile = () => join(root, 'claude-sessions', 'chat-b', 's.jsonl');
+  const rescanned = async () => {
+    clock += 61_000;
+    await getUsageHistory();
+    // A second scan can only start once the first has finished and saved.
+    await expect.poll(() => readFileSync(join(root, 'cache.json'), 'utf8')).toContain('s.jsonl');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return (await getUsageHistory()).totalTokens;
+  };
+  const restart = () => {
+    resetUsageHistoryForTests();
+    return getUsageHistory();
+  };
+
+  it('stays small however many content blocks and messages a chat has', async () => {
+    const lines = Array.from({ length: 2_000 }, (_, i) => claudeTurn(`m${i}`, 1).repeat(5));
+    writeFileSync(claudeFile(), lines.join(''));
+    expect((await getUsageHistory()).totalTokens).toBe(2_000);
+    await rescanned();
+    expect(statSync(join(root, 'cache.json')).size).toBeLessThan(20_000);
+  });
+
+  it('counts a message still being written between scans once, at its fullest', async () => {
+    writeFileSync(claudeFile(), claudeTurn('m1', 100) + claudeTurn('m2', 3));
+    expect((await getUsageHistory()).totalTokens).toBe(103);
+    await rescanned();
+    appendFileSync(
+      claudeFile(),
+      claudeTurn('m2', 50) + claudeTurn('m2', 3) + claudeTurn('m1', 100),
+    );
+    await restart();
+    expect(await rescanned()).toBe(150);
+  });
+
+  it('counts messages copied into a later transcript once, until the first is deleted', async () => {
+    writeFileSync(claudeFile(), claudeTurn('m1', 100));
+    await getUsageHistory();
+    await rescanned();
+    mkdirSync(join(root, 'claude-sessions', 'chat-b'));
+    writeFileSync(forkFile(), claudeTurn('m1', 100) + claudeTurn('m2', 50));
+    await restart();
+    expect(await rescanned()).toBe(150);
+    expect((await getUsageHistory()).weeks[52][3].chats.claude).toBe(2);
+    rmSync(claudeFile());
+    expect(await rescanned()).toBe(150);
+  });
+
+  it('starts over and is reported when the saved file is cut short', async () => {
+    const capture = vi.spyOn(sentry, 'captureMainException');
+    const path = join(root, 'cache.json');
+    writeFileSync(path, '{"version":3,"files":{"a');
+    expect((await loadScanCache(path)).size).toBe(0);
+    expect(capture).toHaveBeenCalledOnce();
+    capture.mockRestore();
+  });
+
+  it('is replaced, without being parsed, when an older version wrote it', async () => {
+    const path = join(root, 'cache.json');
+    writeFileSync(path, JSON.stringify({ version: 2, files: {} }));
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      expect((await loadScanCache(path)).size).toBe(0);
+      expect(parse).not.toHaveBeenCalled();
+    } finally {
+      parse.mockRestore();
+    }
+    writeFileSync(claudeFile(), claudeTurn('m1', 100));
+    await getUsageHistory();
+    await expect.poll(() => readFileSync(path, 'utf8')).not.toContain('"version":2');
   });
 });
 

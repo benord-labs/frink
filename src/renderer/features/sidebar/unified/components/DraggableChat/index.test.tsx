@@ -8,6 +8,13 @@ import type { ChatItem } from '../../types';
 import { ChatSelectionContext } from '../ChatSelection';
 import { DraggableChat } from '.';
 
+// `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.
+vi.hoisted(() => {
+  Object.assign(globalThis, {
+    electronTRPC: { onMessage: () => () => undefined, sendMessage: () => undefined },
+  });
+});
+
 // oxlint-disable anti-slop/no-module-mocking -- the row's menu, tooltip and task hook need app
 // providers that are irrelevant to click wiring; the same doubles ChatListItem.test uses.
 vi.mock('../../../../../components/ui/dropdown-menu', () => ({

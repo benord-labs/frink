@@ -1,12 +1,20 @@
 // @vitest-environment happy-dom
 /** The row "…" menu against the REAL Radix DropdownMenu: its own memo boundary (sc-2721) must keep
  * the trigger wiring intact. */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useConfirm } from '../../../../components/ui/use-confirm';
+import { renderWithTrpc } from '../../../../lib/test-utils/render-with-trpc';
 import type { ChatItem } from '../types';
 import { ChatListItem } from './ChatListItem';
+
+// `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.
+vi.hoisted(() => {
+  Object.assign(globalThis, {
+    electronTRPC: { onMessage: () => () => undefined, sendMessage: () => undefined },
+  });
+});
 
 // oxlint-disable anti-slop/no-module-mocking -- tooltips and the task mutation need app providers
 // irrelevant to the menu's keyboard contract.
@@ -34,6 +42,9 @@ const chat: ChatItem = {
 };
 
 afterEach(cleanup);
+
+/** No chat is left out of catch-ups. */
+const render = (ui: ReactElement) => renderWithTrpc(ui, async () => []);
 
 describe('ChatListItem actions menu (real Radix)', () => {
   it('opens from the keyboard, focuses into the menu, and Escape returns focus to the trigger', async () => {

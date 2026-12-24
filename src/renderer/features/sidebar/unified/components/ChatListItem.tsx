@@ -45,6 +45,7 @@ import type { ChatItem } from '../types';
 import type { ChatReason } from '../utils';
 import { areChatRowMemoEqual } from '../utils/chat-equality';
 import { PrWatchGlyph } from './PrWatchGlyph';
+import { RecapMenuItem } from './RecapMenuItem';
 
 /**
  * Everything a chat row's wrapper forwards down verbatim. Shared so the draggable wrapper and the
@@ -414,7 +415,7 @@ const ChatRowActionsMenu = memo(function ChatRowActionsMenu({
           <MoreHorizontal className="h-3.5 w-3.5" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-40">
+      <DropdownMenuContent align="end" className="min-w-40">
         {/* Hidden when the chat is already shown (split pane, or the selection = pane 0); disabled,
             not hidden, when panes are full so the limit reads as feedback. */}
         {onOpenInNewPane && splitPaneIndex === undefined && !isSelected && (
@@ -445,14 +446,13 @@ const ChatRowActionsMenu = memo(function ChatRowActionsMenu({
           </>
         )}
         {onPin && (
-          <>
-            <DropdownMenuItem onClick={() => onPin(chatId)}>
-              <Pin className="h-4 w-4 mr-2" />
-              {isPinned ? 'Unpin chat' : 'Pin chat'}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
+          <DropdownMenuItem onClick={() => onPin(chatId)}>
+            <Pin className="h-4 w-4 mr-2" />
+            {isPinned ? 'Unpin chat' : 'Pin chat'}
+          </DropdownMenuItem>
         )}
+        <RecapMenuItem chatId={chatId} />
+        <DropdownMenuSeparator />
         {onRename && (
           <DropdownMenuItem onClick={onRename}>
             <Pencil className="h-4 w-4 mr-2" />

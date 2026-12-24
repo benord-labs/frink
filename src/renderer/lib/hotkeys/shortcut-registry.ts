@@ -139,12 +139,8 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
     category: 'agents',
     defaultKeys: ['cmd', 'shift', 'D'],
   },
-  {
-    id: 'focus-input',
-    label: 'Focus input',
-    category: 'agents',
-    defaultKeys: ['Enter'],
-  },
+  { id: 'focus-input', label: 'Focus input', category: 'agents', defaultKeys: ['Enter'] },
+  { id: 'explain-reply', label: 'Explain a reply', category: 'agents', defaultKeys: ['cmd', 'I'] },
   {
     id: 'toggle-focus',
     label: 'Toggle focus',

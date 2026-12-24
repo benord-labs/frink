@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BRIEF_UNDO_MS } from '../../../shared/types/brief';
 import * as briefWindow from '../../windows/brief';
@@ -9,16 +10,20 @@ import * as mobileChat from '../mobile/domain/chat';
 import { MobileApiError } from '../mobile/domain/errors';
 import { createBriefService, saveBriefSettings } from '.';
 import * as looseEnds from './loose-ends/scan';
+import { readPoints, startReadPoints } from './read-points';
 import * as routing from './route';
-import { saveClosedAt, savePlainWords } from './store';
+import { saveClosedAt, saveLeftOut, savePlainWords } from './store';
 
 const isVisible = vi.fn(() => false);
 const notify = vi.fn<(title: string, body: string) => void>();
-const { answerRow, dismissRow, listAnswers, readBrief, routeAnswer } = createBriefService({
+const service = createBriefService({
   isVisible,
   changed: vi.fn(),
   notify,
+  // A system that cannot say how long it has been idle.
+  power: { idleSeconds: () => 0, state: () => 'unknown' },
 });
+const { answerRow, dismissRow, listAnswers, readBrief, routeAnswer } = service;
 
 let db: TestDb;
 
@@ -38,6 +43,7 @@ function seedAsk(id: string, text: string, updatedAt = new Date()) {
 beforeEach(() => {
   db = freshDb();
   vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+  startReadPoints([]);
   vi.spyOn(limitWaits, 'listLimitWaits').mockReturnValue([]);
   db.insert(claudeCodeCredentials).values({ id: 'login', type: 'claude-code' }).run();
   savePlainWords(false);
@@ -63,6 +69,8 @@ it('sends an answer to the chat whose row was answered, and to no other', async 
   const send = vi.spyOn(mobileChat, 'sendMobileMessage').mockResolvedValue({ ok: true });
   await answerAndWait('ask:b-1');
 
+  // What was answered was read, so a catch-up does not tell it again.
+  expect(Object.keys(readPoints())).toEqual(['b-1']);
   expect(send).toHaveBeenCalledOnce();
   expect(send.mock.calls[0]?.[0]).toMatchObject({ chatId: 'b', subChatId: 'b-1', text: 'Yes' });
   expect(notify).not.toHaveBeenCalled();
@@ -153,12 +161,43 @@ it('leaves a chat that carries on after its limit out of unfinished work', async
       provider: 'claude-code',
       state: 'waiting',
       kind: 'continue',
+      restart: null,
       resetsAt: resumeAt,
       resumeAt,
       keepsAwake: false,
     },
   ]);
   expect((await readBrief(false)).unfinished).toEqual([]);
+});
+
+it('tells each finished chat once: in the recap or under Finished, and never one left out', async () => {
+  seedAsk('told', 'Fixed the login.');
+  seedAsk('secret', 'Fixed the payroll.');
+  saveLeftOut('secret', true);
+  // Same-named chats fold into one quiet line, which must not count one left out either.
+  db.update(chats).set({ name: 'Chat told' }).where(eq(chats.id, 'secret')).run();
+  expect(await readBrief(false)).toMatchObject({ finished: [{ title: 'Chat told' }], quiet: [] });
+
+  // Open on screen, but nobody has looked yet.
+  isVisible.mockReturnValue(true);
+  const recap = await service.catchUp();
+  const brief = await readBrief(false);
+  expect(brief.recap?.lines).toMatchObject([{ chat: 'Chat told', text: 'Fixed the login.' }]);
+  expect(brief.finished).toEqual([]);
+  expect(readPoints()).toEqual({});
+  service.noteRecapSeen(recap?.id ?? '');
+  expect(Object.keys(readPoints())).toEqual(['told-1']);
+});
+
+it('still tells the chat left in front when the first thing done on return is to move over it', async () => {
+  service.noteSeenHere('front-1', 'not here yet');
+  seedAsk('front', 'Fixed the login.', new Date(Date.now() + 60_000));
+  vi.setSystemTime(Date.now() + 45 * 60_000);
+  service.noteSeenHere('front-1', 'm');
+
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledOnce());
+  expect(notify).toHaveBeenCalledWith('While you were away', '1 chat finished. 2 need you.');
+  expect((await readBrief(false)).recap?.lines).toMatchObject([{ chat: 'Chat front' }]);
 });
 
 it('saves each shortcut under its own name, and only what was changed', () => {

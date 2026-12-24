@@ -1,10 +1,18 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithTrpc } from '../../../../lib/test-utils/render-with-trpc';
 import type { ChatItem } from '../types';
 import { ChatListItem } from './ChatListItem';
+
+// `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.
+vi.hoisted(() => {
+  Object.assign(globalThis, {
+    electronTRPC: { onMessage: () => () => undefined, sendMessage: () => undefined },
+  });
+});
 
 vi.mock('../../../../components/ui/dropdown-menu', () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -59,6 +67,9 @@ function makeChatItem(overrides: Partial<ChatItem> = {}): ChatItem {
 }
 
 afterEach(cleanup);
+
+/** No chat is left out of catch-ups. */
+const render = (ui: ReactElement) => renderWithTrpc(ui, async () => []);
 
 describe('ChatListItem', () => {
   it('replaces the ordinary chat glyph with an info-toned Plan icon and no pill', () => {
