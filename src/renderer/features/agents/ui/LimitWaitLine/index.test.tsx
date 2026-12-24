@@ -35,6 +35,7 @@ function renderLine(wait: Partial<LimitWait>, account: typeof LOGIN | null = LOG
     provider: 'claude-code',
     state: 'waiting',
     kind: 'continue',
+    restart: null,
     resetsAt: Date.now() + HOUR,
     resumeAt: Date.now() + HOUR + 60_000,
     keepsAwake: true,
@@ -76,6 +77,18 @@ describe('LimitWaitLine', () => {
     );
     expect(screen.getByText('Retry')).toBeInTheDocument();
     expect(screen.queryByText('Carry on now')).not.toBeInTheDocument();
+  });
+
+  it('offers a chat cut off by Frink closing no other login and no reset to wait for', async () => {
+    const restart = { midTurn: true, asking: false, background: [] };
+    const { rerender } = renderLine({ restart, resetsAt: null, resumeAt: Date.now() + 55_000 });
+    expect(screen.getByRole('status')).toHaveTextContent(/Frink closed while this was working/);
+    expect(screen.getByText("Don't carry on")).toBeInTheDocument();
+    rerender({ restart, state: 'off', resetsAt: null, resumeAt: null });
+    expect(await screen.findByText('Continue')).toBeInTheDocument();
+    for (const name of ['Add account…', 'Carry on by itself at reset']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
   });
 
   it('shows a chat moved to another login as its recovery alone', async () => {

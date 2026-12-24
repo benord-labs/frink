@@ -1,7 +1,14 @@
 import log from 'electron-log';
 import { MAX_AUTO_CARRY_ONS } from '../../../shared/types/limit-wait';
 import { type CarryOnDeps, carryOn } from './carry-on';
-import { claimWaitRow, KEEP_AWAKE_HORIZON_MS, listArmedRows, MAX_OVERDUE_MS } from './store';
+import { openTurnsFrozen } from './open-turns';
+import {
+  claimWaitRow,
+  KEEP_AWAKE_HORIZON_MS,
+  listArmedRows,
+  MAX_OVERDUE_MS,
+  stampOpenTurns,
+} from './store';
 import { checkWait } from './view';
 
 /** Wall-clock checks survive sleep: each tick compares now with the stored times. */
@@ -41,16 +48,22 @@ function bringForward(deps: LoopDeps): void {
 
 /** Starts each login's oldest due carry-on, one per login per tick. Each start claims its row before
  * it yields, so overlapping passes never fire one twice. */
-export async function tickLimitWaits(deps: LoopDeps, checkAccount = true): Promise<void> {
+export async function tickLimitWaits(deps: LoopDeps, minutePass = true): Promise<void> {
+  if (openTurnsFrozen()) return;
   const db = deps.db();
   const now = deps.now();
-  if (checkAccount) bringForward(deps);
+  if (minutePass) {
+    stampOpenTurns(db, now);
+    bringForward(deps);
+  }
   // Only a live wait, idle and on its own login, keeps the computer awake or fires.
   const armed = listArmedRows(db).filter((row) => checkWait(row, deps)?.ownLogin);
   deps.keepAwake(armed.some((row) => (row.resumeAt ?? now) - now <= KEEP_AWAKE_HORIZON_MS));
   const starts: Array<Promise<void>> = [];
   for (const row of armed) {
-    const spaced = now - (deps.lastStart.get(row.limitKey) ?? 0) >= LOGIN_SPACING_MS;
+    // Chats Frink closing cut off were already running side by side, so they start together.
+    const spaced =
+      row.restart !== null || now - (deps.lastStart.get(row.limitKey) ?? 0) >= LOGIN_SPACING_MS;
     if (row.resumeAt === null || row.resumeAt > now || !spaced) continue;
     // A day late is left for the person (T3 Code's overdue rule), as is a last try a quit cut off
     // mid-send: the chat shows it has reset, or that Frink stopped.
@@ -81,9 +94,9 @@ export function tickNow(): void {
 export function startLoop(deps: LoopDeps & { onResume: (listener: () => void) => void }): void {
   if (timer) return;
   let settledAt = 0;
-  const tick = (checkAccount = true): void => {
+  const tick = (minutePass = true): void => {
     if (deps.now() < settledAt) return;
-    void tickLimitWaits(deps, checkAccount).catch((error) =>
+    void tickLimitWaits(deps, minutePass).catch((error) =>
       log.warn('[LimitWaits] tick failed', error),
     );
   };
