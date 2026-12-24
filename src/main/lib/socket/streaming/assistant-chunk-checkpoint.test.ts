@@ -56,6 +56,19 @@ describe('recordStreamChunk', () => {
     }
   });
 
+  it('saves a call once, as it starts, however often its chunk repeats', () => {
+    // Thoughts and progress reports repeat it, and saving each would rewrite the row every time.
+    const ids = freshIds();
+    const starts = (toolCallId: string) =>
+      isCheckpointChunk({ ...ids, chunk: { type: 'tool-input-available', toolCallId } });
+    expect(['bash-1', 'bash-1', 'bash-2', 'bash-1'].map(starts)).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+  });
+
   it('does not checkpoint a text-delta below the count', () => {
     // Deliberately excluded: per-delta checkpoints made the row rewrite O(N^2) over a turn.
     const ids = freshIds();

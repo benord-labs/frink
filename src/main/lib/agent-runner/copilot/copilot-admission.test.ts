@@ -9,12 +9,12 @@ import {
   CopilotClient,
   type CopilotClientOptions,
   type CopilotSession,
+  type CreateSessionOptions,
   type JsonValue,
   type ManagedSettingsResolvedData,
-  type ResumeSessionConfig,
-  type SessionConfig,
+  type ResumeSessionOptions,
   type SessionEvent,
-} from '@github/copilot-sdk';
+} from '@microsoft/copilot-sdk';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ACTED_UNASKED_TEXT } from '../acp/acp-runner';
@@ -79,8 +79,6 @@ type Turn = {
   chunks: UIMessageChunk[];
   /** A resumed session's history as the turn first sees it. */
   resumedHistory?: SessionEvent[];
-  /** The CLI version the session reported, which can differ from what `copilot --version` prints. */
-  version?: string;
 };
 
 const DENY: Answer = { allowed: false, message: 'Denied by the test' };
@@ -214,7 +212,8 @@ describe.runIf(BIN)('GitHub Copilot admission', () => {
       req.on('data', (part) => (body += part));
       req.on('end', () => answerModel(body, res));
     });
-    provider = { type: 'openai', baseUrl: `http://127.0.0.1:${await listen(model)}/v1` };
+    const baseUrl = `http://127.0.0.1:${await listen(model)}/v1`;
+    provider = { name: 'scripted', type: 'openai', baseUrl };
     const resolved = await resolveCopilotLaunch({ env: userEnv(), configDirectory });
     if (!resolved.ok) throw new Error(resolved.reason);
     launch = resolved.launch;
@@ -356,14 +355,16 @@ describe.runIf(BIN)('GitHub Copilot admission', () => {
       const client = new CopilotClient(options);
       const create = client.createSession.bind(client);
       const resume = client.resumeSession.bind(client);
-      const getStatus = client.getStatus.bind(client);
-      const watched = <Config extends SessionConfig | ResumeSessionConfig>(
+      const watched = <Config extends CreateSessionOptions | ResumeSessionOptions>(
         config: Config,
       ): Config => ({
         ...config,
-        onEvent: (event) => {
-          if (event.type === 'session.managed_settings_resolved') record.managed.push(event.data);
-          config.onEvent?.(event);
+        events: {
+          ...config.events,
+          onEvent: (event) => {
+            if (event.type === 'session.managed_settings_resolved') record.managed.push(event.data);
+            config.events?.onEvent?.(event);
+          },
         },
       });
       const opened = async (session: CopilotSession) => {
@@ -377,13 +378,9 @@ describe.runIf(BIN)('GitHub Copilot admission', () => {
       };
       return Object.assign(client, {
         getAuthStatus: async () => ({ isAuthenticated: true }),
-        getStatus: async () => {
-          const status = await getStatus();
-          record.version = status.version;
-          return status;
-        },
-        createSession: async (config: SessionConfig) => opened(await create(watched(config))),
-        resumeSession: async (id: string, config: ResumeSessionConfig) => {
+        createSession: async (config: CreateSessionOptions) =>
+          opened(await create(watched(config))),
+        resumeSession: async (id: string, config: ResumeSessionOptions) => {
           const session = await resume(id, watched(config));
           record.resumedHistory = await session.getEvents();
           return opened(session);
@@ -431,7 +428,9 @@ describe.runIf(BIN)('GitHub Copilot admission', () => {
       if (chunk.type === 'error') record.errors.push(chunk.errorText);
       if (chunk.type === 'tool-output-error') record.failures.push(chunk.errorText);
     }
-    record.sessionId = FinishChunk.parse(chunks.at(-1)).messageMetadata?.sessionId;
+    const finish = FinishChunk.safeParse(chunks.at(-1));
+    if (!finish.success) throw new Error(`No session opened: ${record.errors.join('; ')}`);
+    record.sessionId = finish.data.messageMetadata?.sessionId;
     return record;
   }
 
@@ -758,6 +757,11 @@ describe.runIf(BIN)('GitHub Copilot admission', () => {
       expect(second.sessionId).toBe(first.sessionId);
       expect(second.questions).toEqual(['Bash']);
       expect(existsSync(inProject('m-resume'))).toBe(false);
+      // No option turns remote control off, so each session must start without it.
+      const remote = (second.resumedHistory ?? []).flatMap((event) =>
+        event.type === 'session.start' ? [event.data.remoteSteerable] : [],
+      );
+      expect(remote).toEqual([false]);
       for (const reports of [first.managed, second.managed]) {
         expect(reports).toContainEqual(
           expect.objectContaining({
@@ -773,11 +777,7 @@ describe.runIf(BIN)('GitHub Copilot admission', () => {
     TURN_MS,
   );
 
-  // Copilot records a stopped call as aborted. From 1.0.97 a resume closes a call that a quit or crash
-  // cut off as interrupted; 1.0.96 leaves it open and sends nothing for it.
-  const closesLeftOpenCalls = (version = '') =>
-    version.localeCompare('1.0.97', 'en', { numeric: true }) >= 0;
-
+  // Copilot records a stopped call as aborted; a resume closes one a quit or crash cut off.
   it.each([
     { how: 'stopped', repaired: false },
     { how: 'quit', repaired: true },
@@ -804,7 +804,7 @@ describe.runIf(BIN)('GitHub Copilot admission', () => {
       );
       expect(left).toHaveLength(1);
       expect(second.failures.some((text) => text.includes('interrupted before a result'))).toBe(
-        repaired && closesLeftOpenCalls(second.version),
+        repaired,
       );
       expect(second.errors).toEqual([]);
       expect(second.questions).toEqual(['Bash']);

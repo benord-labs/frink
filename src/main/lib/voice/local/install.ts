@@ -5,9 +5,21 @@ import { mkdir, readdir, rename, rm, statfs } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import type { LocalVoiceState } from '../../../../shared/types/voice';
+import type { DownloadState } from '../../../../shared/types/voice';
 import { plainReason, VoiceError } from '../speech';
-import type { LocalFiles, PinnedFile } from './files';
+import type { Engine, LocalFiles, PinnedFile } from './files';
+
+type InstallPlan = {
+  engine: Engine;
+  /** Everything else, in the order it downloads. */
+  files: PinnedFile[];
+  /** What the engine makes in the folder by itself. */
+  keep?: string[];
+  /** Room needed on top of what is left to download. */
+  spareBytes: number;
+  /** Starts the sentence that says how much room is needed. */
+  name: string;
+};
 
 export type InstalledFiles = {
   library: string;
@@ -18,7 +30,7 @@ export type InstalledFiles = {
   backend: string;
 };
 
-type Watch = (state: LocalVoiceState) => void;
+type Watch = (state: DownloadState) => void;
 type Download = {
   received: number;
   cancel: AbortController;
@@ -74,35 +86,31 @@ async function fetchFile(
 const STOPPED =
   'The download stopped. Check your internet connection and free disk space, then try again.';
 
-/** The local voice's files in `root`: downloaded only on request, and used only once verified. */
-export function createLocalInstall(root: string, files: LocalFiles | { reason: string }) {
-  if ('reason' in files) {
-    const unsupported: LocalVoiceState = { kind: 'unsupported', reason: files.reason };
+/** An engine and its models in `root`: downloaded only on request, and used only once verified. */
+export function createInstall(root: string, plan: InstallPlan | { reason: string }) {
+  if ('reason' in plan) {
+    const unsupported: DownloadState = { kind: 'unsupported', reason: plan.reason };
     const state = () => unsupported;
     const change = async () => unsupported;
     return { state, download: state, cancel: change, remove: change, installed: () => null };
   }
 
-  const { engine, model, pronunciation } = files;
-  const size = engine.size + model.size + pronunciation.size;
+  const { engine, files, keep = [], spareBytes, name } = plan;
+  const downloads = [engine, ...files];
+  const total = (these: PinnedFile[]) => these.reduce((sum, file) => sum + file.size, 0);
+  const size = total(downloads);
   const at = (file: PinnedFile) => join(root, basename(file.url));
   const engineFolder = join(root, `engine-${engine.sha256.slice(0, 12)}`);
-  const paths: InstalledFiles = {
-    library: join(engineFolder, engine.library),
-    model: at(model),
-    pronunciation: at(pronunciation),
-    cache: join(root, 'cache'),
-    backend: engine.backend,
-  };
-  const isInstalled = (file: PinnedFile) => existsSync(file === engine ? paths.library : at(file));
+  const library = join(engineFolder, engine.library);
+  const isInstalled = (file: PinnedFile) => existsSync(file === engine ? library : at(file));
   /** Windows keeps a file busy for a moment after the process using it ends. */
   const clear = () => rm(root, { recursive: true, force: true, maxRetries: 10 });
-  const isReady = () => [engine, model, pronunciation].every(isInstalled);
+  const isReady = () => downloads.every(isInstalled);
 
   let active: Download | null = null;
   let failure: string | null = null;
 
-  function state(): LocalVoiceState {
+  function state(): DownloadState {
     if (active) return { kind: 'downloading', received: active.received, size };
     if (isReady()) return { kind: 'ready', size };
     return failure ? { kind: 'failed', reason: failure, size } : { kind: 'missing', size };
@@ -122,28 +130,32 @@ export function createLocalInstall(root: string, files: LocalFiles | { reason: s
   async function install(signal: AbortSignal, onReceived: (bytes: number) => void): Promise<void> {
     await mkdir(root, { recursive: true });
     const disk = await statfs(root);
-    // Twice the download: the engine arrives packed, and its data is unpacked again on first use.
-    if (disk.bavail * disk.bsize < size * 2)
+    const room = total(downloads.filter((file) => !isInstalled(file))) + spareBytes;
+    if (disk.bavail * disk.bsize < room)
       throw new VoiceError(
-        `The voice needs ${Math.ceil((size * 2) / 1e6)} MB of free disk space. Make room, then try again.`,
+        `${name} needs ${Math.ceil(room / 1e6)} MB of free disk space. Make room, then try again.`,
       );
     let before = 0;
-    for (const file of [engine, pronunciation, model]) {
-      const total = before;
+    for (const file of downloads) {
+      const start = before;
       if (!isInstalled(file)) {
-        await fetchFile(file, at(file), signal, (bytes) => onReceived(total + bytes));
+        await fetchFile(file, at(file), signal, (bytes) => onReceived(start + bytes));
         if (file === engine) await unpackEngine(signal);
       }
       before += file.size;
       onReceived(before);
     }
-    const keep = new Set([engineFolder, paths.model, paths.pronunciation, paths.cache]);
-    for (const name of await readdir(root))
-      if (!keep.has(join(root, name))) await rm(join(root, name), { recursive: true });
+    const kept = new Set([
+      basename(engineFolder),
+      ...files.map((file) => basename(at(file))),
+      ...keep,
+    ]);
+    for (const entry of await readdir(root))
+      if (!kept.has(entry)) await rm(join(root, entry), { recursive: true });
   }
 
   /** Starts the download, or follows the one already running. */
-  function download(watch: Watch): LocalVoiceState {
+  function download(watch: Watch = () => {}): DownloadState {
     if (active) active.watchers.add(watch);
     if (active || isReady()) return state();
     failure = null;
@@ -176,18 +188,46 @@ export function createLocalInstall(root: string, files: LocalFiles | { reason: s
     return state();
   }
 
-  async function cancel(): Promise<LocalVoiceState> {
+  async function cancel(): Promise<DownloadState> {
     active?.cancel.abort();
     await active?.done;
     return state();
   }
 
-  async function remove(): Promise<LocalVoiceState> {
+  async function remove(): Promise<DownloadState> {
     await cancel();
     await clear();
     failure = null;
     return state();
   }
 
-  return { state, download, cancel, remove, installed: () => (isReady() ? paths : null) };
+  const installed = () => (isReady() ? { library, backend: engine.backend, at } : null);
+  return { state, download, cancel, remove, installed };
+}
+
+/** The local voice's files. */
+export function createLocalInstall(root: string, files: LocalFiles | { reason: string }) {
+  if ('reason' in files) return { ...createInstall(root, files), installed: () => null };
+  const { engine, model, pronunciation } = files;
+  const install = createInstall(root, {
+    engine,
+    files: [pronunciation, model],
+    keep: ['cache'],
+    // The whole download again: the engine arrives packed, and unpacks its data on first use.
+    spareBytes: engine.size + model.size + pronunciation.size,
+    name: 'The voice',
+  });
+  const installed = (): InstalledFiles | null => {
+    const found = install.installed();
+    return (
+      found && {
+        library: found.library,
+        model: found.at(model),
+        pronunciation: found.at(pronunciation),
+        cache: join(root, 'cache'),
+        backend: found.backend,
+      }
+    );
+  };
+  return { ...install, installed };
 }

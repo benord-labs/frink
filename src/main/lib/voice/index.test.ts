@@ -42,6 +42,7 @@ function setup(files: InstalledFiles | null = installed) {
     engine: {
       speak: vi.fn(async (_job: Job, _files: InstalledFiles, _signal: AbortSignal) => audio),
       stop: vi.fn(async () => {}),
+      keepWarm: vi.fn(() => vi.fn()),
     },
   };
   const elevenLabs = {
@@ -93,6 +94,41 @@ describe('voice service', () => {
         speed: 1.2,
       })),
     );
+  });
+
+  it('says a reply while it is still being written, as one request', async () => {
+    const { service, local } = setup();
+    let write = (_sentence: string | null): void => {};
+    async function* reply() {
+      yield 'One.';
+      const next = await new Promise<string | null>((resolve) => (write = resolve));
+      if (next) yield next;
+    }
+    const window = listen();
+    // The voices built into the computer cannot be used here, so Frink's own speaks instead.
+    service.settings.save({ engine: 'system' });
+    expect(service.speakReply('a', reply(), window.listener)).toBe(true);
+    await vi.waitFor(() => expect(window.chunks).toHaveLength(1));
+    write('Two.');
+    expect(await window.ended).toEqual({ id: 'a', error: null });
+    expect(window.chunks.map(({ index }) => index)).toEqual([0, 1]);
+    service.keepWarm();
+    expect(local.engine.keepWarm).toHaveBeenCalledWith(installed);
+  });
+
+  it('leaves a reply to be read when no voice is ready, and uses ElevenLabs once it can', async () => {
+    const { service, local, elevenLabs } = setup(null);
+    const silent = listen();
+    expect(service.speakReply('a', ['One.'], silent.listener)).toBe(false);
+    service.keepWarm()();
+    expect(local.engine.keepWarm).not.toHaveBeenCalled();
+
+    service.settings.save({ engine: 'elevenlabs' });
+    service.settings.saveKey('secret');
+    const spoken = listen();
+    expect(service.speakReply('b', ['One.'], spoken.listener)).toBe(true);
+    await spoken.ended;
+    expect(elevenLabs.speak).toHaveBeenCalledOnce();
   });
 
   it('refuses system voices, which speak in the window', () => {

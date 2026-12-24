@@ -80,8 +80,8 @@ async function trustedReset(turn: SettledTurn, chat: TabChat, deps: LimitWaitDep
   return ahead(reported) ? (reported ?? null) : null;
 }
 
-/** A limit on the wait's own chain (its prompt again, or its Continue nudge) on the same login. */
-function carriesOn(
+/** A stop on the wait's own chain (its prompt again, or its Continue nudge) on the same login. */
+export function carriesOn(
   previous: LimitWaitRow | undefined,
   limitKey: string,
   afterId: string,
@@ -92,8 +92,10 @@ function carriesOn(
   );
 }
 
-/** A chain's tries, which count on only while its turns answer nothing before their limit. */
+/** A chain's tries, which count on only while its turns answer nothing before their limit. Tries
+ * used up by Frink closing say nothing about the plan, so a limit starts its own. */
 function triesUsed(held: LimitWaitRow, messageId: string, db: Db): number {
+  if (held.restart) return 0;
   const newTurn = held.messageId !== messageId;
   return newTurn && answered(lastTurnMessages(db, held.subChatId), messageId) ? 0 : held.attempts;
 }
@@ -125,14 +127,15 @@ async function recordLimitHit(
   const armed = resumeAt !== null && attempts < MAX_AUTO_CARRY_ONS && carryOnEnabled(db);
   const login = { limitKey, account: turn.plan?.account ?? null };
   const row = { subChatId, provider: chat.provider, ...login, messageId, afterId };
-  putWaitRow(db, { ...row, resetsAt, resumeAt, armed, attempts, updatedAt: deps.now() });
+  const state = { resetsAt, resumeAt, armed, attempts, restart: null };
+  putWaitRow(db, { ...row, ...state, updatedAt: deps.now() });
   // Only a window the whole login shares holds its other chats; a plan read may be one model's own.
   const loginWide = resetsAt === turn.limit?.resetsAt && !turn.limit.perModel;
   if (resetsAt !== null && loginWide) lineUpBehind(db, login, resetsAt);
   deps.broadcast({ subChatId });
 }
 
-/** Whether the tab's next turn belongs to its wait: Frink carries it on, or it has yet to reset.
+/** Whether the tab's next turn belongs to its wait: to carry on, reset, or have its question answered.
  * A message queued after the wait was last written was sent knowing about it, so it is not held. */
 export async function tabAwaitsLimit(
   subChatId: string,
@@ -144,8 +147,10 @@ export async function tabAwaitsLimit(
   if (!row || queuedAt > row.updatedAt) return false;
   // The turn now running settles the wait when it ends.
   if (deps.tabBusy(row)) return true;
-  const ownLogin = checkWait(row, deps)?.ownLogin === true;
-  return ownLogin && (row.armed || (row.resetsAt ?? 0) > deps.now());
+  const wait = checkWait(row, deps);
+  if (!wait) return false;
+  if (row.restart?.asking) return true;
+  return wait.ownLogin && (row.armed || (row.resetsAt ?? 0) > deps.now());
 }
 
 /** The row armed, no sooner than its reset: a time a fresh limit moved it to is kept. */

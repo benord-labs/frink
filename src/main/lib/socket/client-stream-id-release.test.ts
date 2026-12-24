@@ -23,7 +23,7 @@ vi.mock('../db/repos/project-ai-accounts', () => ({ assertChatLogin: vi.fn() }))
 
 vi.mock('../db/repos/sub-chats', () => ({
   appendUserMessage: vi.fn(async () => {}),
-  getSubChatById: vi.fn(async () => ({ sessionId: null })),
+  readSubChatRow: vi.fn(() => ({ sessionId: null })),
   resolveSendMode: vi.fn(async (_db: unknown, _id: string, intent?: string) => intent ?? 'agent'),
   setStreamId: setStreamIdMock,
   clearStreamIdIfCurrent: clearStreamIdIfCurrentMock,

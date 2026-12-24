@@ -7,7 +7,6 @@ export { isPrimaryChord, isFieldReservedChord, toPlatformHotkey } from './platfo
 // Registry
 export {
   ALL_SHORTCUT_ACTIONS,
-  CATEGORY_LABELS,
   detectConflicts,
   getResolvedHotkey,
   getResolvedKeys,
@@ -22,9 +21,10 @@ export {
   keysToHotkeyString,
   keyToDisplay,
 } from './shortcut-registry';
-export type {
-  CustomHotkeysConfig,
-  ShortcutAction,
-  ShortcutActionId,
-  ShortcutCategory,
+export {
+  CATEGORY_LABELS,
+  type CustomHotkeysConfig,
+  type ShortcutAction,
+  type ShortcutActionId,
+  type ShortcutCategory,
 } from './types';

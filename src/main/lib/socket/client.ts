@@ -25,8 +25,8 @@ import { transcriptHasMessage } from '../db/repos/sub-chat-messages';
 import { withSubChatLock } from '../db/repos/sub-chat-mutex';
 import {
   appendUserMessage as appendUserMessageLocal,
-  getSubChatById as getSubChatByIdLocal,
   markPlanApproved as markPlanApprovedLocal,
+  readSubChatRow,
   resolveSendMode as resolveSendModeLocal,
   clearStreamIdIfCurrent as clearStreamIdIfCurrentLocal,
   setStreamId as setStreamIdLocal,
@@ -58,8 +58,8 @@ type Message = {
     answeredQuestions?: Array<{ label: string; answer: string }>;
     /** A card the transcript shows for a message Frink wrote, e.g. a pull request update. */
     triggerSummary?: TriggerSummary;
-    /** Frink carried the tab on by itself after a usage limit, at this epoch ms. */
-    limitCarryOn?: { at: number };
+    /** Frink carried the tab on by itself after a usage limit or a restart, at this epoch ms. */
+    limitCarryOn?: { at: number; cause?: 'restart' };
   };
 };
 
@@ -328,8 +328,7 @@ async function persistAndDispatchMessage(
 
   let persistedSessionId: string | undefined;
   try {
-    const subChat = await getSubChatByIdLocal(getDatabase(), payload.subChatId);
-    persistedSessionId = subChat?.sessionId ?? undefined;
+    persistedSessionId = readSubChatRow(getDatabase(), payload.subChatId)?.sessionId ?? undefined;
   } catch (err) {
     log.warn('[Socket] Local sub-chat session lookup failed:', err);
   }

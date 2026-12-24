@@ -142,9 +142,10 @@ export const agentChatStore = {
 
   /**
    * Clear all sub-chats belonging to a parent chat.
-   * Called when a chat is moved to a new project to force recreation with new projectPath.
+   * Called when a chat is moved to a new project to force recreation with new projectPath,
+   * and when it is deleted or archived, so its messages don't stay in memory. Returns their ids.
    */
-  clearAllForChat: (chatId: string) => {
+  clearAllForChat: (chatId: string): string[] => {
     // Find all sub-chat IDs that belong to this parent chat
     const subChatIdsToDelete: string[] = [];
     for (const [subChatId, parentId] of parentChatIds.entries()) {
@@ -163,6 +164,7 @@ export const agentChatStore = {
       useStreamingStatusStore.getState().clearStatus(subChatId);
       cleanupChatListeners(subChatId, chat);
     }
+    return subChatIdsToDelete;
   },
 
   /**

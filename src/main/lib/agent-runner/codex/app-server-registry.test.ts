@@ -12,6 +12,7 @@ vi.mock('./app-server-client', () => ({
 
 import { getRuntimeTopologySnapshot } from '../../diagnostics/provider-topology';
 import { ensureLoginShellEnv } from '../../platform/login-shell-env';
+import * as sentry from '../../sentry/init';
 import { CodexAppServerClient } from './app-server-client';
 import {
   codexAppServerCount,
@@ -19,6 +20,7 @@ import {
   disposeCodexAppServerSession,
   disposeCodexAppServerSessionAndWait,
   getCodexAppServer,
+  releaseCodexAppServer,
 } from './app-server-registry';
 
 const OPTS = { binary: '/usr/bin/codex', clientInfo: { name: 'frink', version: '0' } };
@@ -215,6 +217,7 @@ describe('getCodexAppServer', () => {
     vi.useFakeTimers();
     try {
       const client = await getCodexAppServer('/repo', 'cred1', OPTS);
+      releaseCodexAppServer(client);
       expect(codexAppServerCount()).toBe(1);
       // Advance past the 5-minute idle TTL — the timer must dispose + drop it.
       await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1);
@@ -230,10 +233,56 @@ describe('getCodexAppServer', () => {
   it('re-arms the idle timer on every reuse so an active server stays warm', async () => {
     vi.useFakeTimers();
     try {
-      await getCodexAppServer('/repo', 'cred1', OPTS);
+      releaseCodexAppServer(await getCodexAppServer('/repo', 'cred1', OPTS));
       await vi.advanceTimersByTimeAsync(4 * 60 * 1000); // not yet idle
-      await getCodexAppServer('/repo', 'cred1', OPTS); // touch → re-arm
+      releaseCodexAppServer(await getCodexAppServer('/repo', 'cred1', OPTS)); // touch → re-arm
       await vi.advanceTimersByTimeAsync(4 * 60 * 1000); // would have expired at 5m without re-arm
+      expect(codexAppServerCount()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a server while any turn runs on it, however long, then idles it out', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = await getCodexAppServer('/repo', 'cred1', OPTS);
+      await getCodexAppServer('/repo', 'cred1', OPTS); // a second turn on the same server
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+      expect(codexAppServerCount()).toBe(1);
+
+      releaseCodexAppServer(client);
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000); // the other turn still runs
+      expect(codexAppServerCount()).toBe(1);
+
+      releaseCodexAppServer(client);
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 1);
+      expect(codexAppServerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports a server lost while a turn runs on it, but not one lost while idle', async () => {
+    const capture = vi.spyOn(sentry, 'captureMainException').mockReturnValue();
+    const client = await getCodexAppServer('/repo', 'cred1', OPTS);
+    releaseCodexAppServer(client);
+    vi.mocked(CodexAppServerClient).mock.results[0].value.fireClose();
+    expect(capture).not.toHaveBeenCalled();
+
+    await getCodexAppServer('/repo', 'cred1', OPTS);
+    vi.mocked(CodexAppServerClient).mock.results[1].value.fireClose();
+    expect(capture).toHaveBeenCalledOnce();
+  });
+
+  it('a turn ending on a replaced server does not start the idle timer of its replacement', async () => {
+    vi.useFakeTimers();
+    try {
+      const replaced = await getCodexAppServer('/repo', 'cred1', OPTS, 'sub-a');
+      disposeCodexAppServerSession('/repo', 'cred1', 'sub-a');
+      await getCodexAppServer('/repo', 'cred1', OPTS, 'sub-a');
+      releaseCodexAppServer(replaced);
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
       expect(codexAppServerCount()).toBe(1);
     } finally {
       vi.useRealTimers();

@@ -39,12 +39,22 @@ export function createLocalEngine(fork: Fork) {
   let onCpu = false;
   let idle: ReturnType<typeof setTimeout> | undefined;
   let queue: Promise<unknown> = Promise.resolve();
+  /** How many callers want the process kept, with no idle end and no end on a stop. */
+  let warm = 0;
 
   function start(files: InstalledFiles, backend: string): Running {
     const process = fork(files, backend);
     let ended = () => {};
     const exited = new Promise<void>((resolve) => (ended = resolve));
-    const started: Running = { process, opened: false, exited, answer: () => {} };
+    const started: Running = {
+      process,
+      opened: false,
+      exited,
+      // Started ahead of any sentence, a model that cannot open has nobody waiting to hear it.
+      answer: () => {
+        if (running === started) process.kill();
+      },
+    };
     process.on('message', (message) => {
       if (message.kind === 'open') started.opened = true;
       else started.answer(message);
@@ -55,6 +65,11 @@ export function createLocalEngine(fork: Fork) {
       ended();
     });
     return started;
+  }
+
+  function restartIdle(): void {
+    clearTimeout(idle);
+    if (running && !warm) idle = setTimeout(() => void stop(), IDLE_MS);
   }
 
   async function stop(): Promise<void> {
@@ -68,7 +83,11 @@ export function createLocalEngine(fork: Fork) {
   /** Hands over one job and waits for its answer; a job stopped for too long ends the process. */
   async function ask(asked: Running, job: SpeechJob, signal: AbortSignal): Promise<FromWorker> {
     let grace: ReturnType<typeof setTimeout> | undefined;
-    const onAbort = () => (grace = setTimeout(() => void stop(), STOP_GRACE_MS));
+    const endUnlessWarm = () => {
+      // Loading the model again would cost more than the rest of the sentence.
+      if (!warm) void stop();
+    };
+    const onAbort = () => (grace = setTimeout(endUnlessWarm, STOP_GRACE_MS));
     signal.addEventListener('abort', onAbort);
     const message = await new Promise<FromWorker>((resolve) => {
       asked.answer = resolve;
@@ -79,12 +98,15 @@ export function createLocalEngine(fork: Fork) {
     return message;
   }
 
+  const ready = (files: InstalledFiles) =>
+    (running ??= start(files, onCpu ? 'cpu' : files.backend));
+
   async function run(job: SpeechJob, files: InstalledFiles, signal: AbortSignal): Promise<Speech> {
     signal.throwIfAborted();
     clearTimeout(idle);
-    const current = (running ??= start(files, onCpu ? 'cpu' : files.backend));
+    const current = ready(files);
     const message = await ask(current, job, signal);
-    if (running) idle = setTimeout(() => void stop(), IDLE_MS);
+    restartIdle();
     if (message.kind === 'audio') return message.audio;
     // A process that ended, or never opened the model, is no use to the next sentence either.
     const broken = running !== current || !current.opened;
@@ -106,6 +128,19 @@ export function createLocalEngine(fork: Fork) {
       const result = queue.then(() => run(job, files, signal));
       queue = result.catch(() => undefined);
       return result;
+    },
+    /** Loads the voice now and keeps it loaded until the returned release is called. */
+    keepWarm(files: InstalledFiles): () => void {
+      let released = false;
+      warm += 1;
+      clearTimeout(idle);
+      ready(files);
+      return () => {
+        if (released) return;
+        released = true;
+        warm -= 1;
+        restartIdle();
+      };
     },
     stop,
   };

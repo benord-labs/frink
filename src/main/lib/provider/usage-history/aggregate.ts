@@ -4,11 +4,8 @@ import type {
   UsageLevel,
 } from '../../../../shared/types/usage-history';
 import { integrationLabel, modelLabel } from './labels';
-import type { UsageProvider, UsageRecord } from './transcripts';
-
-/** One transcript's records and the conversation it belongs to (null: not a conversation of
- * its own, e.g. a Codex subagent run, whose tokens still count). */
-export type TranscriptUsage = { conversation: string | null; records: UsageRecord[] };
+import { SLOT_MS, type TranscriptUsage } from './totals';
+import type { UsageProvider } from './transcripts';
 
 const WEEKS = 53;
 const TOP_INTEGRATIONS = 10;
@@ -34,30 +31,30 @@ type Tally = {
   dayChats: Map<string, Record<UsageProvider, Set<string>>>;
 };
 
-function addTokens(t: Tally, record: UsageRecord): void {
-  const tokens = record.inputTokens + record.outputTokens;
-  const at = new Date(record.timestampMs);
-  const day = t.days.get(dayKey(at)) ?? { claude: 0, codex: 0 };
-  day[record.provider] += tokens;
-  t.days.set(dayKey(at), day);
+function addSlot(t: Tally, usage: TranscriptUsage, model: string, at: Date, tokens: number): void {
+  const { provider, conversation } = usage;
+  const key = dayKey(at);
+  const day = t.days.get(key) ?? { claude: 0, codex: 0 };
+  day[provider] += tokens;
+  t.days.set(key, day);
   t.hours[at.getHours()] += tokens;
-  t.models.set(record.model, (t.models.get(record.model) ?? 0) + tokens);
+  t.models.set(model, (t.models.get(model) ?? 0) + tokens);
+  if (!conversation) return;
+  t.conversations.add(conversation);
+  const chats = t.dayChats.get(key) ?? { claude: new Set<string>(), codex: new Set<string>() };
+  chats[provider].add(conversation);
+  t.dayChats.set(key, chats);
 }
 
-function addTools(t: Tally, record: UsageRecord, conversation: string): void {
-  t.conversations.add(conversation);
-  const day = dayKey(new Date(record.timestampMs));
-  const chats = t.dayChats.get(day) ?? { claude: new Set<string>(), codex: new Set<string>() };
-  chats[record.provider].add(conversation);
-  t.dayChats.set(day, chats);
-  for (const tool of record.tools) {
+function addTools(t: Tally, tools: string[], conversation: string): void {
+  for (const tool of tools) {
     // A plugin's namespaced server and the vendor's own server are one integration to the user.
     const key = tool.startsWith('mcp:') ? `mcp:${integrationLabel(tool.slice(4))}` : tool;
     t.tools.set(key, (t.tools.get(key) ?? new Set()).add(conversation));
   }
 }
 
-function tally(transcripts: TranscriptUsage[]): Tally {
+function tally(transcripts: Iterable<TranscriptUsage>): Tally {
   const t: Tally = {
     days: new Map(),
     hours: new Array<number>(24).fill(0),
@@ -66,19 +63,14 @@ function tally(transcripts: TranscriptUsage[]): Tally {
     conversations: new Set(),
     dayChats: new Map(),
   };
-  // Claude repeats a message's usage on every content block and while it streams, so each message
-  // counts once, at its fullest snapshot.
-  const messages = new Map<string, UsageRecord>();
-  for (const { conversation, records } of transcripts) {
-    for (const record of records) {
-      if (conversation) addTools(t, record, conversation);
-      if (record.dedupeKey === null) addTokens(t, record);
-      else if ((messages.get(record.dedupeKey)?.outputTokens ?? -1) < record.outputTokens) {
-        messages.set(record.dedupeKey, record);
+  for (const usage of transcripts) {
+    for (const [model, slots] of Object.entries(usage.tokens)) {
+      for (const [slot, tokens] of Object.entries(slots)) {
+        addSlot(t, usage, model, new Date(Number(slot) * SLOT_MS), tokens);
       }
     }
+    if (usage.conversation) addTools(t, usage.tools, usage.conversation);
   }
-  for (const record of messages.values()) addTokens(t, record);
   return t;
 }
 
@@ -153,7 +145,7 @@ function maxEntry<K>(entries: Iterable<[K, number]>): [K, number] | null {
 }
 
 /** The whole Usage history page, ready to render. `now` fixes "today" for tests. */
-export function summarizeUsage(transcripts: TranscriptUsage[], now: Date): UsageHistory {
+export function summarizeUsage(transcripts: Iterable<TranscriptUsage>, now: Date): UsageHistory {
   const t = tally(transcripts);
   const dayTotals = [...t.days].map(([date, v]): [string, number] => [date, v.claude + v.codex]);
   const totalTokens = dayTotals.reduce((sum, [, tokens]) => sum + tokens, 0);

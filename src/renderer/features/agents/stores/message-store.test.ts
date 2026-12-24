@@ -1062,6 +1062,20 @@ describe('readLoadedChatTexts', () => {
     expect([...perSubChatMessageIdsAtomFamily.getParams()]).not.toContain('texts-closed');
   });
 
+  it('shows a parallel step as finished while a later one is still running', () => {
+    const parts = (first: string) => [
+      { type: 'tool-Bash', toolCallId: 'one', state: first, input: { command: 'ls' } },
+      { type: 'tool-Bash', toolCallId: 'two', state: 'input-available', input: { command: 'pwd' } },
+    ];
+    sync('parallel', [{ id: 'steps', role: 'assistant', parts: parts('input-available') }]);
+    sync('parallel', [{ id: 'steps', role: 'assistant', parts: parts('output-available') }]);
+
+    expect(appStore.get(messageAtomFamily('steps'))?.parts?.map((part) => part.state)).toEqual([
+      'output-available',
+      'input-available',
+    ]);
+  });
+
   it('keeps an image sent from the phone in the form the chat draws', () => {
     const image = { type: 'file', mimeType: 'image/jpeg', data: 'AAAA' };
     sync('phone', [{ id: 'from-phone', role: 'user', parts: [image, { type: 'file' }] }]);

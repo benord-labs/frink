@@ -38,9 +38,9 @@ export const subChatGetRouter = router({
         return { messages: [], hasMore: false, sessionId: null };
       }
       const sessionId = subChat.sessionId ?? null;
-      // The first page, polled on every open chat, reads only its own rows unless one is corrupt.
-      const tail = beforeMessageId === undefined && readTranscriptTail(db, subChatId, limit);
-      if (tail) return { ...tail, sessionId };
+      // A page reads only the rows it needs unless one is corrupt.
+      const page = readTranscriptTail(db, subChatId, limit, beforeMessageId);
+      if (page) return { ...page, sessionId };
       const { messages } = readTranscript(db, subChatId);
       return { ...paginateMessages(messages, limit, beforeMessageId), sessionId };
     }),

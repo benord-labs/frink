@@ -101,6 +101,7 @@ export function initDatabase() {
     ensureChatLinkedProjectsTable(sqlite);
     ensurePrWatchesTable(sqlite);
     ensureLimitWaitsTable(sqlite);
+    ensureOpenTurnsTable(sqlite);
 
     // One-shot sweep: classify legacy OAuth-snapshot rows vs API-key rows.
     // Idempotent (guarded by user_version). Aborts safely on no-keyring / decrypt errors.
@@ -255,7 +256,7 @@ export function ensurePrWatchesTable(dbInstance: NodeSqliteDatabase): void {
   `);
 }
 
-/** Mirrors migration 0120 for the same risk; every turn's end and the limit-wait loop read it. */
+/** Mirrors migrations 0120 and 0121 for the same risk; every turn's end and the limit-wait loop read it. */
 export function ensureLimitWaitsTable(dbInstance: NodeSqliteDatabase): void {
   dbInstance.exec(`
     CREATE TABLE IF NOT EXISTS limit_waits (
@@ -273,6 +274,25 @@ export function ensureLimitWaitsTable(dbInstance: NodeSqliteDatabase): void {
       FOREIGN KEY (sub_chat_id) REFERENCES sub_chats(id) ON UPDATE no action ON DELETE cascade
     );
     CREATE INDEX IF NOT EXISTS limit_waits_resume_idx ON limit_waits (armed, resume_at);
+  `);
+  const restart = "SELECT 1 FROM pragma_table_info('limit_waits') WHERE name = 'restart'";
+  if (!dbInstance.prepare(restart).get()) {
+    dbInstance.exec('ALTER TABLE limit_waits ADD COLUMN restart text');
+  }
+}
+
+/** Mirrors migration 0121 for the same risk; every turn's start and end write it. */
+export function ensureOpenTurnsTable(dbInstance: NodeSqliteDatabase): void {
+  dbInstance.exec(`
+    CREATE TABLE IF NOT EXISTS open_turns (
+      sub_chat_id text PRIMARY KEY NOT NULL,
+      message_id text NOT NULL,
+      started_at integer NOT NULL,
+      seen_at integer NOT NULL,
+      running integer NOT NULL,
+      asking integer DEFAULT false NOT NULL,
+      background text
+    );
   `);
 }
 

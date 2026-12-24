@@ -141,7 +141,7 @@ function getDisplayPath(filePath: string): string {
 
 /** Format diff stats as colored HTML subtitle. */
 function formatDiffSubtitle(added: number, removed: number): string {
-  return `<span style="font-size: 11px; color: light-dark(#587C0B, #A3BE8C)">+${added}</span> <span style="font-size: 11px; color: light-dark(#AD0807, #AE5A62)">-${removed}</span>`;
+  return `<span class="text-[11px] text-[light-dark(#587C0B,#A3BE8C)]">+${added}</span> <span class="text-[11px] text-[light-dark(#AD0807,#AE5A62)]">-${removed}</span>`;
 }
 
 // Utility to calculate diff stats (Claude Code CLI: old_string/new_string comparison)

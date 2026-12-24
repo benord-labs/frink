@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const electronState = vi.hoisted(() => ({ isPackaged: true }));
 const abortMock = vi.hoisted(() => vi.fn());
@@ -187,8 +187,10 @@ describe('crash auto-reload', () => {
   const crashableWebContents = () => {
     const handlers = new Map<string, (...args: unknown[]) => void>();
     const reload = vi.fn();
+    const once = vi.fn<(event: string, handler: () => void) => void>();
     const wc = {
       id: 9,
+      once,
       reload,
       getURL: () => 'app://frink/index.html',
       isDestroyed: () => false,
@@ -199,8 +201,12 @@ describe('crash auto-reload', () => {
       reload,
       crash: (reason: string) => handlers.get('render-process-gone')?.({}, { reason }),
       destroy: () => handlers.get('destroyed')?.(),
-      navigate: (details: { isSameDocument: boolean; isMainFrame: boolean; url?: string }) =>
-        handlers.get('did-start-navigation')?.({ url: 'app://frink/index.html', ...details }),
+      navigate: (details: { isSameDocument: boolean; isMainFrame: boolean; url?: string }) => {
+        handlers.get('did-start-navigation')?.({ url: 'app://frink/index.html', ...details });
+        for (const [event, handler] of once.mock.calls) {
+          if (event === 'did-start-navigation') handler();
+        }
+      },
     };
   };
 
@@ -292,16 +298,36 @@ describe('crash auto-reload', () => {
     });
   });
 
-  it('never reloads for teardown reasons (clean-exit, killed) and does not report to Sentry', () => {
+  it('gives a quit time to begin before a teardown (clean-exit, killed) aborts, and never reloads', () => {
+    // Aborted at once, the turns a computer shutdown cut off would be recorded as over.
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
     const { wc, reload, crash } = crashableWebContents();
     attachAgentAbortOnRendererLifecycle(wc as never);
 
     crash('clean-exit');
     crash('killed');
 
+    vi.advanceTimersByTime(4_000);
+    expect(abortMock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
     expect(reload).not.toHaveBeenCalled();
     expect(abortMock).toHaveBeenCalledTimes(2);
     expect(captureMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves the turns of a window reloaded within that time alone', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { wc, crash, navigate } = crashableWebContents();
+    // SAFETY: the fake has every member of WebContents the lifecycle handlers use.
+    attachAgentAbortOnRendererLifecycle(wc as never);
+
+    crash('killed');
+    navigate({ isSameDocument: false, isMainFrame: true });
+    abortMock.mockClear();
+    vi.advanceTimersByTime(5_000);
+    expect(abortMock).not.toHaveBeenCalled();
   });
 
   it('aborts and captures if reload throws', () => {

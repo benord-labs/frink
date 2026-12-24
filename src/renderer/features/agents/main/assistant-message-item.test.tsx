@@ -9,8 +9,10 @@ import {
   agentActivityAtomFamily,
   heldSubChatsAtom,
 } from '../../../lib/stores/active-transport-registry';
+import { revealedCardAtom } from '../../../lib/agent-chat/agents/reveal-card';
 import * as readAloud from '../../../lib/voice/read-aloud';
 import { HtmlArtifactPaneProvider } from '../HtmlArtifactPane';
+import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import type { AssistantMessageMetadata } from '../../../../shared/types/assistant-message';
 import type { Message, MessagePart } from '../stores/message-store';
 import { buildNestedToolsMap } from './active-chat/utils';
@@ -615,6 +617,31 @@ describe('AssistantMessageItem rendering', () => {
       rerender(<AssistantMessageItem {...baseProps} message={message} isLastMessage={false} />);
       expect(screen.getByRole('button', { name: 'Worked for 1m 3s' })).toBeInTheDocument();
     } finally {
+      store.set(heldSubChatsAtom, new Map());
+    }
+  });
+
+  it('keeps counting from the start of the turn while its background work runs', () => {
+    vi.useFakeTimers();
+    const store = getDefaultStore();
+    store.set(heldSubChatsAtom, new Map([['sub-1', 'chat-1']]));
+    try {
+      const parts = [UNKNOWN_TOOL_PART, textPart('Started the workflow')];
+      render(
+        <AssistantMessageItem
+          {...baseProps}
+          message={{
+            ...buildAssistantMessage('msg-counting', parts),
+            metadata: { durationMs: 5_000, startedAt: Date.now() - 170_000 },
+          }}
+        />,
+      );
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(
+        screen.getByRole('button', { name: 'Worked for 3m so far · continuing in the background' }),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
       store.set(heldSubChatsAtom, new Map());
     }
   });
@@ -1437,26 +1464,28 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
     }
   });
 
-  // A failed one stays too: its card is the only place that says the command crashed.
-  it.each([
-    ['running', true],
-    ['failed', true],
-    ['done', false],
-  ] as const)('keeps a background command that is %s on its own card: %s', (status, shown) => {
-    const store = getDefaultStore();
-    store.set(agentActivityAtomFamily('sub-1'), [
-      {
-        id: 'b1',
-        toolCallId: 'bash-bg',
-        depth: 0,
-        kind: 'command',
-        status,
-        title: 'Serve the app',
-        startedAt: 1,
-        lastActivityAt: 1,
-        tool: null,
+  it('folds a background command away while it runs, and opens to its card when asked', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
       },
-    ]);
+    );
+    const store = getDefaultStore();
+    const command = (status: AgentActivity['status']): AgentActivity => ({
+      id: 'b1',
+      toolCallId: 'bash-bg',
+      depth: 0,
+      kind: 'command',
+      status,
+      title: 'Serve the app',
+      startedAt: 1,
+      lastActivityAt: 1,
+      tool: null,
+    });
+    store.set(agentActivityAtomFamily('sub-1'), [command('running')]);
     try {
       render(
         <AssistantMessageItem
@@ -1474,11 +1503,21 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
           ])}
         />,
       );
-
       expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
-      expect(screen.queryByText('bun run dev') !== null).toBe(shown);
+      expect(screen.queryByText('bun run dev')).toBeNull();
+
+      act(() =>
+        store.set(revealedCardAtom, { toolCallId: 'bash-bg', subChatId: 'sub-1', at: Date.now() }),
+      );
+      expect((await screen.findAllByText('bun run dev')).length).toBeGreaterThan(0);
+
+      // Its launch call succeeded, so only the run's own line can say it crashed later.
+      act(() => store.set(agentActivityAtomFamily('sub-1'), [command('failed')]));
+      expect(screen.getByText('· 1 failed')).toBeInTheDocument();
     } finally {
       store.set(agentActivityAtomFamily('sub-1'), null);
+      store.set(revealedCardAtom, null);
+      vi.unstubAllGlobals();
     }
   });
 

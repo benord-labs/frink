@@ -161,6 +161,12 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
     defaultKeys: ['cmd', '/'],
   },
   {
+    id: 'dictate',
+    label: 'Dictate',
+    category: 'agents',
+    defaultKeys: ['cmd', 'shift', 'S'],
+  },
+  {
     id: 'toggle-terminal',
     label: 'Toggle terminal',
     category: 'agents',
@@ -896,11 +902,3 @@ export function keysToAriaLabel(keys: string[], isMac: boolean): string {
   if (!isMac) return keysToDisplayPlatform(keys, false);
   return keys.map((k) => KEY_ARIA_MAP_MAC[k.toLowerCase()] || k.toUpperCase()).join('+');
 }
-
-/** Category labels for UI. */
-export const CATEGORY_LABELS: Record<ShortcutCategory, string> = {
-  general: 'General',
-  workspaces: 'Workspaces',
-  agents: 'Agents',
-  files: 'File Tree',
-};
