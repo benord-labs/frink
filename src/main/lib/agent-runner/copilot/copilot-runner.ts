@@ -8,11 +8,11 @@ import type {
   CopilotClientOptions,
   CopilotSession,
   MessageOptions,
-  ModelInfo,
-  ProviderConfig,
+  Model,
+  NamedProviderConfig,
   SessionEvent,
   SessionHooks,
-} from '@github/copilot-sdk';
+} from '@microsoft/copilot-sdk';
 import log from 'electron-log';
 import { EFFORT_LABEL, modelRowFor } from '../../../../shared/lib/model-picker-label/groups';
 import type { ClaudeSdkEffortLevel } from '../../../../shared/types/execution';
@@ -44,8 +44,10 @@ const PING_MS = 1000;
 const LIST_MODELS_MS = 3000;
 /** How long a resumed session's history gets to arrive before the turn goes on without it. */
 const HISTORY_MS = 3000;
-// An organisation-required plugin being installed; this SDK release has no type for it yet.
-const MANAGED_PLUGIN_PROGRESS = 'session.managed_plugin_progress';
+// How the SDK's start error begins when Copilot speaks another protocol version than the SDK.
+const PROTOCOL_MISMATCH = 'SDK protocol version mismatch';
+const NEW_PROTOCOL =
+  "This GitHub Copilot release talks to apps in a way Frink doesn't support yet.";
 const SETTINGS_LOST =
   "GitHub Copilot stopped confirming Frink's safety settings, so Frink stopped it. Any steps shown above already ran.";
 const COPILOT_STOPPED =
@@ -69,7 +71,9 @@ export type CopilotTurnSession = CheckedSession & {
 
 /** The parts of a Copilot client one turn uses. */
 export type CopilotTurnClient = CopilotSessionHost<CopilotTurnSession> &
-  Pick<CopilotClient, 'start' | 'stop' | 'forceStop' | 'ping' | 'listModels'>;
+  Pick<CopilotClient, 'start' | 'stop' | 'forceStop' | 'listModels'> & {
+    rpc: Pick<CopilotClient['rpc'], 'ping'>;
+  };
 
 type PreToolUseHandler = NonNullable<SessionHooks['onPreToolUse']>;
 
@@ -100,7 +104,7 @@ export type CopilotRunnerParams = {
 export type CopilotRunnerDeps = {
   createClient?: (options: CopilotClientOptions) => CopilotTurnClient;
   /** Admission tests only: a scripted local model. */
-  provider?: ProviderConfig;
+  provider?: NamedProviderConfig;
   /** Admission tests only: replaces Frink's answer to prove Copilot's own check holds alone. */
   gateWrapper?: (hook: PreToolUseHandler) => PreToolUseHandler;
   /** Tests only: how long Copilot gets to list its models. */
@@ -109,21 +113,16 @@ export type CopilotRunnerDeps = {
   historyMs?: number;
 };
 
-type CopilotSdk = typeof import('@github/copilot-sdk');
-let copilotSdk: Promise<CopilotSdk> | undefined;
 const liveClients = new Map<CopilotTurnClient, CopilotTurn>();
 
-function loadCopilotSdk(): Promise<CopilotSdk> {
-  copilotSdk ??= import('@github/copilot-sdk');
-  return copilotSdk;
-}
-
 /** One row per model, or per effort where it offers a choice, so a saved effort outlives a new default. */
-function modelRows(model: ModelInfo): AgentModel[] {
+function modelRows(model: Model): AgentModel[] {
   const { id, name, capabilities, defaultReasoningEffort } = model;
   // A free plan's model comes with no supports block at all.
   const efforts = capabilities?.supports?.reasoningEffort ? model.supportedReasoningEfforts : [];
-  const known = (efforts ?? []).filter((effort) => Object.hasOwn(EFFORT_LABEL, effort));
+  const known = (efforts ?? []).filter((effort): effort is ClaudeSdkEffortLevel =>
+    Object.hasOwn(EFFORT_LABEL, effort),
+  );
   if (known.length === 0) return [{ id, name }];
   return known.map((effort) => ({
     id: `${id}/${effort}`,
@@ -195,14 +194,24 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
   }
 }
 
+/** Rejects unless Copilot answers; `client.ping()` would start a stopped Copilot again. */
+async function pingRunning(client: CopilotTurnClient): Promise<void> {
+  await client.rpc.ping({});
+}
+
 /** Stops the client, then ends what the turn's commands left running, even if it ignores that. */
 async function closeClient(client: CopilotTurnClient, turn: CopilotTurn): Promise<void> {
   try {
-    const stopped = client.stop().then(
-      () => true,
-      () => false,
-    );
-    if (!(await Promise.race([stopped, delay(STOP_GRACE_MS, false, { ref: false })]))) {
+    // Closing while an abort is still running can leave the stopped call unfinished in the history.
+    const stopped = Promise.resolve(turn.aborting).then(() => client.stop());
+    const tooSlow = [new Error('Copilot took too long to close')];
+    const [failure] = await Promise.race([
+      stopped,
+      delay(STOP_GRACE_MS, tooSlow, { ref: false }),
+    ]).catch((error: Error) => [error]);
+    if (failure) {
+      log.warn("[Copilot] Didn't close cleanly", failure);
+      captureMainException(failure, { surface: 'copilot-close' });
       await client.forceStop();
     }
   } finally {
@@ -237,6 +246,8 @@ class CopilotTurn {
   readonly gate: ReturnType<typeof createCopilotGate>;
   client?: CopilotTurnClient;
   session?: CopilotTurnSession;
+  /** Settles once Copilot has taken a stop, or refused it. */
+  aborting?: Promise<void>;
   // Where each command notes its own process group; removed once the turn's commands are ended.
   private readonly notesFolder = path.join(os.tmpdir(), `frink-copilot-${randomUUID()}`);
   // Emptied groups, never signalled again: their ids may be reused.
@@ -276,7 +287,7 @@ class CopilotTurn {
   // This SDK reports a lost connection to no public hook, so a failed ping is the sign.
   watch(client: CopilotTurnClient): void {
     const timer = setInterval(() => {
-      client.ping().catch(() => this.halt(COPILOT_STOPPED));
+      void pingRunning(client).catch(() => this.halt(COPILOT_STOPPED));
       void this.liveGroups();
     }, PING_MS);
     this.over.signal.addEventListener('abort', () => clearInterval(timer), { once: true });
@@ -289,7 +300,8 @@ class CopilotTurn {
       await mkdir(this.notesFolder, { mode: 0o700 });
       await writeFile(script, 'echo $$ >> "${BASH_SOURCE%/*}/groups"\n');
       const shell = { initScripts: [{ path: script, shell: 'bash' as const }] };
-      if (!(await rpc.options.update({ shell })).success) throw new Error('Script not accepted');
+      if (!(await rpc.options.update({ tools: { shell } })).success)
+        throw new Error('Script not accepted');
     } catch (error) {
       if (this.isOver) return;
       log.warn("[Copilot] Commands left running won't be ended", error);
@@ -324,12 +336,12 @@ class CopilotTurn {
   readonly stop = (): void => {
     this.end();
     const stopping = this.session ? this.session.abort() : this.client?.forceStop();
-    void stopping?.catch((error) => log.warn('[Copilot] Stop failed', error));
+    this.aborting = stopping?.catch((error) => log.warn('[Copilot] Stop failed', error));
   };
 
   readonly onEvent = (event: SessionEvent): void => {
-    const type: string = event.type;
-    if (type === MANAGED_PLUGIN_PROGRESS) this.halt(MANAGED);
+    // An organisation-required plugin is being installed.
+    if (event.type === 'session.managed_plugin_progress') this.halt(MANAGED);
     // Reports while the session opens are checked by the open itself.
     if (!this.session || this.isOver) return;
     if (event.type === 'session.managed_settings_resolved') {
@@ -355,22 +367,28 @@ class CopilotTurn {
 /** Starts Copilot, opens the checked session and sends the prompt; the turn streams through events. */
 async function startTurn(turn: CopilotTurn, params: CopilotRunnerParams, deps: CopilotRunnerDeps) {
   const { launch } = params;
-  const sdk = await loadCopilotSdk();
+  const sdk = await import('@microsoft/copilot-sdk');
   await prepareConfigDirectory(launch.configDirectory);
   params.abortController.signal.throwIfAborted();
   if (turn.isOver) return;
   const createClient = deps.createClient ?? ((options) => new sdk.CopilotClient(options));
   const client = createClient({
-    connection: sdk.RuntimeConnection.forStdio({
+    mode: 'coding-agent',
+    // Always the user's own Copilot as its own process, never one loaded into Frink.
+    runtime: sdk.RuntimeConnection.forSpawnedStdio({
       path: launch.command,
       args: launch.args,
       env: launch.env,
+      workingDirectory: params.cwd,
     }),
-    workingDirectory: params.cwd,
   });
   turn.client = client;
   liveClients.set(client, turn);
-  await client.start();
+  await client.start().catch((error: Error) => {
+    if (!error.message.startsWith(PROTOCOL_MISMATCH)) throw error;
+    captureMainException(error, { surface: 'copilot-protocol' });
+    throw new Error(NEW_PROTOCOL);
+  });
   // Opening a session would start a stopped client again.
   if (turn.isOver) return;
   turn.watch(client);
@@ -392,8 +410,20 @@ async function startTurn(turn: CopilotTurn, params: CopilotRunnerParams, deps: C
   const opened = await openCheckedSession(client, {
     options: {
       ...options,
-      provider: deps.provider,
-      hooks: { onPreToolUse: deps.gateWrapper?.(turn.gate.onPreToolUse) ?? turn.gate.onPreToolUse },
+      ...(deps.provider && {
+        inference: {
+          ...options.inference,
+          providers: [deps.provider],
+          defaultProvider: deps.provider.name,
+        },
+        github: { capi: { enabled: false } },
+      }),
+      hooks: {
+        ...options.hooks,
+        handlers: {
+          onPreToolUse: deps.gateWrapper?.(turn.gate.onPreToolUse) ?? turn.gate.onPreToolUse,
+        },
+      },
     },
     resumeSessionId: params.resumeSessionId,
     plan: params.mode === 'plan',

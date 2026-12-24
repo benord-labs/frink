@@ -63,8 +63,8 @@ describe('packedModulesRoot', () => {
 describe('packedEntry', () => {
   it('picks the ES module build the main process imports, not the CommonJS one', () => {
     const root = realpathSync('node_modules');
-    expect(packedEntry(root, '@github/copilot-sdk')).toBe(
-      join(root, '@github/copilot-sdk/dist/index.js'),
+    expect(packedEntry(root, '@microsoft/copilot-sdk')).toBe(
+      join(root, '@microsoft/copilot-sdk/dist/index.js'),
     );
     expect(packedEntry(root, '@agentclientprotocol/sdk')).toBe(
       join(root, '@agentclientprotocol/sdk/dist/acp.js'),

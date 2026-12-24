@@ -3,13 +3,14 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { CopilotClientOptions, ModelInfo, ProviderConfig } from '@github/copilot-sdk';
+import type { CopilotClientOptions, Model, NamedProviderConfig } from '@microsoft/copilot-sdk';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { agentRefusesModel } from '../../../../shared/lib/model-picker-label/groups';
 import type { UIMessageChunk } from '../../claude/types';
 import * as database from '../../db';
 import { setPreference } from '../../db/repos/composer-settings';
 import { freshDb } from '../../db/test-utils/fresh-db';
+import * as sentry from '../../sentry/init';
 import { collectChunks, textOf } from '../acp/acp-test-fixtures';
 import { rememberedAgentModels } from '../agent-models';
 import type { CopilotRunnerDeps } from './copilot-runner';
@@ -61,7 +62,7 @@ function runnerParams(overrides: Partial<CopilotRunnerParams> = {}): CopilotRunn
       env: { HOME: '/Users/someone' },
       configDirectory: path.join(root, 'config'),
       tools: COPILOT_TOOLS,
-      versions: { floor: '1.0.96', below: '1.1.0' },
+      versions: { floor: '1.0.120', below: '1.1.0' },
     },
     cwd: '/workspace/project',
     prompt: 'hello',
@@ -72,6 +73,7 @@ function runnerParams(overrides: Partial<CopilotRunnerParams> = {}): CopilotRunn
 }
 
 type Fake = ReturnType<typeof fakeCopilotClient>;
+const failure = new Error('connection lost');
 
 function run(fake: Fake, params = runnerParams(), deps: CopilotRunnerDeps = {}) {
   const created: CopilotClientOptions[] = [];
@@ -150,20 +152,21 @@ describe('runCopilotAgent', () => {
     });
     expect(created).toEqual([
       {
-        connection: {
-          kind: 'stdio',
+        mode: 'coding-agent',
+        runtime: {
+          kind: 'spawned-stdio',
           path: '/opt/copilot/bin/copilot',
           args: ['--no-remote'],
           env: { HOME: '/Users/someone' },
+          workingDirectory: '/workspace/project',
         },
-        workingDirectory: '/workspace/project',
       },
     ]);
     expect(fake.sent).toEqual([{ prompt: 'hello', attachments: [] }]);
     expect(fake.opened[0]?.config).toMatchObject({
       configDirectory: path.join(root, 'config'),
       model: 'gpt-5',
-      reasoningEffort: 'low',
+      inference: { reasoningEffort: 'low' },
     });
     await vi.waitFor(() => expect(fake.calls).toEqual(['start', 'stop']));
     const tier = { name: 'GPT-5', familyId: 'gpt-5' };
@@ -201,7 +204,10 @@ describe('runCopilotAgent', () => {
     const result = await run(fake, runnerParams({ model })).chunks;
 
     expect(errorsOf(result)).toEqual([]);
-    expect(fake.opened[0]?.config).toMatchObject({ model: 'gpt-5', reasoningEffort: 'medium' });
+    expect(fake.opened[0]?.config).toMatchObject({
+      model: 'gpt-5',
+      inference: { reasoningEffort: 'medium' },
+    });
     expect(fake.sent).toHaveLength(1);
   });
 
@@ -224,7 +230,10 @@ describe('runCopilotAgent', () => {
     const fake = fakeCopilotClient({ models: [GPT_X] });
     await run(fake, runnerParams({ model: 'gpt-x' })).chunks;
 
-    expect(fake.opened[0]?.config).toMatchObject({ model: 'gpt-x', reasoningEffort: undefined });
+    expect(fake.opened[0]?.config).toMatchObject({
+      model: 'gpt-x',
+      inference: { reasoningEffort: undefined },
+    });
     expect(fake.sent).toHaveLength(1);
   });
 
@@ -241,7 +250,7 @@ describe('runCopilotAgent', () => {
   it('saves a list that arrives after the turn stopped waiting for it', async () => {
     saveModels([{ id: 'gpt-old', name: 'GPT Old' }]);
     const fake = fakeCopilotClient();
-    let answer: (models: ModelInfo[]) => void = () => {};
+    let answer: (models: Model[]) => void = () => {};
     fake.client.listModels = () =>
       new Promise((resolve) => {
         answer = resolve;
@@ -275,7 +284,10 @@ describe('runCopilotAgent', () => {
     };
     await run(fake, runnerParams({ model: 'gpt-old/high' })).chunks;
 
-    expect(fake.opened[0]?.config).toMatchObject({ model: 'gpt-old', reasoningEffort: 'high' });
+    expect(fake.opened[0]?.config).toMatchObject({
+      model: 'gpt-old',
+      inference: { reasoningEffort: 'high' },
+    });
     expect(fake.sent).toHaveLength(1);
   });
 
@@ -657,6 +669,21 @@ describe('runCopilotAgent', () => {
     await vi.waitFor(() => expect(fake.calls).toEqual(['start', 'abort', 'stop']));
   });
 
+  it('closes Copilot only once it has taken the stop', async () => {
+    const fake = fakeCopilotClient({ turn: () => {} });
+    let taken = () => {};
+    vi.spyOn(fake.session, 'abort').mockReturnValue(new Promise<void>((done) => (taken = done)));
+    const params = runnerParams();
+    const pending = run(fake, params).chunks;
+    await vi.waitFor(() => expect(fake.sent).toHaveLength(1));
+
+    params.abortController.abort();
+    await pending;
+    expect(fake.calls).toEqual(['start']);
+    taken();
+    await vi.waitFor(() => expect(fake.calls).toEqual(['start', 'stop']));
+  });
+
   it('force-stops a client that does not stop within a moment', async () => {
     const fake = fakeCopilotClient({ stopHangs: true });
 
@@ -665,6 +692,20 @@ describe('runCopilotAgent', () => {
     await vi.waitFor(() => expect(fake.calls).toEqual(['start', 'stop', 'forceStop']), {
       timeout: 3_000,
     });
+  });
+
+  it.each([
+    ['lists what failed', () => Promise.resolve([failure])],
+    ['throws', () => Promise.reject(failure)],
+  ])('reports a client whose stop %s, then force-stops it', async (_how, stop) => {
+    const report = vi.spyOn(sentry, 'captureMainException').mockClear();
+    const fake = fakeCopilotClient();
+    vi.spyOn(fake.client, 'stop').mockImplementation(stop);
+
+    await run(fake).chunks;
+
+    await vi.waitFor(() => expect(fake.calls).toEqual(['start', 'forceStop']));
+    expect(report).toHaveBeenCalledWith(failure, { surface: 'copilot-close' });
   });
 
   it('refuses a step Copilot asks about after the turn has ended', async () => {
@@ -678,9 +719,29 @@ describe('runCopilotAgent', () => {
     });
   });
 
+  it('says in plain words that Copilot speaks a protocol Frink does not, and reports it', async () => {
+    const report = vi.spyOn(sentry, 'captureMainException').mockClear();
+    const mismatch = new Error(
+      'SDK protocol version mismatch: SDK supports versions 4-4, but server reports version 5.',
+    );
+    const fake = fakeCopilotClient();
+    vi.spyOn(fake.client, 'start').mockRejectedValue(mismatch);
+
+    expect(await run(fake).chunks).toContainEqual({
+      type: 'error',
+      errorText: "This GitHub Copilot release talks to apps in a way Frink doesn't support yet.",
+    });
+    expect(fake.opened).toEqual([]);
+    expect(report).toHaveBeenCalledWith(mismatch, { surface: 'copilot-protocol' });
+  });
+
   it('passes the admission seams to the session: a scripted model and a wrapped hook', async () => {
     const fake = fakeCopilotClient();
-    const provider: ProviderConfig = { type: 'openai', baseUrl: 'http://127.0.0.1:1/v1' };
+    const provider: NamedProviderConfig = {
+      name: 'scripted',
+      type: 'openai',
+      baseUrl: 'http://127.0.0.1:1/v1',
+    };
 
     await collectChunks(
       runCopilotAgent(runnerParams(), {
@@ -690,7 +751,10 @@ describe('runCopilotAgent', () => {
       }),
     );
 
-    expect(fake.opened[0]?.config.provider).toBe(provider);
+    expect(fake.opened[0]?.config).toMatchObject({
+      inference: { providers: [provider], defaultProvider: 'scripted' },
+      github: { capi: { enabled: false } },
+    });
     expect(await fake.play.preToolUse('bash', { command: 'ls' })).toBeUndefined();
   });
 

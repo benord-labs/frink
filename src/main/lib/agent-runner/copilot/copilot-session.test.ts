@@ -5,11 +5,11 @@ import type {
   ManagedSettingsResolvedData,
   PermissionMode,
   PermissionRequest,
-  SessionConfig,
-  SessionConfigBase,
   SessionEvent,
-} from '@github/copilot-sdk';
+  SessionOptionsBase,
+} from '@microsoft/copilot-sdk';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
   COPILOT_SESSION_OPTIONS,
   copilotSessionOptions,
@@ -21,7 +21,7 @@ import { CLIENT_ONLY_POLICY, fakeCopilotClient } from './copilot-test-fixtures';
 import { COPILOT_TOOLS, createCopilotGate } from './index';
 import { FRINK_MCP_KEY } from '../../../../shared/lib/mcp-tool-name';
 
-const VERSIONS = { floor: '1.0.96', below: '1.1.0' };
+const VERSIONS = { floor: '1.0.120', below: '1.1.0' };
 const SIGNED_OUT =
   "GitHub Copilot isn't signed in. Open Terminal, run `copilot login`, finish in your browser, then try again.";
 const ENTERPRISE_SERVER =
@@ -33,22 +33,18 @@ const NOT_APPLIED =
 const NOT_MANUAL = 'GitHub Copilot started without asking before changes, so Frink stopped it.';
 const NO_PLAN =
   "GitHub Copilot couldn't turn Plan mode on or off as asked, so Frink didn't send your message.";
-const NEW_PROTOCOL =
-  "This GitHub Copilot release talks to apps in a way Frink doesn't support yet.";
 const versionText = (version: string) =>
-  `Frink has checked GitHub Copilot CLI 1.0.96 and later 1.0 releases. You have ${version}.`;
+  `Frink has checked GitHub Copilot CLI 1.0.120 and later 1.0 releases. You have ${version}.`;
 
-const SAFETY_KEYS: (keyof SessionConfigBase)[] = [
+const SAFETY_KEYS: (keyof SessionOptionsBase)[] = [
   'workingDirectory',
   'configDirectory',
-  'availableTools',
-  'enableFileHooks',
+  'tools',
   'enableConfigDiscovery',
-  'remoteSession',
-  'managedSettings',
+  'policy',
   'hooks',
-  'onPermissionRequest',
-  'mcpServers',
+  'permissions',
+  'mcp',
 ];
 
 let root = '';
@@ -68,7 +64,7 @@ const FRINK_TOOLS = { name: FRINK_MCP_KEY, url: 'http://127.0.0.1:9/?channel=c' 
 function sessionOptions(
   onEvent: (event: SessionEvent) => void = () => {},
   frinkTools?: typeof FRINK_TOOLS,
-): SessionConfig {
+): SessionOptionsBase {
   const gate = createCopilotGate({
     cwd: root,
     tools: COPILOT_TOOLS,
@@ -98,18 +94,29 @@ async function open(setup: FakeSetup, extra: { plan?: boolean; resumeSessionId?:
   return { ...fake, result };
 }
 
+const OPTION_GROUP = z.record(z.string(), z.string());
+
 describe('copilotSessionOptions', () => {
-  it("sets exactly the options routed as set by Frink, plus the runner's provider", () => {
-    const routed = Object.entries(COPILOT_SESSION_OPTIONS)
-      .filter(([, route]) => route === 'frink-sets')
-      .map(([key]) => key)
-      .sort();
-    const set = Object.keys({ ...sessionOptions(), provider: undefined }).sort();
-    expect(set).toEqual(routed);
+  // Every route by its option's name, or by `group.name` inside a group.
+  const groups = new Set<string>();
+  const routes = Object.entries(COPILOT_SESSION_OPTIONS).flatMap(([key, route]) => {
+    const group = OPTION_GROUP.safeParse(route);
+    if (!group.success) return [[key, route] as const];
+    groups.add(key);
+    return Object.entries(group.data).map(([name, inner]) => [`${key}.${name}`, inner] as const);
+  });
+
+  it("sets exactly the options routed as set by Frink, plus the runner's scripted model", () => {
+    const routed = routes.filter(([, route]) => route === 'frink-sets').map(([key]) => key);
+    const setByRunner = ['inference.providers', 'inference.defaultProvider', 'github.capi'];
+    const set = Object.entries(sessionOptions()).flatMap(([key, value]) =>
+      groups.has(key) ? Object.keys(value ?? {}).map((name) => `${key}.${name}`) : [key],
+    );
+    expect([...set, ...setByRunner].sort()).toEqual(routed.sort());
   });
 
   it('routes every Copilot session option as set by Frink or left at a reviewed default', () => {
-    for (const [option, route] of Object.entries(COPILOT_SESSION_OPTIONS)) {
+    for (const [option, route] of routes) {
       expect(['frink-sets', 'default-reviewed'], option).toContain(route);
     }
   });
@@ -127,14 +134,15 @@ describe('copilotSessionOptions', () => {
     expect(created?.config).toMatchObject({
       workingDirectory: root,
       configDirectory: path.join(root, 'config'),
-      availableTools: Object.keys(COPILOT_TOOLS),
-      enableFileHooks: false,
+      tools: { availableTools: Object.keys(COPILOT_TOOLS) },
+      hooks: { enableRepositoryHooks: false, enableHostHooks: false },
       enableConfigDiscovery: false,
-      remoteSession: 'off',
-      managedSettings: {
-        permissions: {
-          disableBypassPermissionsMode: 'disable',
-          disableAssistedPermissionsMode: true,
+      policy: {
+        managedSettings: {
+          permissions: {
+            disableBypassPermissionsMode: 'disable',
+            disableAssistedPermissionsMode: true,
+          },
         },
       },
     });
@@ -142,21 +150,23 @@ describe('copilotSessionOptions', () => {
 
   it("offers MCP tools only from Frink's own server, and only when the turn has it", () => {
     expect(sessionOptions(undefined, FRINK_TOOLS)).toMatchObject({
-      availableTools: [...Object.keys(COPILOT_TOOLS), 'mcp:*'],
-      mcpServers: { [FRINK_TOOLS.name]: { type: 'http', url: FRINK_TOOLS.url, tools: ['*'] } },
+      tools: { availableTools: [...Object.keys(COPILOT_TOOLS), 'mcp:*'] },
+      mcp: {
+        servers: { [FRINK_TOOLS.name]: { type: 'http', url: FRINK_TOOLS.url, tools: ['*'] } },
+      },
     });
-    expect(Object.keys(sessionOptions(undefined, FRINK_TOOLS).mcpServers ?? {})).toEqual([
+    expect(Object.keys(sessionOptions(undefined, FRINK_TOOLS).mcp?.servers ?? {})).toEqual([
       FRINK_TOOLS.name,
     ]);
     expect(sessionOptions()).toMatchObject({
-      availableTools: Object.keys(COPILOT_TOOLS),
-      mcpServers: undefined,
+      tools: { availableTools: Object.keys(COPILOT_TOOLS) },
+      mcp: { servers: undefined },
     });
   });
 
   it('never passes a token, a remote settings fetch or another model provider', () => {
     const options = sessionOptions();
-    for (const key of ['gitHubToken', 'gitHubTokenProvider', 'enableManagedSettings', 'provider']) {
+    for (const key of ['github', 'inference.providers', 'inference.defaultProvider']) {
       expect(options).not.toHaveProperty(key);
     }
   });
@@ -170,7 +180,7 @@ describe('copilotSessionOptions', () => {
       diff: '',
       intention: 'write',
     };
-    expect(await options.onPermissionRequest?.(request, { sessionId: 's' })).toMatchObject({
+    expect(await options.permissions?.onRequest?.(request, { sessionId: 's' })).toMatchObject({
       kind: 'reject',
     });
   });
@@ -225,23 +235,17 @@ describe('openCheckedSession', () => {
   );
 
   it.each([
-    ['an older release', '1.0.95', 3],
-    ['the next minor release', '1.1.0', 3],
-    ['an unreadable version', 'dev', 3],
-  ])('refuses %s', async (_name, version, protocolVersion) => {
-    const { result, opened } = await open({ status: { version, protocolVersion } });
+    ['an older release', '1.0.119'],
+    ['the next minor release', '1.1.0'],
+    ['an unreadable version', 'dev'],
+  ])('refuses %s', async (_name, version) => {
+    const { result, opened } = await open({ status: { version, protocolVersion: 4 } });
     expect(result).toEqual({ ok: false, reason: versionText(version) });
     expect(opened).toEqual([]);
   });
 
-  it('refuses a newer protocol without blaming the version', async () => {
-    const { result, opened } = await open({ status: { version: '1.0.97', protocolVersion: 4 } });
-    expect(result).toEqual({ ok: false, reason: NEW_PROTOCOL });
-    expect(opened).toEqual([]);
-  });
-
   it('accepts a later patch release of the checked minor', async () => {
-    const { result } = await open({ status: { version: '1.0.120', protocolVersion: 3 } });
+    const { result } = await open({ status: { version: '1.0.129', protocolVersion: 4 } });
     expect(result).toMatchObject({ ok: true });
   });
 

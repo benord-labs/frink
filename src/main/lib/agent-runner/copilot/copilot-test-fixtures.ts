@@ -5,13 +5,13 @@ import type {
   JsonValue,
   ManagedSettingsResolvedData,
   MessageOptions,
-  ModelInfo,
+  Model,
   PermissionMode,
-  SessionConfigBase,
   SessionEvent,
   SessionHooks,
   SessionMode,
-} from '@github/copilot-sdk';
+  SessionOptionsBase,
+} from '@microsoft/copilot-sdk';
 import type { CopilotTurnClient, CopilotTurnSession } from './copilot-runner';
 import { FRINK_MCP_KEY } from '../../../../shared/lib/mcp-tool-name';
 
@@ -151,12 +151,12 @@ type FakeCopilotSetup = {
   scriptsRefused?: boolean;
   /** The client's graceful stop never finishes. */
   stopHangs?: boolean;
-  models?: ModelInfo[];
+  models?: Model[];
   /** The session's history when asked; it may emit events, throw or never answer. */
   history?: (play: Omit<FakeTurn, 'message'>) => Promise<SessionEvent[]>;
 };
 
-type OpenedSession = { how: 'create' | 'resume'; sessionId?: string; config: SessionConfigBase };
+type OpenedSession = { how: 'create' | 'resume'; sessionId?: string; config: SessionOptionsBase };
 
 /** A Copilot client double that records how each session was opened and how it was stopped. */
 export function fakeCopilotClient(setup: FakeCopilotSetup = {}) {
@@ -167,13 +167,13 @@ export function fakeCopilotClient(setup: FakeCopilotSetup = {}) {
   let mode: SessionMode = setup.mode ?? 'interactive';
   let crashed = false;
   let initScripts: string[] = [];
-  let lastConfig: SessionConfigBase | undefined;
-  const report = (config: SessionConfigBase | undefined, data: ManagedSettingsResolvedData) =>
-    config?.onEvent?.(managedReport(data));
+  let lastConfig: SessionOptionsBase | undefined;
+  const report = (config: SessionOptionsBase | undefined, data: ManagedSettingsResolvedData) =>
+    config?.events?.onEvent?.(managedReport(data));
   const play: Omit<FakeTurn, 'message'> = {
-    emit: (event) => lastConfig?.onEvent?.(event),
+    emit: (event) => lastConfig?.events?.onEvent?.(event),
     preToolUse: async (toolName, toolArgs) =>
-      lastConfig?.hooks?.onPreToolUse?.(
+      lastConfig?.hooks?.handlers?.onPreToolUse?.(
         {
           sessionId: session.sessionId,
           timestamp: new Date(0),
@@ -213,8 +213,8 @@ export function fakeCopilotClient(setup: FakeCopilotSetup = {}) {
         },
       },
       options: {
-        update: async ({ shell }) => {
-          initScripts = (shell?.initScripts ?? []).map((script) => script.path);
+        update: async ({ tools }) => {
+          initScripts = (tools?.shell?.initScripts ?? []).map((script) => script.path);
           return { success: !setup.scriptsRefused };
         },
       },
@@ -237,7 +237,7 @@ export function fakeCopilotClient(setup: FakeCopilotSetup = {}) {
       return setup.history?.(play) ?? [];
     },
   };
-  const open = (config: SessionConfigBase, sessionId: string) => {
+  const open = (config: SessionOptionsBase, sessionId: string) => {
     lastConfig = config;
     session.sessionId = sessionId;
     const data = setup.managed === undefined ? CLIENT_ONLY_POLICY : setup.managed;
@@ -257,12 +257,20 @@ export function fakeCopilotClient(setup: FakeCopilotSetup = {}) {
     forceStop: async () => {
       calls.push('forceStop');
     },
-    ping: async () => {
-      if (crashed) throw new Error('Connection is closed.');
-      return { message: 'pong', timestamp: new Date(0).toISOString() };
+    // As in the SDK: reading `rpc` throws once the client is stopped.
+    get rpc() {
+      if (calls.includes('stop') || calls.includes('forceStop')) {
+        throw new Error('Client is not connected. Call start() first.');
+      }
+      return {
+        ping: async () => {
+          if (crashed) throw new Error('Connection is closed.');
+          return { message: 'pong', timestamp: new Date(0).toISOString(), protocolVersion: 4 };
+        },
+      };
     },
     listModels: async () => setup.models ?? [],
-    getStatus: async () => setup.status ?? { version: '1.0.97', protocolVersion: 3 },
+    getStatus: async () => setup.status ?? { version: '1.0.129', protocolVersion: 4 },
     getAuthStatus: async () =>
       setup.auth ?? { isAuthenticated: true, authType: 'user', host: 'https://github.com' },
     createSession: async (config) => {

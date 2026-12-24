@@ -33,7 +33,7 @@ describe('resolveCopilotLaunch', () => {
     return {
       PATH: `${bin}${path.delimiter}/usr/bin${path.delimiter}/bin`,
       HOME: home,
-      FAKE_VERSION: 'GitHub Copilot CLI 1.0.96.',
+      FAKE_VERSION: 'GitHub Copilot CLI 1.0.120.',
       ...extra,
     };
   }
@@ -50,7 +50,7 @@ describe('resolveCopilotLaunch', () => {
         env: { ...userEnv(), COPILOT_DISABLE_LOGIN_SHELL_ENV: '1' },
         configDirectory,
         tools: COPILOT_TOOLS,
-        versions: { floor: '1.0.96', below: '1.1.0' },
+        versions: { floor: '1.0.120', below: '1.1.0' },
       },
     });
   });
@@ -75,12 +75,12 @@ describe('resolveCopilotLaunch', () => {
   });
 
   it.each([
-    ['GitHub Copilot CLI 1.0.96.', true],
     ['GitHub Copilot CLI 1.0.120.', true],
-    ['GitHub Copilot CLI 1.0.95.', false],
+    ['GitHub Copilot CLI 1.0.129.', true],
+    ['GitHub Copilot CLI 1.0.119.', false],
     ['GitHub Copilot CLI 1.1.0.', false],
-    ['1.0.96', false],
-    ['Copilot 1.0.96', false],
+    ['1.0.120', false],
+    ['Copilot 1.0.120', false],
   ])('version line %s may start: %s', async (version, allowed) => {
     expect((await resolve({ FAKE_VERSION: version })).ok).toBe(allowed);
   });
@@ -88,11 +88,11 @@ describe('resolveCopilotLaunch', () => {
   it('explains a version Frink has not checked, and one it cannot read', async () => {
     const refused = (version: string, fix: string) => ({
       ok: false,
-      reason: `Frink has checked GitHub Copilot 1.0.96 and later 1.0 releases. You have ${version}, which Frink hasn't checked yet. ${fix}`,
+      reason: `Frink has checked GitHub Copilot 1.0.120 and later 1.0 releases. You have ${version}, which Frink hasn't checked yet. ${fix}`,
     });
     for (const [version, fix] of [
       ['1.1.0', 'To use GitHub Copilot in Frink now, go back to GitHub Copilot 1.0.'],
-      ['1.0.95', 'Update GitHub Copilot, then try again.'],
+      ['1.0.119', 'Update GitHub Copilot, then try again.'],
     ]) {
       expect(await resolve({ FAKE_VERSION: `GitHub Copilot CLI ${version}.` })).toEqual(
         refused(version, fix),
@@ -155,7 +155,7 @@ describe('resolveCopilotLaunch', () => {
 
   it('finds the installed CLI and its version with the same stripped environment', async () => {
     const env = userEnv({ COPILOT_ALLOW_ALL: 'true' });
-    const found = { path: path.join(bin, 'copilot'), version: '1.0.96' };
+    const found = { path: path.join(bin, 'copilot'), version: '1.0.120' };
     expect(await findCopilotAgent(env)).toEqual(found);
     expect(await locateCopilotAgent(env)).toBe(found.path);
     const missing = { ...env, PATH: '/usr/bin' };
