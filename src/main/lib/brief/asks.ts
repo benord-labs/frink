@@ -5,6 +5,7 @@ export type Ask = { title: string; why: string | null; options: string[] };
 const TAIL_CHARS = 1_500;
 const TAIL_BLOCKS = 3;
 const TITLE_CHARS = 200;
+export const DETAIL_CHARS = 140;
 
 const OFFER =
   /\b(?:want me to|(?:should|shall|may|can) I|do you want|would you like|would you rather|are you (?:ok|okay|happy)|(?:ok|okay|happy) (?:for me )?to)\b.*\?$/i;
@@ -45,6 +46,12 @@ export function plainLine(line: string): string {
 
 export function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** The first thing a reply says, as one plain line. */
+export function openingLine(text: string): string {
+  const opening = text.split('\n').map(plainLine).find(Boolean);
+  return clip(opening ?? 'Finished', DETAIL_CHARS);
 }
 
 function sentencesIn(block: string): string[] {

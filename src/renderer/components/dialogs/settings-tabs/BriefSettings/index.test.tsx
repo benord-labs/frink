@@ -34,6 +34,7 @@ function renderSettings(initial: Partial<Settings> = {}) {
     lookShortcut: 'Alt+Shift+Space',
     lookShortcutTaken: false,
     plainWords: true,
+    catchUp: true,
     ...initial,
   };
   const save = vi.fn<(patch: Partial<Settings>) => void>();
@@ -120,14 +121,22 @@ describe('BriefSettings', () => {
     await waitFor(() => expect(show).toHaveBeenCalledOnce());
   });
 
-  it('turns the shortcut and the plain words off', async () => {
+  it('turns the shortcut, the plain words and the catch-up off', async () => {
     const { save } = renderSettings();
+    expect(await screen.findByText(/Claude reads the new replies/)).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Turn the shortcut off' }));
     expect(await screen.findByText('Not set')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('switch', { name: /plain words/ }));
+    // Catch-ups follow that switch, so what they send changes with it.
+    expect(await screen.findByText(/Nothing is sent to Claude/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: /Catch me up/ }));
 
     await waitFor(() =>
-      expect(save.mock.calls).toEqual([[{ shortcut: null }], [{ plainWords: false }]]),
+      expect(save.mock.calls).toEqual([
+        [{ shortcut: null }],
+        [{ plainWords: false }],
+        [{ catchUp: false }],
+      ]),
     );
   });
 });

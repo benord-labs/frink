@@ -294,10 +294,13 @@ describe('gatherBrief', () => {
     seedChat('run-1', DONE, { name: 'Watch 2026-12-21T09:00:00.000Z' });
     seedChat('run-2', DONE, { name: 'Watch 2026-12-21T13:00:00.000Z', ago: HOUR / 2 });
 
-    const { finished, quiet } = (await gatherBrief(false)).brief;
+    const { brief, done } = await gatherBrief(false);
+    const { finished, quiet } = brief;
     expect(finished).toMatchObject([
       { title: 'Chat after', detail: DONE, target: { messageId: 'after-m' } },
     ]);
+    // A catch-up goes back further than the last look, and leaves scheduled runs out.
+    expect(done.map(({ chatId }) => chatId).sort()).toEqual(['after', 'before']);
     expect(quiet).toMatchObject([
       { title: 'Watch', detail: 'Ran 2 times, nothing needed', target: { chatId: 'run-2' } },
     ]);

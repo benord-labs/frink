@@ -19,12 +19,11 @@ import { listLimitWaits } from '../limit-waits';
 import { subChatActivity } from '../mobile/domain/chat';
 import { executionReady } from '../mobile/domain/context';
 import { mobileQuestions } from '../mobile/domain/questions';
-import { clip, findAsk, plainLine } from './asks';
+import { clip, DETAIL_CHARS, findAsk, openingLine, plainLine } from './asks';
 import { hashText, readClosedAt, readStoredRows, replyKey, type StoredRow } from './store';
 
 const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
-const DETAIL_CHARS = 140;
 /** As much of a chat as approving a plan reads. */
 const PLAN_MESSAGES = 50;
 const PLAN_CHARS = 1_500;
@@ -51,7 +50,7 @@ export type GatheredRow = {
 
 type Db = ReturnType<typeof getDatabase>;
 export type OpenTab = ReturnType<typeof listOpenTabs>[number];
-type Tab = OpenTab & { reply: NewestReply };
+export type Tab = OpenTab & { reply: NewestReply };
 type Stored = Record<string, StoredRow>;
 /** Tabs stopped at their usage limit, by tab. */
 type Waits = Map<string, LimitWait>;
@@ -138,14 +137,22 @@ function writtenLine(tab: Tab, row: BriefRow, stored: Stored) {
   return known?.textHash === row.reply?.textHash ? known?.line : undefined;
 }
 
+/** The chat's own Claude login, or null when its provider cannot answer Frink's questions. */
+export const claudeLoginOf = ({ accountId, provider }: Tab): string | null =>
+  answersOneShots(provider) ? accountId : null;
+
+/** False for a Claude chat whose login was deleted: its words must not reach a different one. */
+export const canSend = ({ accountId, provider }: Tab): boolean =>
+  accountId !== null || !answersOneShots(provider);
+
 /** The row in its plain words when they are written, or marked for its login to write. */
 function inPlainWords(tab: Tab, row: BriefRow, text: string, stored: Stored) {
   const line = writtenLine(tab, row, stored);
   // A plan keeps its own answer, because that exact answer approves it.
   const own = row.kind === 'plan' ? { options: row.options } : { asked: row.title };
   if (line) return { row: { ...row, ...line, ...own } };
-  if (!tab.accountId || !answersOneShots(tab.provider)) return { row };
-  return { row, unwritten: { accountId: tab.accountId, text } };
+  const accountId = claudeLoginOf(tab);
+  return accountId ? { row, unwritten: { accountId, text } } : { row };
 }
 
 function planRow(db: Db, tab: Tab, stored: Stored): GatheredRow | null {
@@ -310,8 +317,7 @@ function foldRepeats(done: Tab[]): Pick<Brief, 'finished' | 'quiet'> {
       const detail = `Ran ${runs === 1 ? 'once' : `${runs} times`}, nothing needed`;
       folded.quiet.push(lineOf(newest, name, detail));
     } else {
-      const opening = newest.reply.text.split('\n').map(plainLine).find(Boolean);
-      folded.finished.push(lineOf(newest, name, clip(opening ?? 'Finished', DETAIL_CHARS)));
+      folded.finished.push(lineOf(newest, name, openingLine(newest.reply.text)));
     }
   }
   return folded;
@@ -334,21 +340,27 @@ async function readTabs(db: Db, tabs: Tab[], stored: Stored, limits: Waits) {
     }
     const row = limit ? limitRow(tab, limit) : (planRow(db, tab, stored) ?? askRow(tab, stored));
     if (row) rows.push(row);
-    else if (tab.reply.role === 'assistant' && subChatActivity(tab.id) === 'idle')
-      finished.push(tab);
+    else if (subChatActivity(tab.id) === 'idle') finished.push(tab);
   }
   return { rows, finished, carryingOn };
 }
 
 const chatsOf = (rows: GatheredRow[]) => new Set(rows.map(({ row }) => row.chatId));
 
-type Gathered = {
-  brief: Omit<Brief, 'needs' | 'older' | 'unfinished' | 'writing'>;
+export type Gathered = {
+  brief: Pick<Brief, 'working' | 'finished' | 'quiet'>;
   needs: GatheredRow[];
   older: GatheredRow[];
+  /** Every tab that stopped in the last week and waits for nothing, but not scheduled runs. One whose
+   * last message is the person's own stopped before it answered. */
+  done: Tab[];
 };
 
-export async function gatherBrief(includeOlder: boolean): Promise<Gathered> {
+/** `listed` picks which of the finished tabs the brief lists. */
+export async function gatherBrief(
+  includeOlder: boolean,
+  listed = (done: Tab[]) => done,
+): Promise<Gathered> {
   const db = getDatabase();
   const now = Date.now();
   const weekAgo = now - WEEK_MS;
@@ -386,8 +398,10 @@ export async function gatherBrief(includeOlder: boolean): Promise<Gathered> {
 
   const shown = chatsOf(needs);
   const doneSince = Math.max(readClosedAt() ?? now - DAY_MS, weekAgo);
+  const done = finished.filter((tab) => tab.at > weekAgo && !shown.has(tab.chatId));
   return {
     needs,
+    done: done.filter(({ chat }) => !RUN_TIME.test(chat)),
     older: wanted.filter((entry) => !needs.includes(entry)),
     brief: {
       working: [
@@ -396,7 +410,9 @@ export async function gatherBrief(includeOlder: boolean): Promise<Gathered> {
           .map(({ key, title, detail, target }) => ({ key, title, detail, target })),
         ...limited.map(carryOnLine),
       ],
-      ...foldRepeats(finished.filter((tab) => tab.at > doneSince && !shown.has(tab.chatId))),
+      ...foldRepeats(
+        listed(done).filter(({ at, reply }) => at > doneSince && reply.role === 'assistant'),
+      ),
     },
   };
 }

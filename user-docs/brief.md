@@ -20,9 +20,27 @@ On some Linux desktops (Wayland) your system may ask you to allow the shortcut, 
 - **Finished:** chats that finished since you last closed the brief. Click one to open its chat at that reply.
 - **Not finished:** work that chats built and never landed, three at most. See below.
 - **Nothing new:** scheduled chats that ran and need nothing.
-- **Working:** what is still running, and chats waiting to carry on by themselves, after a usage limit or after Frink closed, with when they do. Shown when nothing needs you or when you ask.
+- **Hit a problem** and **Done:** your catch-up, while there is one. See [Catch up](#catch-up).
+- **Working:** what is still running, and chats waiting to carry on by themselves, after a usage limit or after Frink closed, with when they do. Shown when nothing needs you, beside a catch-up, or when you ask.
 
 Frink spots a question by its wording, in English only, so it can miss one. It then shows under Finished.
+
+## Catch up
+
+A catch-up says how each chat you have not read turned out, one line or two for each, problems first. Click a line to open its chat at the reply it came from.
+
+- **When you come back:** after half an hour without touching the computer, Frink writes a catch-up if something finished while you were away. If the brief is closed, a notification says how many chats finished and how many need you. Click it to open the brief.
+- **When you ask:** click **Catch me up** in the brief, or type "catch me up" and press **Enter**. If nothing is new, the last catch-up comes back, for up to a day.
+
+Once you have seen a catch-up, the chats in it count as read, and it stays for another half an hour. Being open is not enough: its last line has to be in front of you for two seconds before you move the mouse, scroll, click or press a key. It covers chats that stopped in the last week. Scheduled chats, and chats that already show under Needs you, are not in it.
+
+A chat counts as read once its end has been on your screen and you then did something in Frink. Reading a chat on your phone does not count yet.
+
+Claude writes the lines. It gets the newest replies you have not read, up to three from each chat, in one request for each Claude login, and this uses a little of your allowance. A chat that uses another provider goes to your default Claude login. If Claude cannot be reached, or a chat's own login is signed out, a line is the start of the chat's own reply. The same goes for chats past the newest 25 on one login.
+
+- To keep a chat out, open its **⋯** menu in the sidebar and choose **Leave out of catch-ups**. It then does not show under Finished either, but still shows when it needs you.
+- To stop catch-ups by themselves, turn off **Catch me up when I come back** in Settings → Preferences → The brief. You can still ask for one.
+- To send nothing to Claude, turn off **Put each question in plain words** in the same place. Catch-ups then use each chat's own words.
 
 ## Not finished
 
@@ -79,4 +97,4 @@ On macOS, Frink needs the **Screen Recording** permission. The first time, macOS
 
 ## Plain words
 
-For Claude chats, Claude writes one short line and a few suggested answers for each question, using the chat's own login. The chat's own question stays under the short line. This sends the end of the chat's last reply to Claude and uses a little of your allowance. To stop it, turn off **Put each question in plain words** in Settings → Preferences → The brief. This also turns off answering several chats at once. Other chats always show their own words.
+For Claude chats, Claude writes one short line and a few suggested answers for each question, using the chat's own login. The chat's own question stays under the short line. This sends the end of the chat's last reply to Claude and uses a little of your allowance. To stop it, turn off **Put each question in plain words** in Settings → Preferences → The brief. This also turns off answering several chats at once, and catch-ups then use each chat's own words. Other chats always show their own words.
