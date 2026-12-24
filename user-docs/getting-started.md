@@ -55,6 +55,10 @@ Click the microphone beside the send button, or press **Cmd+Shift+S** (**Ctrl+Sh
 - The first time, Frink asks you to download it: about 1 GB, once. It is free, understands 25 European languages and runs on your computer, so what you say stays there and is never saved. **Settings → Voice** shows the download and can remove it.
 - Words show up while you talk on a computer with a graphics chip Frink can use. On others they appear when you pause.
 
+## Have a reply explained
+
+Select words in a reply and click **Explain**, or click the question mark under a finished reply. A small panel says what they mean in plain English, and nothing is added to the chat. [Explain a reply](./explain.md) covers follow-ups and what is sent.
+
 ## Have a reply read aloud
 
 Click the speaker button under a finished reply. Code, tables and file paths are skipped. A small player above the message box pauses, stops and changes the speed; leaving the chat stops it too.

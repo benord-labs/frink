@@ -765,12 +765,9 @@ export const syncMessagesWithStatusAtom = atom(
     const prependedIds = get(perSubChatPrependedIdsAtomFamily(currentSubChatId));
     const prependedSet = new Set(prependedIds);
     const previousIds = activeMessageIdsByChat.get(currentSubChatId) ?? new Set();
-    for (const oldId of previousIds) {
-      if (!newIdsSet.has(oldId) && !prependedSet.has(oldId)) {
-        messageAtomFamily.remove(oldId);
-        previousMessageState.delete(`${currentSubChatId}:${oldId}`);
-      }
-    }
+    const gone = [...previousIds].filter((id) => !newIdsSet.has(id) && !prependedSet.has(id));
+    // Runs for every streamed word, so other chats are looked through only when a message goes.
+    if (gone.length > 0) forgetMessages(currentSubChatId, gone);
     activeMessageIdsByChat.set(currentSubChatId, newIdsSet);
 
     // ===================================================================
@@ -855,21 +852,27 @@ export const executionErrorRollbackSubChatIdAtom = atom<string | null>(null);
 // CLEANUP - For clearing store when switching chats
 // ============================================================================
 
+/** Lets go of a chat's messages, except any another open chat shows: a fork keeps copied ids. */
+function forgetMessages(subChatId: string, ids: string[]): void {
+  const shownElsewhere = new Set<string>();
+  for (const [other, mainIds] of activeMessageIdsByChat) {
+    if (other === subChatId) continue;
+    for (const id of mainIds) shownElsewhere.add(id);
+    for (const id of appStore.get(perSubChatPrependedIdsAtomFamily(other))) shownElsewhere.add(id);
+  }
+  for (const id of ids) {
+    previousMessageState.delete(`${subChatId}:${id}`);
+    if (!shownElsewhere.has(id)) messageAtomFamily.remove(id);
+  }
+}
+
 /**
  * Clear only the prepended (older) message slice for a sub-chat.
  * Call after rollback so the timeline does not retain stale prepended messages.
  */
 export function clearPrependedForSubChat(subChatId: string): void {
   const prependedIdsAtom = perSubChatPrependedIdsAtomFamily(subChatId);
-  try {
-    const ids = appStore.get(prependedIdsAtom);
-    for (const id of ids) {
-      messageAtomFamily.remove(id);
-      previousMessageState.delete(`${subChatId}:${id}`);
-    }
-  } catch {
-    // Atom may not be initialized
-  }
+  forgetMessages(subChatId, appStore.get(prependedIdsAtom));
   userMsgIdsCachePerSubChat.delete(subChatId);
   messageGroupsCachePerSubChat.delete(subChatId);
   hiddenApprovalPlanIdsCache.delete(subChatId);
@@ -884,18 +887,9 @@ export function clearSubChatCaches(subChatId: string) {
 
   // Clear message atoms (main + prepended)
   const activeIds = activeMessageIdsByChat.get(subChatId);
-  if (activeIds) {
-    for (const id of activeIds) {
-      messageAtomFamily.remove(id);
-      previousMessageState.delete(`${subChatId}:${id}`);
-    }
-    activeMessageIdsByChat.delete(subChatId);
-  }
-  // Remove prepended message atoms (prepended IDs are not in activeMessageIdsByChat)
-  for (const id of appStore.get(perSubChatPrependedIdsAtomFamily(subChatId))) {
-    messageAtomFamily.remove(id);
-    previousMessageState.delete(`${subChatId}:${id}`);
-  }
+  const prependedIds = appStore.get(perSubChatPrependedIdsAtomFamily(subChatId));
+  forgetMessages(subChatId, [...(activeIds ?? []), ...prependedIds]);
+  activeMessageIdsByChat.delete(subChatId);
 
   // Clear other caches
   lastAssistantCacheByChat.delete(subChatId);

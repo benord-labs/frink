@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT } from '../../../../shared/types/plan';
 import { appStore } from '../../../lib/jotai-store';
 import { approvedPlanIdsAtomFamily } from '../atoms';
@@ -141,6 +141,7 @@ describe('hasUnapprovedPlanAtom', () => {
 
 describe('orphan assistant message grouping', () => {
   const SUB = 'orphan-test';
+  afterEach(() => clearSubChatCaches(SUB));
 
   beforeEach(() => {
     appStore.set(currentSubChatIdAtom, SUB);
@@ -1082,5 +1083,45 @@ describe('readLoadedChatTexts', () => {
       { type: 'data-image', data: { base64Data: 'AAAA', mediaType: 'image/jpeg' } },
       { type: 'file' },
     ]);
+  });
+});
+
+describe('a chat and its fork, which share message ids', () => {
+  const message = (id: string) => ({
+    id,
+    role: 'assistant' as const,
+    parts: [{ type: 'text' as const, text: id }],
+  });
+  const show = (subChatId: string, ids: string[]) =>
+    appStore.set(syncMessagesWithStatusAtom, {
+      messages: ids.map(message),
+      status: 'ready',
+      subChatId,
+    });
+  const kept = () =>
+    ['older', 'newer'].filter((id) => appStore.get(messageAtomFamily(id)) !== null);
+
+  beforeEach(() => {
+    for (const subChatId of ['original', 'fork']) {
+      clearSubChatCaches(subChatId);
+      show(subChatId, ['newer']);
+      appStore.set(prependOlderMessagesAtom, { subChatId, messages: [message('older')] });
+    }
+  });
+
+  it.each([
+    ['fork', 'original'],
+    ['original', 'fork'],
+  ])('keeps the %s whole when the %s is closed', (open, closed) => {
+    clearSubChatCaches(closed);
+    expect(kept()).toEqual(['older', 'newer']);
+    clearSubChatCaches(open);
+    expect(kept()).toEqual([]);
+  });
+
+  it('keeps the fork whole when the original is rolled back beside it', () => {
+    clearPrependedForSubChat('original');
+    show('original', []);
+    expect(kept()).toEqual(['older', 'newer']);
   });
 });

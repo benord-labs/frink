@@ -4,9 +4,11 @@ import type { TextSelectionSource } from '../../../context/text-selection-contex
 import { useIsPaneActive } from '../../../hooks/use-is-pane-active';
 import { ChatSearchBar } from '../../../search';
 import { ChatTitleEditor } from '../../../ui/chat-title-editor';
+import { ExplainPanel } from '../../../ui/ExplainPanel';
 import { QuickCommentInput } from '../../../ui/quick-comment-input';
 import { TextSelectionPopover } from '../../../ui/text-selection-popover';
 import { STRINGS } from '../constants';
+import { useExplain } from '../hooks/use-explain';
 
 type QuickCommentState = {
   selectedText: string;
@@ -29,9 +31,11 @@ type Props = {
   isMobile: boolean;
   subChatName: string;
   subChatId: string;
-  hasMessages: boolean;
   handleRenameSubChat: (newName: string) => Promise<void>;
   splitPaneIndex?: number;
+  chatId: string;
+  /** Stops the chat following new output. */
+  stopScroll: () => void;
 };
 
 /**
@@ -49,11 +53,19 @@ export function ChatHeaderSection({
   isMobile,
   subChatName,
   subChatId,
-  hasMessages,
   handleRenameSubChat,
   splitPaneIndex,
+  chatId,
+  stopScroll,
 }: Props): ReactElement {
   const isPaneActive = useIsPaneActive(splitPaneIndex);
+  const { explanation, selection } = useExplain({
+    chatId,
+    subChatId,
+    splitPaneIndex,
+    isPaneActive,
+    stopScroll,
+  });
   return (
     <>
       {/* Text selection popover - only in active pane so replies go to correct chat */}
@@ -62,6 +74,7 @@ export function ChatHeaderSection({
           onAddToContext={addTextContext}
           onQuickComment={handleQuickComment}
           onFocusInput={handleFocusInput}
+          explain={selection}
         />
       )}
 
@@ -76,6 +89,12 @@ export function ChatHeaderSection({
         />
       )}
 
+      <ExplainPanel
+        explanation={explanation}
+        addTextContext={addTextContext}
+        onFocusComposer={handleFocusInput}
+      />
+
       {/* Chat search bar - only shown in the active pane during split view */}
       <ChatSearchBar messages={messages} splitPaneIndex={splitPaneIndex} />
 
@@ -88,7 +107,7 @@ export function ChatHeaderSection({
             onSave={handleRenameSubChat}
             isMobile={false}
             chatId={subChatId}
-            hasMessages={hasMessages}
+            hasMessages={messages.length > 0}
           />
         </div>
       )}

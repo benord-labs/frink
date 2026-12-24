@@ -56,6 +56,7 @@ import {
 } from '../ui/agent-tool-registry';
 import { AgentWebFetchTool } from '../ui/agent-web-fetch-tool';
 import { AgentWebSearchCollapsible } from '../ui/agent-web-search-collapsible';
+import { ExplainButton } from '../ui/ExplainPanel/ExplainButton';
 import { ReadAloudButton } from '../ui/ReadAloudPlayer/ReadAloudButton';
 import {
   CopyButton,
@@ -96,7 +97,7 @@ type AssistantMessageItemProps = {
   status: string;
   isMobile: boolean;
   subChatId: string;
-  /** Unused — kept for plumbing parity with messages-list/isolated-message-group. */
+  /** Empty in a view of another agent's own messages, which have no chat to explain them in. */
   chatId: string;
   /** Whose todo list a TodoWrite card syncs with; another agent's view keeps its own. */
   todoScopeId?: string;
@@ -136,11 +137,13 @@ const AssistantMessageJsonDebug = memo(function AssistantMessageJsonDebug({
 /** Copy / read aloud / usage row for assistant messages. */
 const AssistantMessageFooterRow = memo(function AssistantMessageFooterRow({
   message,
+  chatId,
   subChatId,
   isStreaming,
   isMobile,
 }: {
   message: Message;
+  chatId: string;
   subChatId: string;
   isStreaming: boolean;
   isMobile: boolean;
@@ -153,8 +156,13 @@ const AssistantMessageFooterRow = memo(function AssistantMessageFooterRow({
   return (
     <div className="flex justify-between items-center h-6 px-2 mt-1">
       <div className="flex items-center gap-0.5">
-        <CopyButton text={text} isMobile={isMobile} />
-        <ReadAloudButton messageId={message.id} subChatId={subChatId} text={answer} />
+        {text && (
+          <>
+            <CopyButton text={text} isMobile={isMobile} />
+            <ReadAloudButton messageId={message.id} subChatId={subChatId} text={answer} />
+          </>
+        )}
+        {chatId && <ExplainButton chatId={chatId} subChatId={subChatId} />}
         {showToggle && <MarkdownToggleButton rendered={renderMarkdown} onToggle={toggle} />}
       </div>
       <AgentMessageUsage metadata={msgMetadata} isStreaming={isStreaming} isMobile={isMobile} />
@@ -169,6 +177,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   isStreaming,
   status,
   isMobile,
+  chatId,
   subChatId,
   todoScopeId = subChatId,
 }: AssistantMessageItemProps) {
@@ -262,8 +271,11 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
     return segmentWorkLog(entries, nestedToolIds, isAlwaysShown);
   }, [messagePartsForRender, shouldCollapse, collapseBeforeIndex, nestedToolIds, isAlwaysShown]);
 
-  const hasTextContent = useMemo(
-    () => messagePartsForRender.some((p: MessagePart) => p.type === 'text' && p.text?.trim()),
+  const hasTextOrPlan = useMemo(
+    () =>
+      messagePartsForRender.some(
+        ({ type, text }) => (type === 'text' && text?.trim()) || isFrinkPlanMessagePartType(type),
+      ),
     [messagePartsForRender],
   );
 
@@ -554,9 +566,10 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         {interruptedBy && <AgentTurnInterrupted reason={interruptedBy} />}
 
         {/* One action row per TURN: isLastAssistantMessage is per-group, not chat-wide. */}
-        {hasTextContent && isLastAssistantMessage && (!isStreaming || !isLastMessage) && (
+        {hasTextOrPlan && isLastAssistantMessage && (!isStreaming || !isLastMessage) && (
           <AssistantMessageFooterRow
             message={message}
+            chatId={chatId}
             subChatId={subChatId}
             isStreaming={isStreaming}
             isMobile={isMobile}
