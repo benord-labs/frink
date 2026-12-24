@@ -170,6 +170,7 @@ function WorkLogRun({ running, isLive, leadIn, ...context }: WorkLogRunProps) {
       isActive={isLive}
       failedCount={running ? 0 : failedCount}
       toolCallIds={toolCallIds}
+      subChatId={context.subChatId}
       renderBody={renderBody}
     />
   );

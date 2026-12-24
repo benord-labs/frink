@@ -3,6 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { getDefaultStore } from 'jotai';
 import { describe, expect, it, vi } from 'vitest';
 import type { TrayTarget } from '../../../../shared/types/tray';
+import { revealedCardAtom } from '../../agent-chat/agents/reveal-card';
 import { activeOverlayAtom } from '../../atoms';
 import { routeTrayTarget, useTrayOpen } from '.';
 
@@ -14,7 +15,11 @@ function setup(overrides: { isMobile?: boolean; isSplitActive?: boolean } = {}) 
     selectChat: vi.fn(),
     ...overrides,
   };
-  const destinations = { leaveOverlays: vi.fn(), openWorkQueue: vi.fn() };
+  const destinations = {
+    leaveOverlays: vi.fn(),
+    openWorkQueue: vi.fn(),
+    revealMessage: vi.fn(),
+  };
   return { route, destinations };
 }
 
@@ -27,6 +32,16 @@ describe('routeTrayTarget', () => {
     expect(destinations.leaveOverlays).toHaveBeenCalled();
     expect(route.selectChat).toHaveBeenCalledWith('a');
     expect(route.fillActivePane).not.toHaveBeenCalled();
+    expect(destinations.revealMessage).not.toHaveBeenCalled();
+  });
+
+  it('opens the chat at the reply a brief line came from', () => {
+    const { route, destinations } = setup();
+
+    routeTrayTarget({ chatId: 'a', subChatId: 'a1', messageId: 'm7' }, route, destinations);
+
+    expect(route.selectChat).toHaveBeenCalledWith('a');
+    expect(destinations.revealMessage).toHaveBeenCalledWith('m7', 'a1');
   });
 
   it('shows the chat in the active pane when split view is on', () => {
@@ -91,5 +106,16 @@ describe('useTrayOpen', () => {
 
     expect(getDefaultStore().get(activeOverlayAtom)).toBe('workqueue');
     expect(window.location.search).toBe('');
+  });
+
+  it('goes to the reply a reopened window carries in its URL, once', () => {
+    window.history.replaceState(null, '', '/?chat=a&tab=a1&message=m7');
+    const { route } = setup();
+
+    renderHook(() => useTrayOpen(route));
+
+    const asked = { anchorId: 'm7', subChatId: 'a1' };
+    expect(getDefaultStore().get(revealedCardAtom)).toMatchObject(asked);
+    expect(window.location.search).toBe('?chat=a');
   });
 });

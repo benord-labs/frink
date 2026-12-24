@@ -9,15 +9,17 @@ import { cn } from '../../../lib/utils';
 export function CollapsibleSteps({
   label,
   toolCallIds,
+  subChatId,
   children,
 }: {
   label: ReactNode;
   /** The steps folded inside, so asking for one of their cards opens the fold. */
   toolCallIds: readonly string[];
+  subChatId: string;
   children: ReactNode;
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
-  useOpenForRevealedCard(toolCallIds, () => setIsExpanded(true));
+  useOpenForRevealedCard(toolCallIds, subChatId, () => setIsExpanded(true));
   return (
     <div className="mb-2" data-collapsible-steps="true">
       <Button

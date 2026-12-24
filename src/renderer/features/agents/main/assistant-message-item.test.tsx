@@ -9,7 +9,7 @@ import {
   agentActivityAtomFamily,
   heldSubChatsAtom,
 } from '../../../lib/stores/active-transport-registry';
-import { revealedCardAtom } from '../../../lib/agent-chat/agents/reveal-card';
+import { cardReveal, revealedCardAtom } from '../../../lib/agent-chat/agents/reveal-card';
 import * as readAloud from '../../../lib/voice/read-aloud';
 import { HtmlArtifactPaneProvider } from '../HtmlArtifactPane';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
@@ -1506,9 +1506,11 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
       expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
       expect(screen.queryByText('bun run dev')).toBeNull();
 
-      act(() =>
-        store.set(revealedCardAtom, { toolCallId: 'bash-bg', subChatId: 'sub-1', at: Date.now() }),
-      );
+      // A fork keeps the ids of what it copied: asking for its card leaves this chat folded.
+      act(() => store.set(revealedCardAtom, cardReveal('bash-bg', 'fork')));
+      expect(screen.queryByText('bun run dev')).toBeNull();
+
+      act(() => store.set(revealedCardAtom, cardReveal('bash-bg', 'sub-1')));
       expect((await screen.findAllByText('bun run dev')).length).toBeGreaterThan(0);
 
       // Its launch call succeeded, so only the run's own line can say it crashed later.

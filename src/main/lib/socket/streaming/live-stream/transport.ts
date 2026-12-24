@@ -1,7 +1,9 @@
 import log from 'electron-log';
 import type { TranscriptTerminalDurability } from '../../../../../shared/types/assistant-message';
 import { getDatabase } from '../../../db';
+import { touchSubChat } from '../../../db/repos/sub-chat-messages';
 import { finalizeAssistantMessage as finalizeAssistantMessageLocal } from '../../../db/repos/sub-chats';
+import { captureContained } from '../../../sentry';
 import type { ErrorPayload, ExecuteCompletePayload, StreamChunkPayload } from '../../client';
 import {
   clearChunkCounter,
@@ -22,6 +24,16 @@ import {
   settleLiveStreamCompletion,
   getLiveStreamGeneration,
 } from './registry';
+
+/** A turn that failed with nothing saved still ended now, which is when its chat has news. */
+function noteUnsavedEnd(subChatId: string): void {
+  try {
+    touchSubChat(getDatabase(), subChatId);
+  } catch (err) {
+    log.warn('[Socket] Could not note when a failed turn ended:', err);
+    captureContained(err, { surface: 'live-stream-unsaved-end' });
+  }
+}
 
 type Broadcast = (channel: string, payload: unknown) => void;
 type StreamSettledPayload = {
@@ -219,6 +231,7 @@ export function createLiveStreamTransport(input: { broadcast: Broadcast }) {
         terminalDurability,
       });
       if (!accepted) return;
+      if (terminalDurability.durability === 'non-durable') noteUnsavedEnd(payload.subChatId);
       clearChunkCounter(payload.subChatId, payload.assistantMessageId, streamEpoch);
     }
     input.broadcast('socket:error', payload);

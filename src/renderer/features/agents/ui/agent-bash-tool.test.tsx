@@ -121,6 +121,21 @@ describe('AgentBashTool', () => {
     expect(store.get(chatPanelsAtomFamily('chat-1')).open).toBe(false);
   });
 
+  it('scrolls to the card in the chat asked for, not to its copy in a fork beside it', () => {
+    const { store, scrolled } = background('running');
+    renderWithLine(
+      store,
+      <>
+        <AgentBashTool part={launched} subChatId="fork" chatStatus="ready" />
+        <AgentBashTool part={launched} subChatId="sc1" chatStatus="ready" />
+      </>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show this command in the chat' }));
+
+    expect(scrolled).toHaveBeenCalledOnce();
+    expect(screen.getAllByText(/Built in 9s/)).toHaveLength(1);
+  });
+
   it('switches to the sub-chat holding the card, which opens once it mounts there', () => {
     const { store, scrolled } = background('running');
     useAgentSubChatStore.getState().setActiveSubChat('sc2');
@@ -148,7 +163,7 @@ describe('AgentBashTool', () => {
 
   it('never jumps to a card that mounts long after it was asked for', () => {
     const { store, scrolled } = background('running');
-    store.set(revealedCardAtom, { toolCallId: 'item-1', subChatId: 'sc1', at: Date.now() - 5_000 });
+    store.set(revealedCardAtom, { anchorId: 'item-1', subChatId: 'sc1', until: Date.now() - 1 });
     renderWithLine(store, <AgentBashTool part={launched} subChatId="sc1" chatStatus="ready" />);
 
     expect(scrolled).not.toHaveBeenCalled();

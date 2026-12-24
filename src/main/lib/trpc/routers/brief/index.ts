@@ -13,6 +13,7 @@ import {
   undoAnswer,
 } from '../../../brief';
 import { cropPicture, removePicture } from '../../../brief/look/pictures';
+import { noteSeen } from '../../../brief/read-points';
 import { publicProcedure, router } from '../../index';
 
 const rowReply = z.object({
@@ -20,7 +21,11 @@ const rowReply = z.object({
   reply: z.object({ messageId: z.string(), textHash: z.string() }).nullable(),
 });
 const target = z.union([
-  z.object({ chatId: z.string(), subChatId: z.string().optional() }),
+  z.object({
+    chatId: z.string(),
+    subChatId: z.string().optional(),
+    messageId: z.string().optional(),
+  }),
   z.object({ view: z.literal('workqueue') }),
 ]);
 
@@ -54,6 +59,10 @@ export const briefRouter = router({
     .mutation(({ input }) => undoAnswer(input.id)),
   answers: publicProcedure.query(() => listAnswers()),
   dismiss: publicProcedure.input(rowReply).mutation(({ input }) => dismissRow(input)),
+  /** The person has seen the end of a tab, whose newest message is `messageId`. */
+  seen: publicProcedure
+    .input(z.object({ subChatId: z.string(), messageId: z.string() }))
+    .mutation(({ input }) => noteSeen(input.subChatId, input.messageId)),
   look: publicProcedure.query(() => look.read()),
   /** `subChatId`: the row the person chose, whose chat is offered first. */
   showScreen: publicProcedure

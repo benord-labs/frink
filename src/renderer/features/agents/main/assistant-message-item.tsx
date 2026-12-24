@@ -19,6 +19,7 @@ import { useReadImageFile } from '../../../lib/code-editor/files/use-read-image-
 import { useCollapseBoundary } from '../../../lib/agent-chat/collapse/use-collapse-boundary';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import { isLiveStatus } from '../../../lib/agent-chat/agents/agents-atoms';
+import { useRevealedMessage } from '../../../lib/agent-chat/agents/reveal-card';
 import {
   agentActivityAtomFamily,
   heldSubChatsAtom,
@@ -181,6 +182,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   subChatId,
   todoScopeId = subChatId,
 }: AssistantMessageItemProps) {
+  const root = useRevealedMessage<HTMLDivElement>(message.id, subChatId);
   const messageParts = message?.parts || [];
   const { interruptedBy, peerMessage } = (message?.metadata ?? {}) as AgentMessageMetadata;
 
@@ -508,7 +510,9 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
       }
 
       if (part.type?.startsWith('tool-')) {
-        return <AgentGenericToolCall key={idx} part={part} chatStatus={status} />;
+        return (
+          <AgentGenericToolCall key={idx} part={part} subChatId={subChatId} chatStatus={status} />
+        );
       }
 
       return null;
@@ -534,7 +538,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
 
   return (
     <FileLinkScope isStreaming={isStreaming && isLastMessage}>
-      <div data-assistant-message-id={message.id} className="group/message w-full mb-4">
+      <div ref={root} data-assistant-message-id={message.id} className="group/message w-full mb-4">
         {peerMessage && <PeerMessageQuote message={peerMessage} />}
         <div className="flex flex-col gap-1.5">
           {shouldCollapse && visibleStepsCount > 0 && (
@@ -547,6 +551,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
                 />
               }
               toolCallIds={foldedCallIds}
+              subChatId={subChatId}
             >
               <WorkLog segments={collapsedSegments} isLive={false} {...workLogContext} />
             </CollapsibleSteps>

@@ -9,6 +9,7 @@ import { MobileApiError } from '../mobile/domain/errors';
 import { createBriefService } from '.';
 import * as looseEnds from './loose-ends/scan';
 import * as routing from './route';
+import { readPoints, startReadPoints } from './read-points';
 import { saveClosedAt, savePlainWords } from './store';
 
 const isVisible = vi.fn(() => false);
@@ -60,8 +61,11 @@ async function answerAndWait(rowKey: string) {
 
 it('sends an answer to the chat whose row was answered, and to no other', async () => {
   const send = vi.spyOn(mobileChat, 'sendMobileMessage').mockResolvedValue({ ok: true });
+  startReadPoints([]);
   await answerAndWait('ask:b-1');
 
+  // What was answered was read.
+  expect(Object.keys(readPoints())).toEqual(['b-1']);
   expect(send).toHaveBeenCalledOnce();
   expect(send.mock.calls[0]?.[0]).toMatchObject({ chatId: 'b', subChatId: 'b-1', text: 'Yes' });
   expect(notify).not.toHaveBeenCalled();

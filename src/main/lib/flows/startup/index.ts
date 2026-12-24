@@ -183,4 +183,11 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
     const { startLooseEnds } = await import('../../brief');
     startLooseEnds();
   });
+
+  // Follows how far the person has read each chat.
+  await step('read points start', async () => {
+    const { listOpenTabs } = await import('../../brief/gather');
+    const { startReadPoints } = await import('../../brief/read-points');
+    startReadPoints(listOpenTabs(getDatabase()).map(({ id }) => id));
+  });
 }

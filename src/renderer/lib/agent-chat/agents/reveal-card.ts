@@ -1,5 +1,5 @@
-/** The status line's way to a command's own card in the chat: it names the card by the tool call
- * that started it, and that card scrolls itself into view and opens its output. */
+/** The way to one place in a chat from outside it: the status line names a command's card by its tool
+ * call, and the brief names a reply. What was named scrolls itself into view. */
 
 import { atom, useAtomValue, useStore } from 'jotai';
 import { selectAtom } from 'jotai/utils';
@@ -8,73 +8,139 @@ import { type RefObject, useEffect, useEffectEvent, useMemo, useRef, useState } 
 /** A request lasts this long: enough for a switched-to sub-chat to mount the card, short enough
  * that a card mounting later (older messages loading, a sub-chat opened afterwards) never jumps. */
 const REVEAL_WINDOW_MS = 2000;
+/** Longer for a reply, whose chat may have to load first. */
+const MESSAGE_WINDOW_MS = 10_000;
 
-type RevealRequest = { toolCallId: string; subChatId: string; at: number };
+/** `anchorId`: a tool call or a message. */
+type RevealRequest = { anchorId: string; subChatId: string; until: number };
 
-/** The tool call whose card was asked for, the sub-chat holding it, and when. */
+/** The place asked for, the sub-chat holding it, and when the request lapses. */
 export const revealedCardAtom = atom<RevealRequest | null>(null);
 
-/** How many mounted cards and folded runs hold each tool call, so a request can tell whether its
- * card is loaded yet. */
-const loadedCards = new Map<string, number>();
+export const cardReveal = (toolCallId: string, subChatId: string): RevealRequest => ({
+  anchorId: toolCallId,
+  subChatId,
+  until: Date.now() + REVEAL_WINDOW_MS,
+});
+export const messageReveal = (messageId: string, subChatId: string): RevealRequest => ({
+  anchorId: messageId,
+  subChatId,
+  until: Date.now() + MESSAGE_WINDOW_MS,
+});
 
-function holdCards(toolCallIds: readonly string[]): () => void {
-  for (const id of toolCallIds) loadedCards.set(id, (loadedCards.get(id) ?? 0) + 1);
+/** A fork keeps the ids of what it copied, so an anchor is told apart by its sub-chat too. */
+const anchorKey = (anchorId: string, subChatId: string | undefined) => `${subChatId}:${anchorId}`;
+
+/** The keys of the anchors loaded in each chat, mounted or folded inside a run, and how many hold
+ * each, so a request can tell whether its own is loaded yet. */
+const loadedAnchors = new Map<string, number>();
+
+function holdAnchors(anchors: readonly string[]): () => void {
+  for (const anchor of anchors) loadedAnchors.set(anchor, (loadedAnchors.get(anchor) ?? 0) + 1);
   return () => {
-    for (const id of toolCallIds) {
-      const left = (loadedCards.get(id) ?? 1) - 1;
-      if (left > 0) loadedCards.set(id, left);
-      else loadedCards.delete(id);
+    for (const anchor of anchors) {
+      const left = (loadedAnchors.get(anchor) ?? 1) - 1;
+      if (left > 0) loadedAnchors.set(anchor, left);
+      else loadedAnchors.delete(anchor);
     }
   };
 }
 
-/** For a fold of steps: calls `open` when the status line asks for a card folded inside it, so the
- * card mounts and reveals itself. */
-export function useOpenForRevealedCard(toolCallIds: readonly string[], open: () => void): void {
+/** For a fold of steps: calls `open` when the status line asks for a card folded inside it in this
+ * chat, so the card mounts and reveals itself. */
+export function useOpenForRevealedCard(
+  toolCallIds: readonly string[],
+  subChatId: string,
+  open: () => void,
+): void {
   const asked = useAtomValue(revealedCardAtom);
-  const askedAt = asked && toolCallIds.includes(asked.toolCallId) ? asked.at : null;
+  const until =
+    asked?.subChatId === subChatId && toolCallIds.includes(asked.anchorId) ? asked.until : null;
   const onAsked = useEffectEvent(open);
-  useEffect(() => holdCards(toolCallIds), [toolCallIds]);
+  useEffect(
+    () => holdAnchors(toolCallIds.map((id) => anchorKey(id, subChatId))),
+    [toolCallIds, subChatId],
+  );
   useEffect(() => {
-    if (askedAt !== null && Date.now() - askedAt <= REVEAL_WINDOW_MS) onAsked();
-  }, [askedAt]);
+    if (until !== null && Date.now() <= until) onAsked();
+  }, [until]);
 }
 
 /** The card's element, scrolled into view whenever the status line asks for it, after `onReveal`
  * (which opens its output, where it has one). */
-export function useRevealedCard<T extends HTMLElement>(
+export const useRevealedCard = <T extends HTMLElement>(
   toolCallId: string,
+  subChatId: string | undefined,
+  onReveal?: () => void,
+) => useRevealed<T>(anchorKey(toolCallId, subChatId), 'nearest', onReveal);
+
+/** A reply's element, scrolled to its first line whenever the brief opens the chat at it. */
+export const useRevealedMessage = <T extends HTMLElement>(messageId: string, subChatId: string) =>
+  useRevealed<T>(anchorKey(messageId, subChatId), 'start');
+
+function scrollTo(element: HTMLElement, block: ScrollLogicalPosition): void {
+  if (block !== 'start') return element.scrollIntoView({ block, behavior: 'smooth' });
+  // The person's own message stays pinned above its replies, and would cover the first line.
+  const turn = element.closest(':has([data-user-message-id])');
+  const pinned = turn?.querySelector<HTMLElement>('[data-user-message-id]');
+  element.style.scrollMarginTop = `${pinned?.offsetHeight ?? 0}px`;
+  // Opening a chat at a reply is a jump, not a journey past everything before it.
+  element.scrollIntoView({ block, behavior: 'instant' });
+}
+
+function useRevealed<T extends HTMLElement>(
+  anchor: string,
+  block: ScrollLogicalPosition,
   onReveal?: () => void,
 ): RefObject<T | null> {
   const ref = useRef<T>(null);
-  const askedAt = useAtomValue(
+  const until = useAtomValue(
     useMemo(
       () =>
         selectAtom(revealedCardAtom, (asked) =>
-          asked?.toolCallId === toolCallId ? asked.at : null,
+          asked && anchorKey(asked.anchorId, asked.subChatId) === anchor ? asked.until : null,
         ),
-      [toolCallId],
+      [anchor],
     ),
   );
   const reveal = useEffectEvent(() => onReveal?.());
-  useEffect(() => holdCards([toolCallId]), [toolCallId]);
+  useEffect(() => holdAnchors([anchor]), [anchor]);
   useEffect(() => {
     const element = ref.current;
-    if (askedAt === null || !element || Date.now() - askedAt > REVEAL_WINDOW_MS) return;
+    if (until === null || !element || Date.now() > until) return;
     reveal();
     // Its output opens and fills in over the next moments: keep the whole card above the composer.
-    const follow = new ResizeObserver(() =>
-      element.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
-    );
+    const follow = new ResizeObserver(() => scrollTo(element, block));
     follow.observe(element);
     const stop = setTimeout(() => follow.disconnect(), REVEAL_WINDOW_MS);
     return () => {
       clearTimeout(stop);
       follow.disconnect();
     };
-  }, [askedAt]);
+  }, [until, block]);
   return ref;
+}
+
+/** Lets go of the chat's end when it is opened at one of its replies, or new content would pull the
+ * view back down. */
+export function useReleaseForReveal(subChatId: string, releaseFollow: () => void): void {
+  const asked = useAtomValue(revealedCardAtom);
+  useEffect(() => {
+    if (asked?.subChatId === subChatId && Date.now() <= asked.until) releaseFollow();
+  }, [asked, subChatId, releaseFollow]);
+}
+
+/** The last request for one of a chat's tabs while the chat was on screen, new each time it is asked
+ * for. Without one, a chat shows its first tab. Other chats' requests are kept apart: in split view
+ * they are on screen too, and a chat still loading does not know its tabs yet. */
+export function useAskedTab(tabs: { id: string }[]): RevealRequest | undefined {
+  const asked = useAtomValue(revealedCardAtom);
+  const [newestFirst, setNewestFirst] = useState<RevealRequest[]>([]);
+  useEffect(() => {
+    if (!asked || Date.now() > asked.until) return;
+    setNewestFirst((all) => [asked, ...all.filter((one) => one.subChatId !== asked.subChatId)]);
+  }, [asked]);
+  return newestFirst.find(({ subChatId }) => tabs.some(({ id }) => id === subChatId));
 }
 
 /** Pages in a sub-chat's older messages until the asked-for card is loaded, since a command started
@@ -97,14 +163,16 @@ export function usePageToRevealedCard(
   }, [canLoadOlder]);
   useEffect(() => {
     if (!asked || asked.subChatId !== subChatId || !loadOlder || !canLoadOlder) return;
-    if (paging || loadedCards.has(asked.toolCallId)) return;
-    if (Date.now() - asked.at > REVEAL_WINDOW_MS) return;
+    const anchor = anchorKey(asked.anchorId, asked.subChatId);
+    if (paging || loadedAnchors.has(anchor)) return;
+    if (Date.now() > asked.until) return;
     setPaging(true);
     const current = () => store.get(revealedCardAtom) === asked;
     const more = () => canLoad.current && current();
-    void pageUntilLoaded(asked.toolCallId, loadOlder, more)
+    void pageUntilLoaded(anchor, loadOlder, more)
       .then((found) => {
-        if (found && current()) store.set(revealedCardAtom, { ...asked, at: Date.now() });
+        if (found && current())
+          store.set(revealedCardAtom, cardReveal(asked.anchorId, asked.subChatId));
       })
       .finally(() => setPaging(false));
   }, [asked, subChatId, loadOlder, canLoadOlder, store, paging]);
@@ -115,15 +183,15 @@ const MAX_PAGES = 40;
 
 /** True once the card is loaded; false when paging stops first (no older page left, a new request). */
 async function pageUntilLoaded(
-  toolCallId: string,
+  anchor: string,
   loadOlder: () => Promise<void>,
   more: () => boolean,
 ): Promise<boolean> {
-  for (let page = 0; page < MAX_PAGES && !loadedCards.has(toolCallId) && more(); page += 1) {
+  for (let page = 0; page < MAX_PAGES && !loadedAnchors.has(anchor) && more(); page += 1) {
     await loadOlder();
     await nextLayout();
   }
-  return loadedCards.has(toolCallId);
+  return loadedAnchors.has(anchor);
 }
 
 /** Resolves after two frames: one for React to commit the page, one for it to lay out. */

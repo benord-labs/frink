@@ -17,6 +17,7 @@ describe('WorkRun', () => {
         isActive={false}
         failedCount={0}
         toolCallIds={[]}
+        subChatId="sub-1"
         renderBody={renderBody}
       />,
     );
@@ -41,6 +42,7 @@ describe('WorkRun', () => {
         isActive
         failedCount={0}
         toolCallIds={[]}
+        subChatId="sub-1"
         renderBody={body}
       />,
     );
@@ -51,6 +53,7 @@ describe('WorkRun', () => {
         isActive
         failedCount={0}
         toolCallIds={[]}
+        subChatId="sub-1"
         renderBody={body}
       />,
     );
@@ -66,6 +69,7 @@ describe('WorkRun', () => {
         isActive={false}
         failedCount={1}
         toolCallIds={[]}
+        subChatId="sub-1"
         renderBody={() => null}
       />,
     );

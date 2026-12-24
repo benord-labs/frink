@@ -21,6 +21,7 @@ import { type GatheredRow, gatherBrief } from './gather';
 import { createLook } from './look';
 import { createLooseEnds } from './loose-ends';
 import { noteAgentWorktrees } from './loose-ends/agent-worktrees';
+import { noteSeen } from './read-points';
 import { askForRoute } from './route';
 import { readPlainWords, savePlainWords, storeRows } from './store';
 import { createLineWriter } from './summarise';
@@ -47,7 +48,12 @@ export function createBriefService({ isVisible, changed, notify }: BriefHost) {
   }
   const answers = createBriefAnswers({
     check: assertCurrent,
-    deliver: (entry, text, requestId) => deliverAnswer(entry, text, requestId, showFrinkAt),
+    deliver: async (entry, text, requestId) => {
+      await deliverAnswer(entry, text, requestId, showFrinkAt);
+      const { subChatId, reply } = entry.row;
+      // Answering a reply shows it was read, but says nothing about what came after it.
+      if (subChatId && reply) noteSeen(subChatId, reply.messageId);
+    },
     changed,
     notSent,
   });
