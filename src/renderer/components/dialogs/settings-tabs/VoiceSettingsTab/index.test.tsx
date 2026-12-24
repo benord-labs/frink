@@ -6,7 +6,7 @@ import { FakeAudioContext } from '@/lib/test-utils/fake-audio-context';
 import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 import {
   LOCAL_VOICE_CHANGED,
-  type LocalVoiceState,
+  type DownloadState,
   type VoiceEngine,
   type VoiceSettings,
 } from '../../../../../shared/types/voice';
@@ -19,7 +19,8 @@ const main = await vi.hoisted(async () => {
 
 const SIZE = 225_000_000;
 let settings: VoiceSettings;
-let localVoice: LocalVoiceState;
+let localVoice: DownloadState;
+let dictation: DownloadState;
 let savedKey: string | null;
 let asked: string[];
 
@@ -29,7 +30,7 @@ function renderTab(engine: VoiceEngine) {
 }
 
 /** Main's download moves on. */
-const localVoiceIs = (state: LocalVoiceState) =>
+const localVoiceIs = (state: DownloadState) =>
   act(() => {
     localVoice = state;
     main.send(LOCAL_VOICE_CHANGED, state);
@@ -39,6 +40,7 @@ beforeEach(() => {
   asked = [];
   savedKey = null;
   localVoice = { kind: 'missing', size: SIZE };
+  dictation = { kind: 'unsupported', reason: 'No dictation here.' };
   vi.stubGlobal('AudioContext', FakeAudioContext);
   main.answer = async ({ path, input }) => {
     asked.push(path);
@@ -52,6 +54,12 @@ beforeEach(() => {
         return [{ id: 'bf_emma', name: 'Emma', detail: 'British English, female' }];
       case 'voice.localState':
         return localVoice;
+      case 'listening.state':
+        return dictation;
+      case 'listening.download':
+        return (dictation = { kind: 'ready', size: 967_000_000 });
+      case 'listening.remove':
+        return (dictation = { kind: 'missing', size: 967_000_000 });
       case 'voice.elevenLabsKey':
         return { saved: savedKey !== null };
       case 'voice.saveElevenLabsKey':
@@ -128,6 +136,30 @@ describe('VoiceSettingsTab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
     expect(await screen.findByLabelText('ElevenLabs API key')).toHaveValue('');
+  });
+
+  it('downloads dictation, says what it uses and takes it away again', async () => {
+    dictation = { kind: 'missing', size: 967_000_000 };
+    renderTab('system');
+    fireEvent.click(await screen.findByRole('button', { name: 'Download 967 MB' }));
+    expect(
+      await screen.findByText('Downloaded and ready. Uses 967 MB on this computer.'),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText('Not downloaded yet.')).toBeVisible();
+  });
+
+  it('offers the download again when removing dictation fails part way', async () => {
+    dictation = { kind: 'ready', size: 967_000_000 };
+    const { answer } = main;
+    main.answer = async (call) => {
+      if (call.path !== 'listening.remove') return answer(call);
+      dictation = { kind: 'missing', size: 967_000_000 };
+      throw new Error('One file is in use.');
+    };
+    renderTab('system');
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    expect(await screen.findByRole('button', { name: 'Download 967 MB' })).toBeEnabled();
   });
 
   it('plays a sample and stops it from the same button', async () => {

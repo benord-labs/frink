@@ -370,6 +370,9 @@
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Frink listens only while you dictate or talk to it."
+      },
       "extraResources": [
         {
           "from": "resources/cursor-sdk/darwin-${arch}",
