@@ -1,13 +1,14 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BRIEF_UNDO_MS } from '../../../shared/types/brief';
+import * as briefWindow from '../../windows/brief';
 import * as database from '../db';
 import { chats, claudeCodeCredentials, subChatMessages, subChats } from '../db/schema';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import * as limitWaits from '../limit-waits';
 import * as mobileChat from '../mobile/domain/chat';
 import { MobileApiError } from '../mobile/domain/errors';
-import { createBriefService } from '.';
+import { createBriefService, saveBriefSettings } from '.';
 import * as looseEnds from './loose-ends/scan';
 import { readPoints, startReadPoints } from './read-points';
 import * as routing from './route';
@@ -197,4 +198,18 @@ it('still tells the chat left in front when the first thing done on return is to
   await vi.waitFor(() => expect(notify).toHaveBeenCalledOnce());
   expect(notify).toHaveBeenCalledWith('While you were away', '1 chat finished. 2 need you.');
   expect((await readBrief(false)).recap?.lines).toMatchObject([{ chat: 'Chat front' }]);
+});
+
+it('saves each shortcut under its own name, and only what was changed', () => {
+  const off = { shortcut: null, taken: false };
+  vi.spyOn(briefWindow, 'getBriefShortcut').mockReturnValue(off);
+  const save = vi.spyOn(briefWindow, 'saveBriefShortcut').mockReturnValue(off);
+  saveBriefSettings({ talkShortcut: 'Alt+T' });
+  saveBriefSettings({ lookShortcut: 'Alt+L', shortcut: null });
+  expect(save.mock.calls).toEqual([
+    ['talk', 'Alt+T'],
+    ['open', null],
+    ['look', 'Alt+L'],
+  ]);
+  expect(saveBriefSettings({ plainWords: true }).plainWords).toBe(true);
 });

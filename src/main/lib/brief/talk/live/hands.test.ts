@@ -16,6 +16,7 @@ import { mobileCallers } from '../../../mobile/domain/context';
 import * as questions from '../../../mobile/domain/questions';
 import * as steering from '../../../mobile/domain/steer';
 import { listOpenTabs } from '../../gather';
+import { readPoints, startReadPoints } from '../../read-points';
 import { createHands } from './hands';
 import { liveChats } from './sources';
 
@@ -150,6 +151,21 @@ describe('what a chat can be told by voice', () => {
     db.insert(subChatMessages).values({ subChatId: 's', seq: 2, message }).run();
     await expect(hands.message(tab(), 'Go ahead', 'r1')).rejects.toThrow(/question for you now/);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('counts the reply a voice answer was for as read, once the answer is through', async () => {
+    startReadPoints([]);
+    const parts = [{ type: 'text', text: 'Done. Shall I delete the old table?' }];
+    const message = JSON.stringify({ id: 'm2', role: 'assistant', parts });
+    db.insert(subChatMessages).values({ subChatId: 's', seq: 2, message }).run();
+    const entry = await hands.check(tab());
+    if (!entry) throw new Error('The chat asked nothing');
+    const send = vi.spyOn(mobileChat, 'sendMobileMessage');
+    send.mockRejectedValueOnce(new Error('SQLITE_BUSY')).mockResolvedValue({ ok: true });
+    await expect(hands.answer(entry, 'Yes', 'r1')).rejects.toThrow();
+    expect(readPoints()).toEqual({});
+    await hands.answer(entry, 'Yes', 'r2');
+    expect(readPoints()).toMatchObject({ s: { messageId: 'm2' } });
   });
 
   it.each(['running', 'background'] as const)('stops a chat that is %s', async (activity) => {

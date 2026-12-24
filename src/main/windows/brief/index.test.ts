@@ -11,8 +11,8 @@ import type {
 } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { dropPictures, readPictures } from '../../lib/brief/look/pictures';
-import { readClosedAt, saveClosedAt } from '../../lib/brief/store';
-import { endTalk, setTalk } from '../../lib/brief/talk/current';
+import { readClosedAt, saveClosedAt, saveTalkAccepted } from '../../lib/brief/store';
+import { endTalk, isTalking, setTalk } from '../../lib/brief/talk/current';
 import * as database from '../../lib/db';
 import { freshDb } from '../../lib/db/test-utils/fresh-db';
 import { windowManager } from '../window-manager';
@@ -389,50 +389,110 @@ describe('a picture of the screen', () => {
   });
 });
 
-describe('Talk in the panel', () => {
-  /** An open conversation, shown the way the page asks for it. */
-  function openTalk(platform?: NodeJS.Platform) {
-    const { openPanel, ...started } = start(platform);
-    const panel = openPanel();
-    panel.webContents.ipc.emit('brief:show', {}, 'talk');
+describe('Talk', () => {
+  /** Presses the Talk shortcut, and begins a conversation as the panel's page does. */
+  function talk(platform?: NodeJS.Platform) {
+    const started = start(platform);
+    const press = shortcuts.register.mock.calls[2][1];
+    press();
+    const [panel] = panels;
+    panel.emit('ready-to-show');
     const ended = vi.fn();
     setTalk(ended);
-    return { ...started, panel, ended };
+    return { ...started, press, panel, ended };
   }
 
-  it('stays while they work elsewhere, and no picture covers it', async () => {
-    const { brief, panel, ended } = openTalk();
-    panel.blur();
-    await brief.lookAtScreen(null);
+  it('opens at the bottom of the screen without taking the keyboard, once it was agreed to', () => {
+    saveTalkAccepted();
+    const { panel } = talk();
     expect(panel.isVisible()).toBe(true);
-    expect(getSources).not.toHaveBeenCalled();
-    expect(ended).not.toHaveBeenCalled();
+    expect(panel.isFocused()).toBe(false);
+    expect(panel.loadFile).toHaveBeenCalledWith(expect.any(String), {
+      search: 'windowId=brief&view=talk',
+    });
+    expect(panel.getBounds()).toMatchObject({ x: 490, width: 520, y: 900 - 24 - 240 });
   });
 
-  it('ends when it is closed, leaving what finished meanwhile unseen', () => {
-    const { panel, ended } = openTalk();
-    panel.webContents.ipc.emit('brief:hide');
+  it('takes the keyboard the first time, when there is something to agree to', () => {
+    expect(talk().panel.isFocused()).toBe(true);
+  });
+
+  it('stays while the person works elsewhere, and hides once the conversation is over', () => {
+    const { panel, ended } = talk();
+    panel.blur();
+    panel.webContents.ipc.emit('brief:set-pending', {}, true);
+    panel.webContents.ipc.emit('brief:set-pending', {}, false);
+    expect(panel.isVisible()).toBe(true);
+    expect(ended).not.toHaveBeenCalled();
+    setTalk(null);
+    panel.blur();
+    expect(panel.isVisible()).toBe(false);
+  });
+
+  it('ends with its shortcut, leaving what finished still new to the brief', () => {
+    const { press, panel, ended } = talk();
+    press();
+    expect(panel.isVisible()).toBe(false);
     expect(ended).toHaveBeenCalledOnce();
+    expect(isTalking()).toBe(false);
     expect(readClosedAt()).toBeUndefined();
   });
 
-  it('ends when the system hides the panel', () => {
-    const { panel, ended } = openTalk();
+  it('is what the other shortcuts lead to while it is open', () => {
+    saveTalkAccepted();
+    const { brief, panel, ended } = talk();
+    brief.show();
+    expect(panel.isFocused()).toBe(true);
+    void brief.lookAtScreen(null);
+    expect(getSources).not.toHaveBeenCalled();
+    expect(panel.webContents.send).toHaveBeenCalledExactlyOnceWith('brief:shown', { view: 'talk' });
+    expect(ended).not.toHaveBeenCalled();
+  });
+
+  it('turns from a brief that was being kept open without vanishing', () => {
+    saveTalkAccepted();
+    const { openPanel } = start();
+    const panel = openPanel();
+    panel.webContents.ipc.emit('brief:set-pending', {}, true);
+    panel.blur();
+    shortcuts.register.mock.calls[2][1]();
+    // The page tells what it has unfinished before the conversation has begun.
+    panel.webContents.ipc.emit('brief:set-pending', {}, false);
+    expect(panel.isVisible()).toBe(true);
+  });
+
+  it('ends when the system hides it, and does not come back with Frink’s other windows', () => {
+    const { brief, panel, ended } = talk();
+    const hide = vi.spyOn(panel, 'hide');
+    vi.spyOn(panel, 'isVisible').mockReturnValue(false);
     panel.emit('hide');
     expect(ended).toHaveBeenCalledOnce();
+    expect(hide).toHaveBeenCalledOnce();
+
+    // A goodbye said to a panel that is already out of sight still ends it.
+    const ending = vi.fn();
+    setTalk(ending);
+    brief.hideTalk();
+    expect(ending).toHaveBeenCalledOnce();
   });
 
   it.each(['suspend', 'lock-screen'])('ends and goes away on %s', (event) => {
-    const { panel, ended, power } = openTalk();
+    const { panel, ended, power } = talk();
     power.emit(event);
     expect(ended).toHaveBeenCalledOnce();
     expect(panel.isVisible()).toBe(false);
   });
 
+  it('ends when its page dies', () => {
+    const { panel, ended } = talk();
+    panel.webContents.emit('render-process-gone');
+    expect(ended).toHaveBeenCalledOnce();
+  });
+
   it('ends on Linux once the screen is found locked', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     onTestFinished(() => void vi.useRealTimers());
-    const { panel, ended, power } = openTalk('linux');
+    const { panel, ended, power } = talk('linux');
     vi.advanceTimersByTime(3_000);
     expect(ended).not.toHaveBeenCalled();
     power.getSystemIdleState.mockReturnValue('locked');
@@ -440,22 +500,39 @@ describe('Talk in the panel', () => {
     expect(ended).toHaveBeenCalledOnce();
     expect(panel.isVisible()).toBe(false);
   });
+
+  it('turns the open panel to the brief and back', () => {
+    const { brief, openPanel } = start();
+    const panel = openPanel();
+    panel.webContents.ipc.emit('brief:show', {}, 'talk');
+    expect(panel.getBounds().width).toBe(520);
+    // An answer refused now would be shown to nobody in the brief.
+    expect([brief.isVisible(), brief.isTalkVisible()]).toEqual([false, true]);
+    expect(panel.webContents.send).toHaveBeenLastCalledWith('brief:shown', { view: 'talk' });
+    panel.webContents.ipc.emit('brief:show', {}, 'brief');
+    expect(panel.getBounds().width).toBe(680);
+    expect([brief.isVisible(), brief.isTalkVisible()]).toEqual([true, false]);
+    expect(panels).toHaveLength(1);
+  });
 });
 
 describe('the shortcut', () => {
-  it.each<NodeJS.Platform>(['darwin', 'win32', 'linux'])(
-    'defaults to keys that are free on %s',
-    (platform) => {
-      const { brief } = start(platform);
-      const [open, look] = ['Ctrl+Alt+Space', 'Ctrl+Alt+Shift+Space'];
-      expect(shortcuts.register.mock.calls.map(([accelerator]) => accelerator)).toEqual([
-        open,
-        look,
-      ]);
-      expect(brief.getShortcut('open')).toEqual({ shortcut: open, taken: false });
-      expect(brief.getShortcut('look')).toEqual({ shortcut: look, taken: false });
-    },
-  );
+  it.each<[NodeJS.Platform, string]>([
+    ['darwin', 'Ctrl+Alt+V'],
+    ['win32', 'Ctrl+Alt+Enter'],
+    ['linux', 'Ctrl+Alt+Enter'],
+  ])('defaults to keys that are free on %s', (platform, talk) => {
+    const { brief } = start(platform);
+    const [open, look] = ['Ctrl+Alt+Space', 'Ctrl+Alt+Shift+Space'];
+    expect(shortcuts.register.mock.calls.map(([accelerator]) => accelerator)).toEqual([
+      open,
+      look,
+      talk,
+    ]);
+    expect(brief.getShortcut('open')).toEqual({ shortcut: open, taken: false });
+    expect(brief.getShortcut('look')).toEqual({ shortcut: look, taken: false });
+    expect(brief.getShortcut('talk')).toEqual({ shortcut: talk, taken: false });
+  });
 
   it('is off in a separate copy, such as the QA app, until someone chooses one', () => {
     vi.stubEnv('FRINK_CDP_PORT', '9333');
@@ -483,7 +560,7 @@ describe('the shortcut', () => {
     expect(shortcuts.unregister).toHaveBeenCalledWith('Ctrl+Alt+Space');
     expect(shortcuts.setSuspended).toHaveBeenCalledWith(false);
     expect(shortcuts.setSuspended.mock.invocationCallOrder[0]).toBeLessThan(
-      shortcuts.register.mock.invocationCallOrder[2],
+      shortcuts.register.mock.invocationCallOrder[3],
     );
   });
 
@@ -514,8 +591,8 @@ describe('the shortcut', () => {
   it('gives the other shortcut a key as soon as the first one lets go of it', () => {
     const { brief } = start();
     shortcuts.register.mockReturnValueOnce(false);
-    expect(brief.saveShortcut('look', 'Ctrl+Alt+Space').taken).toBe(true);
+    expect(brief.saveShortcut('talk', 'Ctrl+Alt+Space').taken).toBe(true);
     brief.saveShortcut('open', 'Alt+K');
-    expect(brief.getShortcut('look')).toEqual({ shortcut: 'Ctrl+Alt+Space', taken: false });
+    expect(brief.getShortcut('talk')).toEqual({ shortcut: 'Ctrl+Alt+Space', taken: false });
   });
 });

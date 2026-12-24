@@ -62,7 +62,7 @@ function setup() {
     started,
     notify: () => undefined,
   });
-  return { talk, world, ear, opened, close, started, window };
+  return { talk, world, hands, ear, opened, close, started, window };
 }
 
 beforeEach(() => {
@@ -155,6 +155,58 @@ it('shows the new conversation, not what is still sent for the one before', asyn
   expect(window.send).not.toHaveBeenLastCalledWith(
     TALK_STATE,
     expect.objectContaining({ phase: 'ended' }),
+  );
+});
+
+it.each(['the button', 'the voice'])(
+  'takes back by %s what still waits from the conversation before',
+  async (how) => {
+    const { talk, hands, ear, opened, window } = setup();
+    talk.accept();
+    await talk.start(1, window);
+    await vi.advanceTimersByTimeAsync(0);
+    opened[0].acts.heard('Tell payments Postgres.');
+    await opened[0].acts.send(1, 'Postgres');
+    opened[0].problem('offline');
+    await talk.start(1, window);
+    await vi.advanceTimersByTimeAsync(0);
+    const [line] = talk.current()?.state().lines ?? [];
+    expect(line).toMatchObject({ text: 'Postgres', state: 'held' });
+
+    if (how === 'the button') talk.current()?.undo(line.id);
+    else {
+      talk.current()?.hears();
+      ear.start.mock.calls[1][1]({ kind: 'speech' });
+      ear.start.mock.calls[1][1]({ kind: 'live', text: 'no wait' });
+    }
+    expect(window.send).toHaveBeenLastCalledWith(
+      TALK_STATE,
+      expect.objectContaining({ lines: [expect.objectContaining({ state: 'undone' })] }),
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(hands.answer).not.toHaveBeenCalled();
+    // What is over by then stays with the conversation it was said in.
+    endTalk();
+    await talk.start(1, window);
+    expect(talk.current()?.state().lines).toEqual([]);
+  },
+);
+
+it('lets the microphone go for something being read aloud, and says why', async () => {
+  const { talk, window } = setup();
+  talk.accept();
+  await talk.start(1, window);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(talk.current()?.state().microphone).not.toBeNull();
+  talk.giveWay();
+  expect(isTalking()).toBe(false);
+  expect(window.send).toHaveBeenLastCalledWith(
+    TALK_STATE,
+    expect.objectContaining({
+      phase: 'ended',
+      microphone: null,
+      problem: { text: expect.stringMatching(/read aloud/), fix: 'retry' },
+    }),
   );
 });
 

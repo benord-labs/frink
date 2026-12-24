@@ -2,6 +2,7 @@ import { atom, useAtomValue } from 'jotai';
 import { selectAtom } from 'jotai/utils';
 import { useEffect, useMemo } from 'react';
 import { splitSentences } from '../../../shared/lib/voice';
+import { TALK_STARTED } from '../../../shared/types/talk';
 import {
   VOICE_CHUNK,
   VOICE_END,
@@ -38,6 +39,7 @@ const readingAtom = atom<Reading | null>(null);
 let playback: Playback | null = null;
 /** Ties work still under way to the reading that began it, so a stopped one changes nothing. */
 let activeId: string | null = null;
+let offTalk = () => {};
 
 /** Plays the audio main makes for a natural or ElevenLabs voice. */
 function playFromMain(
@@ -78,6 +80,10 @@ function playFromMain(
 async function play(id: string, markdown: string, events: PlaybackEvents): Promise<void> {
   const sentences = splitSentences(markdown);
   if (sentences.length === 0) throw new Error('There is nothing to read aloud here.');
+  // Left on, it would be heard as the person's own words.
+  offTalk = window.desktopApi.on(TALK_STARTED, stopReading);
+  // The other way round, Talk ends before any of this can be heard.
+  await trpcClient.talk.giveWay.mutate();
   const settings: VoiceSettings = await trpcClient.voice.settings.query();
   const voices = settings.engine === 'system' ? await installedVoices() : null;
   if (id !== activeId) return;
@@ -94,6 +100,7 @@ async function play(id: string, markdown: string, events: PlaybackEvents): Promi
 
 export function stopReading(): void {
   activeId = null;
+  offTalk();
   playback?.stop();
   playback = null;
   appStore.set(readingAtom, null);

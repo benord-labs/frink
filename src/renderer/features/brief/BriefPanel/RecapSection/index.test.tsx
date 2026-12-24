@@ -9,6 +9,7 @@ import { stopReading } from '@/lib/voice/read-aloud';
 import {
   BRIEF_CHANGED,
   BRIEF_HIDDEN,
+  BRIEF_SHOWN,
   type Brief,
   type BriefRow,
 } from '../../../../../shared/types/brief';
@@ -16,6 +17,7 @@ import { splitSentences } from '../../../../../shared/lib/voice';
 import type { RecapLine } from '../../../../../shared/types/brief/recap';
 import { VOICE_CHUNK, VOICE_END } from '../../../../../shared/types/voice';
 import { BriefPanel } from '..';
+import { BriefWindow } from '../../BriefWindow';
 
 const main = await vi.hoisted(async () => {
   const { installFakeMain } = await import('../../../../lib/test-utils/fake-main');
@@ -193,6 +195,20 @@ it('stops the voice on Escape before it closes, and when the panel is hidden', a
   speak(0);
   act(() => main.send(BRIEF_HIDDEN, { id: '', error: null }));
   expect(FakeAudioContext.current.state).toBe('closed');
+});
+
+it('stops the voice when the panel turns to Talk, and does not start again on the way back', async () => {
+  renderWithTrpc(<BriefWindow />, main.answer);
+  await screen.findByRole('button', { name: 'Play' });
+  await play(userEvent.setup());
+  speak(0);
+  expect(FakeAudioContext.current.state).not.toBe('closed');
+  act(() => main.send(BRIEF_SHOWN, { view: 'talk' }));
+  expect(await screen.findByRole('main', { name: 'Talk to Frink' })).toBeInTheDocument();
+  expect(FakeAudioContext.current.state).toBe('closed');
+  act(() => main.send(BRIEF_SHOWN, { view: 'brief' }));
+  expect(await screen.findByRole('button', { name: 'Play' })).toBeEnabled();
+  expect(made('voice.speak')).toHaveLength(1);
 });
 
 it('takes turns with Frink’s other windows, so two voices never talk at once', async () => {

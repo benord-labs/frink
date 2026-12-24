@@ -7,6 +7,7 @@ import { MobileApiError } from '../../mobile/domain/errors';
 import type { OpenTab } from '../gather';
 import type { Brain, BrainEvents } from './brain';
 import { type ConversationDeps, openConversation } from './conversation';
+import { createHeld } from './acts';
 import { asks, DOCS, fakeChats, LOGIN, PAYMENTS, SEARCH } from './test-utils';
 import type { ToolDeps } from './tools';
 
@@ -86,6 +87,7 @@ async function setup({ hasVoice = true, started = 'started', allowed }: SetupOpt
     },
     chats: sources,
     hands,
+    held: createHeld(hands),
     news: {
       onCompletion(listener: (event: { subChatId: string }) => void) {
         completions.add(listener);

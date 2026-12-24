@@ -30,7 +30,7 @@ const target = z.union([
     subChatId: z.string().optional(),
     messageId: z.string().optional(),
   }),
-  z.object({ view: z.enum(['workqueue', 'voice-settings']) }),
+  z.object({ view: z.enum(['workqueue', 'voice-settings', 'accounts']) }),
 ]);
 
 const lookTo = z.union([
@@ -98,6 +98,7 @@ export const briefRouter = router({
         .object({
           shortcut: z.string().nullable(),
           lookShortcut: z.string().nullable(),
+          talkShortcut: z.string().nullable(),
           plainWords: z.boolean(),
           catchUp: z.boolean(),
         })

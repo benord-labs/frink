@@ -43,11 +43,14 @@ export function createBrief(host: BriefHost) {
   const shortcuts = createBriefShortcuts(host, {
     open: panel.toggle,
     look: () => void panel.lookAtScreen(null),
+    talk: panel.toggleTalk,
   });
   let isWatching = false;
   return {
     show: panel.show,
-    isVisible: panel.isVisible,
+    /** The person can see the brief itself, not Talk in its place. */
+    isVisible: () => panel.isShowing('brief'),
+    isTalkVisible: () => panel.isShowing('talk'),
     hideTalk: panel.hideTalk,
     lookAtScreen: panel.lookAtScreen,
     /** The macOS page where Frink is allowed to see the screen. */
@@ -73,6 +76,7 @@ export const {
   start: startBrief,
   show: showBrief,
   isVisible: isBriefVisible,
+  isTalkVisible,
   hideTalk,
   lookAtScreen,
   openScreenSettings,

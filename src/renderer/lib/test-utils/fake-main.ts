@@ -1,5 +1,7 @@
 import superjson from 'superjson';
+import type { BriefShown } from '../../../shared/types/brief';
 import type { ExplainText } from '../../../shared/types/explain';
+import type { TalkState } from '../../../shared/types/talk';
 import type { DownloadState, VoiceChunk, VoiceEnd } from '../../../shared/types/voice';
 import type { ListeningAudio, ListeningHeard } from '../../../shared/types/voice/listening';
 
@@ -7,7 +9,15 @@ type Value = Parameters<typeof superjson.serialize>[0];
 type Wire = ReturnType<typeof superjson.serialize>;
 /** Answers one tRPC call the way the main-process router would. */
 type Answer = (op: { path: string; input: Value }) => Promise<Value>;
-type Broadcast = VoiceChunk | VoiceEnd | DownloadState | ExplainText | ListeningHeard;
+type Broadcast =
+  | VoiceChunk
+  | VoiceEnd
+  | DownloadState
+  | ExplainText
+  | ListeningHeard
+  | TalkState
+  | BriefShown
+  | Record<string, never>;
 type Listener = (data: Broadcast) => void;
 type Reply = { id: number } & ({ result: { type: 'data'; data: Wire } } | { error: Wire });
 

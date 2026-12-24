@@ -22,7 +22,7 @@ function setup(overrides: { isMobile?: boolean; isSplitActive?: boolean } = {}) 
   const destinations = {
     leaveOverlays: vi.fn(),
     openWorkQueue: vi.fn(),
-    openVoiceSettings: vi.fn(),
+    openSettings: vi.fn(),
     revealMessage: vi.fn(),
   };
   return { route, destinations };
@@ -125,5 +125,25 @@ describe('useTrayOpen', () => {
     const asked = { anchorId: 'm7', subChatId: 'a1' };
     expect(getDefaultStore().get(revealedCardAtom)).toMatchObject(asked);
     expect(window.location.search).toBe('?chat=a');
+  });
+
+  it('opens the AI accounts, in an open window and in a reopened one', () => {
+    let deliver: ((target: TrayTarget) => void) | undefined;
+    const onTrayOpen = (callback: (target: TrayTarget) => void) => {
+      deliver = callback;
+      return () => undefined;
+    };
+    Object.defineProperty(window, 'desktopApi', { configurable: true, value: { onTrayOpen } });
+    const store = getDefaultStore();
+    store.set(agentsSettingsDialogActiveTabAtom, 'preferences');
+    const { unmount } = renderHook(() => useTrayOpen(setup().route));
+    deliver?.({ view: 'accounts' });
+    expect(store.get(agentsSettingsDialogActiveTabAtom)).toBe('models');
+    unmount();
+
+    store.set(agentsSettingsDialogActiveTabAtom, 'preferences');
+    window.history.replaceState(null, '', '/?view=accounts');
+    renderHook(() => useTrayOpen(setup().route));
+    expect(store.get(agentsSettingsDialogActiveTabAtom)).toBe('models');
   });
 });

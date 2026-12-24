@@ -191,7 +191,7 @@ export function createBriefPanel(host: PanelHost) {
     hideTalk(): void {
       if (view === 'talk' && panel) hide(panel);
     },
-    isVisible: (): boolean => panel?.isVisible() ?? false,
+    isShowing: (asked: BriefView): boolean => view === asked && (panel?.isVisible() ?? false),
     /** How each new panel joins the tRPC handler the main window already uses. */
     setAttach(attach: AttachPanel): void {
       attachPanel = attach;

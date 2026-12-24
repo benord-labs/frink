@@ -67,12 +67,7 @@ export function createBriefService({ isVisible, changed, notify, power }: BriefH
   }
   const answers = createBriefAnswers({
     check: assertCurrent,
-    deliver: async (entry, text, requestId) => {
-      await deliverAnswer(entry, text, requestId, showFrinkAt);
-      const { subChatId, reply } = entry.row;
-      // Answering a reply shows it was read, but says nothing about what came after it.
-      if (subChatId && reply) noteSeen(subChatId, reply.messageId);
-    },
+    deliver: (entry, text, requestId) => deliverAnswer(entry, text, requestId, showFrinkAt),
     changed,
     notSent,
   });
@@ -194,21 +189,27 @@ export function setLeftOut(chatId: string, leftOut: boolean): void {
 export function readBriefSettings(): BriefSettings {
   const open = getBriefShortcut('open');
   const lookAt = getBriefShortcut('look');
+  const talk = getBriefShortcut('talk');
   return {
     shortcut: open.shortcut,
     shortcutTaken: open.taken,
     lookShortcut: lookAt.shortcut,
     lookShortcutTaken: lookAt.taken,
+    talkShortcut: talk.shortcut,
+    talkShortcutTaken: talk.taken,
     plainWords: readPlainWords(),
     catchUp: readCatchUp(),
   };
 }
 
 export function saveBriefSettings(
-  change: Partial<Pick<BriefSettings, 'shortcut' | 'lookShortcut' | 'plainWords' | 'catchUp'>>,
+  change: Partial<
+    Pick<BriefSettings, 'shortcut' | 'lookShortcut' | 'talkShortcut' | 'plainWords' | 'catchUp'>
+  >,
 ): BriefSettings {
   if (change.shortcut !== undefined) saveBriefShortcut('open', change.shortcut);
   if (change.lookShortcut !== undefined) saveBriefShortcut('look', change.lookShortcut);
+  if (change.talkShortcut !== undefined) saveBriefShortcut('talk', change.talkShortcut);
   if (change.plainWords !== undefined) savePlainWords(change.plainWords);
   if (change.catchUp !== undefined) saveCatchUp(change.catchUp);
   return readBriefSettings();

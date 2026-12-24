@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TALK_STARTED } from '../../../../../shared/types/talk';
 import { VOICE_CHUNK, VOICE_END, type VoiceSettings } from '../../../../../shared/types/voice';
 import { FakeAudioContext } from '../../../../lib/test-utils/fake-audio-context';
 import { renderWithTrpc } from '../../../../lib/test-utils/render-with-trpc';
@@ -18,6 +19,8 @@ const main = await vi.hoisted(async () => {
 /** What the window asked main to do, in order. */
 let asked: { path: string; id: string; text?: string }[] = [];
 let settings: VoiceSettings;
+/** Settles once a conversation with Frink has let the microphone go. */
+let gaveWay: Promise<void>;
 
 function Chat({ subChatId, replies }: { subChatId: string; replies: string[] }): ReactElement {
   const reading = useChatReading(subChatId);
@@ -61,9 +64,11 @@ const speech = (id: string, index: number) =>
 
 beforeEach(() => {
   asked = [];
+  gaveWay = Promise.resolve();
   settings = { engine: 'local', voices: { system: null, local: null, elevenlabs: null }, speed: 1 };
   main.answer = async ({ path, input }) => {
     if (path === 'voice.settings') return settings;
+    if (path === 'talk.giveWay') return gaveWay;
     if (path === 'voice.saveSettings') {
       // SAFETY: the player saves only voice settings.
       return (settings = { ...settings, ...(input as VoiceSettings) });
@@ -121,6 +126,16 @@ describe('reading a reply aloud', () => {
     expect(firstContext.state).toBe('closed');
     expect(asked).toContainEqual({ path: 'voice.stop', id: first });
     expect(asked.at(-1)).toEqual({ path: 'voice.speak', id: second, text: 'Another reply.' });
+  });
+
+  it('stops when a conversation with Frink begins', async () => {
+    renderChat();
+    const id = await read();
+    speech(id, 0);
+    act(() => main.send(TALK_STARTED, {}));
+    expect(FakeAudioContext.current.state).toBe('closed');
+    expect(screen.queryByRole('group', { name: 'Read aloud' })).toBeNull();
+    await waitFor(() => expect(asked.at(-1)).toEqual({ path: 'voice.stop', id }));
   });
 
   it('stops when the chat is left', async () => {
@@ -183,6 +198,17 @@ describe("reading with the computer's voices", () => {
     act(() => spoken[1].onend?.());
     expect(screen.queryByRole('group', { name: 'Read aloud' })).toBeNull();
     expect(asked).toEqual([]);
+  });
+
+  it('says nothing until a conversation with Frink has let the microphone go', async () => {
+    let letGo = () => {};
+    gaveWay = new Promise((resolve) => (letGo = resolve));
+    renderChat();
+    press('Read aloud');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(spoken).toEqual([]);
+    letGo();
+    await waitFor(() => expect(spoken).toHaveLength(1));
   });
 
   it('stops without reporting the cut-off sentence as a failure', async () => {

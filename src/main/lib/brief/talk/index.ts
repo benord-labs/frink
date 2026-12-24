@@ -13,7 +13,7 @@ import {
   type VoiceChunk,
   type VoiceEngine,
 } from '../../../../shared/types/voice';
-import { hideTalk, isBriefVisible, showBrief } from '../../../windows/brief';
+import { hideTalk, isTalkVisible, showBrief } from '../../../windows/brief';
 import { showFrinkAt } from '../../../windows/tray';
 import { getDefaultCredentialForType, isResolvedCredential } from '../../credentials';
 import { broadcastToRenderer } from '../../socket/client';
@@ -21,6 +21,7 @@ import { getVoiceService } from '../../voice';
 import { getListeningService } from '../../voice/listen';
 import { rowOfTab } from '../gather';
 import { readTalkAccepted, saveTalkAccepted } from '../store';
+import { createHeld } from './acts';
 import { createBrain } from './brain';
 import { type Conversation, type ConversationDeps, openConversation } from './conversation';
 import { isTalking, setTalk } from './current';
@@ -32,7 +33,10 @@ export type TalkWindow = {
   send: (channel: string, payload: TalkState | VoiceChunk) => void;
 };
 
-type TalkHost = Omit<ConversationDeps, 'ear' | 'senderId' | 'isShown' | 'show' | 'play'> & {
+type TalkHost = Omit<
+  ConversationDeps,
+  'ear' | 'held' | 'senderId' | 'isShown' | 'show' | 'play'
+> & {
   ear: () => ConversationDeps['ear'] & { install: { state: () => DownloadState } };
   voice: { state: () => DownloadState; engine: () => VoiceEngine | null };
   /** A conversation has begun. */
@@ -44,6 +48,7 @@ type TalkHost = Omit<ConversationDeps, 'ear' | 'senderId' | 'isShown' | 'show' |
 /** Talking to Frink: what it needs first, and the one conversation there can be. */
 export function createTalk({ ear, hasLogin, isPanelShown, ...host }: TalkHost) {
   let current: Conversation | null = null;
+  const held = createHeld(host.hands);
   const end = () => {
     current?.close();
     current = null;
@@ -61,6 +66,7 @@ export function createTalk({ ear, hasLogin, isPanelShown, ...host }: TalkHost) {
     end();
     const talk = openConversation({
       ...host,
+      held,
       ear: ear(),
       senderId,
       isShown: window.isOpen,
@@ -90,6 +96,9 @@ export function createTalk({ ear, hasLogin, isPanelShown, ...host }: TalkHost) {
       return true;
     },
     current: () => current,
+    /** Something is about to be read aloud, which would be heard as the person's own words. */
+    giveWay: () =>
+      current?.stop({ text: 'Frink stopped listening so it could read aloud.', fix: 'retry' }),
   };
 }
 
@@ -118,7 +127,7 @@ export const talk = createTalk({
   news: liveNews,
   rowOfTab,
   open: openInFrink,
-  isPanelShown: isBriefVisible,
+  isPanelShown: isTalkVisible,
   hide: hideTalk,
   started: () => broadcastToRenderer(TALK_STARTED, {}),
   notify,

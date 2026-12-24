@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import * as claudeEnv from '../../claude/env';
-import { createActs } from './acts';
+import { createActs, createHeld } from './acts';
 import { createTalkChats } from './chats';
 import { claudeForTalk } from './live/claude';
 import { fakeChats } from './test-utils';
@@ -19,6 +19,7 @@ async function setup() {
   const acts = createActs({
     chats,
     hands,
+    held: createHeld(hands),
     open,
     changed: nothing,
     asked: nothing,

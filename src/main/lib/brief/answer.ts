@@ -17,6 +17,7 @@ import { approveMobilePlan } from '../mobile/domain/plan';
 import { mobileQuestions } from '../mobile/domain/questions';
 import { captureContained } from '../sentry';
 import { type GatheredRow, questionKey } from './gather';
+import { noteSeen } from './read-points';
 import { replyKey } from './store';
 
 const MAX_KEPT = 20;
@@ -99,6 +100,8 @@ export async function deliverAnswer(
   } else {
     await sendMobileMessage({ ...to, text }, { confirm });
   }
+  // Answering a reply shows it was read, but says nothing about what came after it.
+  if (row.reply) noteSeen(subChatId, row.reply.messageId);
 }
 
 /** What an answer is for: a row of the brief, or a picture of the screen. */

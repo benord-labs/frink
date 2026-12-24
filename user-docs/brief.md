@@ -8,9 +8,9 @@ The brief is a small window that lists the chats waiting for you, so you can ans
 - **Menus:** **What needs me?** in the menu under the Frink icon in your menu bar or system tray. On macOS it is also in the Frink menu.
 - **Settings:** Settings → Preferences → The brief → **Open the brief**.
 
-A second shortcut, the same keys plus **Shift**, opens it with a picture of your screen. See [Show it your screen](#show-it-your-screen).
+A second shortcut, the same keys plus **Shift**, opens it with a picture of your screen. See [Show it your screen](#show-it-your-screen). A third starts a spoken conversation. See [Talk](#talk).
 
-Change either shortcut, or turn it off, in the same place in Settings. If another app already uses it, Settings says so.
+Change any of them, or turn it off, in the same place in Settings. If another app already uses it, Settings says so.
 
 On some Linux desktops (Wayland) your system may ask you to allow the shortcut, and it decides where the window appears.
 
@@ -90,6 +90,41 @@ Press **Control+Option+Shift+Space** on macOS, or **Ctrl+Alt+Shift+Space** on Wi
 Frink takes a picture only when you ask. It stays in memory on your computer until you send it. After that it is part of the chat, and goes to that chat's AI provider like any other picture you attach.
 
 On macOS, Frink needs the **Screen Recording** permission. The first time, macOS asks. If it is off, the brief has a button that opens the right page of System Settings. You may need to restart Frink after you turn it on. On some Linux desktops (Wayland), your system asks you which screen to share.
+
+### Talk
+
+Press **Control+Option+V** on macOS, or **Ctrl+Alt+Enter** on Windows and Linux, or click **Talk** in the brief. A small window opens at the bottom of your screen, over whatever app you are in, and you can speak. To end, press the shortcut again from any app, press **Esc** with the window in front, or say "that's all".
+
+Say what you would say to a person:
+
+- "What needs me?" or "How is the search chat getting on?"
+- "Tell the docs one yes, and tell payments to add a test for refunds."
+- "Start a chat in the shop project to fix the slow checkout page."
+- "Stop the search one."
+
+You can speak over Frink at any time and it stops to listen. Click the moving line, or press **Space** with the window in front, to quiet it. While you talk, Frink also tells you when a chat finishes or needs you.
+
+**What goes without a question.** A full order in one sentence: "tell", the chat's name, and the message. "Tell payments to add a test for refunds" sends "add a test for refunds" to Payments. You can also begin with ask, say, send, answer or reply. Starting a chat needs the project's name: "Start a chat in shop to fix the checkout page". "Stop", a chat's name and nothing more stops that chat at once.
+
+Every message waits five seconds before it goes, and longer while you are still speaking. Say "no, wait", or press **Undo**, to take it back. If you say more for the same chat in that time, it goes along with the first part. Ending the conversation does not take a message back. If a problem ends it, or you start again in time, **Undo** is still there.
+
+**What Frink asks first.** For everything else, Frink reads out exactly what it would do, such as "To Payments: SQLite. Send it?", and waits for your yes. That includes:
+
+- A short answer, such as "SQLite", "the second one" or "yes", even when only one chat is waiting.
+- An order with more said after it. "Tell payments to drop the table. No, wait" is asked about.
+- A name that also fits another open chat or tab. Say more of the name to be clear.
+- A word that Frink heard wrong and put right, such as "SQ Lite" for SQLite.
+- Words that may have been Frink's own voice, and anything after Frink has looked up what a chat said, until you speak again.
+
+Say yes after the question has been read out; one said before that does not count. Say no, talk about something else, or stay silent for half a minute, and nothing is sent. You can also use the buttons.
+
+**What it cannot do.** Talk never approves a plan or a permission, and never answers several questions at once. It offers to open those chats instead. It can answer a single question from a Flow, but cannot send a Flow anything else, or stop one.
+
+**What it needs.** A Claude login, and a one-time download so Frink can hear you. It is the same download as dictation, under Dictation in Settings → Voice: remove it there and Talk needs it again. A voice is a second download, and optional: without it you read the answers, and you can add one later in Settings, under Voice. Frink speaks English.
+
+**What leaves your computer.** Your voice does not. Your words, and the names, questions and replies of your chats, go to Claude on your default Claude login, including chats that use another provider. If ElevenLabs is your chosen voice, what Frink says goes to ElevenLabs too, and uses your credits there. Each thing you say uses a little of that login's allowance; waiting and listening use none. The conversation itself is not saved. The microphone is on only while the window is open, and turns off when you end, when your screen locks, when Frink is hidden, or after ten quiet minutes. Some Linux desktops do not tell Frink that the screen is locked, so end Talk yourself before you walk away. Talk stops anything being read aloud when it starts, and ends if you have something read aloud, so that it never takes that voice for yours.
+
+If Frink keeps hearing its own voice through your speakers, use headphones.
 
 ### Other choices
 

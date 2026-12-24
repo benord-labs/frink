@@ -45,13 +45,14 @@ export function useAnswerFocus(input: RefObject<HTMLInputElement | null>): void 
 export function useShowing() {
   const [shownAt, setShownAt] = useState(Date.now);
   const [showOlder, setShowOlder] = useState(false);
-  useEffect(
-    () =>
-      window.desktopApi.on(BRIEF_SHOWN, () => {
-        setShownAt(Date.now());
-        setShowOlder(false);
-      }),
-    [],
-  );
+  useEffect(() => {
+    const refresh = () => {
+      setShownAt(Date.now());
+      setShowOlder(false);
+    };
+    // Coming back from Talk, the panel was shown before this could hear of it.
+    refresh();
+    return window.desktopApi.on(BRIEF_SHOWN, refresh);
+  }, []);
   return { shownAt, showOlder, setShowOlder };
 }

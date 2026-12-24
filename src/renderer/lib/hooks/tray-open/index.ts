@@ -16,10 +16,14 @@ type Route = {
   selectChat: (chatId: string) => void;
 };
 
+/** The page of Settings each target opens. */
+const SETTINGS_TABS = { 'voice-settings': 'voice', accounts: 'models' } as const;
+
 type Destinations = {
   leaveOverlays: () => void;
   openWorkQueue: () => void;
-  openVoiceSettings: () => void;
+  /** Opens Settings at one of its pages. */
+  openSettings: (tab: (typeof SETTINGS_TABS)[keyof typeof SETTINGS_TABS]) => void;
   /** Scrolls the opened chat to one of its replies. */
   revealMessage: (messageId: string, subChatId: string) => void;
 };
@@ -29,7 +33,7 @@ export function routeTrayTarget(target: TrayTarget, route: Route, destinations: 
   if ('view' in target)
     return target.view === 'workqueue'
       ? destinations.openWorkQueue()
-      : destinations.openVoiceSettings();
+      : destinations.openSettings(SETTINGS_TABS[target.view]);
   // An open Flow editor is never dismissed for this: the chat waits behind it, selected.
   destinations.leaveOverlays();
   if (!route.isMobile && route.isSplitActive) route.fillActivePane(target.chatId);
@@ -55,13 +59,13 @@ export function useTrayOpen(route: Route) {
   const { openSettingsTab } = useSettingsNavigation();
   const routeRef = useRef(route);
   routeRef.current = route;
-  // A window reopened on macOS carries the clicked row's target in its URL.
+  // A window reopened on macOS carries where it leads in its URL.
   useEffect(() => {
     const view = getUrlParam('view');
-    if (view === 'workqueue' || view === 'voice-settings') {
+    if (view === 'workqueue' || view === 'voice-settings' || view === 'accounts') {
       takeUrlParams('view');
       if (view === 'workqueue') openDestination('workqueue');
-      else openSettingsTab('voice');
+      else openSettingsTab(SETTINGS_TABS[view]);
     }
     if (!getUrlParam('message')) return;
     const [messageId, subChatId] = takeUrlParams('message', 'tab');
@@ -73,7 +77,7 @@ export function useTrayOpen(route: Route) {
         routeTrayTarget(target, routeRef.current, {
           leaveOverlays,
           openWorkQueue: () => openDestination('workqueue'),
-          openVoiceSettings: () => openSettingsTab('voice'),
+          openSettings: openSettingsTab,
           revealMessage: (messageId, subChatId) => reveal(messageReveal(messageId, subChatId)),
         }),
       ),
