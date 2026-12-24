@@ -92,10 +92,17 @@ export function stopReading(): void {
   appStore.set(readingAtom, null);
 }
 
-/** Reads `markdown` aloud, in place of anything already being read. */
+/** Written when a window starts reading, which tells Frink's other windows to stop. */
+const LAST_READING_KEY = 'voice:lastReading';
+window.addEventListener('storage', ({ key }) => {
+  if (key === LAST_READING_KEY) stopReading();
+});
+
+/** Reads `markdown` aloud, in place of anything already being read in any window. */
 export function startReading(target: ReadingTarget, markdown: string): void {
   stopReading();
   const id = crypto.randomUUID();
+  localStorage.setItem(LAST_READING_KEY, id);
   activeId = id;
   appStore.set(readingAtom, { ...target, status: 'loading' });
   const onError = (error: string) => {
@@ -127,6 +134,33 @@ export function togglePause(): void {
     playback.resume();
     appStore.set(readingAtom, { ...reading, status: 'playing' });
   }
+}
+
+/** Written when a window starts dictating, which tells Frink's other windows to stop reading. */
+const LAST_DICTATION_KEY = 'voice:lastDictation';
+window.addEventListener('storage', ({ key }) => {
+  if (key === LAST_DICTATION_KEY) stopReading();
+});
+
+/** Stops what any window is reading, for someone about to dictate. */
+export function stopReadingEverywhere(): void {
+  stopReading();
+  localStorage.setItem(LAST_DICTATION_KEY, crypto.randomUUID());
+}
+
+/** Calls `onStart` whenever a reading starts, in this window or another. */
+export function onReadingStart(onStart: () => void): () => void {
+  const offHere = appStore.sub(readingAtom, () => {
+    if (appStore.get(readingAtom)?.status === 'loading') onStart();
+  });
+  const onStorage = ({ key }: StorageEvent) => {
+    if (key === LAST_READING_KEY) onStart();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    offHere();
+    window.removeEventListener('storage', onStorage);
+  };
 }
 
 export function setReadingSpeed(speed: number): void {

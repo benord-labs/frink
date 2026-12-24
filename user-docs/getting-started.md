@@ -44,12 +44,13 @@ The picker under the message box decides where files live:
 - **A timer runs under the reply.** It reads "Working for 12s", "Waiting for you" while the agent has a question for you, or "Compacting…" while the conversation is being shortened. If Claude or Codex turns a request away and tries again, the line says why and counts the tries, such as "Working for 43s · Claude is limiting this login, trying again (3 of 10)". If the count keeps climbing, stop the chat and switch it to another login, or wait and try again later.
 - **A finished reply folds its steps away.** They sit behind one "Worked for 2m 5s" line above the answer; click it to open them.
 - **Some things always stay visible:** questions, plans, images, Flow changes and runs, HTML previews, and subagents that are still running.
+- **Pictures from the web wait for a click:** an image from a website, or a diagram that could load one, shows as a line of text until you click it. Loading it tells that website, so nothing is sent until you choose.
 
 ## Talk instead of typing
 
 Click the microphone beside the send button, or press **Cmd+Shift+S** (**Ctrl+Shift+S** on Windows and Linux), and talk. Your words appear in the message box as you speak, where the cursor is. Nothing is sent until you send it.
 
-- **Stop** with the same button, the same keys or **Esc**. Sending also stops it, and waits for your last words first. After a minute of quiet it stops by itself.
+- **Stop** with the same button, the same keys or **Esc**. Sending also stops it, and waits for your last words first. After a minute of quiet it stops by itself. It also stops, and keeps your words, when you click into another text box or have something read aloud.
 - **Undo** takes back one phrase at a time.
 - The first time, Frink asks you to download it: about 1 GB, once. It is free, understands 25 European languages and runs on your computer, so what you say stays there and is never saved. **Settings → Voice** shows the download and can remove it.
 - Words show up while you talk on a computer with a graphics chip Frink can use. On others they appear when you pause.

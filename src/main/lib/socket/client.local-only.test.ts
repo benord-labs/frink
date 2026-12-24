@@ -38,7 +38,7 @@ vi.mock('../credentials', () => ({
 // must export the module's REAL names or the aliased import resolves to nothing.
 vi.mock('../db/repos/sub-chats', () => ({
   appendUserMessage: vi.fn(async () => {}),
-  getSubChatById: vi.fn(async () => ({ sessionId: null })),
+  readSubChatRow: vi.fn(() => ({ sessionId: null })),
   listSubChatsByChat: vi.fn(async () => []),
   markPlanApproved: vi.fn(async () => {}),
   pickOldestSubChat: vi.fn(() => null),
@@ -74,6 +74,7 @@ import {
   releaseLiveStreamOwnershipForWebContents,
   resolveLiveStreamEpoch,
 } from './streaming/live-stream';
+import * as liveStreams from './streaming/live-stream/registry';
 import { createExecutionSenders } from './streaming/live-stream/execution-senders';
 
 /** Registers the fence the executor records before every stream; a fence-less checkpoint
@@ -955,7 +956,7 @@ describe('telling the window how a turn it did not stream ended', () => {
   let send: ReturnType<typeof vi.fn>;
 
   /** Registers a run as the executor does; `owner` is the window that started it, if one did. */
-  const startRun = (owner?: number, flow = false) => {
+  const startRun = (owner?: number, { flow = false, failed = false } = {}) => {
     const run = new AbortController();
     setActiveExecution('ended', run, owner, turn);
     const streamEpoch = getExecutionStreamEpoch('ended', 'a1');
@@ -963,7 +964,7 @@ describe('telling the window how a turn it did not stream ended', () => {
     const senders = createExecutionSenders(() => ({
       streamEpoch,
       signal: run.signal,
-      failed: flow,
+      failed,
       flow,
     }));
     return { run, senders };
@@ -1020,10 +1021,22 @@ describe('telling the window how a turn it did not stream ended', () => {
 
   it('marks a failed turn and a Flow step as what they are', async () => {
     await startRun().senders.error({ ...turn, error: 'provider failed' }, ending);
-    await startRun(undefined, true).senders.complete(ending);
+    await startRun(undefined, { flow: true }).senders.complete(ending);
     expect(endings()).toEqual([
       { ...told, failed: true },
       { ...told, flow: true },
     ]);
+  });
+
+  it('marks a turn that completed on a provider failure, such as a usage limit, as failed', async () => {
+    await startRun(undefined, { failed: true }).senders.complete(ending);
+    expect(endings()).toEqual([{ ...told, failed: true }]);
+  });
+
+  it('never arms the phone notification for a Flow step, even one that succeeded', async () => {
+    const arm = vi.spyOn(liveStreams, 'armLiveStreamNotification');
+    await startRun(undefined, { flow: true }).senders.complete(ending);
+    expect(arm.mock.calls.map(([, signal]) => signal)).toEqual([undefined]);
+    arm.mockRestore();
   });
 });

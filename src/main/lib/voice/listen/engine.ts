@@ -56,8 +56,11 @@ const MOVED = 'Frink started listening somewhere else.';
 const NEVER_OPENED =
   'Frink could not start listening. If it happens again, remove Dictation in Settings, Voice, then download it again.';
 
-/** The listening process: one session at a time, ended when idle. */
-export function createListener(fork: (files: ListeningFiles, backend: string) => ListenerProcess) {
+/** The listening process: one session at a time, ended when idle and when the app quits. */
+export function createListener(
+  fork: (files: ListeningFiles, backend: string) => ListenerProcess,
+  onQuit: (stop: () => void) => void,
+) {
   let running: Running | null = null;
   let current: Open | null = null;
   let onCpu = false;
@@ -120,7 +123,7 @@ export function createListener(fork: (files: ListeningFiles, backend: string) =>
   }
 
   async function stop(): Promise<void> {
-    if (current) cancel(current);
+    if (current) cancel(current, { kind: 'failed', reason: STOPPED });
     clearTimeout(idle);
     const stopping = running;
     running = null;
@@ -151,6 +154,8 @@ export function createListener(fork: (files: ListeningFiles, backend: string) =>
       void stop();
     }, LAST_WORDS_MS);
   }
+
+  onQuit(() => void stop());
 
   return {
     /** Starts listening, in place of any session already open. `quick` settles each thought as

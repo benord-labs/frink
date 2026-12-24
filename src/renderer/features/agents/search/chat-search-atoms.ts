@@ -82,6 +82,17 @@ export const goToPrevMatchAtom = atom(null, (get, set) => {
   set(chatSearchCurrentIndexAtom, newIndex);
 });
 
+// Takes the matches found again after the messages changed, staying on the current match, or going
+// to the first if it is gone. A kept match keeps its object: a new one would scroll back to it.
+export const refreshMatchesAtom = atom(null, (get, set, found: SearchMatch[]) => {
+  const matches = get(chatSearchMatchesAtom);
+  if (found.length === matches.length && found.every((m, i) => m.id === matches[i]?.id)) return;
+  const current = matches[get(chatSearchCurrentIndexAtom)];
+  const kept = found.findIndex((m) => m.id === current?.id);
+  set(chatSearchMatchesAtom, current && kept >= 0 ? found.with(kept, current) : found);
+  set(chatSearchCurrentIndexAtom, Math.max(0, kept));
+});
+
 // Close search and clear state
 export const closeSearchAtom = atom(null, (_get, set) => {
   set(chatSearchOpenAtom, false);

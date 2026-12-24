@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { SessionEvent } from '@github/copilot-sdk';
+import type { SessionEvent } from '@microsoft/copilot-sdk';
 import type { AgentRuntime } from '../../../../../shared/lib/ai-providers';
 import { FRINK_MCP_KEY, frinkToolPartName } from '../../../../../shared/lib/mcp-tool-name';
 import {

@@ -31,7 +31,7 @@ import type { UIMessageChunk } from '../../claude/types';
 import { recordCodexTurnStart } from '../../diagnostics/provider-topology';
 import { createTurnStream, frameTurn, type TurnSession, type TurnStream } from '../turn-stream';
 import type { CodexAppServerClient, CodexThreadSubscription } from './app-server-client';
-import { getCodexAppServer } from './app-server-registry';
+import { getCodexAppServer, releaseCodexAppServer } from './app-server-registry';
 import type { ChunkQueue } from './chunk-queue';
 import { type CodexApprovalCheck, registerApprovalHandlers } from './codex-approvals';
 import { getCodexCliMissingMessage, resolveCodexBinary } from './codex-binary';
@@ -437,16 +437,20 @@ async function* codexTurnChunks(
   const fileChangeCache = new Map<string, FileChange[]>();
   // Per-turn too: published on the live turn below, so it goes when the turn does.
   const commandOutputs: CodexCommandOutputs = new Map();
-  // Connection-level close/error are multi-listener: register up front so a crash
-  // ends THIS turn even if the thread subscription isn't wired yet.
-  const closeDisposers = registerCloseHandlers(client, stream.queue);
 
   const identity: CodexTurnIdentity = {};
   let sub: CodexThreadSubscription | undefined;
+  let closeDisposers: ReturnType<typeof registerCloseHandlers> = [];
   const onAbort = createCodexAbortHandler(runtimeParams, client, stream.queue, identity);
   abortController.signal.addEventListener('abort', onAbort, { once: true });
 
   try {
+    // Stopped while the server was starting. The next turn may already share that server, so this
+    // only lets go of it.
+    if (abortController.signal.aborted) return;
+    // Connection-level close/error are multi-listener: register up front so a crash
+    // ends THIS turn even if the thread subscription isn't wired yet.
+    closeDisposers = registerCloseHandlers(client, stream.queue);
     const opened = await openTurn(client, runtimeParams, stream, fileChangeCache, commandOutputs);
     identity.threadId = opened.threadId;
     identity.turnId = opened.turnId;
@@ -480,5 +484,6 @@ async function* codexTurnChunks(
     clearCodexTurnState(runtimeParams.sessionKey, identity);
     sub?.dispose(); // drop only THIS turn's handlers; other turns on the shared client stay live
     disposeAll(closeDisposers);
+    releaseCodexAppServer(client);
   }
 }

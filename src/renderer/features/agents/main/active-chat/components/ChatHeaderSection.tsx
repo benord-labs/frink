@@ -1,6 +1,7 @@
 import type { UIMessage } from 'ai';
 import type { ReactElement } from 'react';
 import type { TextSelectionSource } from '../../../context/text-selection-context';
+import { useIsPaneActive } from '../../../hooks/use-is-pane-active';
 import { ChatSearchBar } from '../../../search';
 import { ChatTitleEditor } from '../../../ui/chat-title-editor';
 import { QuickCommentInput } from '../../../ui/quick-comment-input';
@@ -31,7 +32,6 @@ type Props = {
   hasMessages: boolean;
   handleRenameSubChat: (newName: string) => Promise<void>;
   splitPaneIndex?: number;
-  isActive?: boolean;
 };
 
 /**
@@ -52,12 +52,12 @@ export function ChatHeaderSection({
   hasMessages,
   handleRenameSubChat,
   splitPaneIndex,
-  isActive = true,
 }: Props): ReactElement {
+  const isPaneActive = useIsPaneActive(splitPaneIndex);
   return (
     <>
       {/* Text selection popover - only in active pane so replies go to correct chat */}
-      {isActive && (
+      {isPaneActive && (
         <TextSelectionPopover
           onAddToContext={addTextContext}
           onQuickComment={handleQuickComment}
@@ -65,8 +65,8 @@ export function ChatHeaderSection({
         />
       )}
 
-      {/* Quick comment input - only in active pane so portal respects pointer-events isolation */}
-      {isActive && quickCommentState && (
+      {/* Quick comment input - opened from this pane's own popover */}
+      {quickCommentState && (
         <QuickCommentInput
           selectedText={quickCommentState.selectedText}
           source={quickCommentState.source}

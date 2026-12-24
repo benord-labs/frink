@@ -7,7 +7,7 @@ import type { ChatMode } from '../../../../shared/types/chat-mode';
 import type { ExecutionSettings } from '../../../../shared/types/execution';
 import { getClaudeCodeTokenById, getDefaultClaudeCodeToken } from '../../credentials';
 import { getChatWithProjectAccount } from '../../db/repos/chats';
-import { getSubChatById } from '../../db/repos/sub-chats';
+import { readSubChatRow } from '../../db/repos/sub-chats';
 import { getLatestFlowTaskForSubChat } from '../../db/repos/tasks';
 import { getGlobalMcpServers } from '../../mcp/config';
 import {
@@ -68,16 +68,17 @@ const staleResumeCli = (afterPrompt: boolean, reported = false) =>
     if (reported) yield failedResult('error_during_execution', STALE_RESUME);
     else throw new Error(`Claude Code returned an error result: ${STALE_RESUME}`);
   };
-/** Holds the pre-warm's sub-chat read until released, as a slow spec build does. */
-function slowSubChatRead() {
+/** Holds the pre-warm's chat read until released, as a slow spec build does. */
+function slowChatRead() {
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const row = { chatId: payload.chatId, sessionId: 'sess-held', mode: 'agent' };
-  vi.mocked(getSubChatById).mockImplementationOnce(async () => {
+  const read = vi.mocked(getChatWithProjectAccount);
+  const answer = read.getMockImplementation();
+  read.mockImplementationOnce(async (...args) => {
     await gate;
-    return row as never;
+    return answer?.(...args) ?? null;
   });
   return release;
 }
@@ -111,15 +112,15 @@ export function registerClaudePrewarmTests(harness: PrewarmHarness): void {
       } as never);
       // The chat's login resolves to the credential the executor suite serves by default.
       vi.mocked(getClaudeCodeTokenById).mockImplementation(() => getDefaultClaudeCodeToken());
-      vi.mocked(getSubChatById).mockImplementation(
-        async (_db, id) =>
+      vi.mocked(readSubChatRow).mockImplementation(
+        (_db, id) =>
           ({ id, chatId: payload.chatId, sessionId: subChatSessionId, mode: 'agent' }) as never,
       );
     });
     afterEach(() => {
       _clearActiveExecutionsForTests();
       __resetSessionsForTest();
-      vi.mocked(getSubChatById).mockReset();
+      vi.mocked(readSubChatRow).mockReset();
       vi.mocked(getClaudeCodeTokenById).mockReset();
       vi.useRealTimers();
     });
@@ -338,7 +339,7 @@ function registerLifecycleTests(claudeQueryMock: PrewarmHarness['claudeQueryMock
     const [warm, queued] = [randomUUID(), randomUUID()];
     for (let spawns = 0; spawns < 3; spawns += 1) mockQuery(claudeQueryMock, answeringCli());
     await prewarm(warm);
-    const release = slowSubChatRead();
+    const release = slowChatRead();
 
     const warming = prewarm();
     expect(await prewarm(queued)).toBe('skipped:in-flight');
@@ -378,7 +379,7 @@ function registerLifecycleTests(claudeQueryMock: PrewarmHarness['claudeQueryMock
 
   it('after the app-quit sweep no pre-warm starts: the one in flight is retired, the queued dropped', async () => {
     const warm = mockQuery(claudeQueryMock, answeringCli());
-    const release = slowSubChatRead();
+    const release = slowChatRead();
     const [queued, late] = [randomUUID(), randomUUID()];
 
     const warming = prewarm();
@@ -398,7 +399,7 @@ function registerLifecycleTests(claudeQueryMock: PrewarmHarness['claudeQueryMock
 
   it('a chat deleted while its pre-warm waits behind another is never warmed', async () => {
     mockQuery(claudeQueryMock, answeringCli());
-    const release = slowSubChatRead();
+    const release = slowChatRead();
     const queued = randomUUID();
 
     const warming = prewarm();
@@ -413,7 +414,7 @@ function registerLifecycleTests(claudeQueryMock: PrewarmHarness['claudeQueryMock
 
   it('a chat deleted while its pre-warm spawns is left no CLI', async () => {
     const warm = mockQuery(claudeQueryMock, answeringCli());
-    const release = slowSubChatRead();
+    const release = slowChatRead();
 
     const warming = prewarm();
     abortActiveExecutionsForSubChats([payload.subChatId], 'chat deleted');
@@ -427,7 +428,7 @@ function registerLifecycleTests(claudeQueryMock: PrewarmHarness['claudeQueryMock
 
   it('a send while its chat pre-warms waits for it and claims it: one CLI', async () => {
     mockQuery(claudeQueryMock, answeringCli());
-    const release = slowSubChatRead();
+    const release = slowChatRead();
 
     const warming = prewarm();
     const sending = send('first');

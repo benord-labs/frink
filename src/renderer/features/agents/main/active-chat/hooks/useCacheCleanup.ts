@@ -1,10 +1,17 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useLayoutEffect } from 'react';
+import { registerChatScopedCleanup } from '../../../../../lib/atoms/atom-family-factory';
+import { agentChatStore } from '../../../stores/agent-chat-store';
 import { clearSubChatCaches } from '../../../stores/message-store';
 import { useStreamingStatusStore } from '../../../stores/streaming-status-store';
 
 type WindowWithCacheCleanups = Window & {
   __pendingCacheCleanups?: Map<string, number>;
 };
+
+// A deleted or archived chat lets go of its messages even mid-reply; a restored one loads them again.
+registerChatScopedCleanup((chatId) => {
+  agentChatStore.clearAllForChat(chatId).forEach(clearSubChatCaches);
+});
 
 /**
  * Hook to manage cache cleanup for sub-chats.
@@ -13,7 +20,16 @@ type WindowWithCacheCleanups = Window & {
  * Never clears caches while the chat is streaming — the response must reach its spawn point.
  */
 export const useCacheCleanup = (subChatId: string) => {
-  useEffect(() => {
+  // One layout effect for both: a chat moving panes leaves the old one before it starts in the new
+  // one, so the new pane always finds the timer to cancel, and before a slow paint lets it fire.
+  useLayoutEffect(() => {
+    const windowWithCleanups = window as WindowWithCacheCleanups;
+    const pendingCleanups = windowWithCleanups.__pendingCacheCleanups;
+    if (pendingCleanups?.has(subChatId)) {
+      clearTimeout(pendingCleanups.get(subChatId));
+      pendingCleanups.delete(subChatId);
+    }
+
     const currentSubChatId = subChatId;
     return () => {
       const timeoutId = setTimeout(() => {
@@ -34,17 +50,5 @@ export const useCacheCleanup = (subChatId: string) => {
         timeoutId as unknown as number,
       );
     };
-  }, [subChatId]);
-
-  // Cancel pending cleanup on remount with the same subChatId.
-  // useLayoutEffect fires before paint (faster than useEffect) to beat the 100ms timer
-  // during single→split pane transitions where paint can take >100ms.
-  useLayoutEffect(() => {
-    const windowWithCleanups = window as WindowWithCacheCleanups;
-    const pendingCleanups = windowWithCleanups.__pendingCacheCleanups;
-    if (pendingCleanups?.has(subChatId)) {
-      clearTimeout(pendingCleanups.get(subChatId));
-      pendingCleanups.delete(subChatId);
-    }
   }, [subChatId]);
 };

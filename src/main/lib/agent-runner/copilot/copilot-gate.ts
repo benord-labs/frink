@@ -1,6 +1,6 @@
 import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import type { JsonValue, SessionHooks } from '@github/copilot-sdk';
+import type { JsonValue, SessionHooks } from '@microsoft/copilot-sdk';
 import log from 'electron-log';
 import stableStringify from 'fast-json-stable-stringify';
 import { z } from 'zod';

@@ -14,8 +14,32 @@ type RevealRequest = { toolCallId: string; subChatId: string; at: number };
 /** The tool call whose card was asked for, the sub-chat holding it, and when. */
 export const revealedCardAtom = atom<RevealRequest | null>(null);
 
-/** The tool calls whose cards are mounted, so a request can tell whether its card is loaded yet. */
-const mountedCards = new Set<string>();
+/** How many mounted cards and folded runs hold each tool call, so a request can tell whether its
+ * card is loaded yet. */
+const loadedCards = new Map<string, number>();
+
+function holdCards(toolCallIds: readonly string[]): () => void {
+  for (const id of toolCallIds) loadedCards.set(id, (loadedCards.get(id) ?? 0) + 1);
+  return () => {
+    for (const id of toolCallIds) {
+      const left = (loadedCards.get(id) ?? 1) - 1;
+      if (left > 0) loadedCards.set(id, left);
+      else loadedCards.delete(id);
+    }
+  };
+}
+
+/** For a fold of steps: calls `open` when the status line asks for a card folded inside it, so the
+ * card mounts and reveals itself. */
+export function useOpenForRevealedCard(toolCallIds: readonly string[], open: () => void): void {
+  const asked = useAtomValue(revealedCardAtom);
+  const askedAt = asked && toolCallIds.includes(asked.toolCallId) ? asked.at : null;
+  const onAsked = useEffectEvent(open);
+  useEffect(() => holdCards(toolCallIds), [toolCallIds]);
+  useEffect(() => {
+    if (askedAt !== null && Date.now() - askedAt <= REVEAL_WINDOW_MS) onAsked();
+  }, [askedAt]);
+}
 
 /** The card's element, scrolled into view whenever the status line asks for it, after `onReveal`
  * (which opens its output, where it has one). */
@@ -34,12 +58,7 @@ export function useRevealedCard<T extends HTMLElement>(
     ),
   );
   const reveal = useEffectEvent(() => onReveal?.());
-  useEffect(() => {
-    mountedCards.add(toolCallId);
-    return () => {
-      mountedCards.delete(toolCallId);
-    };
-  }, [toolCallId]);
+  useEffect(() => holdCards([toolCallId]), [toolCallId]);
   useEffect(() => {
     const element = ref.current;
     if (askedAt === null || !element || Date.now() - askedAt > REVEAL_WINDOW_MS) return;
@@ -58,8 +77,8 @@ export function useRevealedCard<T extends HTMLElement>(
   return ref;
 }
 
-/** Pages in a sub-chat's older messages until the asked-for card mounts, since a command started
- * many turns back is past the first page; then asks again, so its reveal starts as it mounts. */
+/** Pages in a sub-chat's older messages until the asked-for card is loaded, since a command started
+ * many turns back is past the first page; then asks again, so its reveal starts then. */
 export function usePageToRevealedCard(
   subChatId: string,
   loadOlder: (() => Promise<void>) | undefined,
@@ -78,12 +97,12 @@ export function usePageToRevealedCard(
   }, [canLoadOlder]);
   useEffect(() => {
     if (!asked || asked.subChatId !== subChatId || !loadOlder || !canLoadOlder) return;
-    if (paging || mountedCards.has(asked.toolCallId)) return;
+    if (paging || loadedCards.has(asked.toolCallId)) return;
     if (Date.now() - asked.at > REVEAL_WINDOW_MS) return;
     setPaging(true);
     const current = () => store.get(revealedCardAtom) === asked;
     const more = () => canLoad.current && current();
-    void pageUntilMounted(asked.toolCallId, loadOlder, more)
+    void pageUntilLoaded(asked.toolCallId, loadOlder, more)
       .then((found) => {
         if (found && current()) store.set(revealedCardAtom, { ...asked, at: Date.now() });
       })
@@ -94,17 +113,17 @@ export function usePageToRevealedCard(
 /** How many older pages a reveal loads at most before it gives up. */
 const MAX_PAGES = 40;
 
-/** True once the card mounts; false when paging stops first (no older page left, a new request). */
-async function pageUntilMounted(
+/** True once the card is loaded; false when paging stops first (no older page left, a new request). */
+async function pageUntilLoaded(
   toolCallId: string,
   loadOlder: () => Promise<void>,
   more: () => boolean,
 ): Promise<boolean> {
-  for (let page = 0; page < MAX_PAGES && !mountedCards.has(toolCallId) && more(); page += 1) {
+  for (let page = 0; page < MAX_PAGES && !loadedCards.has(toolCallId) && more(); page += 1) {
     await loadOlder();
     await nextLayout();
   }
-  return mountedCards.has(toolCallId);
+  return loadedCards.has(toolCallId);
 }
 
 /** Resolves after two frames: one for React to commit the page, one for it to lay out. */

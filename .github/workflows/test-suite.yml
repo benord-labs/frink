@@ -371,7 +371,7 @@ jobs:
       - name: Install GitHub Copilot
         if: steps.scope.outputs.run != 'false'
         env:
-          COPILOT_SPEC: ${{ github.event_name == 'pull_request' && '@github/copilot@1.0.96' || '@github/copilot@~1.0.96' }}
+          COPILOT_SPEC: ${{ github.event_name == 'pull_request' && '@github/copilot@1.0.120' || '@github/copilot@~1.0.120' }}
         run: npm install --prefix "$RUNNER_TEMP/cp" "$COPILOT_SPEC"
 
       # Fails, rather than skips, when the install left no binary to test.

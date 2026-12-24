@@ -260,7 +260,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
   // main path when this group is last — omitting them here hid controls for leading-assistant threads.
   const showRetryAfterGroup = showChatRetryControl && isLastGroup && !taskId && !isStreaming;
   const workingRow = isLastGroup && sandboxSetupStatus === 'ready' && (
-    <WorkingRow subChatId={subChatId} isStreaming={isStreaming} />
+    <WorkingRow subChatId={subChatId} messageId={assistantIds.at(-1)} isStreaming={isStreaming} />
   );
 
   if (isOrphanAnchor) {
