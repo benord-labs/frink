@@ -1408,7 +1408,6 @@ const ChatViewInner = memo(function ChatViewInner({
           hasMessages={messages.length > 0}
           handleRenameSubChat={handleRenameSubChat}
           splitPaneIndex={splitPaneIndex}
-          isActive={isActive}
         />
 
         <ChatDock
