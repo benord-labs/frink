@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReadImageFile } from '../../lib/code-editor/files/use-read-image-file';
 import { renderWithTrpc } from '../../lib/test-utils/render-with-trpc';
-import { ChatMarkdownRenderer } from '../chat-markdown-renderer';
-import { localImagePath } from './index';
+import { ChatMarkdownRenderer, MemoizedMarkdown } from '../chat-markdown-renderer';
+import { localImagePath, MarkdownImage } from './index';
 import { LocalImage } from './LocalImage';
 
 vi.hoisted(() => {
@@ -28,6 +28,7 @@ describe('MarkdownImage', () => {
     expect(localImagePath('C:\\shots\\a.png')).toBe('C:\\shots\\a.png');
     expect(localImagePath('C:%5Cshots%5Cmy%20shot.png')).toBe('C:\\shots\\my shot.png');
     expect(localImagePath('/tmp/100%.png')).toBe('/tmp/100%.png');
+    expect(localImagePath('file:///tmp/a#1.png')).toBe('/tmp/a#1.png');
     expect(localImagePath('https://example.com/a.png')).toBeNull();
     expect(localImagePath('//cdn.example.com/a.png')).toBeNull();
     expect(localImagePath('/c:/shots/a.png')).toBe('/c:/shots/a.png');
@@ -61,12 +62,23 @@ describe('MarkdownImage', () => {
     expect(shot.getAttribute('src')).toBe('data:image/png;base64,BBBB');
   });
 
-  it('shows a local image in chat markdown as the app read it, and a web one as is', async () => {
+  it('never puts the web address of a picture source on the page', () => {
+    const content =
+      '<picture><source srcset="https://x.example/a.png"><img src="https://x.example/b.png" alt="Shot"></picture>';
+    const { container } = render(
+      <>
+        <ChatMarkdownRenderer content={content} />
+        <MemoizedMarkdown id="m" content={content} />
+      </>,
+    );
+    expect(screen.getAllByRole('button', { name: /Shot/ })).toHaveLength(2);
+    expect(container.querySelector('source, [srcset], img')).toBeNull();
+  });
+
+  it('shows a local image in chat markdown as the app read it', async () => {
     const asked: string[] = [];
     renderWithTrpc(
-      <ChatMarkdownRenderer
-        content={'![Shot](/tmp/shots/agents.png) ![Chart](https://example.com/a.png)'}
-      />,
+      <ChatMarkdownRenderer content={'![Shot](/tmp/shots/agents.png)'} />,
       async (op) => {
         asked.push(`${op.path} ${JSON.stringify(op.input)}`);
         return { dataUrl: 'data:image/png;base64,AAAA' };
@@ -75,9 +87,57 @@ describe('MarkdownImage', () => {
     expect((await screen.findByRole('img', { name: 'Shot' })).getAttribute('src')).toBe(
       'data:image/png;base64,AAAA',
     );
-    expect(screen.getByRole('img', { name: 'Chart' }).getAttribute('src')).toBe(
-      'https://example.com/a.png',
-    );
     expect(asked).toEqual(['files.readImageFile {"filePath":"/tmp/shots/agents.png"}']);
+  });
+
+  it('loads a web image in a reply only once the user asks for it, and does not ask again', () => {
+    const reply = '![Chart](https://example.com/a.png?d=secret)';
+    const { container, rerender } = render(<ChatMarkdownRenderer content={reply} />);
+    expect(document.documentElement.innerHTML).not.toContain('d=secret');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chart from example.com. Click to load.' }));
+    rerender(<ChatMarkdownRenderer content={`${reply}\n\nMore text`} />);
+
+    expect(screen.getByRole('img', { name: 'Chart' }).getAttribute('src')).toBe(
+      'https://example.com/a.png?d=secret',
+    );
+    expect(container.querySelector('button')).toBeNull();
+  });
+
+  it('asks again when a loaded web image is replaced by another address', () => {
+    const { rerender } = render(<MarkdownImage src="https://example.com/a.png" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Image from example.com. Click to load.' }));
+    rerender(<MarkdownImage src="//evil.example/b.png" />);
+    expect(screen.getByRole('button', { name: /^Image from evil\.example/ })).toBeTruthy();
+  });
+
+  it.each([
+    String.raw`\\evil.example\s\a.png`,
+    '/%5Cevil.example/s/a.png',
+    '/%2Fevil.example/s/a.png',
+    String.raw`\%2Fevil.example/s/a.png`,
+    'file:////evil.example/s/a.png',
+    'FILE:///%5Cevil.example/s/a.png',
+    ' fi\tle:////evil.example/s/a.png',
+  ])('asks before reading %j, which makes Windows contact another computer', (src) => {
+    render(<MarkdownImage src={src} />);
+    expect(screen.getByRole('button', { name: /^Image from evil\.example\./ })).toBeTruthy();
+  });
+
+  it('loads an image inside a link without opening the link', () => {
+    const opened = vi.fn();
+    render(
+      <a href="https://example.com" onClick={opened}>
+        <MarkdownImage src="https://example.com/badge.png" alt="Build" />
+      </a>,
+    );
+    // fireEvent returns false when the click's default action was prevented.
+    expect(fireEvent.click(screen.getByRole('button'))).toBe(false);
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it('shows an image carried in the reply itself without asking', () => {
+    render(<MarkdownImage src="data:image/png;base64,AAAA" alt="Inline" />);
+    expect(screen.getByRole('img', { name: 'Inline' })).toBeTruthy();
   });
 });
