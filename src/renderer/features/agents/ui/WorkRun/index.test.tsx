@@ -12,7 +12,13 @@ describe('WorkRun', () => {
   it('folds its steps behind one row and builds their cards only when opened', () => {
     const renderBody = vi.fn(() => <div>Read card</div>);
     render(
-      <WorkRun label="Read 3 files" isActive={false} failedCount={0} renderBody={renderBody} />,
+      <WorkRun
+        label="Read 3 files"
+        isActive={false}
+        failedCount={0}
+        toolCallIds={[]}
+        renderBody={renderBody}
+      />,
     );
 
     const row = screen.getByRole('button', { name: /Read 3 files/ });
@@ -30,10 +36,24 @@ describe('WorkRun', () => {
   it('draws a live label anew when its words change, so the sweep never masks it with the old ones', () => {
     const body = () => null;
     const { rerender } = render(
-      <WorkRun label="Running the date tests" isActive failedCount={0} renderBody={body} />,
+      <WorkRun
+        label="Running the date tests"
+        isActive
+        failedCount={0}
+        toolCallIds={[]}
+        renderBody={body}
+      />,
     );
     const before = screen.getByText('Running the date tests');
-    rerender(<WorkRun label="Checking the results" isActive failedCount={0} renderBody={body} />);
+    rerender(
+      <WorkRun
+        label="Checking the results"
+        isActive
+        failedCount={0}
+        toolCallIds={[]}
+        renderBody={body}
+      />,
+    );
     const after = screen.getByText('Checking the results');
     expect(after).toHaveClass('shimmer-text');
     expect(after).not.toBe(before);
@@ -41,7 +61,13 @@ describe('WorkRun', () => {
 
   it('says how many of its steps failed', () => {
     render(
-      <WorkRun label="Ran 2 commands" isActive={false} failedCount={1} renderBody={() => null} />,
+      <WorkRun
+        label="Ran 2 commands"
+        isActive={false}
+        failedCount={1}
+        toolCallIds={[]}
+        renderBody={() => null}
+      />,
     );
     expect(screen.getByRole('button', { name: /Ran 2 commands · 1 failed/ })).toBeInTheDocument();
   });

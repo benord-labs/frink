@@ -101,15 +101,25 @@ const PRONUNCIATION: PinnedFile = {
 
 export type Host = { platform: string; arch: string; glibc?: string };
 
-/** The files this computer needs, or why the voice cannot run on it. */
-export function localFilesFor({ platform, arch, glibc }: Host): LocalFiles | { reason: string } {
+/** The engine build for this computer, or why `what` cannot run on it. */
+export function engineFor(
+  { platform, arch, glibc }: Host,
+  what: string,
+): Engine | { reason: string } {
   const found = ENGINES.get(`${platform}-${arch}`);
-  if (!found) return { reason: 'There is no version of this voice for your computer.' };
+  if (!found) return { reason: `There is no version of ${what} for your computer.` };
   // The Linux builds load on glibc 2.28 and later; without glibc the version is missing.
   const [major, minor] = (glibc ?? '0.0').split('.').map(Number);
   if (platform === 'linux' && (major < 2 || (major === 2 && minor < 28)))
-    return { reason: 'This voice needs a newer version of Linux, with glibc 2.28 or later.' };
-  return { engine: found, model: MODEL, pronunciation: PRONUNCIATION };
+    return { reason: `A newer version of Linux, with glibc 2.28 or later, is needed for ${what}.` };
+  return found;
+}
+
+/** The files the voice needs on this computer, or why it cannot run on it. */
+export function localFilesFor(host: Host): LocalFiles | { reason: string } {
+  const engine = engineFor(host, 'this voice');
+  if ('reason' in engine) return engine;
+  return { engine, model: MODEL, pronunciation: PRONUNCIATION };
 }
 
 const reportSchema = z.object({

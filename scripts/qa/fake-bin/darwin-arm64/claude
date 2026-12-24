@@ -73,6 +73,19 @@ const SCENARIOS = {
     limit: 3 * 60 * 60,
   },
   carryOn: { request: 'There is usage available again', answer: 'Picked up where I left off.' },
+  // A command long enough to close Frink during it; Frink then carries the chat on when it opens.
+  longCommand: {
+    request: 'Build the release and tag it.',
+    title: 'Build the release',
+    steps: [
+      { text: 'Building the release now.' },
+      { tool: 'Bash', input: { command: 'bun run release:build', description: 'Build the release' }, result: 'built', ms: 600_000 },
+    ],
+  },
+  restart: {
+    request: 'Frink closed while you were working',
+    answer: 'I checked what had finished before Frink closed, and carried on from there.',
+  },
   // Worded as long as Claude often writes, so the work rows show their shortened phrases.
   wordy: {
     request: 'Check the release notes cover every change.',

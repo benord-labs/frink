@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as database from '../db';
 import * as workActivity from '../power/work-activity';
 import * as client from '../socket/client';
+import { openTurns } from '../db/schema/limit-waits';
+import { _resetOpenTurnsForTests, noteTurnEnded, noteTurnRunning } from './open-turns';
+import { getWaitRow } from './store';
 import { limitWaitWorld, MINUTE, WORKED } from './test-fixtures';
 
 /** The feature as Frink wires it, on a test database. Loaded after the spies: its wiring takes the
@@ -15,7 +18,7 @@ async function wired() {
   const limitWaits = await import('.');
   vi.useFakeTimers();
   await tab('tab', { answer: WORKED });
-  return { send, awake, ...limitWaits };
+  return { db: world.db, send, awake, ...limitWaits };
 }
 
 describe('startLimitWaitLoop', () => {
@@ -24,6 +27,7 @@ describe('startLimitWaitLoop', () => {
     app = await wired();
   });
   afterAll(() => {
+    _resetOpenTurnsForTests();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -56,5 +60,22 @@ describe('startLimitWaitLoop', () => {
         return awake.mock.lastCall;
       });
     expect(held.map((call) => call?.[1])).toEqual([true, false, true, false, true]);
+  });
+
+  // Last: once quitting has begun, nothing is recorded any more.
+  it('keeps the open turn and the wait it came from when quitting ends that turn', async () => {
+    const { db, carryOnAfterRestart, settleLimitWait } = app;
+    let quit = () => {};
+    carryOnAfterRestart((listener) => (quit = listener));
+    noteTurnRunning('tab', 'a-next');
+    const before = [getWaitRow(db, 'tab'), db.select().from(openTurns).get()];
+    quit();
+    noteTurnEnded('tab');
+    await settleLimitWait({ subChatId: 'tab', messageId: 'a-next', limit: null });
+    expect([getWaitRow(db, 'tab'), db.select().from(openTurns).get()]).toEqual(before);
+    expect(before).toEqual([
+      expect.objectContaining({ messageId: 'a-tab' }),
+      expect.objectContaining({ messageId: 'a-next', running: true }),
+    ]);
   });
 });

@@ -19,6 +19,7 @@ import { flowsRouter } from './flows';
 import { hooksRouter } from './hooks';
 import { integrationsRouter } from './integrations';
 import { limitWaitsRouter } from './limit-waits';
+import { listeningRouter } from './listening';
 import { mcpRouter } from './mcp';
 import { mobileRouter } from './mobile';
 import { permissionsRouter } from './permissions';
@@ -71,6 +72,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     plugins: pluginsRouter,
     power: powerRouter,
     limitWaits: limitWaitsRouter,
+    listening: listeningRouter,
     tray: trayRouter,
     tasks: tasksRouter,
     integrations: integrationsRouter,

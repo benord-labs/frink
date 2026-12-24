@@ -58,7 +58,13 @@ if (IS_DEV) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env.FRINK_CDP_PORT ?? '9222');
   // Isolated instances (FRINK_CDP_PORT) run unattended and macOS safeStorage would stall them on a
   // Keychain modal (--password-store is Linux-only, plain-text mode a no-op): mock the keychain.
-  if (process.env.FRINK_CDP_PORT) app.commandLine.appendSwitch('use-mock-keychain');
+  if (process.env.FRINK_CDP_PORT) {
+    app.commandLine.appendSwitch('use-mock-keychain');
+    // Never the room of the person working on it: a test tone, or the recording a run gives it.
+    app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+    const speech = process.env.FRINK_QA_SPEECH;
+    if (speech) app.commandLine.appendSwitch('use-file-for-fake-audio-capture', speech);
+  }
 }
 
 // On Linux, Chromium offers the computer's voices (Read aloud) only when asked to at launch.

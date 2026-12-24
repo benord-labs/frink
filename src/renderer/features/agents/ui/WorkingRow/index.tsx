@@ -8,15 +8,26 @@ import {
   useStreamingStretch,
 } from '../../../../lib/agent-chat/work-log/use-stable-streaming';
 import { compactingForSubChatAtomFamily, pendingUserQuestionsAtom } from '../../atoms';
+import { messageAtomFamily } from '../../stores/message-store';
 
 type WorkingRowProps = {
   subChatId: string;
+  /** The message being written, once there is one. */
+  messageId?: string;
   isStreaming: boolean;
 };
 
-/** Mounted for one streaming stretch (a turn or a wake burst), so it times from its own mount. */
-function WorkingLine({ subChatId }: { subChatId: string }) {
-  const [startedAt] = useState(Date.now);
+/** Mounted for one streaming stretch, so a new turn times from its own mount. A wake burst carries
+ * on the turn whose message it writes into, which says when that turn began. */
+function WorkingLine({ subChatId, messageId = '' }: Omit<WorkingRowProps, 'isStreaming'>) {
+  const [mountedAt] = useState(Date.now);
+  const turnStartedAt = useAtomValue(
+    useMemo(
+      () => atom((get) => get(messageAtomFamily(messageId))?.metadata?.startedAt),
+      [messageId],
+    ),
+  );
+  const startedAt = turnStartedAt ?? mountedAt;
   const isCompacting = useAtomValue(compactingForSubChatAtomFamily(subChatId));
   const retryText = useAtomValue(providerRetryTextAtomFamily(subChatId));
   const isWaiting = useAtomValue(
@@ -46,13 +57,17 @@ function WorkingLine({ subChatId }: { subChatId: string }) {
 }
 
 /** The one "Working for 12s" line under a streaming turn; its timer ticks without re-rendering. */
-export const WorkingRow = memo(function WorkingRow({ subChatId, isStreaming }: WorkingRowProps) {
+export const WorkingRow = memo(function WorkingRow({
+  subChatId,
+  messageId,
+  isStreaming,
+}: WorkingRowProps) {
   const isShown = useStableStreaming(isStreaming);
   const stretch = useStreamingStretch(isStreaming);
   if (!isShown) return null;
   return (
     <div data-working-row className="px-2 text-sm leading-6 text-muted-foreground tabular-nums">
-      <WorkingLine key={stretch} subChatId={subChatId} />
+      <WorkingLine key={stretch} subChatId={subChatId} messageId={messageId} />
     </div>
   );
 });

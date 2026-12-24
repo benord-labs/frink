@@ -70,15 +70,17 @@ export function checkWait(row: LimitWaitRow, deps: LimitWaitDeps) {
 export type CheckedWait = NonNullable<ReturnType<typeof checkWait>>;
 
 /** The one recovery a person would get: Retry re-sends a prompt no session answered, else
- * Continue (always, for a turn the agent started by itself). */
+ * Continue (always, for a turn the agent started by itself). A reply cut off by Frink closing may
+ * have changed things, so with no session its work is told to a new one, never sent again. */
 export function recoveryKind({ row, chat, turn, prompt }: CheckedWait): LimitRecoveryKind {
-  return prompt && !(chat.sessionId && answered(turn, row.messageId)) ? 'retry' : 'continue';
+  const resumable = Boolean(chat.sessionId) || row.restart !== null;
+  return prompt && !(resumable && answered(turn, row.messageId)) ? 'retry' : 'continue';
 }
 
 function stateOf({ row, ownLogin }: CheckedWait): LimitWait['state'] {
-  if (!ownLogin) return 'moved';
+  if (!ownLogin) return row.restart ? 'off' : 'moved';
   if (row.armed) return 'waiting';
-  if (row.resetsAt === null) return 'unknown';
+  if (row.resetsAt === null && !row.restart) return 'unknown';
   return row.attempts >= MAX_AUTO_CARRY_ONS ? 'stopped' : 'off';
 }
 
@@ -94,6 +96,7 @@ export function listWaits(deps: LimitWaitDeps, keepAwake: boolean): LimitWait[] 
       provider,
       state: stateOf(wait),
       kind: recoveryKind(wait),
+      restart: row.restart,
       resetsAt: row.resetsAt,
       resumeAt,
       keepsAwake: keepAwake && resumeAt !== null && resumeAt - deps.now() <= KEEP_AWAKE_HORIZON_MS,

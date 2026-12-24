@@ -688,6 +688,19 @@ describe('useMessageSend', () => {
       expect(props.clearDiffTextContexts).toHaveBeenCalledTimes(1);
     });
 
+    it('sends a quoted change that is the whole message', async () => {
+      const props = idleComposerProps(vi.fn(), ' ');
+      props.diffTextContextsRef.current = [diff];
+      const { result } = renderHook(() => useMessageSend(props));
+
+      await result.current();
+
+      expect(sendMessageMock).toHaveBeenCalledWith({
+        role: 'user',
+        parts: [{ type: 'text', text: expect.stringContaining('@[diff:src%2Fa.ts:4:') }],
+      });
+    });
+
     it('drains a queued paste to the same text the direct path sends', async () => {
       const queued = busyProps('see above');
       queued.props.pastedTextsRef.current = [chip];

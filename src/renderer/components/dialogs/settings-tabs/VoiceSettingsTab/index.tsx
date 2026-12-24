@@ -7,6 +7,7 @@ import { VOICE_ENGINES, type VoiceEngine } from '../../../../../shared/types/voi
 import { VoiceSpeedSelect } from '../../../VoiceSpeedSelect';
 import { SettingsTabHeader } from '../SettingsTabHeader';
 import { SETTINGS_TAB_PAGE_CLASS } from '../settings-tab-surface';
+import { Dictation } from './Dictation';
 import { ElevenLabsKey } from './ElevenLabsKey';
 import { LocalVoice } from './LocalVoice';
 import { VoicePicker } from './VoicePicker';
@@ -65,7 +66,7 @@ export function VoiceSettingsTab(): ReactElement {
     <div className={SETTINGS_TAB_PAGE_CLASS}>
       <SettingsTabHeader
         title="Voice"
-        description="Choose how Frink sounds when you press Read aloud under a reply."
+        description="Choose how Frink sounds when you press Read aloud under a reply, and set up talking instead of typing."
       />
       {settings && (
         <>
@@ -111,6 +112,7 @@ export function VoiceSettingsTab(): ReactElement {
           </SettingsSection>
         </>
       )}
+      <Dictation />
     </div>
   );
 }

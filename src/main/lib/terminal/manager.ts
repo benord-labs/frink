@@ -3,6 +3,14 @@ import { SHELL_CRASH_THRESHOLD_MS } from './env';
 import { createSession, setupInitialCommands } from './session';
 import type { CreateSessionParams, SessionResult, TerminalSession } from './types';
 
+/** Asks the shell to exit. The exit listener stays attached: only it knows the pid is free again. */
+function beginClose(session: TerminalSession): void {
+  session.closing = true;
+  session.dataDisposable.dispose();
+  session.initCommandDisposable?.dispose();
+  session.pty.kill();
+}
+
 export class TerminalManager extends EventEmitter {
   private sessions = new Map<string, TerminalSession>();
   private pendingSessions = new Map<string, Promise<SessionResult>>();
@@ -77,7 +85,8 @@ export class TerminalManager extends EventEmitter {
 
       // Check if shell crashed quickly - try fallback
       const sessionDuration = Date.now() - session.startTime;
-      const crashedQuickly = sessionDuration < SHELL_CRASH_THRESHOLD_MS && exitCode !== 0;
+      const crashedQuickly =
+        !session.closing && sessionDuration < SHELL_CRASH_THRESHOLD_MS && exitCode !== 0;
 
       if (crashedQuickly && !session.usedFallback) {
         this.sessions.delete(paneId);
@@ -91,14 +100,19 @@ export class TerminalManager extends EventEmitter {
         } catch (_fallbackError) {}
       }
 
+      if (session.closing) this.forget(paneId, session);
       this.emit(`exit:${paneId}`, exitCode, signal);
+      if (session.closing) return;
 
       // Clean up session after delay
-      const timeout = setTimeout(() => {
-        this.sessions.delete(paneId);
-      }, 5000);
+      const timeout = setTimeout(() => this.forget(paneId, session), 5000);
       timeout.unref();
     });
+  }
+
+  /** Removes `session`, unless the pane was restarted and now holds a newer one. */
+  private forget(paneId: string, session: TerminalSession): void {
+    if (this.sessions.get(paneId) === session) this.sessions.delete(paneId);
   }
 
   write(params: { paneId: string; data: string }): void {
@@ -156,11 +170,7 @@ export class TerminalManager extends EventEmitter {
     }
 
     if (session.isAlive) {
-      session.dataDisposable.dispose();
-      session.exitDisposable?.dispose();
-      session.initCommandDisposable?.dispose();
-      session.batcher.dispose();
-      session.pty.kill();
+      beginClose(session);
     } else {
       this.sessions.delete(paneId);
     }
@@ -247,7 +257,9 @@ export class TerminalManager extends EventEmitter {
 
       // Escalate to SIGKILL after 2s
       sigtermTimeout = setTimeout(() => {
-        if (resolved || !session.isAlive) return;
+        if (resolved) return;
+        // The exit event can be missed when every terminal listener was detached
+        if (!session.isAlive) return cleanup(true);
 
         try {
           session.pty.kill('SIGKILL');
@@ -266,14 +278,8 @@ export class TerminalManager extends EventEmitter {
       }, 2000);
       sigtermTimeout.unref();
 
-      // Dispose TSF handles before sending SIGTERM
-      session.dataDisposable.dispose();
-      session.exitDisposable?.dispose();
-      session.initCommandDisposable?.dispose();
-
-      // Send SIGTERM
       try {
-        session.pty.kill();
+        beginClose(session);
       } catch (_error) {
         session.isAlive = false;
         this.sessions.delete(paneId);

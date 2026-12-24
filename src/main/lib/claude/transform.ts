@@ -165,11 +165,12 @@ function salvagePartialJsonFields(raw: string): Record<string, string> {
   return out;
 }
 
-export function createTransformer(defersGoalCheck?: () => boolean) {
+/** `turnStartedAt` (epoch ms) is for a wake burst, which carries on a turn that began earlier. */
+export function createTransformer(defersGoalCheck?: () => boolean, turnStartedAt?: number) {
   let textId: string | null = null;
   let textStarted: boolean = false;
   let started: boolean = false;
-  let startTime: number | null = null;
+  let startTime = turnStartedAt;
 
   // Track streaming tool calls
   let currentToolCallId: string | null = null;
@@ -306,7 +307,7 @@ export function createTransformer(defersGoalCheck?: () => boolean) {
 
     if (!started) {
       started = true;
-      startTime = Date.now();
+      startTime ??= Date.now();
       yield { type: 'start' };
       yield { type: 'start-step' };
     }
@@ -631,6 +632,7 @@ export function createTransformer(defersGoalCheck?: () => boolean) {
         outputTokens,
         totalTokens: inputTokens && outputTokens ? inputTokens + outputTokens : undefined,
         totalCostUsd: msg.total_cost_usd,
+        startedAt: startTime,
         durationMs: startTime ? Date.now() - startTime : undefined,
         resultSubtype: msg.subtype || 'success',
         finalTextId: lastTextId || undefined,

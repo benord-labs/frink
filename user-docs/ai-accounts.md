@@ -174,7 +174,7 @@ When a Claude or Codex chat runs out of plan usage, it doesn't just stop. It say
 - **Messages you queued wait too.** Anything you queued before the chat stopped goes out after it has carried on. If you chose **Don't carry on**, it goes out once the limit resets. A message you send while the chat is waiting still goes straight away.
 - **Pull request updates wait too.** If Frink is watching a pull request for the chat, news about it arrives once the chat has carried on.
 - **Frink needs to be open.** On a Mac, closing the window is fine as long as Frink is still running. While a chat is waiting and the reset is less than 6 hours away, Frink keeps your computer awake. If Frink was closed or your computer was asleep at the reset, the chat carries on as soon as Frink is back, unless the reset was more than a day ago.
-- **Turn it off** in **Settings → Preferences → Carry on after usage limits**. It's on by default.
+- **Turn it off** in **Settings → Preferences → Carry on by itself**. It's on by default, and it also covers [chats cut off when Frink closed](task-lifecycle.md#when-frink-closes-while-a-chat-is-working).
 - **Claude and Codex only.** OpenCode, GitHub Copilot and Cursor don't tell Frink when their limit resets, so their chats keep the manual buttons. Chats inside a Flow keep their own recovery.
 - Waiting spends nothing. Carrying on uses your plan like any other message.
 

@@ -123,6 +123,11 @@ describe('finishedRunLabel', () => {
     expect(finishedRunLabel([long, described('Run the date tests')])).toBe('Ran the date tests');
   });
 
+  it('does not say a command finished when its reply ended before the command did', () => {
+    const cutOff = { ...described('Build the release'), state: 'input-available' };
+    expect(finishedRunLabel([cutOff])).toBe('Build the release');
+  });
+
   it('names nothing for a run that only thought, or whose thoughts name no intent', () => {
     expect(finishedRunLabel([thought("I'm drafting the reply.")])).toBeUndefined();
     expect(finishedRunLabel([thought('The tests pass.'), step('a')])).toBeUndefined();

@@ -20,6 +20,7 @@ import type { TaskSignalPayload } from '../../../../shared/types/task-signal';
 import type { WakeHoldChangedPayload } from '../../../../shared/types/wake-hold';
 import type { UIMessageChunk } from '../../claude/types';
 import type { TurnPlan } from '../../limit-waits';
+import { noteBackground, noteWaitTakenOver } from '../../limit-waits/open-turns';
 import { reportWork } from '../../power/work-activity';
 import { captureMainException } from '../../sentry/init';
 import { settleBurstLimitWait } from '../../tasks/stream-error-disposition';
@@ -34,6 +35,7 @@ import type {
 import { ChatBusyError, DuplicateMessageError } from '../execution/send-admission';
 import { createToolEffects } from '../execution/tool-effects';
 import { lastFinishMetadata, stampTurnUsage } from '../execution/turn-usage';
+import { nameWaitingOn } from '../execution/wake-hold-signal';
 import { clearChunkCounter } from './assistant-chunk-checkpoint';
 import { emitBurstPlanCard } from './burst-chunks';
 import { finishHeldLiveStreams } from './live-stream';
@@ -195,6 +197,8 @@ export function buildWakeHoldIo(params: {
       if (held) heldWaits.add(io);
       else heldWaits.delete(io);
       reportWork('background-waits', heldWaits.size > 0);
+      if (endReason === 'adopted') noteWaitTakenOver(subChatId);
+      else noteBackground(subChatId, pending ? nameWaitingOn(pending.waitingOn) : null);
       if (!held) {
         for (const finished of finishHeldLiveStreams(subChatId)) {
           clearChunkCounter(subChatId, finished.assistantMessageId, finished.streamEpoch);

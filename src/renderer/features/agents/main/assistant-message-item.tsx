@@ -19,12 +19,10 @@ import { useReadImageFile } from '../../../lib/code-editor/files/use-read-image-
 import { useCollapseBoundary } from '../../../lib/agent-chat/collapse/use-collapse-boundary';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import { isLiveStatus } from '../../../lib/agent-chat/agents/agents-atoms';
-import { COMMAND_KINDS } from '../../../lib/agent-chat/agents/now-line';
 import {
   agentActivityAtomFamily,
   heldSubChatsAtom,
 } from '../../../lib/stores/active-transport-registry';
-import { formatWorkedLabel } from '../../../lib/agent-chat/elapsed-time/format-elapsed-time';
 import { segmentWorkLog } from '../../../lib/agent-chat/work-log/segment-work-log';
 import { useStableStreaming } from '../../../lib/agent-chat/work-log/use-stable-streaming';
 import * as FlowPatch from '../../../lib/flows/flow-change-tool';
@@ -65,20 +63,17 @@ import {
   MarkdownToggleButton,
 } from '../ui/message-action-buttons';
 import { MessageJsonDisplay } from '../ui/message-json-display';
+import { WorkedLabel } from '../ui/WorkedLabel';
 import { WorkLog } from '../ui/WorkLog';
 import { CollapsibleSteps } from '../CollapsibleSteps';
 import { buildNestedToolsMap, getAnswerText } from './active-chat/utils';
 import { toAgentPlanToolPartFromFrinkPlan } from './assistant-message-item-plan-part';
 import { MemoizedTextPart } from './memoized-text-part';
 
-/** What a tool call can leave running that keeps its card in plain sight: a subagent, or a command
- * left running in the background, whose card is its only home. */
-const STAYS_A_CARD: ReadonlySet<AgentActivity['kind']> = new Set(['agent', ...COMMAND_KINDS]);
-
-/** While it runs; and a background command that failed stays too, its card the only place saying so. */
+/** A running subagent keeps its card in plain sight. A command folds like any step, however long it
+ * runs: the status line names it and opens its card. */
 function staysACard({ kind, status }: AgentActivity): boolean {
-  if (status === 'failed') return COMMAND_KINDS.has(kind);
-  return isLiveStatus(status) && STAYS_A_CARD.has(kind);
+  return kind === 'agent' && isLiveStatus(status);
 }
 
 /** The tool calls among `ids` whose card stays out of the folded steps, by main's agent record. */
@@ -205,8 +200,8 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
     [messagePartsForRender],
   );
 
-  // Running subagents and background commands stay cards after the turn's stream ends; once
-  // finished they fold into the run like any step, unless a background command failed.
+  // Running subagents stay cards after the turn's stream ends; once finished they fold into the run
+  // like any step.
   const callIds = useMemo(
     () =>
       messagePartsForRender.flatMap(({ type, toolCallId }) =>
@@ -254,6 +249,10 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
     [collapsedStepEntries, nestedToolIds, isAlwaysShown],
   );
   const visibleStepsCount = collapsedSegments.length;
+  const foldedCallIds = useMemo(
+    () => collapsedStepEntries.flatMap(({ part }) => part.toolCallId ?? []),
+    [collapsedStepEntries],
+  );
 
   const finalSegments = useMemo(() => {
     const start = shouldCollapse ? collapseBeforeIndex : 0;
@@ -527,7 +526,16 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         {peerMessage && <PeerMessageQuote message={peerMessage} />}
         <div className="flex flex-col gap-1.5">
           {shouldCollapse && visibleStepsCount > 0 && (
-            <CollapsibleSteps label={formatWorkedLabel(message.metadata?.durationMs, continuing)}>
+            <CollapsibleSteps
+              label={
+                <WorkedLabel
+                  durationMs={message.metadata?.durationMs}
+                  startedAt={message.metadata?.startedAt}
+                  continuing={continuing}
+                />
+              }
+              toolCallIds={foldedCallIds}
+            >
               <WorkLog segments={collapsedSegments} isLive={false} {...workLogContext} />
             </CollapsibleSteps>
           )}

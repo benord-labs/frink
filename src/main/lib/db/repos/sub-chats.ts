@@ -111,10 +111,12 @@ export async function appendUserMessage(
   db: Db,
   subChatId: string,
   message: Message,
-): Promise<SubChatHydrated | null> {
-  return withSubChatLock(subChatId, async () =>
-    withMessagesSync(db, subChatId, (msgs) => [...msgs, message]),
-  );
+): Promise<void> {
+  return withSubChatLock(subChatId, async () => {
+    if (db.transaction(() => appendNewMessage(db, subChatId, message))) return;
+    // A repeated id or a corrupt last row needs the full rewrite.
+    withMessagesSync(db, subChatId, (msgs) => [...msgs, message]);
+  });
 }
 
 export type AppendHtmlArtifactResult = 'inserted' | 'duplicate' | 'missing';

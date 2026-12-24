@@ -15,6 +15,34 @@ const RETRY_AFTER_MS = 2 * 60_000;
 
 const LIMIT_CARRY_ON_PROMPT = `Your previous attempt stopped because the usage limit was reached. There is usage available again.\n\n${CONTINUE_NUDGE}`;
 
+// After a restart the agent checks before it repeats anything, and hears which work was lost.
+const RESTARTED = 'Frink closed while you were working and has just opened again.';
+const CUT_SHORT =
+  'Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running. If you cannot tell, say so instead of repeating it. Background work that turn started will not report back. Anything in that turn that reads as refused or interrupted by the user was Frink closing: no person refused it.';
+const ASK_AGAIN = 'You were waiting for an answer to a question. Ask it again.';
+const LOST_WORK =
+  'This background work stopped before it finished and will not report back. Start again what you still need:';
+const MAX_LOST_WORK = 10;
+
+/** What the agent is told when it is carried on: why it stopped, and what to check first. */
+function carryOnPrompt({ restart }: Pick<LimitWaitRow, 'restart'>): string {
+  if (!restart) return LIMIT_CARRY_ON_PROMPT;
+  const { midTurn, asking, background } = restart;
+  const lost = background
+    .slice(0, MAX_LOST_WORK)
+    .map(({ name, id }) => `- ${name}${id ? ` (id ${id})` : ''}`);
+  if (background.length > lost.length) lost.push(`- and ${background.length - lost.length} more`);
+  return [
+    RESTARTED,
+    ...(midTurn ? [CUT_SHORT] : []),
+    ...(asking ? [ASK_AGAIN] : []),
+    ...(lost.length > 0 ? [[LOST_WORK, ...lost].join('\n')] : []),
+    CONTINUE_NUDGE,
+  ].join('\n\n');
+}
+
+const causeOf = ({ restart }: LimitWaitRow) => (restart ? ('restart' as const) : undefined);
+
 export type CarryOnDeps = LimitWaitDeps & {
   send: typeof sendMessage;
   report: (error: Error) => void;
@@ -76,7 +104,8 @@ async function sendRecovery(claimed: Claimed, deps: CarryOnDeps) {
   const target = { chatId: chat.chatId, subChatId, projectId: chat.projectId ?? '' };
   const prompt = !nudge && recoveryKind(wait) === 'retry' ? wait.prompt : null;
   const at = claimed.automatic ? deps.now() : null;
-  const retried = prompt ? { promptId: prompt.id, dropMessageId: messageId, at } : null;
+  const cause = causeOf(claimed.row);
+  const retried = prompt ? { promptId: prompt.id, dropMessageId: messageId, at, cause } : null;
   const again = nudge ?? prompt;
   const send = again
     ? { ...target, trigger: 'regenerate-message' as const, userMessage: saved(again) }
@@ -89,8 +118,8 @@ function newNudge({ row, attempts, automatic }: Claimed, deps: CarryOnDeps) {
   return {
     id: `${nudgePrefix(row.messageId)}${attempts}`,
     role: 'user' as const,
-    parts: [{ type: 'text', text: buildHiddenWakeMessage(LIMIT_CARRY_ON_PROMPT) }],
-    ...(automatic && { metadata: { limitCarryOn: { at: deps.now() } } }),
+    parts: [{ type: 'text', text: buildHiddenWakeMessage(carryOnPrompt(row)) }],
+    ...(automatic && { metadata: { limitCarryOn: { at: deps.now(), cause: causeOf(row) } } }),
   };
 }
 

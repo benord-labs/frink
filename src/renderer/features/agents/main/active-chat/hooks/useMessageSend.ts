@@ -165,7 +165,8 @@ export function useMessageSend({
       currentCodeSelection,
     );
     const hasImages = currentImages.filter((img) => !img.isLoading && img.url).length > 0;
-    const hasTextContexts = currentTextContexts.length > 0;
+    const hasTextContexts =
+      currentTextContexts.length > 0 || Boolean(diffTextContextsRef.current?.length);
     const hasCodeSelection = currentCodeSelection !== null;
     const hasPastedTexts = currentPastedTexts.length > 0;
 

@@ -9,21 +9,14 @@ import {
   normalizeFrinkPlanMessagePartType,
 } from '../../../../shared/types/plan';
 import { appStore } from '../../../lib/jotai-store';
+import type { AssistantMessageMetadata } from '../../../../shared/types/assistant-message';
 import { approvedPlanIdsAtomFamily } from '../atoms';
 import { toDisplayPart } from '../lib/message-parts';
 import { selectSubChatsForChat, useAgentSubChatStore } from './sub-chat-store';
 
 // Types
-export type MessageMetadata = {
-  sessionId?: string;
+export type MessageMetadata = AssistantMessageMetadata & {
   sdkMessageUuid?: string;
-  inputTokens?: number;
-  outputTokens?: number;
-  totalTokens?: number;
-  totalCostUsd?: number;
-  durationMs?: number;
-  resultSubtype?: string;
-  finalTextId?: string;
   cacheReadInputTokens?: number;
   cacheCreationInputTokens?: number;
   reasoningTokens?: number;
