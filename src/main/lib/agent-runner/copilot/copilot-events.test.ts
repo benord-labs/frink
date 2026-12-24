@@ -1,4 +1,4 @@
-import type { JsonValue, SessionEvent } from '@github/copilot-sdk';
+import type { JsonValue, SessionEvent } from '@microsoft/copilot-sdk';
 import { describe, expect, it } from 'vitest';
 import { frinkToolPartName } from '../../../../shared/lib/mcp-tool-name';
 import type { UIMessageChunk } from '../../claude/types';

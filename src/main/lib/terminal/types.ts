@@ -15,6 +15,8 @@ export type TerminalSession = {
   lastActive: number;
   serializedState?: string;
   isAlive: boolean;
+  /** Set once Frink asks the shell to exit; it stays alive until the exit arrives. */
+  closing?: boolean;
   shell: string;
   startTime: number;
   usedFallback: boolean;

@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { RecapLine } from '../../../../shared/types/brief/recap';
 import * as database from '../../db';
@@ -140,6 +140,18 @@ it('counts chats as read only once the finished recap was seen, up to where it g
   expect(told(await recaps.catchUp())).toEqual(['Chat a: And the sign-up.']);
 });
 
+it('can be reported as seen again when the chats could not be marked as read', async () => {
+  finish('a', 'Fixed the login.');
+  const recaps = start();
+  await recaps.catchUp();
+  db.run(sql`CREATE TRIGGER full BEFORE INSERT ON app_preferences WHEN NEW.key = 'brief.readPoints'
+    BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+  expect(() => seeIt(recaps)).toThrow();
+  db.run(sql`DROP TRIGGER full`);
+  seeIt(recaps);
+  expect(readPoints()).toMatchObject({ 'a-1': { messageId: 'a-m0' } });
+});
+
 it('leaves half an hour after it was seen, and comes back when asked again', async () => {
   finish('a', 'Fixed the login.');
   const recaps = start();
@@ -167,13 +179,30 @@ it('takes a recap that could not be finished off the screen', async () => {
   expect(onScreen).toEqual([true, undefined]);
 });
 
-it('drops a chat that is archived or left out from the recap on show', async () => {
+it('drops a chat that is archived or left out from the recap on show, and keeps it unread', async () => {
   for (const id of ['a', 'b', 'c']) finish(id, 'Done.');
   const recaps = start();
   await recaps.catchUp();
   saveLeftOut('b', true);
   db.update(chats).set({ archivedAt: new Date() }).where(eq(chats.id, 'c')).run();
   expect(told(recaps.read())).toEqual(['Chat a: Done.']);
+
+  seeIt(recaps);
+  saveLeftOut('b', false);
+  db.update(chats).set({ archivedAt: null }).run();
+  expect(told(await recaps.catchUp())).toEqual(['Chat b: Done.', 'Chat c: Done.']);
+});
+
+it('sends a Claude chat whose login was deleted nowhere, and still tells it', async () => {
+  finish('a', 'Fixed the login.');
+  finish('other', 'Built the page.');
+  db.update(chats).set({ provider: 'codex' }).where(eq(chats.id, 'other')).run();
+  db.delete(claudeCodeCredentials).run();
+
+  const recap = await start().catchUp();
+
+  expect(write.mock.calls[0][0].map(({ chatId }) => chatId)).toEqual(['other']);
+  expect(told(recap)).toEqual(['Chat a: Fixed the login.', 'Chat other: Built the page.']);
 });
 
 it('says on return what finished and what needs the person', async () => {

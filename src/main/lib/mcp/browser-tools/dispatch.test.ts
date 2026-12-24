@@ -367,7 +367,7 @@ describe('browser tool calls', () => {
     expect(h.order).toEqual([]);
   });
 
-  it("checks a page's real origin for every scheme, and skips the check only on a fresh blank page", async () => {
+  it("checks a page's real origin for every scheme, and on a fresh blank page allows only looking", async () => {
     const bank = 'Ask the user to allow bank.example.';
     const h = harness({
       gate: async (_ctx, kind, origin) => {
@@ -406,6 +406,10 @@ describe('browser tool calls', () => {
     h.order.length = 0;
     expect((await call(h, 'browser_snapshot', { pageId: 'fresh' })).isError).toBe(false);
     expect(h.order).toEqual(['lease:x1', 'wake:fresh', 'snapshot:fresh']);
+    // A script there could reach any site with no site for the user to have allowed.
+    const script = await call(h, 'browser_evaluate', { pageId: 'fresh', expression: 'fetch("x")' });
+    expect(script.isError).toBe(true);
+    expect(h.order).toHaveLength(3);
   });
 
   it('refuses acting and scripts in plan mode before opening anything, but lets it read', async () => {

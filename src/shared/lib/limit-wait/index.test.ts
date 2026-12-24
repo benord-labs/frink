@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { LimitWait } from '../../types/limit-wait';
+import type { LimitWait, RestartCut } from '../../types/limit-wait';
 import { formatCarryOnTime, limitWaitCopy, retriedTranscript } from './index';
 
 const NOW = new Date(2026, 11, 19, 10, 0).getTime();
@@ -23,6 +23,7 @@ describe('limitWaitCopy', () => {
   const wait = (state: LimitWait['state'], extra: Partial<LimitWait> = {}) => ({
     provider: 'codex' as const,
     state,
+    restart: null,
     resetsAt: at(0, 15),
     resumeAt: null,
     keepsAwake: false,
@@ -60,6 +61,52 @@ describe('limitWaitCopy', () => {
     ],
   ])('%#: says what happened and what happens next', (input, isMac, line, detail) => {
     expect(limitWaitCopy(input, NOW, isMac)).toEqual({ line, detail });
+  });
+
+  const cut = (changed: Partial<RestartCut>, extra: Partial<LimitWait> = {}) => ({
+    resetsAt: null,
+    restart: { midTurn: false, asking: false, background: [], ...changed },
+    ...extra,
+  });
+  const lost = ['Command “npm test”', 'Agent “fix the docs”', 'Workflow “review”', 'Monitor'].map(
+    (name) => ({ name, id: 'x' }),
+  );
+  const soon = { resumeAt: NOW + 55_000 };
+
+  it.each([
+    [
+      wait('waiting', cut({ midTurn: true }, soon)),
+      'Frink closed while this was working. It carries on by itself in about a minute.',
+      null,
+    ],
+    [
+      wait('waiting', cut({ background: lost.slice(0, 2) }, soon)),
+      'Frink closed while this was waiting for background work, which stopped. It carries on by itself in about a minute.',
+      'Stopped: Command “npm test”, Agent “fix the docs”.',
+    ],
+    // The login reached its limit meanwhile, so the chat waits for that reset.
+    [
+      wait('waiting', cut({ midTurn: true }, { resumeAt: at(0, 15, 1) })),
+      `Frink closed while this was working. It carries on by itself ${when}.`,
+      null,
+    ],
+    [
+      wait('off', cut({ midTurn: true, background: lost })),
+      'Frink closed while this was working.',
+      'Stopped: Command “npm test”, Agent “fix the docs”, Workflow “review” and 1 more.',
+    ],
+    [
+      wait('off', cut({ midTurn: true, asking: true })),
+      'Frink closed before you answered this question. Press Continue and it asks again.',
+      null,
+    ],
+    [
+      wait('stopped', cut({ midTurn: true })),
+      "Frink closed while this was working. Carrying on didn't work after 3 tries, so Frink stopped trying.",
+      null,
+    ],
+  ])('%#: says what Frink closing cut off, never a usage limit', (input, line, detail) => {
+    expect(limitWaitCopy(input, NOW, true)).toEqual({ line, detail });
   });
 
   it('says nothing for a chat moved to another login: its transcript shows the limit', () => {

@@ -147,6 +147,33 @@ export function togglePause(): void {
   }
 }
 
+/** Written when a window starts dictating, which tells Frink's other windows to stop reading. */
+const LAST_DICTATION_KEY = 'voice:lastDictation';
+window.addEventListener('storage', ({ key }) => {
+  if (key === LAST_DICTATION_KEY) stopReading();
+});
+
+/** Stops what any window is reading, for someone about to dictate. */
+export function stopReadingEverywhere(): void {
+  stopReading();
+  localStorage.setItem(LAST_DICTATION_KEY, crypto.randomUUID());
+}
+
+/** Calls `onStart` whenever a reading starts, in this window or another. */
+export function onReadingStart(onStart: () => void): () => void {
+  const offHere = appStore.sub(readingAtom, () => {
+    if (appStore.get(readingAtom)?.status === 'loading') onStart();
+  });
+  const onStorage = ({ key }: StorageEvent) => {
+    if (key === LAST_READING_KEY) onStart();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    offHere();
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
 export function setReadingSpeed(speed: number): void {
   playback?.setSpeed(speed);
 }

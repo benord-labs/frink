@@ -27,6 +27,14 @@ export function clearCodexTurnState(
   }
 }
 
+/** Async so that a server already gone rejects here instead of throwing out of Stop. */
+async function interruptTurn(
+  client: CodexAppServerClient,
+  { threadId, turnId }: CodexTurnIdentity,
+): Promise<void> {
+  if (threadId && turnId) await client.sendRequest('turn/interrupt', { threadId, turnId });
+}
+
 export function createCodexAbortHandler(
   context: AbortContext,
   client: CodexAppServerClient,
@@ -35,14 +43,7 @@ export function createCodexAbortHandler(
 ): () => void {
   return () => {
     clearCodexTurnState(context.sessionKey, identity);
-    if (identity.threadId && identity.turnId) {
-      client
-        .sendRequest('turn/interrupt', {
-          threadId: identity.threadId,
-          turnId: identity.turnId,
-        })
-        .catch(() => {});
-    }
+    interruptTurn(client, identity).catch(() => {});
     queue.finish();
     if (context.sessionKey) {
       disposeCodexAppServerSession(context.cwd, context.credentialId, context.sessionKey);

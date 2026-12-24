@@ -16,12 +16,12 @@ On some Linux desktops (Wayland) your system may ask you to allow the shortcut, 
 
 ## What it shows
 
-- **Needs you:** questions, plans to approve, and chats whose last reply asks you something. Watched pull requests that are ready to merge show here too, and so do chats stopped at a usage limit that will not carry on by themselves, with the reason. Questions older than a week are behind **Show older questions**.
+- **Needs you:** questions, plans to approve, and chats whose last reply asks you something. Watched pull requests that are ready to merge show here too, and so do chats stopped at a usage limit, or cut off when Frink closed, that will not carry on by themselves, with the reason. Questions older than a week are behind **Show older questions**.
 - **Finished:** chats that finished since you last closed the brief. Click one to open its chat at that reply.
 - **Not finished:** work that chats built and never landed, three at most. See below.
 - **Nothing new:** scheduled chats that ran and need nothing.
 - **Hit a problem** and **Done:** your catch-up, while there is one. See [Catch up](#catch-up).
-- **Working:** what is still running, and chats waiting for a usage limit to reset, with when they carry on. Shown when nothing needs you, beside a catch-up, or when you ask.
+- **Working:** what is still running, and chats waiting to carry on by themselves, after a usage limit or after Frink closed, with when they do. Shown when nothing needs you, beside a catch-up, or when you ask.
 
 Frink spots a question by its wording, in English only, so it can miss one. It then shows under Finished.
 
@@ -51,7 +51,7 @@ A chat shows here when nothing has happened in it for a day and it left work beh
 - its own worktree holds changes that are not on your main branch, and it has no open pull request, or
 - a pull request it opened was closed without merging in the last two weeks.
 
-A chat that carries on by itself after a usage limit is not listed here.
+A chat that carries on by itself, after a usage limit or after Frink closed, is not listed here.
 
 Click a line to open its chat. **Ask it to finish** asks the chat to say what is left and finish it, without opening or merging a pull request; you can undo it for five seconds. **Not needed** hides the line until the work changes. Frink never deletes anything here.
 

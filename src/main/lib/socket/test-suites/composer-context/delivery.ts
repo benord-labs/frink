@@ -8,7 +8,7 @@ import type { ConversationTurn } from '../../../../../shared/types/execution';
 import { runCodexAgent } from '../../../agent-runner';
 import type { UIMessageChunk } from '../../../claude/types';
 import { getDefaultClaudeCodeToken } from '../../../credentials';
-import { getSubChatById } from '../../../db/repos/sub-chats';
+import { readSubChatRow } from '../../../db/repos/sub-chats';
 import { __resetSessionsForTest } from '../../claude-session-registry';
 import * as socketClient from '../../client';
 import type { startAcpTurn } from '../../execution/acp-turn';
@@ -317,7 +317,7 @@ function registerSteerTest(): void {
       await prompt.next();
       fired.push(await userPromptSubmitReminder({ options }, 'start'));
       // SAFETY: the steer marker reads only the chat id from the sub-chat row.
-      vi.mocked(getSubChatById).mockResolvedValue({ chatId: 'chat-1' } as never);
+      vi.mocked(readSubChatRow).mockReturnValue({ chatId: 'chat-1' } as never);
       await steerActiveTurn(subChatId, { text: raw });
       await steerActiveTurn(subChatId, { text: '@[file:editor:b.ts] and this' });
       steered.push(textOf((await prompt.next()).value), textOf((await prompt.next()).value));

@@ -86,6 +86,7 @@ function useCatchUp() {
     catchUp: () => mutate(),
     isAsking: isPending,
     failure: isError ? NOT_READY : null,
+    clearFailure: reset,
     note: data === null ? NOTHING_NEW : null,
   };
 }

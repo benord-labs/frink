@@ -50,6 +50,18 @@ describe('checkedLines', () => {
     },
   );
 
+  it.each([
+    ['The balance is -5.', 'The balance is 5.', false],
+    ['The balance is -$1,240.', 'The balance is $1240.', false],
+    ['The balance is 5.', 'The balance is minus 5.', false],
+    ['The balance is -5.', 'It stands at minus 5.', true],
+    ['Pages 3-5 are done on 2026-12-23.', 'Pages 3 to 5 are done.', true],
+    ['Table Café-5 is booked.', 'Table 5 is booked.', true],
+  ])('minds a minus sign: from "%s", "%s" is kept: %s', (reply, text, isKept) => {
+    const [line] = checkedLines(chat('bank', [reply]), [point(text)]);
+    expect(line.text).toBe(isKept ? text : reply);
+  });
+
   it('links the newest reply when told of one that does not exist, and tells two things at most', () => {
     const points = [point('Fast.', 9), point('Small.', 2), point('New.', 2)];
     expect(told(page, points)).toEqual([
@@ -81,7 +93,7 @@ describe('writeRecap', () => {
     type: 'claude-code' as const,
   });
   const ask: typeof askClaudeOnce = async (credential, prompt) => {
-    const chats: Sent = JSON.parse(prompt);
+    const chats: Sent = JSON.parse(await prompt);
     sent.push({ login: 'token' in credential ? `${credential.token}` : '', chats });
     const structured = answer(chats);
     return structured && { text: '', structured };

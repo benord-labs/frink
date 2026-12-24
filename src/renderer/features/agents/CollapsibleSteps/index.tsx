@@ -2,17 +2,24 @@
 
 import { Button } from '@benord-labs/frink-primitives';
 import { ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
+import { useOpenForRevealedCard } from '../../../lib/agent-chat/agents/reveal-card';
 import { cn } from '../../../lib/utils';
 
 export function CollapsibleSteps({
   label,
+  toolCallIds,
+  subChatId,
   children,
 }: {
-  label: string;
-  children: React.ReactNode;
+  label: ReactNode;
+  /** The steps folded inside, so asking for one of their cards opens the fold. */
+  toolCallIds: readonly string[];
+  subChatId: string;
+  children: ReactNode;
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
+  useOpenForRevealedCard(toolCallIds, subChatId, () => setIsExpanded(true));
   return (
     <div className="mb-2" data-collapsible-steps="true">
       <Button

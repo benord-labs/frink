@@ -5,6 +5,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { Skeleton } from '@/components/ui/skeleton';
 import { answerText } from '@/lib/brief/brief-text';
 import { onBriefKey } from '@/lib/brief/on-brief-key';
+import { useDropOldFailure } from '@/lib/brief/recap/use-drop-old-failure';
 import { type BriefPanelState, useBriefPanel } from '@/lib/brief/use-brief-panel';
 import { useAnswerFocus, useBriefHeight } from '@/lib/brief/use-brief-window';
 import { overlayGlass } from '@/lib/overlay-styles';
@@ -29,6 +30,7 @@ export function BriefPanel(): ReactElement {
   const input = useRef<HTMLInputElement>(null);
   useBriefHeight(root, scroller);
   useAnswerFocus(input);
+  useDropOldFailure(panel.recap);
 
   const headline = headlineOf(panel);
   return (

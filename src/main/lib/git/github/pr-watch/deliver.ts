@@ -19,7 +19,7 @@ export type DeliverDeps = {
   db: typeof getDatabase;
   sendMessage: typeof sendMessage;
   isBusy: (subChatId: string) => Promise<boolean>;
-  /** Whether the sub-chat is stopped at a usage limit that is still ahead, or is to carry on. */
+  /** Whether the sub-chat is at a usage limit still ahead, is to carry on, or asked a question. */
   awaitsLimit: (subChatId: string) => Promise<boolean>;
   /** Whether a turn in the sub-chat ended after `since`, which makes a read from then stale. */
   completedSince: (subChatId: string, since: number) => boolean;
@@ -41,7 +41,7 @@ function wakeId(row: PrWatchRow, state: WatchState, read: PrRead, result: Evalua
   return `pr-watch-${row.id}-${fingerprint}`;
 }
 
-/** Partway through its work: a turn is running, or stopped at a usage limit it will carry on from. */
+/** Partway through its work: a turn is running, or stopped where it has yet to carry on from. */
 export async function isMidWork(
   deps: Pick<DeliverDeps, 'isBusy' | 'awaitsLimit'>,
   subChatId: string,

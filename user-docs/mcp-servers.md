@@ -37,7 +37,7 @@ Frink also has a server of its own. It gives agents Frink's chat tools: the [in-
 | GitHub Copilot | Yes |
 | Cursor | Not yet |
 
-Frink checks every call to its own tools itself, with your rules and the same cards, whichever tool the chat uses. Tools that only read run without a card; tools that change your Flows ask unless Auto is on, and the browser asks before using a site that isn't on this computer, even with Auto on.
+Frink checks every call to its own tools itself, with your rules and the same cards, whichever tool the chat uses. Tools that only read run without a card; tools that change your Flows ask unless Auto is on, and the browser asks before using a site that isn't on this computer (with Auto on, Claude's reviewer answers; other tools still ask you).
 
 ## Where Frink stores MCPs
 

@@ -309,8 +309,7 @@ export function armWakePump(params: ArmWakePumpParams): WakeHold {
   // burst continues that turn's consent: the SDK query is still in `permissionMode: 'auto'` — only
   // a turn that ADOPTS the session resets the mode — so a burst context defaulting to false would
   // make Frink's own PreToolUse hook prompt for approval on work the user already granted Auto for,
-  // with no one watching. Read off the session rather than passed in, because the session's
-  // callbacks read `currentTurn` of this same session, so the two can never disagree.
+  // with no one watching. Read off the session, as its callbacks do, so the two never disagree.
   const armingAutoReviewTools = session.currentTurn?.autoReviewTools ?? false;
   // ONE message spans the whole wait: the arming turn's, which every burst appends to. A burst
   // continues the turn the user is reading rather than answering it again — an id per burst made a
@@ -322,9 +321,10 @@ export function armWakePump(params: ArmWakePumpParams): WakeHold {
   if (!arming) throw new Error(`armWakePump: ${subChatId} has no arming turn to extend`);
   // Anchored to the latest signal on record: the slot is never cleared and the bursts share it, so
   // the arming turn's own `done` must not be re-read as a burst's and stand the pump down.
-  let lastSeenSignalAt: string | null = executionContextId
-    ? (io.getLatestTaskSignal(executionContextId)?.at ?? arming.startedAt)
-    : arming.startedAt;
+  let lastSeenSignalAt: string | null =
+    (executionContextId && io.getLatestTaskSignal(executionContextId)?.at) || arming.startedAt;
+  const waitStartedMs = Date.parse(arming.startedAt);
+  const defersGoalCheck = () => session.stopHook?.defersGoalCheck === true;
   log.info(
     `[Socket Executor] Holding session for ${subChatId}: ${pendingWork.backgroundTasks.length} background task(s), ${pendingWork.sessionCrons.length} cron(s) pending — wake pump armed`,
   );
@@ -377,7 +377,7 @@ export function armWakePump(params: ArmWakePumpParams): WakeHold {
       });
       burst = {
         startIndex: chunks.length,
-        transform: createTransformer(() => session.stopHook?.defersGoalCheck === true),
+        transform: createTransformer(defersGoalCheck, waitStartedMs),
         deniedToolIdsWithMessages: wakeTurn.deniedToolIdsWithMessages,
       };
       session.currentTurn = wakeTurn;
@@ -402,7 +402,7 @@ export function armWakePump(params: ArmWakePumpParams): WakeHold {
       await io.emitPlanCard(msgId, chunks, burst.startIndex, burst.deniedToolIdsWithMessages, {
         onSubmitted: arming.setPlanSubmissionHalt,
         planAlreadySubmitted: arming.planSubmissionHalt(),
-        waitStartedMs: Date.parse(arming.startedAt),
+        waitStartedMs,
       });
       const hadContent = chunks.length > burst.startIndex;
       burst = null;

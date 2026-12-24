@@ -23,7 +23,7 @@ const LAUNCH = {
   env: {},
   configDirectory: '/tmp/frink/copilot/config',
   tools: COPILOT_TOOLS,
-  versions: { floor: '1.0.96', below: '1.1.0' },
+  versions: { floor: '1.0.120', below: '1.1.0' },
 };
 
 /** A launch that resolves to `result` and a Copilot that records what it was asked to run. */

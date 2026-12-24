@@ -139,12 +139,8 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
     category: 'agents',
     defaultKeys: ['cmd', 'shift', 'D'],
   },
-  {
-    id: 'focus-input',
-    label: 'Focus input',
-    category: 'agents',
-    defaultKeys: ['Enter'],
-  },
+  { id: 'focus-input', label: 'Focus input', category: 'agents', defaultKeys: ['Enter'] },
+  { id: 'explain-reply', label: 'Explain a reply', category: 'agents', defaultKeys: ['cmd', 'I'] },
   {
     id: 'toggle-focus',
     label: 'Toggle focus',
@@ -163,6 +159,12 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
     label: 'Switch model',
     category: 'agents',
     defaultKeys: ['cmd', '/'],
+  },
+  {
+    id: 'dictate',
+    label: 'Dictate',
+    category: 'agents',
+    defaultKeys: ['cmd', 'shift', 'S'],
   },
   {
     id: 'toggle-terminal',
@@ -900,11 +902,3 @@ export function keysToAriaLabel(keys: string[], isMac: boolean): string {
   if (!isMac) return keysToDisplayPlatform(keys, false);
   return keys.map((k) => KEY_ARIA_MAP_MAC[k.toLowerCase()] || k.toUpperCase()).join('+');
 }
-
-/** Category labels for UI. */
-export const CATEGORY_LABELS: Record<ShortcutCategory, string> = {
-  general: 'General',
-  workspaces: 'Workspaces',
-  agents: 'Agents',
-  files: 'File Tree',
-};

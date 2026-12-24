@@ -194,7 +194,7 @@ vi.mock('../db/repos/task-parking', () => ({
 }));
 
 vi.mock('../db/repos/sub-chats', () => ({
-  getSubChatById: vi.fn(async () => null),
+  readSubChatRow: vi.fn(),
   // Must return a promise: every call site chains `.catch()` on it (fire-and-forget persist).
   updateSubChatMode: vi.fn(async () => undefined),
   // Early session-id persist target (first metadata chunk, before finish).
@@ -227,11 +227,7 @@ vi.mock('../db/repos/chat-linked-projects', async (importOriginal) => ({
   listLinkedProjects: vi.fn(() => []),
 }));
 
-// Phase 1.5: bash perm reads/writes go through local SQLite repo + getDatabase().
-// Tests mock-stubbed cloud-client functions but production calls localPerms.* —
-// without these mocks, getDatabase() tries to spin up a real SQLite at /mock/userData/data
-// and tests crash. localPerms mocks default to "no row found" so existing test
-// assertions (which expect prompt-user fallback) keep working unchanged.
+// No real SQLite here. The permission mocks find no saved rule, so an ask reaches the user.
 vi.mock('../db', () => ({
   getDatabase: vi.fn(() => {
     const builder = {
@@ -3260,11 +3256,8 @@ describe('context isolation edge cases', () => {
     }, 15_000);
 
     it('passthrough 401 retries on plain backoff and never re-resolves the credential', async () => {
-      // The incident this guards: frink used to pin a keychain access token into the agent's env.
-      // When anything else on the machine rotated the shared credential, that token was revoked
-      // server-side and every in-flight agent 401'd. Re-resolving was useless — the keychain still
-      // held the same revoked value until the CLI rotated it. Now frink injects nothing and the
-      // CLI recovers on its own, so the retry must NOT consult frink's credential store.
+      // The CLI recovers from a rotated login by itself, so the retry must NOT consult Frink's
+      // credential store.
       vi.mocked(getDefaultClaudeCodeToken).mockResolvedValue(passthroughCredential);
       vi.mocked(getDefaultClaudeCodeToken).mockClear();
       claudeQueryThrowOnce(new Error(AUTH_ERROR));
@@ -3864,12 +3857,8 @@ describe('context isolation edge cases', () => {
     expect(seenCwds.has(project.path)).toBe(false);
   });
 
-  // Provider routing: the project-assigned account must drive which provider runs, NOT the
-  // workspace default. Regression — the executor read a stale stand-in that always returned a
-  // null account, so it fell back to the default account and ran the wrong provider while the UI
-  // showed the assigned one (a Claude-assigned project executed as Codex). These two cover both
-  // directions; the override branch (getClaudeCodeTokenById → isResolvedCredential) only runs
-  // when an override is set, which no prior test exercised.
+  // The account assigned to the project decides which provider runs, not the workspace default.
+  // These two cover both directions.
   it('runs the project-assigned Claude account, not a Codex default [provider routing]', async () => {
     vi.mocked(getDefaultClaudeCodeToken).mockResolvedValue({
       token: null,

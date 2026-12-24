@@ -1,4 +1,5 @@
 import { desc, eq, isNull } from 'drizzle-orm';
+import { answersOneShots } from '../../../shared/lib/ai-providers';
 import { limitWaitCopy } from '../../../shared/lib/limit-wait';
 import type { Brief, BriefLine, BriefRow } from '../../../shared/types/brief';
 import type { LimitWait } from '../../../shared/types/limit-wait';
@@ -6,7 +7,6 @@ import { findApprovablePlan, type PlanMessageLike } from '../../../shared/types/
 import type { MobileQuestion } from '../../../shared/types/remote/mobile';
 import { buildTrayModel, chatIdsIn, type TrayRow } from '../../windows/tray/model';
 import { readTrayLive, readTraySaved } from '../../windows/tray/sources';
-import { answersOneShots } from '../claude/one-shot';
 import { getDatabase } from '../db';
 import { getActiveFlowRunForSubChat, listChatIdsWithActiveFlowRun } from '../db/repos/flow-runs';
 import { listPrWatchRows } from '../db/repos/pr-watches';
@@ -137,14 +137,22 @@ function writtenLine(tab: Tab, row: BriefRow, stored: Stored) {
   return known?.textHash === row.reply?.textHash ? known?.line : undefined;
 }
 
+/** The chat's own Claude login, or null when its provider cannot answer Frink's questions. */
+export const claudeLoginOf = ({ accountId, provider }: Tab): string | null =>
+  answersOneShots(provider) ? accountId : null;
+
+/** False for a Claude chat whose login was deleted: its words must not reach a different one. */
+export const canSend = ({ accountId, provider }: Tab): boolean =>
+  accountId !== null || !answersOneShots(provider);
+
 /** The row in its plain words when they are written, or marked for its login to write. */
 function inPlainWords(tab: Tab, row: BriefRow, text: string, stored: Stored) {
   const line = writtenLine(tab, row, stored);
   // A plan keeps its own answer, because that exact answer approves it.
   const own = row.kind === 'plan' ? { options: row.options } : { asked: row.title };
   if (line) return { row: { ...row, ...line, ...own } };
-  if (!tab.accountId || !answersOneShots(tab.provider)) return { row };
-  return { row, unwritten: { accountId: tab.accountId, text } };
+  const accountId = claudeLoginOf(tab);
+  return accountId ? { row, unwritten: { accountId, text } } : { row };
 }
 
 function planRow(db: Db, tab: Tab, stored: Stored): GatheredRow | null {

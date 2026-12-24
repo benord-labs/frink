@@ -2,10 +2,10 @@
 
 import { Button } from '@benord-labs/frink-primitives';
 import type { UIMessage } from 'ai';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import type * as React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { overlayGlass } from '@/lib/overlay-styles';
 import { cn } from '../../../lib/utils';
 import { useIsPaneActive } from '../hooks/use-is-pane-active';
@@ -20,6 +20,7 @@ import {
   closeSearchAtom,
   goToNextMatchAtom,
   goToPrevMatchAtom,
+  refreshMatchesAtom,
 } from './chat-search-atoms';
 import { extractSearchableText, findMatches } from './chat-search-utils';
 
@@ -69,22 +70,14 @@ export function ChatSearchBar({ splitPaneIndex, ...props }: ChatSearchBarProps) 
   return <ChatSearchBarInner {...props} />;
 }
 
-function ChatSearchBarInner({
-  messages,
-  className,
-  topOffset,
-}: Omit<ChatSearchBarProps, 'splitPaneIndex'>) {
-  const [inputValue, setInputValue] = useAtom(chatSearchInputAtom);
+/** Keeps the matches in step with the typed text and the messages; true once a search has run. */
+function useMatchSearch(messages: ChatSearchBarProps['messages'], inputValue: string): boolean {
   const setSearchQuery = useSetAtom(chatSearchQueryAtom);
   const setMatches = useSetAtom(chatSearchMatchesAtom);
   const setCurrentIndex = useSetAtom(chatSearchCurrentIndexAtom);
-  const countInfo = useAtomValue(chatSearchCountInfoAtom);
-  const closeSearch = useSetAtom(closeSearchAtom);
-  const goToNext = useSetAtom(goToNextMatchAtom);
-  const goToPrev = useSetAtom(goToPrevMatchAtom);
-
-  const inputRef = useRef<HTMLInputElement>(null);
-  const debounceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshMatches = useSetAtom(refreshMatchesAtom);
+  const store = useStore();
+  const refreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Track if search has completed (to avoid showing "No results" while typing)
   const [searchCompleted, setSearchCompleted] = useState(false);
@@ -106,6 +99,59 @@ function ChatSearchBarInner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Reads the messages as they are when a timer fires, not when it was set
+  const findInMessages = useEffectEvent((query: string) =>
+    findMatches(extractSearchableText(messages), query),
+  );
+
+  // Debounced search
+  useEffect(() => {
+    // Mark search as not completed when input changes
+    setSearchCompleted(false);
+
+    const timeout = setTimeout(() => {
+      setSearchQuery(inputValue);
+      setMatches(findInMessages(inputValue));
+      setCurrentIndex(0);
+      setSearchCompleted(true);
+    }, 200);
+    return () => clearTimeout(timeout);
+  }, [inputValue, setSearchQuery, setMatches, setCurrentIndex]);
+
+  // Search again as the agent writes. A pending refresh is left to run: restarting it on every
+  // update would keep it from ever firing.
+  useEffect(() => {
+    refreshTimeoutRef.current ??= setTimeout(() => {
+      refreshTimeoutRef.current = null;
+      const query = store.get(chatSearchQueryAtom);
+      if (query) refreshMatches(findInMessages(query));
+    }, 200);
+  }, [messages, store, refreshMatches]);
+  useEffect(
+    () => () => {
+      if (refreshTimeoutRef.current) clearTimeout(refreshTimeoutRef.current);
+      refreshTimeoutRef.current = null;
+    },
+    [],
+  );
+
+  return searchCompleted;
+}
+
+function ChatSearchBarInner({
+  messages,
+  className,
+  topOffset,
+}: Omit<ChatSearchBarProps, 'splitPaneIndex'>) {
+  const [inputValue, setInputValue] = useAtom(chatSearchInputAtom);
+  const countInfo = useAtomValue(chatSearchCountInfoAtom);
+  const closeSearch = useSetAtom(closeSearchAtom);
+  const goToNext = useSetAtom(goToNextMatchAtom);
+  const goToPrev = useSetAtom(goToPrevMatchAtom);
+  const searchCompleted = useMatchSearch(messages, inputValue);
+
+  const inputRef = useRef<HTMLInputElement>(null);
+
   // Focus input when search opens
   useEffect(() => {
     if (inputRef.current) {
@@ -126,41 +172,6 @@ function ChatSearchBarInner({
     window.addEventListener('chat-search-select-all', handleSelectAll);
     return () => window.removeEventListener('chat-search-select-all', handleSelectAll);
   }, []);
-
-  // Debounced search
-  useEffect(() => {
-    // Mark search as not completed when input changes
-    setSearchCompleted(false);
-
-    if (debounceTimeoutRef.current) {
-      clearTimeout(debounceTimeoutRef.current);
-    }
-
-    debounceTimeoutRef.current = setTimeout(() => {
-      setSearchQuery(inputValue);
-
-      if (!inputValue.trim()) {
-        setMatches([]);
-        setCurrentIndex(0);
-        setSearchCompleted(true);
-        return;
-      }
-
-      // Extract and search
-      const extracted = extractSearchableText(messages);
-      const matches = findMatches(extracted, inputValue);
-
-      setMatches(matches);
-      setCurrentIndex(0);
-      setSearchCompleted(true);
-    }, 200);
-
-    return () => {
-      if (debounceTimeoutRef.current) {
-        clearTimeout(debounceTimeoutRef.current);
-      }
-    };
-  }, [inputValue, messages, setSearchQuery, setMatches, setCurrentIndex]);
 
   // Keyboard navigation
   const handleKeyDown = useCallback(

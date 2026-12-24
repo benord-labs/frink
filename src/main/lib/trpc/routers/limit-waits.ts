@@ -11,7 +11,7 @@ import { publicProcedure, router } from '../index';
 
 const tab = z.object({ subChatId: z.string().min(1) });
 
-/** Chats stopped at their AI plan's usage limit, and the "Carry on after usage limits" setting. */
+/** Chats stopped at a usage limit or cut off by Frink closing, and the "Carry on by itself" setting. */
 export const limitWaitsRouter = router({
   list: publicProcedure.query(() => listLimitWaits()),
   holdsQueued: publicProcedure

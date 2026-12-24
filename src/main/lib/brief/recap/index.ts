@@ -2,12 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { and, inArray, isNull } from 'drizzle-orm';
 import log from 'electron-log';
 import type { Recap, RecapLine } from '../../../../shared/types/brief/recap';
-import { answersOneShots } from '../../claude/one-shot';
 import { getDatabase } from '../../db';
 import { getPreference, setPreference } from '../../db/repos/composer-settings';
 import { chats } from '../../db/schema';
 import { captureContained } from '../../sentry';
-import type { Gathered, Tab } from '../gather';
+import { canSend, claudeLoginOf, type Gathered, type Tab } from '../gather';
 import { readCatchUp, readLeftOut, readPlainWords } from '../store';
 import { isPast, movePoints, pointOf, type ReadPoints, readPoints } from '../read-points';
 import { readUnread } from './unread';
@@ -45,7 +44,7 @@ function toChat(tab: Tab, points: ReadPoints): RecapChat {
     chatId: tab.chatId,
     subChatId: tab.id,
     name: tab.chat,
-    accountId: answersOneShots(tab.provider) ? tab.accountId : null,
+    accountId: claudeLoginOf(tab),
     replies: readUnread(getDatabase(), tab.id, points[tab.id]),
     messageId: tab.reply.messageId,
   };
@@ -129,7 +128,8 @@ export function createRecaps(host: RecapHost) {
       shownAt: null,
     };
     changed();
-    const written = readPlainWords() ? await write(recapChats) : NOT_WRITTEN;
+    const sent = recapChats.filter((_, index) => canSend(unread[index]));
+    const written = readPlainWords() ? await write(sent) : NOT_WRITTEN;
     const lines = recapChats.flatMap((chat) => written.get(chat.subChatId) ?? ownLine(chat));
     save({ ...draft, lines });
     draft = null;
@@ -162,12 +162,18 @@ export function createRecaps(host: RecapHost) {
     catchUp: async () => (await running?.catch(() => null)) ?? run(null, readPoints()),
     read,
     told,
-    /** The person has seen this recap finished, so the chats in it count as read. */
+    /** The person has seen this recap finished, so the chats it still shows count as read. */
     noteSeen(id: string): void {
       const recap = readSaved();
       if (recap?.id !== id || recap.shownAt !== null) return;
+      const tabs = keepOpen(recap.lines).map(
+        ({ target }) => 'subChatId' in target && target.subChatId,
+      );
+      movePoints(
+        Object.fromEntries(Object.entries(recap.covers).filter(([id]) => tabs.includes(id))),
+      );
+      // Last: a recap marked as seen is never reported again.
       save({ ...recap, shownAt: now() });
-      movePoints(recap.covers);
     },
   };
 }

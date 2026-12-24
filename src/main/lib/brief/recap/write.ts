@@ -71,7 +71,8 @@ export function ownLine(chat: RecapChat): RecapLine[] {
   const newest = chat.replies.at(-1);
   const kind = newest?.failed ? 'problem' : 'done';
   const { messageId } = newest ?? chat;
-  return toLines(chat, [{ kind, text: openingLine(newest?.text ?? ''), messageId }]);
+  const text = openingLine(newest?.opening ?? newest?.text ?? '');
+  return toLines(chat, [{ kind, text, messageId }]);
 }
 
 /** Not "one", which mostly means a thing and not a count. */
@@ -87,9 +88,13 @@ const NUMBER_WORDS = new Map<string, string>([
   ['billion', '1000000000'],
 ]);
 
-/** Every number in a text, with 1,240 and 1240 the same, and nine and 9. */
+/** A minus sign, or the word, but not the dash in 3-5. A currency sign can follow it. */
+const MINUS = /(?<![\p{L}\p{N}_-])(?:minus |-)([$£€]?)(?=\d)/giu;
+
+/** Every number in a text, with 1,240 and 1240 the same, nine and 9, and minus 5 and -5. */
 function numbersIn(text: string): string[] {
-  const digits = text.replace(/(\d),(?=\d{3})/g, '$1').match(/\d+(?:\.\d+)?/g) ?? [];
+  const plain = text.replace(/(\d),(?=\d{3})/g, '$1').replace(MINUS, '$1−');
+  const digits = plain.match(/−?\d+(?:\.\d+)?/g) ?? [];
   const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
   return [...digits, ...words.flatMap((word) => NUMBER_WORDS.get(word) ?? [])];
 }
@@ -118,7 +123,7 @@ export function checkedLines(chat: RecapChat, points: Point[]): RecapLine[] {
 
 /** The chats one call can carry, newest first; the rest keep their own words. */
 function inBudget(chats: RecapChat[]) {
-  const asked: { chat: RecapChat; replies: Omit<UnreadReply, 'messageId'>[] }[] = [];
+  const asked: { chat: RecapChat; replies: Pick<UnreadReply, 'text' | 'failed'>[] }[] = [];
   let left = TOTAL_CHARS;
   for (const chat of chats) {
     const replies = chat.replies

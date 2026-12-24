@@ -301,3 +301,29 @@ it('counts as seen only once it is written, its end is on screen a while, and th
     expect(made('brief.recapSeen')).toEqual([{ path: 'brief.recapSeen', id: 'r' }]),
   );
 });
+
+it('says it could not catch up until a newer catch-up is there', async () => {
+  const old = brief.recap;
+  const { answer } = main;
+  main.answer = async (op) => {
+    if (op.path === 'brief.catchUp') throw new Error('database is locked');
+    return answer(op);
+  };
+  const user = await openPanel();
+  const show = async (recap: Brief['recap'], text: string) => {
+    brief = { ...brief, recap };
+    act(() => main.send(BRIEF_CHANGED, { id: '', error: null }));
+    await screen.findByText(text);
+  };
+  await user.keyboard('Catch me up{Enter}');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not catch you up. Try again.');
+
+  // Its own unfinished recap gives way to the one before, which is not news.
+  await show({ id: 'failed', awayFrom: null, lines: LINES, writing: true }, 'Catching up');
+  await show(old, 'Your catch-up is ready.');
+  expect(screen.getByRole('alert')).toBeVisible();
+
+  const lines = [line('shop', 'done', 'The shop is open.')];
+  await show({ id: 'newer', awayFrom: 1, lines, writing: false }, 'The shop is open.');
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+});

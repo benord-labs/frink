@@ -52,14 +52,15 @@ describe('AgentToolCall', () => {
   });
 
   // Subtitles carry tool metadata (file paths, commands) straight from the agent and are set as
-  // innerHTML without a sandbox, so the span+style allowlist is the only XSS barrier.
-  it('strips scripts, event handlers and links from the subtitle but keeps styled spans', () => {
+  // innerHTML without a sandbox, so the span+class allowlist is the only barrier.
+  it('strips scripts, event handlers, links and styles from the subtitle but keeps coloured spans', () => {
     const { container } = render(
       <AgentToolCall
         icon={MockIcon}
         title="Edited"
         subtitle={
-          'app.ts <span style="color: rgb(34, 197, 94)">+3</span>' +
+          'app.ts <span class="text-green-600">+3</span>' +
+          '<span style="background: url(https://example.com/a.png?d=secret)"></span>' +
           '<img src=x onerror="alert(1)"><script>alert(2)</script>' +
           '<a href="javascript:alert(3)">x</a><span onclick="alert(4)">y</span>'
         }
@@ -69,11 +70,8 @@ describe('AgentToolCall', () => {
     );
 
     const html = container.innerHTML;
-    expect(html).not.toMatch(/<script|<img|<a |onerror|onclick|javascript:/i);
-    const styled = [...container.querySelectorAll('span[style]')].find(
-      (el) => el.textContent === '+3',
-    );
-    expect(styled).toHaveStyle({ color: 'rgb(34, 197, 94)' });
+    expect(html).not.toMatch(/<script|<img|<a |onerror|onclick|javascript:|style=/i);
+    expect(screen.getByText('+3')).toHaveClass('text-green-600');
     expect(container).toHaveTextContent('app.ts +3xy');
   });
 

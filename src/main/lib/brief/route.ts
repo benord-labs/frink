@@ -1,15 +1,8 @@
 import { z } from 'zod';
 import { LINKING, namesRow, REFUSING, rowWords, wordsOf } from '../../../shared/lib/brief/naming';
 import type { BriefRoute, BriefRow } from '../../../shared/types/brief';
-import { answersOneShots, askClaudeOnce } from '../claude/one-shot';
-import {
-  type CredentialResult,
-  getClaudeCodeTokenById,
-  getDefaultCredentialForType,
-  isResolvedCredential,
-} from '../credentials';
-import { getDatabase } from '../db';
-import { getChatById } from '../db/repos/chats';
+import { askClaudeOnce } from '../claude/one-shot';
+import { claudeLoginFor } from '../claude/one-shot/chat-login';
 import { withTimeout } from '../platform/with-timeout';
 import { readPlainWords } from './store';
 
@@ -74,17 +67,6 @@ export function checkRoute(
   };
 }
 
-/** The login of the first of these chats that can answer, or else the default Claude login. */
-async function pickLogin(rows: BriefRow[]): Promise<CredentialResult> {
-  for (const { chatId } of rows) {
-    const chat = chatId ? await getChatById(getDatabase(), chatId) : null;
-    if (!chat?.accountId || !answersOneShots(chat.provider)) continue;
-    const credential = await getClaudeCodeTokenById(chat.accountId);
-    if (isResolvedCredential(credential)) return credential;
-  }
-  return getDefaultCredentialForType('claude-code');
-}
-
 /** Asks Claude which of these rows a message answers. Plans are left out: a plan is only ever
  * approved on its own row. Null when nothing could be told in time. */
 export async function askForRoute(
@@ -103,8 +85,9 @@ export async function askForRoute(
     options,
     open: key === openKey,
   }));
+  const chatIds = rows.flatMap(({ chatId }) => chatId ?? []);
   const ask = async () =>
-    askClaudeOnce(await pickLogin(rows), JSON.stringify({ typed: text, chats }), {
+    askClaudeOnce(await claudeLoginFor(chatIds), JSON.stringify({ typed: text, chats }), {
       // Someone is watching: this answers sooner than the smallest model, which always thinks first.
       model: 'sonnet',
       thinking: { type: 'disabled' },

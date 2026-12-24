@@ -18,14 +18,26 @@ type PcmPlayer = Playback & {
   add: (chunk: Omit<VoiceChunk, 'id'>) => void;
   /** No more audio is coming: finish once everything added has played. */
   end: () => void;
+  /** How loud it is right now, from 0 to 1. */
+  level: () => number;
 };
 
-/** Plays 16-bit mono audio in the order it is added, with no gap, at any speed. */
+/** Plays 16-bit mono audio in the order it is added, with no gap, at any speed. `onPlayed` runs as
+ * each clip ends. */
 export function createPcmPlayer(
   initialSpeed: number,
-  { onStart, onSentence, onFinish }: Omit<PlaybackEvents, 'onError'>,
+  {
+    onStart,
+    onSentence,
+    onFinish,
+    onPlayed,
+  }: Omit<PlaybackEvents, 'onError'> & { onPlayed?: () => void },
 ): PcmPlayer {
   const context = new AudioContext();
+  const meter = context.createAnalyser();
+  meter.fftSize = 1024;
+  meter.connect(context.destination);
+  const heard = new Float32Array(meter.fftSize);
   let speed = initialSpeed;
   let waiting: Clip[] = [];
   let scheduled: Scheduled[] = [];
@@ -37,9 +49,10 @@ export function createPcmPlayer(
     buffer.copyToChannel(samples, 0);
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(context.destination);
+    source.connect(meter);
     source.onended = () => {
       scheduled.shift();
+      onPlayed?.();
       fill();
     };
     const startsAt = Math.max(context.currentTime, scheduled.at(-1)?.endsAt ?? 0);
@@ -81,6 +94,12 @@ export function createPcmPlayer(
     stop() {
       unschedule();
       void context.close();
+    },
+    level() {
+      meter.getFloatTimeDomainData(heard);
+      const power = heard.reduce((sum, value) => sum + value * value, 0) / heard.length;
+      // Spoken words sit around -18 dB, so this fills most of the range without clipping it.
+      return Math.min(1, Math.sqrt(power) * 5);
     },
     setSpeed(next) {
       const unplayed = scheduled.map(({ clip, startsAt }) => {
