@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { RecapLine } from '../../../../shared/types/brief/recap';
 import * as database from '../../db';
@@ -138,6 +138,18 @@ it('counts chats as read only once the finished recap was seen, up to where it g
   seeIt(recaps);
   expect(readPoints()).toMatchObject({ 'a-1': { messageId: 'a-m0' } });
   expect(told(await recaps.catchUp())).toEqual(['Chat a: And the sign-up.']);
+});
+
+it('can be reported as seen again when the chats could not be marked as read', async () => {
+  finish('a', 'Fixed the login.');
+  const recaps = start();
+  await recaps.catchUp();
+  db.run(sql`CREATE TRIGGER full BEFORE INSERT ON app_preferences WHEN NEW.key = 'brief.readPoints'
+    BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+  expect(() => seeIt(recaps)).toThrow();
+  db.run(sql`DROP TRIGGER full`);
+  seeIt(recaps);
+  expect(readPoints()).toMatchObject({ 'a-1': { messageId: 'a-m0' } });
 });
 
 it('leaves half an hour after it was seen, and comes back when asked again', async () => {

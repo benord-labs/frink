@@ -166,13 +166,14 @@ export function createRecaps(host: RecapHost) {
     noteSeen(id: string): void {
       const recap = readSaved();
       if (recap?.id !== id || recap.shownAt !== null) return;
-      save({ ...recap, shownAt: now() });
       const tabs = keepOpen(recap.lines).map(
         ({ target }) => 'subChatId' in target && target.subChatId,
       );
       movePoints(
         Object.fromEntries(Object.entries(recap.covers).filter(([id]) => tabs.includes(id))),
       );
+      // Last: a recap marked as seen is never reported again.
+      save({ ...recap, shownAt: now() });
     },
   };
 }

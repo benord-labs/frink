@@ -89,7 +89,7 @@ const NUMBER_WORDS = new Map<string, string>([
 ]);
 
 /** A minus sign, or the word, but not the dash in 3-5. A currency sign can follow it. */
-const MINUS = /(?<![\w-])(?:minus |-)([$£€]?)(?=\d)/gi;
+const MINUS = /(?<![\p{L}\p{N}_-])(?:minus |-)([$£€]?)(?=\d)/giu;
 
 /** Every number in a text, with 1,240 and 1240 the same, nine and 9, and minus 5 and -5. */
 function numbersIn(text: string): string[] {

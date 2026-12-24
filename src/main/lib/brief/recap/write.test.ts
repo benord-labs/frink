@@ -56,6 +56,7 @@ describe('checkedLines', () => {
     ['The balance is 5.', 'The balance is minus 5.', false],
     ['The balance is -5.', 'It stands at minus 5.', true],
     ['Pages 3-5 are done on 2026-12-23.', 'Pages 3 to 5 are done.', true],
+    ['Table Café-5 is booked.', 'Table 5 is booked.', true],
   ])('minds a minus sign: from "%s", "%s" is kept: %s', (reply, text, isKept) => {
     const [line] = checkedLines(chat('bank', [reply]), [point(text)]);
     expect(line.text).toBe(isKept ? text : reply);
