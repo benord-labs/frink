@@ -4,7 +4,7 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { MemoizedMarkdown } from '../../../../components/chat-markdown-renderer';
 import { Popover, PopoverAnchor, PopoverContent } from '../../../../components/ui/popover';
 import { useSettingsNavigation } from '../../../../hooks/useSettingsNavigation';
-import { rememberCaret } from '../../../../lib/agent-chat/composer-input/caret';
+import { currentRange, rememberCaret } from '../../../../lib/agent-chat/composer-input/caret';
 import { type ExplainAnchor, PANEL_GAP } from '../../../../lib/agent-chat/explain/anchor';
 import {
   askFollowUp,
@@ -239,7 +239,10 @@ function useCaretReturn(): () => void {
   const putBack = useRef(rememberCaret());
   useEffect(() => {
     const remember = (e: Event) => {
-      if (isEditor(e.target)) putBack.current = rememberCaret();
+      if (!isEditor(e.target)) return;
+      // Dictation also writes in the message while the caret is in the follow-up box.
+      if (e.type === 'input' && !e.target.contains(currentRange()?.startContainer ?? null)) return;
+      putBack.current = rememberCaret();
     };
     document.addEventListener('focusout', remember);
     // Dictation writes in the message while the panel is open, and moves the caret as it does.
