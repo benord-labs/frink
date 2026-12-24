@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, inArray, isNull } from 'drizzle-orm';
 import log from 'electron-log';
 import type { Recap, RecapLine } from '../../../../shared/types/brief/recap';
+import { answersOneShots } from '../../claude/one-shot';
 import { getDatabase } from '../../db';
 import { getPreference, setPreference } from '../../db/repos/composer-settings';
 import { chats } from '../../db/schema';
@@ -49,6 +50,9 @@ function toChat(tab: Tab, points: ReadPoints): RecapChat {
     messageId: tab.reply.messageId,
   };
 }
+
+/** False for a Claude chat whose login was deleted: its words must not reach a different one. */
+const canSend = ({ provider, accountId }: Tab) => accountId !== null || !answersOneShots(provider);
 
 /** Only chats that are still open and not left out of catch-ups. */
 function keepOpen(lines: RecapLine[]): RecapLine[] {
@@ -128,7 +132,8 @@ export function createRecaps(host: RecapHost) {
       shownAt: null,
     };
     changed();
-    const written = readPlainWords() ? await write(recapChats) : NOT_WRITTEN;
+    const sent = recapChats.filter((_, index) => canSend(unread[index]));
+    const written = readPlainWords() ? await write(sent) : NOT_WRITTEN;
     const lines = recapChats.flatMap((chat) => written.get(chat.subChatId) ?? ownLine(chat));
     save({ ...draft, lines });
     draft = null;
@@ -161,12 +166,17 @@ export function createRecaps(host: RecapHost) {
     catchUp: async () => (await running?.catch(() => null)) ?? run(null, readPoints()),
     read,
     told,
-    /** The person has seen this recap finished, so the chats in it count as read. */
+    /** The person has seen this recap finished, so the chats it still shows count as read. */
     noteSeen(id: string): void {
       const recap = readSaved();
       if (recap?.id !== id || recap.shownAt !== null) return;
       save({ ...recap, shownAt: now() });
-      movePoints(recap.covers);
+      const tabs = keepOpen(recap.lines).map(
+        ({ target }) => 'subChatId' in target && target.subChatId,
+      );
+      movePoints(
+        Object.fromEntries(Object.entries(recap.covers).filter(([id]) => tabs.includes(id))),
+      );
     },
   };
 }
