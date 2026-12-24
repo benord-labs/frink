@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type {
   CopilotClient,
@@ -14,6 +18,7 @@ import { EFFORT_LABEL, modelRowFor } from '../../../../shared/lib/model-picker-l
 import type { ClaudeSdkEffortLevel } from '../../../../shared/types/execution';
 import type { UIMessageChunk } from '../../claude/types';
 import type { FrinkToolsServer } from '../../mcp/runtime/frink-tools-server';
+import { captureMainException } from '../../sentry/init';
 import { ACTED_UNASKED_TEXT } from '../acp/acp-runner';
 import { type AgentModel, rememberAgentModels, rememberedAgentModels } from '../agent-models';
 import type { CodexApprovalCheck } from '../codex/codex-approvals';
@@ -55,7 +60,7 @@ const TURN_ENDS = new Set<SessionEvent['type']>([
 
 /** The parts of a Copilot session one turn uses. */
 export type CopilotTurnSession = CheckedSession & {
-  rpc: { tasks: Pick<CopilotSession['rpc']['tasks'], 'list'> };
+  rpc: { options: CopilotSession['rpc']['options'] };
   sessionId: string;
   send(options: MessageOptions): Promise<string>;
   abort(): Promise<void>;
@@ -192,7 +197,6 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
 
 /** Stops the client, then ends what the turn's commands left running, even if it ignores that. */
 async function closeClient(client: CopilotTurnClient, turn: CopilotTurn): Promise<void> {
-  await Promise.race([turn.noteCommands(), delay(STOP_GRACE_MS, undefined, { ref: false })]);
   try {
     const stopped = client.stop().then(
       () => true,
@@ -202,7 +206,7 @@ async function closeClient(client: CopilotTurnClient, turn: CopilotTurn): Promis
       await client.forceStop();
     }
   } finally {
-    turn.endGroups();
+    await turn.endCommands();
     liveClients.delete(client);
   }
 }
@@ -233,12 +237,10 @@ class CopilotTurn {
   readonly gate: ReturnType<typeof createCopilotGate>;
   client?: CopilotTurnClient;
   session?: CopilotTurnSession;
-  // Noted while each command runs: Copilot drops a quick one, or dies, before the turn ends.
-  private readonly commandGroups = new Set<number>();
-  // Emptied groups, never noted again: Copilot still lists them, but their ids may be reused.
+  // Where each command notes its own process group; removed once the turn's commands are ended.
+  private readonly notesFolder = path.join(os.tmpdir(), `frink-copilot-${randomUUID()}`);
+  // Emptied groups, never signalled again: their ids may be reused.
   private readonly endedGroups = new Set<number>();
-  // Set once Copilot is stopped, so a command listed after that is ended at once.
-  private released = false;
 
   constructor(params: CopilotRunnerParams) {
     this.gate = createCopilotGate({
@@ -275,36 +277,47 @@ class CopilotTurn {
   watch(client: CopilotTurnClient): void {
     const timer = setInterval(() => {
       client.ping().catch(() => this.halt(COPILOT_STOPPED));
-      this.liveGroups();
+      void this.liveGroups();
     }, PING_MS);
     this.over.signal.addEventListener('abort', () => clearInterval(timer), { once: true });
   }
 
-  /** Notes the process group of every command Copilot lists now. */
-  async noteCommands(): Promise<void> {
-    const listed = await this.session?.rpc.tasks.list().catch(() => undefined);
-    for (const task of listed?.tasks ?? []) {
-      // A finished command's id may already name another program, so only running ones count.
-      if (task.type !== 'shell' || task.status !== 'running' || !task.pid) continue;
-      if (!this.endedGroups.has(task.pid)) this.commandGroups.add(task.pid);
+  /** Has each command note its process group before it runs, so one that ends at once is known. */
+  async noteCommands({ rpc }: CopilotTurnSession): Promise<void> {
+    const script = path.join(this.notesFolder, 'note.sh');
+    try {
+      await mkdir(this.notesFolder, { mode: 0o700 });
+      await writeFile(script, 'echo $$ >> "${BASH_SOURCE%/*}/groups"\n');
+      const shell = { initScripts: [{ path: script, shell: 'bash' as const }] };
+      if (!(await rpc.options.update({ shell })).success) throw new Error('Script not accepted');
+    } catch (error) {
+      if (this.isOver) return;
+      log.warn("[Copilot] Commands left running won't be ended", error);
+      captureMainException(error, { surface: 'copilot-command-notes' });
     }
-    if (this.released) this.endGroups();
   }
 
-  /** Ends every noted group that still has a process, now and for any listed later. */
-  endGroups(): void {
-    this.released = true;
-    for (const pid of this.liveGroups()) signalGroup(pid, 'SIGKILL');
+  /** Ends every noted group that still has a process. */
+  async endCommands(): Promise<void> {
+    const giveUpAt = Date.now() + STOP_GRACE_MS;
+    let groups = await this.liveGroups();
+    // Repeated, as a signal can miss a process its group is just starting.
+    while (groups.length > 0 && Date.now() < giveUpAt) {
+      for (const pid of groups) signalGroup(pid, 'SIGKILL');
+      await delay(10);
+      groups = await this.liveGroups();
+    }
+    await rm(this.notesFolder, { recursive: true, force: true });
   }
 
   /** The noted groups with a process left; checked every tick to drop emptied ones at once. */
-  liveGroups(): number[] {
-    for (const pid of this.commandGroups) {
-      if (signalGroup(pid, 0)) continue;
-      this.commandGroups.delete(pid);
-      this.endedGroups.add(pid);
-    }
-    return [...this.commandGroups];
+  private async liveGroups(): Promise<number[]> {
+    const notes = await readFile(path.join(this.notesFolder, 'groups'), 'utf8').catch(() => '');
+    const noted = notes.split('\n').map(Number);
+    // Never 0 or 1, which would signal Frink's own group or every process.
+    const pids = noted.filter((pid) => pid > 1 && !this.endedGroups.has(pid));
+    for (const pid of pids) if (!signalGroup(pid, 0)) this.endedGroups.add(pid);
+    return pids.filter((pid) => !this.endedGroups.has(pid));
   }
 
   // The client is then stopped gracefully: a force-stop leaves its background commands running.
@@ -324,7 +337,6 @@ class CopilotTurn {
       if (problem) this.halt(problem === MANAGED ? MANAGED : SETTINGS_LOST);
       return;
     }
-    if (event.type === 'session.background_tasks_changed') void this.noteCommands();
     if (event.type === 'tool.execution_start') {
       const { toolCallId, toolName, arguments: args, mcpServerName } = event.data;
       this.gate.noteExecutionStart(toolCallId, toolName, args, mcpServerName);
@@ -399,6 +411,8 @@ async function startTurn(turn: CopilotTurn, params: CopilotRunnerParams, deps: C
     messageMetadata: { sessionId: opened.session.sessionId },
   });
   const lostHistory = Boolean(params.resumeSessionId) && !opened.resumed;
+  await turn.noteCommands(opened.session);
+  if (turn.isOver) return;
   await opened.session.send(messageFor(params, lostHistory));
 }
 

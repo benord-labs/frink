@@ -98,7 +98,7 @@ Commands an agent runs can start programs of their own. Frink ends those program
 - **Codex, Cursor and OpenCode chats:** when the agent process ends. That is when a Cursor turn finishes, when an OpenCode agent is stopped, when Codex closes or crashes, and when you quit Frink.
 - **GitHub Copilot chats:** when the agent's turn ends.
 
-A program the agent started on purpose to keep running, such as a dev server that writes to its own log file, keeps running once the command that started it has finished, unless the agent ends within a few seconds of that. In Claude chats, a program still writing into the command's output ends with the session. On Windows, Frink doesn't do this yet.
+A program the agent started on purpose to keep running, such as a dev server that writes to its own log file, keeps running once the command that started it has finished, unless the agent ends within a few seconds of that. In GitHub Copilot chats, it ends with the turn. In Claude chats, a program still writing into the command's output ends with the session. On Windows, Frink doesn't do this yet.
 
 ### Cancel or Delete in the work queue
 
