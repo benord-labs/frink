@@ -26,11 +26,7 @@ vi.mock('./emitter', () => ({
 }));
 vi.mock('../../db', () => ({ getDatabase: () => ({}) }));
 vi.mock('../../db/repos/sub-chats', () => ({
-  // Resolves on a later microtask, which is the window the race lives in.
-  getSubChatById: async () => {
-    await Promise.resolve();
-    return { chatId: 'chat-1' };
-  },
+  readSubChatRow: () => ({ chatId: 'chat-1' }),
 }));
 
 const asQuery = (gen: AsyncGenerator<SDKMessage, void>): Query =>

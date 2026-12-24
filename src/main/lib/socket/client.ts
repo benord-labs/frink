@@ -25,8 +25,8 @@ import { transcriptHasMessage } from '../db/repos/sub-chat-messages';
 import { withSubChatLock } from '../db/repos/sub-chat-mutex';
 import {
   appendUserMessage as appendUserMessageLocal,
-  getSubChatById as getSubChatByIdLocal,
   markPlanApproved as markPlanApprovedLocal,
+  readSubChatRow,
   resolveSendMode as resolveSendModeLocal,
   clearStreamIdIfCurrent as clearStreamIdIfCurrentLocal,
   setStreamId as setStreamIdLocal,
@@ -328,8 +328,7 @@ async function persistAndDispatchMessage(
 
   let persistedSessionId: string | undefined;
   try {
-    const subChat = await getSubChatByIdLocal(getDatabase(), payload.subChatId);
-    persistedSessionId = subChat?.sessionId ?? undefined;
+    persistedSessionId = readSubChatRow(getDatabase(), payload.subChatId)?.sessionId ?? undefined;
   } catch (err) {
     log.warn('[Socket] Local sub-chat session lookup failed:', err);
   }

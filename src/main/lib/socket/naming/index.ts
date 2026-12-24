@@ -10,10 +10,12 @@
  */
 import log from 'electron-log';
 import { getDatabase } from '../../db';
-import { getSubChatById, listSubChatsByChat, pickOldestSubChat } from '../../db/repos/sub-chats';
+import { countUserMessages } from '../../db/repos/sub-chat-messages';
+import { listSubChatsByChat, pickOldestSubChat, readSubChatRow } from '../../db/repos/sub-chats';
 import {
   autoNameSubChat,
   maybeNameBuildProjectFromMessage,
+  PROJECT_NAME_REATTEMPT_MAX,
   shouldReattemptProjectName,
 } from '../../trpc/routers/chats/helpers/name-generation-async';
 
@@ -28,9 +30,9 @@ export function runSendSideNaming(input: {
   void (async () => {
     try {
       const db = getDatabase();
-      const sub = await getSubChatById(db, input.subChatId);
+      const sub = readSubChatRow(db, input.subChatId);
       if (!sub || (sub.name ?? '').trim().length > 0) return;
-      if (sub.messages.filter((m) => m.role === 'user').length !== 1) return;
+      if (countUserMessages(db, input.subChatId, 2) !== 1) return;
       if (!text) return;
       const subs = await listSubChatsByChat(db, input.chatId);
       // Use the shared picker so "oldest" matches the rename procs deterministically
@@ -50,11 +52,10 @@ export function runSendSideNaming(input: {
 
   void (async () => {
     try {
-      const sub = await getSubChatById(getDatabase(), input.subChatId);
-      if (!sub) return;
-      const userMsgCount = sub.messages.filter((m) => m.role === 'user').length;
-      if (!shouldReattemptProjectName(userMsgCount)) return;
       if (!text) return;
+      const limit = PROJECT_NAME_REATTEMPT_MAX + 1;
+      const userMsgCount = countUserMessages(getDatabase(), input.subChatId, limit);
+      if (!shouldReattemptProjectName(userMsgCount)) return;
       await maybeNameBuildProjectFromMessage(input.projectId || null, text);
     } catch (err) {
       log.warn('[Socket] build-project naming failed:', err);

@@ -12,7 +12,7 @@ import { getDatabase } from '../../../db';
 import { getChatById, getChatWithProjectAccount } from '../../../db/repos/chats';
 import { getNewChatAccountId } from '../../../db/repos/project-ai-accounts';
 import { getProjectById } from '../../../db/repos/projects';
-import { getSubChatById } from '../../../db/repos/sub-chats';
+import { readSubChatRow } from '../../../db/repos/sub-chats';
 import { getLatestFlowTaskForSubChat } from '../../../db/repos/tasks';
 import {
   type ClaudeSession,
@@ -107,8 +107,7 @@ export async function prewarmClaudeSession(request: PrewarmRequest): Promise<str
 async function composerIdsBlocker({ chatId, subChatId }: PrewarmRequest): Promise<string | null> {
   try {
     const db = getDatabase();
-    const rows = await Promise.all([getChatById(db, chatId), getSubChatById(db, subChatId)]);
-    return rows.some(Boolean) ? 'taken' : null;
+    return (readSubChatRow(db, subChatId) ?? (await getChatById(db, chatId))) ? 'taken' : null;
   } catch (err) {
     log.warn(`[Claude Session] prewarm sub=${subChatId} failed:`, claudeErrorText(err));
     return 'failed';
@@ -184,10 +183,8 @@ async function projectOf(db: Db, projectId: string | null) {
 
 /** A created chat as its send reads it: its row, project, login and conversation. */
 async function savedChat(db: Db, { chatId, subChatId }: PrewarmRequest): Promise<ChatRead> {
-  const [owner, subChat] = await Promise.all([
-    getChatWithProjectAccount(db, chatId),
-    getSubChatById(db, subChatId),
-  ]);
+  const owner = await getChatWithProjectAccount(db, chatId);
+  const subChat = readSubChatRow(db, subChatId);
   const chat = owner?.chat;
   if (!chat || subChat?.chatId !== chatId || chat.archivedAt) return { ok: false, skip: 'closed' };
   if (chat.taskId || (await getLatestFlowTaskForSubChat(db, subChatId))) {
