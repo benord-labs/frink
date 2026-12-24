@@ -28,6 +28,16 @@ describe('createTransformer', () => {
     expect(own).not.toHaveProperty('messageMetadata.peerMessage');
   });
 
+  it('times a wake burst from the start of the turn it carries on', () => {
+    const turnStartedAt = Date.now() - 60_000;
+    const [finish] = collect(
+      createTransformer(undefined, turnStartedAt)({ type: 'result', subtype: 'success' }),
+    ).flatMap((c) => (c.type === 'finish' ? [c.messageMetadata] : []));
+
+    expect(finish?.startedAt).toBe(turnStartedAt);
+    expect(finish?.durationMs).toBeGreaterThanOrEqual(60_000);
+  });
+
   it('ends a turn whose result is a usage limit with a RATE_LIMIT_SDK error chunk', () => {
     const transform = createTransformer();
     const limit = "You've hit your limit · resets 3pm";

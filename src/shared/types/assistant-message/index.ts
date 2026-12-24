@@ -33,6 +33,8 @@ export type AssistantMessageMetadata = {
   totalTokens?: number;
   totalCostUsd?: number;
   durationMs?: number;
+  /** When the turn began (epoch ms), so its timer keeps counting through background work. */
+  startedAt?: number;
   resultSubtype?: string;
   finalTextId?: string;
   /** Tokens in the context window after this turn, and the window's size (composer ring). */

@@ -99,7 +99,13 @@ export const SidePanel = memo(function SidePanel({
     >
       {tab && (
         <InsetGlassSidebarShell edge="right" glassClassName="rounded-xl @container/side-panel">
-          <Tabs value={tab} onValueChange={select} className="flex min-h-0 flex-1 flex-col">
+          {/* Manual: a tab that merely regains focus must not replace the one the user opened. */}
+          <Tabs
+            value={tab}
+            onValueChange={select}
+            activationMode="manual"
+            className="flex min-h-0 flex-1 flex-col"
+          >
             <SidePanelTabs
               tabs={tabs}
               activeTab={tab}
