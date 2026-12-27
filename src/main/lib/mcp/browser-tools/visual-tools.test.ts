@@ -253,6 +253,7 @@ function harness() {
       },
       evaluate: async () => ({ ok: true, json: 'null' }),
       point: async () => null,
+    typingSecret: async () => false,
       settle: async () => {},
       log: () => page.log,
     },

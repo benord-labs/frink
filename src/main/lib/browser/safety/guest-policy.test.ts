@@ -162,7 +162,7 @@ describe('installGuestPolicy', () => {
       action: 'allow',
       overrideBrowserWindowOptions: {
         parent: HOST,
-        webPreferences: { ...BROWSER_WEB_PREFERENCES, session: SESSION },
+        webPreferences: { ...BROWSER_WEB_PREFERENCES, focusOnNavigation: true, session: SESSION },
       },
     });
     expect(BROWSER_WEB_PREFERENCES).toMatchObject({

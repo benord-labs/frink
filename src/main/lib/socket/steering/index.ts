@@ -6,6 +6,7 @@ import {
   getCodexLiveTurn,
   steerCodexTurn,
 } from '../../agent-runner/codex/codex-live-turn';
+import { returnPagesTo } from '../../browser/control';
 import { pendingToolApprovals } from '../../claude/ask-user-question-approval';
 import type { UIMessageChunk } from '../../claude/types';
 import { captureMainException } from '../../sentry/init';
@@ -148,6 +149,7 @@ export async function steerActiveTurn(
   subChatId: string,
   message: SteerMessage,
 ): Promise<SteerOutcome> {
+  returnPagesTo(subChatId);
   // Pin the turn SYNCHRONOUSLY, before the push and before any await, so the marker can only ever
   // land on the turn this steer actually joined.
   const steeredTurn = getSession(subChatId)?.currentTurn ?? null;

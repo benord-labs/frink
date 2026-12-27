@@ -39,6 +39,8 @@ export const BROWSER_WEB_PREFERENCES: Readonly<WebPreferences> = {
   navigateOnDragDrop: false,
   safeDialogs: true,
   autoplayPolicy: 'document-user-activation-required',
+  // A page an agent opens must not pull the keyboard out of the message the user is typing.
+  focusOnNavigation: false,
 };
 
 export type GuestContents = Pick<
@@ -124,7 +126,7 @@ function windowOpenResponse(
     (isWebUrl(details.url) || details.url === 'about:blank')
   ) {
     const popup: BrowserWindowConstructorOptions = {
-      webPreferences: { ...BROWSER_WEB_PREFERENCES, session: wc.session },
+      webPreferences: { ...BROWSER_WEB_PREFERENCES, focusOnNavigation: true, session: wc.session },
     };
     const parent = options.host();
     if (parent) popup.parent = parent;

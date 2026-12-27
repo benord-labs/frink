@@ -24,7 +24,7 @@ export function BrowserAgentStrip({ page, actions }: BrowserAgentStripProps) {
         {agent ? 'Agent is using this page' : 'You have control'}
       </span>
       <span className="min-w-0 flex-1 truncate text-muted-foreground">
-        {agent ? page.caption : 'The agent waits until you hand back'}
+        {agent ? page.caption : 'Hand back or send a message to let the agent carry on'}
       </span>
       {agent ? (
         <>

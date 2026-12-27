@@ -15,7 +15,7 @@ import { initAnalytics, shutdown as shutdownAnalytics } from './lib/analytics';
 import { buildAppSubmenu } from './windows/app-menu';
 import { forceReloadMenuItem } from './windows/leave-guard';
 import { checkForUpdates, initAutoUpdater, setupFocusUpdateCheck } from './lib/auto-updater';
-import { installBrowserAppPolicy } from './lib/browser';
+import { installBrowserAppPolicy, keepBrowserSignedIn } from './lib/browser';
 import { getBundledClaudeVersion } from './lib/claude';
 import { parseLaunchDirectory } from './lib/cli';
 import { closeDatabase, getDatabase, getDatabasePath, initDatabase } from './lib/db';
@@ -579,6 +579,7 @@ if (gotTheLock) {
     await markDiagnosticsShutdownStarted();
 
     try {
+      const browserKept = keepBrowserSignedIn();
       // ── Phase 1: Stop event sources (sync — prevents new work) ──
       stopHeapWatch();
       const appsStopped = import('./lib/apps/runner') // awaited at the end of Phase 2
@@ -627,10 +628,9 @@ if (gotTheLock) {
       // Drain any background rollback-stash promises kicked off by the socket
       // executor's fire-and-forget post-stream path. Without this, an in-flight
       // `git add -A` killed mid-walk can orphan `.git/index.lock`.
-      const { drainInFlightRollbackStashes } = await import('./lib/git/stash');
-      await drainInFlightRollbackStashes(2000);
+      await (await import('./lib/git/stash')).drainInFlightRollbackStashes(2000);
       await Promise.race([
-        shutdownAnalytics(),
+        Promise.all([shutdownAnalytics(), browserKept]),
         new Promise<void>((resolve) => setTimeout(resolve, 2000).unref()),
       ]);
       closeDatabase();

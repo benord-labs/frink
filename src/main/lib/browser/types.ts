@@ -96,7 +96,6 @@ export type BrowserPageStatePatch = Partial<{
 /** What the guest policy needs to know about the page it is applied to. */
 export type BrowserGuestContext = {
   chatId: string;
-  projectId: string | null;
   /** Opens a popup's URL as a new page of the same chat. */
   openPage: (url: string) => void;
   host: () => BrowserWindow | null;
@@ -144,12 +143,12 @@ export interface BrowserSession {
   onState(fn: (state: BrowserState) => void): () => void;
 }
 
-/** Every chat's browser, created on first use; it resolves the chat's projectId from its row itself.
+/** Every chat's browser, created on first use, or with its saved tabs asleep after a restart.
  * Tiers: frozen after 60 s hidden, discarded after 15 min or past 6 live pages; leased pages exempt. */
 export interface BrowserRegistry {
   ensureSession(chatId: string): Promise<BrowserSession>;
   getSession(chatId: string): BrowserSession | null;
-  /** Closes every page of the chat; called on chat delete. */
+  /** Closes every page of the chat and forgets its saved tabs; called on chat delete. */
   disposeSession(chatId: string): void;
   /** Emits the current state at once (empty pages when no session exists), then every change. */
   onState(chatId: string, fn: (state: BrowserState) => void): () => void;

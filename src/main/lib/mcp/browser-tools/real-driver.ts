@@ -1,4 +1,5 @@
 import { BrowserCdp, resolvePoint, runBrowserAction, snapshotPage } from '../../browser/driver';
+import { fieldState } from '../../browser/driver/input';
 import { settle } from '../../browser/driver/settle';
 import type { BrowserPage } from '../../browser/types';
 import type { BrowserDriver, EvaluateOutcome } from './runtime';
@@ -64,6 +65,7 @@ export const REAL_DRIVER: BrowserDriver = {
     await cdp.ready();
     return resolvePoint(cdp, target, { hitTest: false, timeoutMs: 1_000 }).catch(() => null);
   },
+  typingSecret: async (page) => (await fieldState(cdpOf(page), null)) === 'secret',
   settle: async (page) => {
     const cdp = cdpOf(page);
     await cdp.ready();

@@ -13,7 +13,8 @@ import { DISCARD_AFTER_MS, FREEZE_AFTER_MS, type BrowserView } from './browser-p
 import { BROWSERS_BUSY_MESSAGE, MAX_LIVE_PAGES, Registry } from './browser-registry';
 import { TOO_MANY_TABS_MESSAGE } from './browser-session';
 import { emulate } from './emulation';
-import { browserPartition } from './partition';
+import { BROWSER_PARTITION } from './profile';
+import type { SavedTabs } from './saved-tabs';
 import { stub } from './test-stub';
 import type { BrowserCdp, BrowserPagePolicy, CdpParams } from './types';
 
@@ -80,13 +81,7 @@ class FakeContents extends EventEmitter {
     getActiveIndex: () => this.index,
     goBack: vi.fn(),
     goForward: vi.fn(),
-    restore: async (options) => {
-      const index = options.index ?? 0;
-      this.restoredFrom = { entries: options.entries, index };
-      this.entries = options.entries;
-      this.index = index;
-      this.url = options.entries[index]?.url ?? '';
-    },
+    restore: (options) => this.restoreHistory(options.entries, options.index ?? 0),
   });
   readonly reload = vi.fn();
   readonly stop = vi.fn();
@@ -106,6 +101,12 @@ class FakeContents extends EventEmitter {
       resize: () => thumbnail,
     });
   }
+  async restoreHistory(entries: NavigationEntry[], index: number): Promise<void> {
+    this.restoredFrom = { entries, index };
+    this.entries = entries;
+    this.index = index;
+    this.url = entries[index]?.url ?? '';
+  }
   crash(): void {
     this.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 });
   }
@@ -113,7 +114,7 @@ class FakeContents extends EventEmitter {
 
 type FakeView = BrowserView & { contents: FakeContents; visible: boolean };
 
-function harness() {
+function harness(tabs = new Map<string, SavedTabs>()) {
   const views: FakeView[] = [];
   const browserSession = new FakeBrowserSession();
   const leased = new Set<WebContents>();
@@ -180,9 +181,11 @@ function harness() {
     },
     cdpFor,
     policy: { webPreferences, install },
-    profileFor: async (chatId) => {
-      const projectId = chatId.startsWith('general') ? null : 'proj_1';
-      return { projectId, partition: browserPartition(projectId, chatId) };
+    partitionFor: async (chatId) =>
+      chatId.startsWith('app:') ? 'persist:frink-app-x' : BROWSER_PARTITION,
+    tabs: {
+      read: (chatId) => tabs.get(chatId) ?? null,
+      write: (chatId, saved) => (saved ? tabs.set(chatId, saved) : tabs.delete(chatId)),
     },
   });
   const lifecycle = (view: FakeView) =>
@@ -211,6 +214,7 @@ function harness() {
     hostContentsEvents,
     closeHost,
     browserSession,
+    tabs,
   };
 }
 
@@ -542,7 +546,7 @@ describe('sessions', () => {
     expect(session.pageFor('s1')).toBe(first);
   });
 
-  it('creates one session per chat with its project partition, and emits state coalesced', async () => {
+  it('creates one session per chat on the shared profile, and emits state coalesced', async () => {
     const h = harness();
     const states: BrowserState[] = [];
     h.registry.onState('chat-a', (state) => states.push(state));
@@ -560,20 +564,119 @@ describe('sessions', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(states).toHaveLength(2);
     expect(states[1].pages[0].url).toBe('http://localhost:5173');
-    expect(h.webPreferences).toHaveBeenCalledWith('persist:frink-browser-proj_1');
-
-    await (
-      await h.registry.ensureSession('general-1')
-    ).openPage({
-      url: 'about:blank',
-      ownerSubChatId: null,
-      activate: true,
-    });
-    expect(h.webPreferences).toHaveBeenLastCalledWith('frink-browser-chat-general-1');
+    await openPages(h, 'chat-b', 1);
+    expect(h.webPreferences.mock.calls).toEqual([
+      ['persist:frink-browser'],
+      ['persist:frink-browser'],
+    ]);
 
     h.registry.disposeSession('chat-a');
     expect(h.views[0].contents.destroyed).toBe(true);
     expect(states.at(-1)?.pages).toEqual([]);
+  });
+});
+
+describe('tabs across a restart', () => {
+  it('brings back tabs asleep, each with its history, owner and place, and loads one when used', async () => {
+    const before = harness();
+    const session = await before.registry.ensureSession('chat-a');
+    const mine = await session.openPage({
+      url: 'https://site.test/a',
+      ownerSubChatId: 's1',
+      activate: false,
+    });
+    await mine.navigate('https://site.test/b');
+    const shown = await session.openPage({
+      url: 'https://site.test/c',
+      ownerSubChatId: null,
+      activate: true,
+    });
+    await session.openPage({ url: 'about:blank', ownerSubChatId: null, activate: false });
+    before.views[0].contents.entries[1] = stub<NavigationEntry>({
+      url: 'https://site.test/b',
+      title: 'B',
+      pageState: 'what the user typed',
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(JSON.stringify(before.tabs.get('chat-a'))).not.toContain('typed');
+
+    const after = harness(before.tabs);
+    const states: BrowserState[] = [];
+    after.registry.onState('chat-a', (state) => states.push(state));
+    expect(states[0].activePageId).toBe(shown.id);
+    expect(states[0].pages.map((page) => page.url)).toEqual([
+      'https://site.test/b',
+      'https://site.test/c',
+    ]);
+    expect(after.views).toHaveLength(0);
+
+    const restored = after.registry.getSession('chat-a')?.pageFor('s1');
+    expect(restored?.id).toBe(mine.id);
+    await restored?.wake();
+    expect(after.views[0].contents.restoredFrom).toMatchObject({ index: 1 });
+  });
+
+  it('forgets the tabs of a chat deleted before its browser was used again', async () => {
+    const before = harness();
+    await openPages(before, 'chat-a', 1);
+    await vi.advanceTimersByTimeAsync(100);
+    const after = harness(before.tabs);
+    after.registry.disposeSession('chat-a');
+    expect(after.tabs.size).toBe(0);
+    expect(after.registry.getSession('chat-a')).toBeNull();
+  });
+
+  it('drops a pending save when the chat is deleted, and the row once every tab is closed', async () => {
+    const h = harness();
+    const deleted = await openPages(h, 'chat-a', 1);
+    deleted.setEmulation({});
+    h.registry.disposeSession('chat-a');
+    const emptied = await openPages(h, 'chat-b', 1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect([...h.tabs.keys()]).toEqual(['chat-b']);
+    emptied.closePage(emptied.pages[0].id);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(h.tabs.size).toBe(0);
+  });
+
+  it("never saves an added app's page, which opens at its own start page", async () => {
+    const h = harness();
+    await openPages(h, 'app:x', 1);
+    await openPages(h, 'chat-a', 1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect([...h.tabs.keys()]).toEqual(['chat-a']);
+  });
+
+  it('stops waiting for a restored address that never answers', async () => {
+    const before = harness();
+    await openPages(before, 'chat-a', 1);
+    await vi.advanceTimersByTimeAsync(100);
+    const after = harness(before.tabs);
+    vi.spyOn(FakeContents.prototype, 'restoreHistory').mockReturnValue(new Promise(() => {}));
+    const page = after.registry.getSession('chat-a')?.pages[0];
+    const woken = page?.wake();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await woken;
+    expect(page?.tier).toBe('hidden');
+    vi.restoreAllMocks();
+  });
+
+  it("makes room at the tab limit by closing an agent's sleeping tab, never the user's", async () => {
+    const h = harness();
+    const session = await h.registry.ensureSession('chat-a');
+    for (const owner of [null, null, 's1', 's2', null, null]) {
+      await session.openPage({ url: 'https://site.test', ownerSubChatId: owner, activate: false });
+    }
+    await vi.advanceTimersByTimeAsync(DISCARD_AFTER_MS);
+    await session.openPage({ url: 'https://new.test', ownerSubChatId: 's3', activate: false });
+    expect(session.pages.map((page) => page.ownerSubChatId)).toEqual([
+      null,
+      null,
+      's2',
+      null,
+      null,
+      's3',
+    ]);
   });
 });
 

@@ -13,6 +13,7 @@ import type {
   BrowserPagesOutput,
   BrowserStatusOutput,
 } from '../../../../shared/types/browser';
+import { noteFocusKnown } from '../../browser/control';
 import { chooseDevServer } from '../../browser/dev-servers';
 import { cleanPageText, wrapPageText } from '../../browser/safety';
 import type { BrowserPage, BrowserSession } from '../../browser/types';
@@ -223,6 +224,7 @@ async function landedResult(
   const landed = await regate(env);
   if (isResult(landed)) return movedResult(env, verb, landed);
   const snapshot = await env.deps.driver.snapshot(env.page, {}, binding(landed));
+  noteFocusKnown(env.page);
   const head = textBlock(`${verb} ${JSON.stringify(summary(env.page, via))}`);
   return pageResult(landed, [head, untrusted(landed, snapshot.text, 'snapshot')]);
 }

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { app } from 'electron';
 import type { BrowserEmulateOutput, BrowserEvaluateOutput } from '../../../../shared/types/browser';
+import { FOCUS_UNKNOWN, isFocusUnknown, noteFocusKnown } from '../../browser/control';
 import { type ActTarget, PAGE_NAVIGATED } from '../../browser/driver';
 import { emulate } from '../../browser/emulation';
 import { markAgentSeen, takeAgentProblems } from '../../browser/watch';
@@ -135,6 +136,19 @@ async function checkUpload(
   return { paths: real };
 }
 
+const MOVES_FOCUS: ReadonlySet<BrowserActInput['action']> = new Set([
+  'click',
+  'dblclick',
+  'type',
+  'press',
+  'select',
+]);
+
+/** Typing or a key press sent to whatever has the focus. */
+function typesBlind(input: BrowserActInput): boolean {
+  return (input.action === 'type' || input.action === 'press') && !actTarget(input);
+}
+
 export async function browserAct(
   input: BrowserActInput,
   ctx: BrowserToolContext,
@@ -157,8 +171,12 @@ export async function browserAct(
   const run = await runAgentAction(
     env,
     { caption: (name) => (name ? `${verb} ${name}` : verb), target: actTarget(input) },
-    (signal) => deps.driver.act(env.page, act, signal, binding(env)),
+    (signal) => {
+      if (typesBlind(act) && isFocusUnknown(env.page)) throw new Error(FOCUS_UNKNOWN);
+      return deps.driver.act(env.page, act, signal, binding(env));
+    },
   );
+  if (run.ok && run.value.ok && MOVES_FOCUS.has(act.action)) noteFocusKnown(env.page);
   markAgentSeen(log);
   if (!run.ok) {
     return pageResult(env, [textBlock(run.message)], { isError: true, problems, unbound: true });

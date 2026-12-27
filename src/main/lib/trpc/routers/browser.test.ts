@@ -34,6 +34,7 @@ function fakePage(id: string, url: string) {
       contents.zoom = factor;
     },
     isDestroyed: () => false,
+    focus: vi.fn(),
     setBackgroundThrottling: vi.fn(),
     executeJavaScriptInIsolatedWorld: async (_world: number, code: Array<{ code: string }>) => {
       scripts.push(code[0]?.code ?? '');
@@ -70,8 +71,9 @@ function fakePage(id: string, url: string) {
     }),
     // toComposerCopy only reads the size and encodes; this image is already small enough.
     screenshot: async () => stub<NativeImage>(image),
-    navigate: async (next: string) => {
+    navigate: async (next: string, started?: () => void) => {
       loaded.push(next);
+      started?.();
     },
     update: (patch: BrowserPageStatePatch) => {
       if (patch.controller) controller = patch.controller;
@@ -124,13 +126,14 @@ describe('browser router', () => {
     ]);
   });
 
-  it('lets the user steer a page the agent is driving, which takes it over', async () => {
+  it('moves the user to the page they typed an address for, and leaves the agent in control', async () => {
     const page = fakePage('p1', 'http://localhost:3000/');
     page.update({ controller: { kind: 'agent', subChatId: 's1' } });
     useRegistry([page]);
     await caller().navigate({ chatId: 'c1', input: 'localhost:3000/settings' });
     expect(page.loaded).toEqual(['http://localhost:3000/settings']);
-    expect(page.state().controller).toEqual({ kind: 'human' });
+    expect(page.contents.focus).toHaveBeenCalledOnce();
+    expect(page.state().controller).toEqual({ kind: 'agent', subChatId: 's1' });
   });
 
   it('refuses addresses that are not web pages in plain words', async () => {

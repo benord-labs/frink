@@ -35,8 +35,6 @@ export type BrowserDownload = {
 };
 
 export type BrowserSessionPolicyOptions = {
-  /** The project id, or the chat id when there is no project; names the downloads folder. */
-  profileId: string;
   /** Called as a download starts, while its page still exists; the returned function hears how
    * it ended, which can be after the page closed. */
   onDownload?: (webContentsId: number) => ((download: BrowserDownload) => void) | null;
@@ -144,11 +142,7 @@ function handleDownload(
   options: BrowserSessionPolicyOptions,
   deps: SessionPolicyDeps,
 ): void {
-  const dir = path.join(
-    deps.userDataDir(),
-    'browser-downloads',
-    safeDownloadName(options.profileId),
-  );
+  const dir = path.join(deps.userDataDir(), 'browser-downloads');
   deps.makeDir(dir);
   const savePath = uniquePath(dir, safeDownloadName(item.getFilename()), deps.exists);
   item.setSavePath(savePath);
@@ -166,7 +160,7 @@ function handleDownload(
   );
 }
 
-/** Deny-by-default permissions and per-profile downloads for a browser session; applied once. */
+/** Deny-by-default permissions and a downloads folder for a browser session; applied once. */
 export function installBrowserSessionPolicy(
   session: PolicySession,
   options: BrowserSessionPolicyOptions,

@@ -2,8 +2,8 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { NativeImage, WebContents } from 'electron';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { InputEvent, NativeImage, WebContents } from 'electron';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   BrowserController,
   BrowserDialogInfo,
@@ -14,11 +14,16 @@ import type {
 } from '../../../../shared/types/browser';
 import type { ArtifactFile } from '../../../../shared/types/chat-artifacts';
 import {
+  FOCUS_UNKNOWN,
   STOPPED_BY_USER,
   USER_HAS_PAGE,
+  USER_IS_BUSY,
   handBack,
+  onGuestInput,
+  returnPagesTo,
   stopAgent,
   takeOver,
+  takeWhilePicking,
 } from '../../browser/control';
 import { PageLog } from '../../browser/driver/page-log';
 import type {
@@ -243,6 +248,7 @@ function snapshotDriver(order: string[]): BrowserDriver {
     },
     evaluate: async () => ({ ok: true, json: '{"count":3}' }),
     point: async () => null,
+    typingSecret: async () => false,
     settle: async () => {},
     log: (page) => (page instanceof FakePage ? page.log : new PageLog()),
   };
@@ -1019,21 +1025,101 @@ describe('browser_status', () => {
   });
 });
 
-describe('the user taking over by hand', () => {
-  it("takes the page on the user's own click, not on the agent's trailing input or an app shortcut", async () => {
-    const h = harness();
-    const page = h.session.add('p1', 's1', 'http://localhost:3000/');
-    await call(h, 'browser_act', { action: 'click', ref: 'e1' });
-    const input = (type: string, modifiers: string[] = []) =>
-      page.contents.emit('input-event', {}, { type, modifiers });
+describe('sharing a page with the user', () => {
+  const click: ToolCall = ['browser_act', { action: 'click', ref: 'e1' }];
+  const userInput = (page: FakePage, type: InputEvent['type'], modifiers: InputEvent['modifiers']) =>
+    onGuestInput(page, { type, modifiers });
 
-    input('mouseDown');
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A page the agent clicked in once, long enough ago that input there is the user's. */
+  async function drivenPage(overrides: Partial<BrowserDriver> = {}) {
+    const h = harness();
+    Object.assign(h.deps.driver, overrides);
+    const page = h.session.add('p1', 's1', 'http://localhost:3000/');
+    await call(h, ...click);
+    h.order.length = 0;
+    return { h, page };
+  }
+
+  it("waits for the user to pause and keeps the page, ignoring the agent's own input and app shortcuts", async () => {
+    const { h, page } = await drivenPage();
+    userInput(page, 'mouseDown', []);
+    await vi.advanceTimersByTimeAsync(350);
+    userInput(page, 'keyDown', ['meta']);
+    expect((await call(h, ...click)).isError).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(350);
+    h.order.length = 0;
+    userInput(page, 'mouseDown', []);
+    const waiting = call(h, ...click);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(h.order).not.toContain('act:click');
     expect(page.controller.kind).toBe('agent');
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    input('keyDown', ['meta']);
-    input('mouseMove');
-    expect(page.controller.kind).toBe('agent');
-    input('mouseDown');
+    expect(page.caption).toBe('Waiting while you use the page');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await waiting).isError).toBe(false);
+    expect(h.order).toContain('act:click');
+  });
+
+  it('stays out of a half-typed password, then carries on once the user has left it', async () => {
+    const { h, page } = await drivenPage({ typingSecret: async () => true });
+    await vi.advanceTimersByTimeAsync(350);
+    userInput(page, 'keyDown', []);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const refused = call(h, ...click);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(texts(await refused)).toBe(USER_IS_BUSY);
+    expect(h.order).not.toContain('act:click');
+    // A refused call is not the agent acting, so the field is still the user's.
+    const again = call(h, ...click);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(texts(await again)).toBe(USER_IS_BUSY);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect((await call(h, ...click)).isError).toBe(false);
+  });
+
+  it("stops an action that is still waiting, and returns the page on the user's next message", async () => {
+    const { h, page } = await drivenPage();
+    await vi.advanceTimersByTimeAsync(350);
+    userInput(page, 'mouseDown', []);
+    const waiting = call(h, ...click);
+    await vi.advanceTimersByTimeAsync(500);
+    stopAgent(page);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(texts(await waiting)).toBe(STOPPED_BY_USER);
+
+    returnPagesTo('another-sub-chat');
+    expect(texts(await call(h, ...click))).toBe(USER_HAS_PAGE);
+    returnPagesTo('s1');
+    expect((await call(h, ...click)).isError).toBe(false);
+  });
+
+  it('types without a ref only once it has read the page again after the user used it', async () => {
+    const { h, page } = await drivenPage();
+    const type: ToolCall = ['browser_act', { action: 'type', text: 'hello' }];
+    await vi.advanceTimersByTimeAsync(350);
+    userInput(page, 'mouseDown', []);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(texts(await call(h, ...type))).toContain(FOCUS_UNKNOWN);
+    expect(h.order).not.toContain('act:type');
+    await call(h, 'browser_snapshot');
+    expect((await call(h, ...type)).isError).toBe(false);
+  });
+
+  it('leaves a page being picked from with the user until they finish, whatever they send', async () => {
+    const { page } = await drivenPage();
+    takeOver(page);
+    const finish = takeWhilePicking(page);
+    returnPagesTo('s1');
     expect(page.controller.kind).toBe('human');
+    finish();
+    expect(page.controller.kind).toBe('none');
   });
 });

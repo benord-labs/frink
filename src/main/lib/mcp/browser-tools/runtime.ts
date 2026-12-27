@@ -76,6 +76,8 @@ export type BrowserDriver = {
   ): Promise<EvaluateOutcome>;
   /** Where a target is, without acting on it; null when it cannot be found right now. */
   point(page: BrowserPage, target: ActTarget): Promise<ResolvedPoint | null>;
+  /** Whether the focused element is a password or another secret field. */
+  typingSecret(page: BrowserPage): Promise<boolean>;
   /** Waits for a history move or reload the page just started. */
   settle(page: BrowserPage): Promise<void>;
   log(page: BrowserPage): WatchedLog;
@@ -382,10 +384,8 @@ function targetName(point: ResolvedPoint | null): string | null {
 
 export type AgentActionOutcome<T> = { ok: true; value: T } | { ok: false; message: string };
 
-/**
- * The one path for tools that change a page: refuse while the user has it, show the agent's
- * cursor, caption and halo on a page on screen, run the action, and report a user Stop plainly.
- */
+/** The one path for tools that change a page: refuse while the user has it, wait while they use it,
+ * show the agent on a page on screen, run the action, and report a user Stop plainly. */
 export async function runAgentAction<T>(
   env: PageEnv,
   meta: { caption: (target: string | null) => string; target?: ActTarget | null },
@@ -396,6 +396,8 @@ export async function runAgentAction<T>(
   const action = beginAgentAction(page, ctx.subChatId, ctx.abortSignal);
   if ('refused' in action) return { ok: false, message: action.refused };
   try {
+    const refused = await action.ready(() => deps.driver.typingSecret(page));
+    if (refused) return { ok: false, message: refused };
     const onScreen = page.tier === 'visible';
     const point = onScreen && meta.target ? await deps.driver.point(page, meta.target) : null;
     const caption = meta.caption(targetName(point));

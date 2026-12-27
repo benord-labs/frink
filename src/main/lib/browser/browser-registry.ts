@@ -3,6 +3,8 @@ import log from 'electron-log';
 import type { BrowserState } from '../../../shared/types/browser';
 import type { BrowserPageDeps, Page } from './browser-page';
 import { Session } from './browser-session';
+import { BROWSER_PARTITION } from './profile';
+import type { SavedTabs, SavedTabsStore } from './saved-tabs';
 import type { BrowserRegistry } from './types';
 
 export const MAX_LIVE_PAGES = 6;
@@ -11,8 +13,9 @@ export const BROWSERS_BUSY_MESSAGE =
   'Too many browsers are busy right now. Close a browser tab or wait for an agent to finish, then try again.';
 
 export type BrowserRegistryDeps = BrowserPageDeps & {
-  /** The chat's project and browser storage; rejects when the chat or installed app is gone. */
-  profileFor: (chatId: string) => Promise<{ projectId: string | null; partition: string }>;
+  /** Where the pages of a chat or an added app keep their data; rejects once it is gone. */
+  partitionFor: (chatId: string) => Promise<string>;
+  tabs: SavedTabsStore;
 };
 
 type StateListener = (state: BrowserState) => void;
@@ -26,6 +29,8 @@ export class Registry implements BrowserRegistry {
   private readonly sessions = new Map<string, Session>();
   private readonly pending = new Map<string, Promise<Session>>();
   private readonly listeners = new Map<string, Set<StateListener>>();
+  /** Each chat's tabs as last read or written, so a chat without any is looked up only once. */
+  private readonly savedTabs = new Map<string, string>();
   private readonly observedHosts = new WeakSet<BrowserWindow>();
 
   constructor(private readonly deps: BrowserRegistryDeps) {}
@@ -35,7 +40,7 @@ export class Registry implements BrowserRegistry {
   }
 
   ensureSession(chatId: string): Promise<Session> {
-    const existing = this.sessions.get(chatId);
+    const existing = this.getSession(chatId);
     if (existing) return Promise.resolve(existing);
     const inFlight = this.pending.get(chatId);
     if (inFlight) return inFlight;
@@ -45,10 +50,11 @@ export class Registry implements BrowserRegistry {
   }
 
   getSession(chatId: string): Session | null {
-    return this.sessions.get(chatId) ?? null;
+    return this.sessions.get(chatId) ?? this.restoreSession(chatId);
   }
 
   disposeSession(chatId: string): void {
+    this.saveTabs(chatId, null);
     const session = this.sessions.get(chatId);
     if (!session) {
       // A session still being created is disposed once it exists.
@@ -65,7 +71,7 @@ export class Registry implements BrowserRegistry {
 
   onState(chatId: string, fn: StateListener): () => void {
     const unsubscribe = this.subscribe(chatId, fn);
-    fn(this.sessions.get(chatId)?.state() ?? emptyState(chatId));
+    fn(this.getSession(chatId)?.state() ?? emptyState(chatId));
     return unsubscribe;
   }
 
@@ -75,18 +81,43 @@ export class Registry implements BrowserRegistry {
   }
 
   private async createSession(chatId: string): Promise<Session> {
-    const { projectId, partition } = await this.deps.profileFor(chatId);
-    const raced = this.sessions.get(chatId);
-    if (raced) return raced;
+    const partition = await this.deps.partitionFor(chatId);
+    return this.sessions.get(chatId) ?? this.addSession(chatId, partition, null);
+  }
+
+  /** The chat's browser from before a restart, its tabs asleep until used; null when it had none. */
+  private restoreSession(chatId: string): Session | null {
+    if (this.savedTabs.has(chatId)) return null;
+    const saved = this.deps.tabs.read(chatId);
+    this.savedTabs.set(chatId, JSON.stringify(saved));
+    return saved && this.addSession(chatId, BROWSER_PARTITION, saved);
+  }
+
+  private saveTabs(chatId: string, saved: SavedTabs | null): void {
+    const next = JSON.stringify(saved);
+    if (this.savedTabs.get(chatId) === next) return;
+    try {
+      this.deps.tabs.write(chatId, saved);
+      this.savedTabs.set(chatId, next);
+    } catch (error) {
+      log.warn('[browser] tabs not saved', error);
+    }
+  }
+
+  private addSession(chatId: string, partition: string, saved: SavedTabs | null): Session {
     const session = new Session({
       deps: this.deps,
       chatId,
-      projectId,
       partition,
+      saved,
       reserveLivePage: () => this.reserveLivePage(),
       revived: (page) => this.trimLivePages(page),
       attached: (host) => this.observeHost(host),
       publish: (state) => this.publish(chatId, state),
+      save: (tabs) => {
+        // An added app always opens at its own start page.
+        if (partition === BROWSER_PARTITION) this.saveTabs(chatId, tabs);
+      },
       subscribe: (fn) => this.subscribe(chatId, fn),
     });
     this.sessions.set(chatId, session);

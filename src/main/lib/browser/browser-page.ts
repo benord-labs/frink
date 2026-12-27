@@ -1,7 +1,6 @@
 import {
   type BrowserWindow,
   type NativeImage,
-  type NavigationEntry,
   nativeImage,
   type Rectangle,
   type WebContents,
@@ -16,6 +15,13 @@ import type {
 } from '../../../shared/types/browser';
 import { refitEmulation, syncEmulation } from './emulation';
 import { watchPageStatus } from './page-status';
+import {
+  historyToSave,
+  readHistory,
+  restoreHistory,
+  type SavedTab,
+  type TabHistory,
+} from './saved-tabs';
 import type {
   AgentLease,
   BrowserCdp,
@@ -57,7 +63,6 @@ export type BrowserPageDeps = {
 export type BrowserPageContext = {
   deps: BrowserPageDeps;
   chatId: string;
-  projectId: string | null;
   partition: string;
   changed: () => void;
   attached: (host: BrowserWindow) => void;
@@ -70,7 +75,6 @@ export type BrowserPageContext = {
   emulation: () => EmulationState;
 };
 
-type History = { entries: NavigationEntry[]; index: number };
 type Annotations = Required<BrowserPageStatePatch>;
 type CdpScreenshot = { data: string };
 type ScreenshotParams = {
@@ -89,10 +93,7 @@ export function isBrowserPageContents(wc: WebContents): boolean {
 }
 
 /** `Page.captureScreenshot` parameters; a full-page capture reaches past the viewport. */
-function captureParams(
-  opts: BrowserScreenshotOptions,
-  clip: ViewRect | undefined,
-): ScreenshotParams {
+function captureParams(opts: BrowserScreenshotOptions, clip?: ViewRect): ScreenshotParams {
   const params: ScreenshotParams = {
     format: opts.format,
     captureBeyondViewport: opts.fullPage === true,
@@ -100,15 +101,6 @@ function captureParams(
   if (opts.format === 'jpeg' && opts.quality !== undefined) params.quality = opts.quality;
   if (clip) params.clip = { ...clip, scale: 1 };
   return params;
-}
-
-function readHistory(wc: WebContents, fallback: History): History {
-  try {
-    const history = wc.navigationHistory;
-    return { entries: history.getAllEntries(), index: history.getActiveIndex() };
-  } catch {
-    return fallback;
-  }
 }
 
 /** One tab: a main-owned view hidden rather than destroyed, frozen after a minute hidden and
@@ -122,7 +114,7 @@ export class Page implements BrowserPage {
   private placement: Rectangle | null = null;
   private lastSize = UNPLACED_SIZE;
   private attachedHost: BrowserWindow | null = null;
-  private history: History = { entries: [], index: -1 };
+  private history: TabHistory;
   private thumbnail: string | null = null;
   private crashTimes: number[] = [];
   private crashed = false;
@@ -145,7 +137,11 @@ export class Page implements BrowserPage {
     private readonly ctx: BrowserPageContext,
     readonly id: string,
     readonly ownerSubChatId: string | null,
+    /** Where a tab from before a restart was; it stays discarded until someone uses it. */
+    saved?: TabHistory,
   ) {
+    this.history = saved ?? { entries: [], index: -1 };
+    if (saved) return;
     this.createView();
     this.scheduleTiers();
   }
@@ -206,6 +202,13 @@ export class Page implements BrowserPage {
       zoomFactor: wc ? wc.getZoomFactor() : this.zoomFactor,
       externalLink: this.annotations.externalLink,
     };
+  }
+
+  /** The tab as it is kept across restarts; null when it shows no website. */
+  saved(): SavedTab | null {
+    if (this.view) this.history = readHistory(this.view.webContents, this.history);
+    const history = historyToSave(this.history);
+    return history && { id: this.id, ownerSubChatId: this.ownerSubChatId, ...history };
   }
 
   /** The site's icon as a data URL, for the session's icon map. */
@@ -332,7 +335,6 @@ export class Page implements BrowserPage {
     pageContents.add(wc);
     deps.policy.install(wc, {
       chatId: this.ctx.chatId,
-      projectId: this.ctx.projectId,
       openPage: (url) => this.ctx.openPopup(url),
       host: deps.getHost,
     });
@@ -384,10 +386,7 @@ export class Page implements BrowserPage {
     this.createView();
     this.crashed = false;
     this.ctx.revived(this);
-    const { entries, index } = this.history;
-    if (entries.length > 0) {
-      await this.webContents.navigationHistory.restore({ entries, index }).catch(() => undefined);
-    }
+    await restoreHistory(this.webContents, this.history);
     this.applyPlacement();
     if (!this.placement) this.scheduleTiers();
     this.ctx.changed();

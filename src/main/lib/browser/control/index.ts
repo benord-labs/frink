@@ -7,11 +7,20 @@ export {
 } from './overlay';
 export {
   beginAgentAction,
+  FOCUS_UNKNOWN,
   handBack,
+  isFocusUnknown,
+  isHumanInput,
+  noteFocusKnown,
+  noteUserInput,
+  onGuestInput,
   releaseAgentControl,
+  returnPagesTo,
   STOPPED_BY_USER,
   stopAgent,
   takeHandBackNote,
   takeOver,
+  takeWhilePicking,
   USER_HAS_PAGE,
+  USER_IS_BUSY,
 } from './ownership';
