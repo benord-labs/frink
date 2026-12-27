@@ -6,6 +6,7 @@ import {
   getCodexLiveTurn,
   steerCodexTurn,
 } from '../../agent-runner/codex/codex-live-turn';
+import { returnPagesTo } from '../../browser/control';
 import { pendingToolApprovals } from '../../claude/ask-user-question-approval';
 import type { UIMessageChunk } from '../../claude/types';
 import { captureMainException } from '../../sentry/init';
@@ -157,6 +158,7 @@ export async function steerActiveTurn(
   const noteTexts = composer.notes.map((note) => note.text);
   const claude = steerClaudeTurn(subChatId, projected, noteTexts);
   if (claude === 'delivered') {
+    returnPagesTo(subChatId);
     log.info(`[Steer] delivered into the running Claude turn for ${subChatId}`);
     if (steeredTurn) await markSteerInTranscript(subChatId, message.text, steeredTurn);
     return claude;
@@ -173,6 +175,7 @@ export async function steerActiveTurn(
       projected.text,
       codexComposerContext(composer.notes),
     );
+    if (codex === 'delivered') returnPagesTo(subChatId);
     if (codex === 'delivered' && codexTurnId) {
       log.info(`[Steer] delivered into the running Codex turn for ${subChatId}`);
       // Pushed into the turn's own chunk queue: a Codex turn has no ClaudeTurnContext, so it cannot

@@ -2,8 +2,8 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { NativeImage, WebContents } from 'electron';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { InputEvent, NativeImage, WebContents } from 'electron';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   BrowserController,
   BrowserDialogInfo,
@@ -14,11 +14,16 @@ import type {
 } from '../../../../shared/types/browser';
 import type { ArtifactFile } from '../../../../shared/types/chat-artifacts';
 import {
+  FOCUS_UNKNOWN,
   STOPPED_BY_USER,
   USER_HAS_PAGE,
+  USER_IS_BUSY,
   handBack,
+  onGuestInput,
+  returnPagesTo,
   stopAgent,
   takeOver,
+  takeWhilePicking,
 } from '../../browser/control';
 import { PageLog } from '../../browser/driver/page-log';
 import type {
@@ -119,7 +124,12 @@ class FakePage implements BrowserPage {
     // SAFETY: the tools only touch the members FakeContents implements.
     return this.contents as unknown as WebContents;
   }
-  async wake(): Promise<void> {
+  async wake({ blank = false } = {}): Promise<void> {
+    if (this.tier === 'discarded') {
+      this.tier = 'hidden';
+      this.order.push(blank ? `woke blank:${this.id}` : `loaded ${this.url}`);
+      if (blank) this.url = 'about:blank';
+    }
     this.order.push(`wake:${this.id}`);
   }
   state(): BrowserPageState {
@@ -194,6 +204,8 @@ class FakeSession implements BrowserSession {
   }
   selectPage(pageId: string): void {
     this.activePageId = pageId;
+    // As when the panel is open: a page it shows is woken.
+    void this.pageList.find((page) => page.id === pageId)?.wake();
   }
   present(): void {}
   async freeze(): Promise<string | null> {
@@ -243,6 +255,7 @@ function snapshotDriver(order: string[]): BrowserDriver {
     },
     evaluate: async () => ({ ok: true, json: '{"count":3}' }),
     point: async () => null,
+    typingSecret: async () => false,
     settle: async () => {},
     log: (page) => (page instanceof FakePage ? page.log : new PageLog()),
   };
@@ -932,6 +945,50 @@ describe('browser_navigate', () => {
   });
 });
 
+describe('a tab asleep since an earlier run', () => {
+  /** This chat's own tab on a site the user has not allowed in this run. */
+  function asleep() {
+    const h = harness({
+      gate: async (_ctx, _kind, origin) =>
+        origin.includes('bank')
+          ? { allowed: false, message: 'Not allowed.' }
+          : { allowed: true, via: 'rule' },
+    });
+    const page = h.session.add('p1', 's1', 'https://bank.example/account');
+    page.tier = 'discarded';
+    return { h, page };
+  }
+
+  it.each<ToolCall>([
+    ['browser_open', { url: 'http://localhost:3000/', show: true }],
+    ['browser_navigate', { url: 'http://localhost:3000/' }],
+  ])('goes straight to the address %s was allowed', async (...tool) => {
+    const { h, page } = asleep();
+    expect((await call(h, ...tool)).isError).toBe(false);
+    expect(h.order[0]).toBe('woke blank:p1');
+    expect(h.order.join()).not.toContain('bank');
+    expect(page.url).toBe('http://localhost:3000/');
+  });
+
+  it('is not loaded by switching to it or by emulating a device', async () => {
+    const { h, page } = asleep();
+    expect(texts(await call(h, 'browser_pages', { action: 'select', pageId: 'p1' }))).toBe(
+      'Not allowed.',
+    );
+    await call(h, 'browser_emulate', { colorScheme: 'dark' });
+    expect(page.tier).toBe('discarded');
+    expect(h.order).toEqual([]);
+  });
+
+  it('stays as it is while the user has it', async () => {
+    const { h, page } = asleep();
+    takeOver(page);
+    const result = await call(h, 'browser_navigate', { url: 'http://localhost:3000/' });
+    expect(texts(result)).toBe(USER_HAS_PAGE);
+    expect(page.tier).toBe('discarded');
+  });
+});
+
 describe('browser_pages', () => {
   it('opens a blank page, switches pages, and closes only a page nobody else is using', async () => {
     const h = harness();
@@ -1019,21 +1076,195 @@ describe('browser_status', () => {
   });
 });
 
-describe('the user taking over by hand', () => {
-  it("takes the page on the user's own click, not on the agent's trailing input or an app shortcut", async () => {
+describe('sharing a page with the user', () => {
+  const click: ToolCall = ['browser_act', { action: 'click', ref: 'e1' }];
+  const userInput = (page: FakePage, type: InputEvent['type'], modifiers: InputEvent['modifiers']) =>
+    onGuestInput(page, { type, modifiers });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A page the agent clicked in once, long enough ago that input there is the user's. */
+  async function drivenPage(overrides: Partial<BrowserDriver> = {}) {
+    const h = harness();
+    Object.assign(h.deps.driver, overrides);
+    const page = h.session.add('p1', 's1', 'http://localhost:3000/');
+    await call(h, ...click);
+    h.order.length = 0;
+    return { h, page };
+  }
+
+  it("waits for the user to pause and keeps the page, ignoring the agent's own input and app shortcuts", async () => {
+    const { h, page } = await drivenPage();
+    userInput(page, 'mouseDown', []);
+    await vi.advanceTimersByTimeAsync(350);
+    userInput(page, 'keyDown', ['meta']);
+    expect((await call(h, ...click)).isError).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(350);
+    h.order.length = 0;
+    userInput(page, 'mouseDown', []);
+    const waiting = call(h, ...click);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(h.order).not.toContain('act:click');
+    expect(page.controller.kind).toBe('agent');
+    expect(page.caption).toBe('Waiting while you use the page');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await waiting).isError).toBe(false);
+    expect(h.order).toContain('act:click');
+  });
+
+  it('stays out of a half-typed password, then carries on once the user has left it', async () => {
+    const { h, page } = await drivenPage({ typingSecret: async () => true });
+    await vi.advanceTimersByTimeAsync(350);
+    userInput(page, 'keyDown', []);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const refused = call(h, ...click);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(texts(await refused)).toBe(USER_IS_BUSY);
+    expect(h.order).not.toContain('act:click');
+    // A refused call is not the agent acting, so the field is still the user's.
+    const again = call(h, ...click);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(texts(await again)).toBe(USER_IS_BUSY);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect((await call(h, ...click)).isError).toBe(false);
+  });
+
+  it("stops an action that is still waiting, and returns the page on the user's next message", async () => {
+    const { h, page } = await drivenPage();
+    await vi.advanceTimersByTimeAsync(350);
+    userInput(page, 'mouseDown', []);
+    const waiting = call(h, ...click);
+    await vi.advanceTimersByTimeAsync(500);
+    stopAgent(page);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(texts(await waiting)).toBe(STOPPED_BY_USER);
+
+    returnPagesTo('another-sub-chat');
+    expect(texts(await call(h, ...click))).toBe(USER_HAS_PAGE);
+    returnPagesTo('s1');
+    expect((await call(h, ...click)).isError).toBe(false);
+  });
+
+  it.each([
+    ['takes over', takeOver, USER_HAS_PAGE],
+    ['presses Stop', stopAgent, STOPPED_BY_USER],
+  ])(
+    'does nothing once the user %s, even while the page is slow to answer',
+    async (_name, act, says) => {
+      const { h, page } = await drivenPage({ typingSecret: () => new Promise(() => {}) });
+      await vi.advanceTimersByTimeAsync(350);
+      userInput(page, 'mouseDown', []);
+      await vi.advanceTimersByTimeAsync(3_000);
+      const waiting = call(h, 'browser_navigate', { action: 'reload' });
+      await vi.advanceTimersByTimeAsync(100);
+      act(page);
+      expect(texts(await waiting)).toBe(says);
+      expect(page.calls).not.toContain('history:reload');
+    },
+  );
+
+  it.each([
+    ['takes over', takeOver, USER_HAS_PAGE],
+    ['presses Stop', stopAgent, STOPPED_BY_USER],
+  ])(
+    'does nothing once the user %s while the target is being pointed at',
+    async (_name, act, says) => {
+      const { h, page } = await drivenPage({
+        point: async (target) => {
+          if (target instanceof FakePage) act(target);
+          return null;
+        },
+      });
+      page.tier = 'visible';
+      expect(texts(await call(h, ...click))).toBe(says);
+      expect(h.order).not.toContain('act:click');
+    },
+  );
+
+  it('cuts short an action already under way when the user takes over', async () => {
     const h = harness();
     const page = h.session.add('p1', 's1', 'http://localhost:3000/');
-    await call(h, 'browser_act', { action: 'click', ref: 'e1' });
-    const input = (type: string, modifiers: string[] = []) =>
-      page.contents.emit('input-event', {}, { type, modifiers });
+    h.deps.driver.act = (_page, _input, signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason));
+      });
+    const acting = call(h, ...click);
+    await vi.advanceTimersByTimeAsync(0);
+    takeOver(page);
+    expect(texts(await acting)).toBe(USER_HAS_PAGE);
+  });
 
-    input('mouseDown');
-    expect(page.controller.kind).toBe('agent');
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    input('keyDown', ['meta']);
-    input('mouseMove');
-    expect(page.controller.kind).toBe('agent');
-    input('mouseDown');
+  it('lets a page the user takes while it loads finish loading', async () => {
+    const h = harness();
+    const page = h.session.add('p1', 's1', 'http://localhost:3000/');
+    let loaded = () => {};
+    page.navigate = () => new Promise<void>((resolve) => (loaded = resolve));
+    const opening = call(h, 'browser_navigate', { url: 'http://localhost:3000/next' });
+    await vi.advanceTimersByTimeAsync(0);
+    takeOver(page);
+    loaded();
+    expect((await opening).isError).toBe(false);
+    expect(h.order).not.toContain('stop');
+  });
+
+  it('waits again when the user acts while the page is being asked about a password', async () => {
+    let answer = (_secret: boolean) => {};
+    const typingSecret = () => new Promise<boolean>((resolve) => (answer = resolve));
+    const { h, page } = await drivenPage({ typingSecret });
+    await vi.advanceTimersByTimeAsync(350);
+    userInput(page, 'mouseDown', []);
+    await vi.advanceTimersByTimeAsync(3_000);
+    const waiting = call(h, ...click);
+    await vi.advanceTimersByTimeAsync(0);
+    userInput(page, 'mouseDown', []);
+    answer(false);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(h.order).not.toContain('act:click');
+    await vi.advanceTimersByTimeAsync(1_000);
+    answer(false);
+    expect((await waiting).isError).toBe(false);
+  });
+
+  it('gives up after the usual wait on a page that never answers', async () => {
+    const { h, page } = await drivenPage({ typingSecret: () => new Promise(() => {}) });
+    await vi.advanceTimersByTimeAsync(350);
+    userInput(page, 'mouseDown', []);
+    await vi.advanceTimersByTimeAsync(3_000);
+    const waiting = call(h, ...click);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(texts(await waiting)).toBe(USER_IS_BUSY);
+  });
+
+  it('types without a ref only once it has chosen a field itself after the user used the page', async () => {
+    const { h, page } = await drivenPage();
+    const type: ToolCall = ['browser_act', { action: 'type', text: 'hello' }];
+    await vi.advanceTimersByTimeAsync(350);
+    userInput(page, 'mouseDown', []);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(texts(await call(h, ...type))).toContain(FOCUS_UNKNOWN);
+    expect(h.order).not.toContain('act:type');
+    // Neither says or changes where the focus is.
+    await call(h, 'browser_snapshot');
+    await call(h, 'browser_act', { action: 'select', ref: 'e2', values: ['a'] });
+    expect(texts(await call(h, ...type))).toContain(FOCUS_UNKNOWN);
+    await call(h, ...click);
+    expect((await call(h, ...type)).isError).toBe(false);
+  });
+
+  it('leaves a page being picked from with the user until they finish, whatever they send', async () => {
+    const { page } = await drivenPage();
+    takeOver(page);
+    const finish = takeWhilePicking(page);
+    returnPagesTo('s1');
     expect(page.controller.kind).toBe('human');
+    finish();
+    expect(page.controller.kind).toBe('none');
   });
 });

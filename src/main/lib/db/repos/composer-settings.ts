@@ -109,6 +109,10 @@ export function getPreference<T>(db: Db, key: string): T | undefined {
   }
 }
 
+export function deletePreference(db: Db, key: string): void {
+  db.delete(appPreferences).where(eq(appPreferences.key, key)).run();
+}
+
 export function setPreference(db: Db, key: string, value: unknown): void {
   const now = new Date();
   const json = JSON.stringify(value);

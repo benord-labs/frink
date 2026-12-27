@@ -48,6 +48,7 @@ import {
   getDefaultClaudeCodeToken,
   isResolvedCredential,
 } from '../credentials';
+import { returnPagesTo } from '../browser/control';
 import { getDatabase } from '../db';
 import { getChatWithProjectAccount } from '../db/repos/chats';
 import { projects as projectsTable } from '../db/schema';
@@ -555,10 +556,12 @@ export async function handleRemoteExecute(
     selfStartedAdoption?.claim();
     payload.onExecutionStarted?.();
     // Owed from registration on: only a registered run can be stopped before its prompt is taken.
+    const fromPerson = isPersonAuthored(payload.delivery, rawMessage);
+    if (fromPerson) returnPagesTo(subChatId);
     const undelivered = carryUndeliveredMessages(
       subChatId,
       { raw: unmarked, prompt: message },
-      isPersonAuthored(payload.delivery, rawMessage),
+      fromPerson,
     );
     const promptAccepted = () => {
       undelivered.accepted();

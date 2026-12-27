@@ -14,7 +14,13 @@ import { editOpSchema } from '../../../../shared/lib/browser/edit-properties';
 import type { BrowserPickEvent, BrowserState } from '../../../../shared/types/browser';
 import type { PageIssues } from '../../../../shared/types/chat-artifacts';
 import { type BrowserPage, type BrowserSession, getBrowserRegistry } from '../../browser';
-import { handBack, stopAgent, takeOver, withOverlayHidden } from '../../browser/control';
+import {
+  handBack,
+  noteUserInput,
+  stopAgent,
+  takeOver,
+  withOverlayHidden,
+} from '../../browser/control';
 import { agentLease, BrowserCdp } from '../../browser/driver';
 import { emulate, syncEmulation } from '../../browser/emulation';
 import { zoomPage } from '../../browser/page-status';
@@ -73,9 +79,9 @@ function addressFor(input: string): string {
   }
 }
 
-/** The user steering a page the agent is driving takes it over, like clicking in it does. */
+/** The user steering a page counts as using it, like clicking in it does. */
 function byUser(page: BrowserPage): BrowserPage {
-  if (page.state().controller.kind === 'agent') takeOver(page);
+  noteUserInput(page);
   return page;
 }
 
@@ -90,6 +96,7 @@ async function openUserPage(chatId: string, url: string): Promise<{ pageId: stri
   const session = await sessionFor(chatId);
   const page = await session.openPage({ url, ownerSubChatId: null, activate: true });
   catchUp(session, page);
+  if (url !== 'about:blank') page.webContents.focus();
   return { pageId: page.id };
 }
 
@@ -197,7 +204,10 @@ export const browserRouter = router({
         return;
       }
       const page = byUser(await userPage(input.chatId, input.pageId));
-      page.navigate(url).catch((error) => log.info('[browser] user navigation ended', error));
+      const focus = () => page.webContents.focus();
+      page
+        .navigate(url, focus)
+        .catch((error) => log.info('[browser] user navigation ended', error));
     }),
   back: publicProcedure.input(optionalPageInput).mutation(async ({ input }) => {
     byUser(await userPage(input.chatId, input.pageId)).goBack();

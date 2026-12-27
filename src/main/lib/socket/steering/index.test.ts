@@ -7,6 +7,9 @@ import {
   __resetCodexLiveTurnsForTest,
   setCodexLiveTurn,
 } from '../../agent-runner/codex/codex-live-turn';
+import { beginAgentAction, takeOver } from '../../browser/control';
+import { stub } from '../../browser/test-stub';
+import type { BrowserPage } from '../../browser/types';
 import { pendingToolApprovals } from '../../claude/ask-user-question-approval';
 import type { UIMessageChunk } from '../../claude/types';
 import { __resetSessionsForTest, createSession, getSession } from '../claude-session-registry';
@@ -59,6 +62,23 @@ async function startBusyTurn(
   // Let runTurn set `busy` and pull the first frame before the test steers.
   await vi.waitFor(() => expect(session.busy).toBe(true));
   return { finish, done };
+}
+
+type PageState = ReturnType<BrowserPage['state']>;
+
+/** A browser page this sub-chat's agent was using when the user took it over. */
+function takenPage(subChatId: string): () => PageState['controller']['kind'] {
+  let state = stub<PageState>({ controller: { kind: 'none' }, url: 'http://localhost:3000/' });
+  const page = stub<BrowserPage>({
+    state: () => state,
+    update: (patch) => {
+      state = { ...state, ...stub<PageState>({ controller: patch.controller }) };
+    },
+  });
+  const action = beginAgentAction(page, subChatId);
+  if ('end' in action) action.end();
+  takeOver(page);
+  return () => state.controller.kind;
 }
 
 describe('steerActiveTurn', () => {
@@ -141,6 +161,7 @@ describe('steerActiveTurn', () => {
       commandOutputs: new Map(),
     });
 
+    const holder = takenPage('codex-context');
     const raw = 'read @[file:local:src/a.ts] next';
     await expect(steerActiveTurn('codex-context', { text: raw })).resolves.toBe('delivered');
 
@@ -156,6 +177,7 @@ describe('steerActiveTurn', () => {
       }),
     ]);
     expect(markers).toMatchObject([{ input: { text: raw } }]);
+    expect(holder()).toBe('none');
   });
 
   it('marks the turn it joined as steered, so that turn’s CLI is not kept idle', async () => {
@@ -175,6 +197,20 @@ describe('steerActiveTurn', () => {
   it('refuses when the session is idle, so the caller queues instead', async () => {
     createSession('c2', () => asQuery((async function* () {})()));
     await expect(steerActiveTurn('c2', { text: 'hi' })).resolves.toBe('not-steerable');
+  });
+
+  it('gives the agent back a page the user took only once the message is with it', async () => {
+    const { finish, done } = await startBusyTurn('c-page');
+    const holder = takenPage('c-page');
+    pendingToolApprovals.set('tool-page', { subChatId: 'c-page', resolve: () => {} });
+    await expect(steerActiveTurn('c-page', { text: 'go on' })).resolves.toBe('not-steerable');
+    expect(holder()).toBe('human');
+
+    pendingToolApprovals.clear();
+    await expect(steerActiveTurn('c-page', { text: 'go on' })).resolves.toBe('delivered');
+    expect(holder()).toBe('none');
+    finish();
+    await done;
   });
 
   it('refuses when no session exists at all', async () => {

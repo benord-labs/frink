@@ -23,9 +23,10 @@ import {
   binding,
   type BrowserToolContext,
   type BrowserToolDeps,
-  claimPage,
+  claimForLoad,
   failure,
   findPage,
+  gateOrigin,
   isResult,
   movedResult,
   openPageEnv,
@@ -192,10 +193,12 @@ async function waitForLoad(
   return null;
 }
 
-/** Rejects once the action is stopped, and stops the load, so a Stop never waits out the timeout. */
+/** Rejects once the action is stopped, and stops the load, so a Stop never waits out the timeout.
+ * A page the user took meanwhile finishes loading for them. */
 function stopLoadOnAbort(page: BrowserPage, signal: AbortSignal): Promise<never> {
   return new Promise((_resolve, reject) => {
     const stop = () => {
+      if (page.state().controller.kind === 'human') return;
       page.stop();
       reject(signal.reason);
     };
@@ -262,10 +265,7 @@ async function pageToOpen(
   input: BrowserOpenInput,
 ): Promise<BrowserPage> {
   const own = input.newPage ? null : session.pageFor(ctx.subChatId);
-  if (own) {
-    if (input.show) session.selectPage(own.id);
-    return own;
-  }
+  if (own) return own;
   const activate = Boolean(input.show) || session.activePageId === null;
   return session.openPage({ url: 'about:blank', ownerSubChatId: ctx.subChatId, activate });
 }
@@ -313,7 +313,10 @@ export async function browserOpen(
   if (decision && !decision.allowed) return failure(decision.message);
   const session = await deps.registry().ensureSession(ctx.chatId);
   const page = await pageToOpen(session, ctx, input);
-  await claimPage(ctx, deps, session, page);
+  const refused = await claimForLoad(ctx, deps, session, page);
+  if (refused) return refused;
+  // Shown only once awake: showing a sleeping page loads the site it was on.
+  if (input.show) session.selectPage(page.id);
   const env: PageEnv = { ctx, deps, session, page, origin: target.origin, navGen: page.cdp.navGen };
   return goTo(env, target.url, 'load', decision?.via);
 }
@@ -356,7 +359,8 @@ export async function browserNavigate(
   if (decision && !decision.allowed) return failure(decision.message);
   const found = findPage(ctx, deps, input.pageId);
   if (isResult(found)) return found;
-  await claimPage(ctx, deps, found.session, found.page);
+  const refused = await claimForLoad(ctx, deps, found.session, found.page);
+  if (refused) return refused;
   const env: PageEnv = { ctx, deps, ...found, origin, navGen: found.page.cdp.navGen };
   return goTo(env, url, input.waitUntil ?? 'load', decision?.via);
 }
@@ -446,6 +450,10 @@ export async function browserPages(
     if (refused) return failure(refused);
     session.closePage(found.page.id);
   } else {
+    // Showing a sleeping page loads its site again.
+    const asleep = found.page.tier === 'discarded';
+    const refused = asleep ? await gateOrigin(ctx, deps, pageOrigin(found.page)) : null;
+    if (refused) return refused;
     session.selectPage(found.page.id);
   }
   return pagesResult(ctx, deps, session);

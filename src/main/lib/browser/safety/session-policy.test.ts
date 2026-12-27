@@ -41,7 +41,7 @@ function harness(answer = true, onDownload?: OnDownload) {
   const downloads: BrowserDownload[] = [];
   installBrowserSessionPolicy(
     session,
-    { profileId: 'proj-1', onDownload: onDownload ?? (() => (d) => downloads.push(d)) },
+    { onDownload: onDownload ?? (() => (d) => downloads.push(d)) },
     deps,
   );
   // SAFETY: the handlers never read the requesting WebContents.
@@ -77,7 +77,7 @@ function downloadItem(filename: string) {
 describe('installBrowserSessionPolicy', () => {
   it('installs once per session', () => {
     const { session, deps } = harness();
-    installBrowserSessionPolicy(session, { profileId: 'proj-1' }, deps);
+    installBrowserSessionPolicy(session, {}, deps);
     expect(session.setPermissionRequestHandler).toHaveBeenCalledTimes(1);
   });
 
@@ -138,9 +138,9 @@ describe('installBrowserSessionPolicy', () => {
     expect(callback).toHaveBeenCalledWith({});
   });
 
-  it('saves downloads in the profile folder under a fresh, safe name and reports them', () => {
+  it('saves downloads in one folder under a fresh, safe name and reports them', () => {
     const { events, existing, downloads, deps } = harness();
-    const dir = path.join('/data', 'browser-downloads', 'proj-1');
+    const dir = path.join('/data', 'browser-downloads');
     existing.add(path.join(dir, 'report.pdf'));
     const { item, setSavePath, events: itemEvents } = downloadItem('..\\..\\report.pdf');
     events.emit('will-download', {}, item, { id: 7 });
@@ -160,6 +160,24 @@ describe('installBrowserSessionPolicy', () => {
 });
 
 describe('download reports', () => {
+  it('gives two downloads of the same name running at once a file each', () => {
+    const { events } = harness(true, () => null);
+    const start = () => {
+      const download = downloadItem('same.zip');
+      events.emit('will-download', {}, download.item, { id: 7 });
+      return download;
+    };
+    const dir = path.join('/data', 'browser-downloads');
+    const [first, second] = [start(), start()];
+    expect(first.setSavePath).toHaveBeenCalledWith(path.join(dir, 'same.zip'));
+    expect(second.setSavePath).toHaveBeenCalledWith(path.join(dir, 'same (1).zip'));
+    // A finished or cancelled download gives its name up; the file on disk guards it from there.
+    for (const { events: item } of [first, second]) item.emit('done', {}, 'cancelled');
+    const third = start();
+    expect(third.setSavePath).toHaveBeenCalledWith(path.join(dir, 'same.zip'));
+    third.events.emit('done', {}, 'cancelled');
+  });
+
   it('finds who hears a download as it starts, so it reports after its page has closed', () => {
     const pages = new Map([[7, 'chat-a']]);
     const heard: string[] = [];

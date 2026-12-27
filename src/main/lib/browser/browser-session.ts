@@ -8,7 +8,9 @@ import type {
   ViewRect,
 } from '../../../shared/types/browser';
 import { scaleViewBounds } from '../../windows/native-view';
-import { type BrowserPageDeps, Page } from './browser-page';
+import { type BrowserPageContext, type BrowserPageDeps, Page } from './browser-page';
+import { forgetPage } from './control';
+import type { SavedTabs } from './saved-tabs';
 import type { BrowserSession, OpenBrowserPageOptions } from './types';
 
 const MAX_PAGES_PER_SESSION = 6;
@@ -22,13 +24,15 @@ export const TOO_MANY_TABS_MESSAGE =
 export type BrowserSessionContext = {
   deps: BrowserPageDeps;
   chatId: string;
-  projectId: string | null;
   partition: string;
+  saved: SavedTabs | null;
   /** Throws a plain message when no page can be discarded to make room for one more live page. */
   reserveLivePage: () => void;
   revived: (page: Page) => void;
   attached: (host: BrowserWindow) => void;
   publish: (state: BrowserState) => void;
+  /** Keeps the chat's tabs for the next launch; null when none shows a website. */
+  save: (tabs: SavedTabs | null) => void;
   subscribe: (fn: (state: BrowserState) => void) => () => void;
 };
 
@@ -45,6 +49,10 @@ export class Session implements BrowserSession {
 
   constructor(private readonly ctx: BrowserSessionContext) {
     this.chatId = ctx.chatId;
+    for (const { id, ownerSubChatId, entries, index } of ctx.saved?.tabs ?? []) {
+      this.pageList.push(new Page(this.pageContext(), id, ownerSubChatId, { entries, index }));
+    }
+    this.activeId = ctx.saved?.activePageId ?? null;
   }
 
   get pages(): readonly Page[] {
@@ -65,28 +73,10 @@ export class Session implements BrowserSession {
   async openPage(opts: OpenBrowserPageOptions): Promise<Page> {
     // A page a site opens while the chat's browser is closing would outlive it.
     if (this.disposed) throw new Error("This chat's browser was closed.");
-    if (this.pageList.length >= MAX_PAGES_PER_SESSION) throw new Error(TOO_MANY_TABS_MESSAGE);
+    const stale = this.pageList.length >= MAX_PAGES_PER_SESSION ? this.staleAgentPage() : null;
     this.ctx.reserveLivePage();
-    const page = new Page(
-      {
-        deps: this.ctx.deps,
-        chatId: this.chatId,
-        projectId: this.ctx.projectId,
-        partition: this.ctx.partition,
-        changed: () => this.scheduleEmit(),
-        attached: this.ctx.attached,
-        revived: this.ctx.revived,
-        closed: ({ id }) => this.closePage(id),
-        openPopup: (url) => this.openPopup(url),
-        downloaded: (entry) => {
-          this.downloads = [...this.downloads, entry].slice(-DOWNLOADS_KEPT);
-          this.scheduleEmit();
-        },
-        emulation: () => this.emulation,
-      },
-      randomUUID(),
-      opts.ownerSubChatId,
-    );
+    if (stale) this.closePage(stale.id);
+    const page = new Page(this.pageContext(), randomUUID(), opts.ownerSubChatId);
     this.pageList.push(page);
     if (opts.activate || this.activeId === null) this.selectPage(page.id);
     // A new page is already blank; loading about:blank anyway can cancel the caller's own first load.
@@ -102,6 +92,7 @@ export class Session implements BrowserSession {
     if (index < 0) return;
     const [page] = this.pageList.splice(index, 1);
     page.dispose();
+    forgetPage(page);
     if (this.activeId === pageId) {
       const next = this.pageList[index] ?? this.pageList[index - 1] ?? null;
       this.activeId = next?.id ?? null;
@@ -178,8 +169,47 @@ export class Session implements BrowserSession {
     this.disposed = true;
     if (this.emitTimer) clearTimeout(this.emitTimer);
     this.emitTimer = null;
-    for (const page of this.pageList.splice(0)) page.dispose();
+    for (const page of this.pageList.splice(0)) {
+      page.dispose();
+      forgetPage(page);
+    }
     this.activeId = null;
+  }
+
+  private pageContext(): BrowserPageContext {
+    return {
+      deps: this.ctx.deps,
+      chatId: this.chatId,
+      partition: this.ctx.partition,
+      changed: () => this.scheduleEmit(),
+      attached: this.ctx.attached,
+      revived: this.ctx.revived,
+      closed: ({ id }) => this.closePage(id),
+      openPopup: (url) => this.openPopup(url),
+      downloaded: (entry) => {
+        this.downloads = [...this.downloads, entry].slice(-DOWNLOADS_KEPT);
+        this.scheduleEmit();
+      },
+      emulation: () => this.emulation,
+    };
+  }
+
+  /** What can make room at the tab limit: the tab an agent opened that has gone unused longest. */
+  private staleAgentPage(): Page {
+    const [stale] = this.pageList
+      .filter(
+        (page) => page.tier === 'discarded' && page.ownerSubChatId && page.id !== this.activeId,
+      )
+      .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
+    if (!stale) throw new Error(TOO_MANY_TABS_MESSAGE);
+    return stale;
+  }
+
+  private savedTabs(): SavedTabs | null {
+    const tabs = this.pageList.flatMap((page) => page.saved() ?? []);
+    if (tabs.length === 0) return null;
+    const active = tabs.find((tab) => tab.id === this.activeId) ?? tabs[0];
+    return { tabs, activePageId: active.id };
   }
 
   private activePage(): Page | null {
@@ -198,6 +228,7 @@ export class Session implements BrowserSession {
     this.emitTimer = setTimeout(() => {
       this.emitTimer = null;
       this.ctx.publish(this.state());
+      this.ctx.save(this.savedTabs());
     }, STATE_COALESCE_MS);
   }
 }

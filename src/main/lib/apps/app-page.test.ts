@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type {
+  Cookies,
   HandlerDetails,
   NavigationHistory,
   Session,
@@ -10,7 +11,7 @@ import type {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadErrorReason } from '../../../shared/lib/browser/load-error';
 import { appBrowserKey } from '../../../shared/types/apps';
-import { browserDeps, getBrowserRegistry } from '../browser';
+import { browserDeps, getBrowserRegistry, keepBrowserSignedIn } from '../browser';
 import { presentToSession } from '../browser/browser-ipc';
 import { stub } from '../browser/test-stub';
 import { chats } from '../db/schema';
@@ -28,6 +29,7 @@ class FakeContents extends EventEmitter {
   readonly id = FakeContents.made.push(this);
   readonly loaded: string[] = [];
   readonly focus = vi.fn();
+  readonly keptCookies = vi.fn(async () => undefined);
   destroyed = false;
   openWindow: (details: Partial<HandlerDetails>) => WindowOpenHandlerResponse = () => ({
     action: 'deny',
@@ -39,6 +41,7 @@ class FakeContents extends EventEmitter {
     setPermissionCheckHandler: () => undefined,
     setDevicePermissionHandler: () => undefined,
     setDisplayMediaRequestHandler: () => undefined,
+    cookies: stub<Cookies>({ get: async () => [], flushStore: this.keptCookies }),
   });
   /** The page's view of these contents. */
   readonly webContents: WebContents = stub<WebContents>({
@@ -146,6 +149,21 @@ describe('opening an app', () => {
       await partitionOf({ ...STOCKROOM, origin: 'http://127.0.0.1:5555' }),
     ];
     expect(new Set([first, ...others]).size).toBe(3);
+  });
+
+  it('stays signed in when Frink quits, as the chats do', async () => {
+    db.insert(chats)
+      .values(makeLocalChat({ id: 'chat-a' }))
+      .run();
+    await openApp('stockroom');
+    const app = newestContents();
+    const chat = await getBrowserRegistry().ensureSession('chat-a');
+    await chat.openPage({ url: 'https://example.com/', ownerSubChatId: null, activate: true });
+    app.keptCookies.mockRejectedValueOnce(new Error('profile is gone'));
+    await expect(keepBrowserSignedIn()).resolves.toBeUndefined();
+    expect(app.keptCookies).toHaveBeenCalled();
+    expect(newestContents().keptCookies).toHaveBeenCalled();
+    getBrowserRegistry().disposeSession('chat-a');
   });
 
   it('refuses an app that is not installed, and leaves chats as they were', async () => {

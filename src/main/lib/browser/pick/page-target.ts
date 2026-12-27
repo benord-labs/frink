@@ -3,7 +3,7 @@ import type { Event, MouseInputEvent, WebContents } from 'electron';
 import { getDatabase } from '../../db';
 import { getChatById } from '../../db/repos/chats';
 import { getProjectById } from '../../db/repos/projects';
-import { handBack, hideDuringCaptures, takeOver, withOverlayHidden } from '../control';
+import { hideDuringCaptures, takeWhilePicking, withOverlayHidden } from '../control';
 import { BrowserCdp } from '../driver';
 import { captureFrame, PROOF_SETTLE_MS } from '../proof';
 import type { BrowserPage } from '../types';
@@ -28,17 +28,6 @@ function exists(folder: string): Promise<boolean> {
     () => true,
     () => false,
   );
-}
-
-/** The user has the page while picking; afterwards it goes back to whoever had it before. */
-function takeControl(page: BrowserPage): () => void {
-  const before = page.state().controller.kind;
-  takeOver(page);
-  return () => {
-    if (page.state().controller.kind !== 'human') return;
-    if (before === 'agent') handBack(page);
-    else if (before === 'none') page.update({ controller: { kind: 'none' } });
-  };
 }
 
 function watchGone(page: BrowserPage, gone: () => void): () => void {
@@ -76,7 +65,7 @@ export function pickTargetFor(page: BrowserPage, projectPath: string | null): Pi
     cdp,
     exclusive: (fn) => cdp.exclusive(fn),
     url: () => page.state().url,
-    takeControl: () => takeControl(page),
+    takeControl: () => takeWhilePicking(page),
     watchGone: (gone) => watchGone(page, gone),
     capture: () => withOverlayHidden(wc, () => page.screenshot({ format: 'png', overlay: 'hide' })),
     captureSettled: () => captureFrame(page, { mask: [], waitMs: PROOF_SETTLE_MS }),
