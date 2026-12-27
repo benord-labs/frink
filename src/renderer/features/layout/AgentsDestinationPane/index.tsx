@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import { lazy, type ReactElement, type ReactNode, Suspense } from 'react';
 import { ChatAtmosphereSurface } from '@/components/ChatAtmosphereSurface';
 import { OpenSidebarButton } from '@/components/ui/open-sidebar-button';
 import { AgentsContent } from '@/features/agents';
@@ -8,6 +8,9 @@ import { SettingsPage } from '@/features/settings';
 import { WorkQueue } from '@/features/work-queue';
 import type { ActiveOverlay } from '@/lib/atoms';
 import { cn } from '@/lib/utils';
+
+// Loaded on first use, so the browser feature stays out of the main bundle.
+const AppPage = lazy(() => import('@/features/apps').then((m) => ({ default: m.AppPage })));
 
 type Props = {
   activeOverlay: ActiveOverlay;
@@ -26,10 +29,10 @@ type Props = {
 };
 
 /**
- * Both sidebar-capable destinations are centred columns with an empty top-left corner, so the
- * trigger is positioned out of flow rather than taking a reserved slot ahead of the title.
+ * Work Queue and Flows are centred columns with an empty top-left corner, so their trigger is
+ * positioned out of flow; an app's full-width bar reserves a slot for it ahead of the title.
  */
-function renderSidebarTrigger(sidebar: Props['sidebar']): ReactNode {
+function renderSidebarTrigger(sidebar: Props['sidebar'], reserveLayoutSpace = false): ReactNode {
   if (!sidebar?.canToggle || sidebar.isOpen) {
     return undefined;
   }
@@ -37,8 +40,42 @@ function renderSidebarTrigger(sidebar: Props['sidebar']): ReactNode {
     <OpenSidebarButton
       isSidebarOpen={sidebar.isOpen}
       onOpenSidebar={sidebar.onOpen}
-      reserveLayoutSpace={false}
+      reserveLayoutSpace={reserveLayoutSpace}
     />
+  );
+}
+
+/** The chat and its editor, kept mounted while another destination is in front of them. */
+function ChatSurface({ activeOverlay, isMobile }: Pick<Props, 'activeOverlay' | 'isMobile'>) {
+  const isSettings = activeOverlay === 'settings';
+  // Hidden, not just covered: a chat's own browser page would be drawn over an app.
+  const isHidden = activeOverlay === 'workqueue' || activeOverlay === 'app';
+  const isCovered = activeOverlay !== null;
+
+  return (
+    <>
+      {isHidden && isMobile ? null : (
+        <div className={isHidden ? 'hidden' : 'contents'}>
+          <CodeEditorPanel />
+        </div>
+      )}
+      {/* Settings covers the chat rather than replacing it; content-visibility keeps the chat's
+          rendering cached, so closing Settings repaints instead of rebuilding every pane. */}
+      <section
+        aria-label="Chat"
+        className={cn(
+          'flex min-h-0 flex-1 flex-col overflow-hidden',
+          isHidden && 'hidden',
+          isSettings && '[content-visibility:hidden]',
+        )}
+        aria-hidden={isCovered || undefined}
+        data-work-queue-return-target
+        inert={isCovered || undefined}
+        tabIndex={-1}
+      >
+        <AgentsContent />
+      </section>
+    </>
   );
 }
 
@@ -69,39 +106,15 @@ export function AgentsDestinationPane({
     );
   }
 
-  const isWorkQueue = activeOverlay === 'workqueue';
-  const isSettings = activeOverlay === 'settings';
-  const isChatCovered = isWorkQueue || isSettings;
-
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-      {isWorkQueue && isMobile ? null : (
-        <div className={isWorkQueue ? 'hidden' : 'contents'}>
-          <CodeEditorPanel />
-        </div>
-      )}
-      {/* Settings covers the chat rather than replacing it; content-visibility keeps the chat's
-          rendering cached, so closing Settings repaints instead of rebuilding every pane. */}
-      <section
-        aria-label="Chat"
-        className={cn(
-          'flex min-h-0 flex-1 flex-col overflow-hidden',
-          isWorkQueue && 'hidden',
-          isSettings && '[content-visibility:hidden]',
-        )}
-        aria-hidden={isChatCovered || undefined}
-        data-work-queue-return-target
-        inert={isChatCovered || undefined}
-        tabIndex={-1}
-      >
-        <AgentsContent />
-      </section>
-      {isSettings ? (
+      <ChatSurface activeOverlay={activeOverlay} isMobile={isMobile} />
+      {activeOverlay === 'settings' ? (
         <div className="absolute inset-0 flex flex-col" data-agents-destination="settings">
           <SettingsPage onClose={onCloseSettings} />
         </div>
       ) : null}
-      {isWorkQueue ? (
+      {activeOverlay === 'workqueue' ? (
         <ChatAtmosphereSurface className="bg-background" data-agents-destination="workqueue">
           <WorkQueue
             onRequestClose={onRequestWorkQueueClose}
@@ -109,6 +122,15 @@ export function AgentsDestinationPane({
             sidebarTrigger={sidebarTrigger}
           />
         </ChatAtmosphereSurface>
+      ) : null}
+      {activeOverlay === 'app' ? (
+        <Suspense fallback={null}>
+          <AppPage
+            sidebarTrigger={renderSidebarTrigger(sidebar, true)}
+            isMobile={isMobile}
+            onClose={onCloseOverlay}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

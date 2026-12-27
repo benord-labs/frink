@@ -4,8 +4,8 @@ import { createPortal } from 'react-dom';
 import { sidePanelDockAtom } from '@/lib/atoms/side-panel-dock';
 import { SIDE_PANEL_DOCK_CLASS } from '../ui/resizable-sidebar/constants';
 
-/** Right of the main pane, mirroring the left sidebar. `hidden` follows the chat while Work Queue
- * or Settings covers it, since portalled panels leave the chat's hidden section. */
+/** Right of the main pane, mirroring the left sidebar. `hidden` follows the chat while Work Queue,
+ * an app or Settings covers it, since portalled panels leave the chat's hidden section. */
 export function SidePanelDockHost({ hidden }: { hidden: boolean }): ReactElement {
   const setDock = useSetAtom(sidePanelDockAtom);
   // pl-1 matches the left sidebar's gap to the pane; hidden while empty so it adds no layout gap

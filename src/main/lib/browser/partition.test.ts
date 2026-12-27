@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { browserPartition } from './partition';
+import { appPartition, browserPartition } from './partition';
 
 describe('browserPartition', () => {
   it('shares one persistent profile across a project and keeps general chats in memory', () => {
@@ -12,5 +12,15 @@ describe('browserPartition', () => {
     expect(() => browserPartition('../x', 'chat-a')).toThrow(/project id/);
     expect(() => browserPartition('', 'chat-a')).toThrow(/project id/);
     expect(() => browserPartition(null, 'a b')).toThrow(/chat id/);
+  });
+});
+
+describe('appPartition', () => {
+  it('keeps one profile per app and address, and refuses an id that could escape it', () => {
+    const here = appPartition('stockroom', 'http://localhost:3000');
+    expect(here).toMatch(/^persist:frink-app-stockroom-[0-9a-f]{12}$/);
+    expect(appPartition('stockroom', 'http://localhost:3000')).toBe(here);
+    expect(appPartition('stockroom', 'http://localhost:3001')).not.toBe(here);
+    expect(() => appPartition('../x', 'http://localhost:3000')).toThrow(/app id/);
   });
 });

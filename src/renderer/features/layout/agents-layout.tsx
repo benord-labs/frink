@@ -6,6 +6,7 @@ import { SidePanelDockHost } from '@/components/SidePanelDock';
 import { ThemeEditorHost } from '@/components/ThemeEditor';
 import { activeFileAtom, getNextCodeEditorLayout } from '@/lib/code-editor/state';
 import { useThemeEditorYield } from '@/lib/themes/editor/use-theme-editor-dock';
+import { cn } from '@/lib/utils';
 import {
   type QuickOpenRoot,
   useQuickOpenRoots,
@@ -18,6 +19,7 @@ import { WindowsTitleBar } from '../../components/windows-title-bar';
 import { useDesktopWindowState } from '../../lib/hooks/use-desktop-window-state';
 import { useValidatedProject } from '../../hooks/use-validated-project';
 import {
+  type ActiveOverlay,
   activeOverlayAtom,
   agentsSettingsDialogActiveTabAtom,
   agentsSettingsDialogOpenAtom,
@@ -80,6 +82,11 @@ const SIDEBAR_ANIMATION_DURATION = 0;
 /** Max wait for pane file tree ready before activating search anyway (split-pane Cmd+Shift+F). */
 const PANE_SEARCH_ACTIVATION_TIMEOUT_MS = 5000;
 const SIDEBAR_CLOSE_SHORTCUT_ID = 'toggle-sidebar' as const;
+
+function mainPaneClassName(activeOverlay: ActiveOverlay): string {
+  // An app's native page has square corners; its still would otherwise look different.
+  return cn(MAIN_PANE_BEHIND_DOCK_CLASS, activeOverlay === 'app' && 'rounded-b-none');
+}
 
 export function AgentsLayout() {
   // No useHydrateAtoms - desktop doesn't need SSR, atomWithStorage handles persistence
@@ -429,12 +436,10 @@ export function AgentsLayout() {
             </>
           }
           inset={viewPolicy.isMainPaneInset && editorYield.inset}
-          mainClassName={MAIN_PANE_BEHIND_DOCK_CLASS}
+          mainClassName={mainPaneClassName(activeOverlay)}
           dock={
             <>
-              <SidePanelDockHost
-                hidden={activeOverlay === 'workqueue' || activeOverlay === 'settings'}
-              />
+              <SidePanelDockHost hidden={activeOverlay !== null && activeOverlay !== 'flows'} />
               <ThemeEditorHost />
             </>
           }

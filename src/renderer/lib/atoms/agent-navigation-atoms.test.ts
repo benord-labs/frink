@@ -2,6 +2,7 @@
 import { createStore } from 'jotai';
 import { describe, expect, it } from 'vitest';
 import {
+  activeAppIdAtom,
   activeOverlayAtom,
   agentsSettingsDialogOpenAtom,
   exitTransientDestinationForNavigationAtom,
@@ -9,6 +10,7 @@ import {
   flowsDashboardActiveAtom,
   flowsSelectedFlowIdAtom,
   focusAgentChatAtom,
+  openAppAtom,
   openDestinationAtom,
   selectedAgentChatIdAtom,
 } from './agent-navigation-atoms';
@@ -363,5 +365,40 @@ describe('openDestinationAtom', () => {
     store.set(agentsSettingsDialogOpenAtom, true);
     store.set(openDestinationAtom, 'workqueue');
     expect(store.get(activeOverlayAtom)).toBe('settings');
+  });
+});
+
+describe('openAppAtom', () => {
+  function storeOnApp() {
+    const store = createStore();
+    store.set(openAppAtom, 'stockroom');
+    return store;
+  }
+
+  it('shows the app, and Settings opened over it returns to it', () => {
+    const store = storeOnApp();
+    expect(store.get(activeOverlayAtom)).toBe('app');
+    expect(store.get(activeAppIdAtom)).toBe('stockroom');
+    store.set(agentsSettingsDialogOpenAtom, true);
+    store.set(agentsSettingsDialogOpenAtom, false);
+    expect(store.get(activeOverlayAtom)).toBe('app');
+  });
+
+  it('gives way to a chosen chat and to a navigation hotkey', () => {
+    const store = storeOnApp();
+    store.set(focusAgentChatAtom, 'chat-1');
+    expect(store.get(activeOverlayAtom)).toBeNull();
+    store.set(openAppAtom, 'stockroom');
+    expect(store.set(exitTransientDestinationForNavigationAtom)).toBe(true);
+    expect(store.get(activeOverlayAtom)).toBeNull();
+  });
+
+  it('never dismisses an open flow editor', () => {
+    const store = createStore();
+    store.set(activeOverlayAtom, 'flows');
+    store.set(flowsSelectedFlowIdAtom, 'flow-1');
+    store.set(openAppAtom, 'stockroom');
+    expect(store.get(activeOverlayAtom)).toBe('flows');
+    expect(store.get(activeAppIdAtom)).toBeNull();
   });
 });

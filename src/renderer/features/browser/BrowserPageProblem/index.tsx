@@ -1,17 +1,41 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { CircleAlert } from 'lucide-react';
-import { loadErrorReason } from '../../../../shared/lib/browser/load-error';
+import { isLocalNotRunning, loadErrorReason } from '../../../../shared/lib/browser/load-error';
 import type { BrowserPageState } from '../../../../shared/types/browser';
 
-type BrowserPageProblemProps = { page: BrowserPageState; onRetry: () => void };
+type BrowserPageProblemProps = {
+  page: BrowserPageState;
+  /** The added app this page belongs to; a chat's page has none. */
+  appName?: string;
+  /** Frink runs that app itself, so trying again starts it. */
+  isRunByFrink?: boolean;
+  onRetry: () => void;
+};
+
+function explain({
+  page,
+  appName,
+  isRunByFrink,
+}: Pick<BrowserPageProblemProps, 'page' | 'appName' | 'isRunByFrink'>) {
+  const failure = page.crashed ? null : page.loadError;
+  const subject = appName ?? 'This page';
+  if (!failure) {
+    return {
+      heading: `${subject} stopped working`,
+      hint: 'It may have run out of memory. Try opening it again.',
+    };
+  }
+  if (appName && isLocalNotRunning(failure)) {
+    const hint = isRunByFrink ? 'Try again and Frink will start it.' : 'Start it, then try again.';
+    return { heading: `${appName} isn't running`, hint };
+  }
+  return { heading: `${subject} didn't load`, hint: loadErrorReason(failure), failure };
+}
 
 /** In place of a page that crashed or could not be reached, with one way forward. */
-export function BrowserPageProblem({ page, onRetry }: BrowserPageProblemProps) {
-  const failure = page.crashed ? null : page.loadError;
-  const heading = failure ? "This page didn't load" : 'This page stopped working';
-  const hint = failure
-    ? loadErrorReason(failure)
-    : 'It may have run out of memory. Try opening it again.';
+export function BrowserPageProblem({ onRetry, ...problem }: BrowserPageProblemProps) {
+  const { page } = problem;
+  const { heading, hint, failure } = explain(problem);
   return (
     <div
       role="alert"
@@ -32,7 +56,7 @@ export function BrowserPageProblem({ page, onRetry }: BrowserPageProblemProps) {
         disabled={page.loading}
         onClick={onRetry}
       >
-        {page.loading ? 'Trying again…' : 'Retry'}
+        {page.loading ? 'Trying again…' : 'Try again'}
       </Button>
     </div>
   );

@@ -17,7 +17,7 @@ type ResolvedFrinkMcpServer = {
   env?: Record<string, string>;
   headers?: Record<string, string>;
   /** Carried through so provider transports can tell frink-owned entries apart. */
-  managedBy?: 'vendor_plugin';
+  managedBy?: FrinkMcpServerConfig['managedBy'];
   /** Claude only. true: connected before turn 1 (capped at 5 s), its tools sent in full. false:
    * every tool waits behind tool search, even ones the server marks always-load. */
   alwaysLoad?: boolean;

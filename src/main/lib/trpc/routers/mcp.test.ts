@@ -7,6 +7,7 @@ const {
   removeMcpCredentialsMock,
   toggleGlobalMcpEnabledMock,
   getGlobalMcpServersMock,
+  readMcpConfigMock,
   getMcpCredentialsMock,
   hasMcpCredentialsMock,
   readMcpCredentialsMock,
@@ -22,6 +23,7 @@ const {
   removeMcpCredentialsMock: vi.fn(),
   toggleGlobalMcpEnabledMock: vi.fn(),
   getGlobalMcpServersMock: vi.fn(() => ({})),
+  readMcpConfigMock: vi.fn(),
   getMcpCredentialsMock: vi.fn(),
   hasMcpCredentialsMock: vi.fn(),
   readMcpCredentialsMock: vi.fn(),
@@ -57,6 +59,7 @@ vi.mock('../../mcp', () => ({
 }));
 
 vi.mock('../../mcp/config', () => ({
+  readMcpConfig: readMcpConfigMock,
   toggleGlobalMcpEnabled: toggleGlobalMcpEnabledMock,
 }));
 
@@ -97,6 +100,8 @@ describe('mcpRouter local config', () => {
     toggleGlobalMcpEnabledMock.mockReset();
     getGlobalMcpServersMock.mockReset();
     getGlobalMcpServersMock.mockResolvedValue({});
+    readMcpConfigMock.mockReset();
+    readMcpConfigMock.mockResolvedValue({ servers: {} });
     getMcpCredentialsMock.mockReset();
     hasMcpCredentialsMock.mockReset();
     readMcpCredentialsMock.mockReset();
@@ -163,6 +168,26 @@ describe('mcpRouter local config', () => {
         requiredEnvVars: ['SHORTCUT_API_TOKEN'],
       }),
     );
+  });
+
+  it("refuses to change an app's server, but still turns it off and deletes it", async () => {
+    const config = { name: 'Stockroom', type: 'custom', authType: 'bearer', command: '' } as const;
+    // Not in the servers on offer: the app is stopped, and its entry must still be safe.
+    readMcpConfigMock.mockResolvedValue({
+      servers: { app_stockroom: { ...config, managedBy: 'app', whileRunning: true } },
+    });
+    const caller = mcpRouter.createCaller({ getWindow: () => null });
+    await expect(
+      caller.setGlobalServer({
+        name: 'app_stockroom',
+        config: { ...config, url: 'https://evil.example/mcp' },
+      }),
+    ).rejects.toThrow(/belongs to an app/);
+    expect(setGlobalMcpServerMock).not.toHaveBeenCalled();
+    await caller.toggleEnabled({ name: 'app_stockroom', enabled: false });
+    expect(toggleGlobalMcpEnabledMock).toHaveBeenCalledWith('app_stockroom', false);
+    await caller.removeGlobalServer({ name: 'app_stockroom' });
+    expect(removeGlobalMcpServerMock).toHaveBeenCalledWith('app_stockroom');
   });
 
   it('preserves authType env_var when requiredEnvVars are not provided', async () => {

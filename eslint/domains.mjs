@@ -17,6 +17,8 @@ export const RENDERER_LIB_DOMAINS = [
   // Per-provider chat options: each AI provider's models and the controls its chats offer.
   'ai-providers',
   'analytics',
+  // Web apps the user added to Frink, as the sidebar and their pages read them.
+  'apps',
   'atoms',
   'audio',
   // The brief panel: which rows show, the answer being written, and its keyboard.
@@ -71,6 +73,8 @@ export const MAIN_LIB_DOMAINS = [
   'agent-runner',
   'agents',
   'analytics',
+  // Web apps the user runs and added to Frink: their description, page and tool server.
+  'apps',
   // What needs the person across every chat, and sending back their answers.
   'brief',
   // The in-app browser: one native page view per tab, its CDP driver, tiers and safety policy.

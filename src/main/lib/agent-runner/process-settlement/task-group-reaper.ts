@@ -54,7 +54,8 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 let notes: Promise<void> = Promise.resolve();
 let pendingPoll: Promise<void> | null = null;
 
-const keyOf = (row: ProcessRow): MemberKey => `${row.pid}@${row.start}`;
+/** Names a process so that a later one with the same pid does not match. */
+export const keyOf = (row: ProcessRow): MemberKey => `${row.pid}@${row.start}`;
 
 /** The process reads the reaper makes; a test swaps one to model a read cut short. */
 export const processReaders = {
@@ -459,7 +460,7 @@ async function signalLive(groups: GroupMembers, signal: NodeJS.Signals): Promise
   return null;
 }
 
-function signalGroup(pgid: number, signal: NodeJS.Signals): void {
+export function signalGroup(pgid: number, signal: NodeJS.Signals): void {
   try {
     process.kill(-pgid, signal);
   } catch {

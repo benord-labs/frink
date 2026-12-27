@@ -80,6 +80,8 @@ export type McpClientContext = {
   kind: 'http' | 'stdio';
   /** Config key, for failure triage. NEVER a credential-bearing value: argv and headers carry keys. */
   serverName?: string;
+  /** Credential values this connection sends, hidden from every failure message it produces. */
+  secrets?: string[];
   /** SDK budget for the operation step; `connect`'s budget follows `kind`. */
   operationTimeoutMs: number;
   /** Replaces `kind`'s connect budget, for a background warm that waits out a cold download. */
@@ -135,7 +137,11 @@ function classifyMcpFailure(
   step: McpStep,
   elapsedMs: number,
 ): McpFailure {
-  const message = error instanceof Error ? error.message : String(error);
+  // A server can repeat a header it was sent, and Node quotes one it refuses to send.
+  const message = (context.secrets ?? []).reduce(
+    (text, secret) => text.replaceAll(secret, '[hidden]'),
+    error instanceof Error ? error.message : String(error),
+  );
   const failure = ((): McpFailure => {
     if (isRequestTimeout(error)) return { ok: false, reason: 'timeout', message };
     if (context.kind === 'stdio') {

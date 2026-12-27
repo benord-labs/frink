@@ -6,15 +6,17 @@ export type ProcessRow = { pid: number; ppid: number; pgid: number; start: strin
 
 /** How a command ended: `stopped` when its timeout cut it off, so its output is incomplete. */
 type RunResult = { failed: boolean; stopped: boolean; stdout: string };
-export type RunFile = (file: string, args: string[]) => Promise<RunResult>;
+export type RunFile = (file: string, args: string[], env?: NodeJS.ProcessEnv) => Promise<RunResult>;
 
 const PS_ARGS = ['-A', '-o', 'pid=,ppid=,pgid=,lstart='];
+/** A fixed language and time zone, so a start time one Frink saved reads the same to the next. */
+const psEnv = () => ({ ...process.env, LC_ALL: 'C', TZ: 'UTC' });
 const EXEC_OPTIONS = { maxBuffer: 10 * 1024 * 1024, timeout: 5000 };
 const PS_ROW = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/;
 
-const runFile: RunFile = (file, args) =>
+const runFile: RunFile = (file, args, env) =>
   new Promise((resolve) => {
-    execFile(file, args, EXEC_OPTIONS, (error, stdout) =>
+    execFile(file, args, { ...EXEC_OPTIONS, env }, (error, stdout) =>
       resolve({
         failed: error !== null,
         stopped: Boolean(error?.killed || error?.signal),
@@ -37,14 +39,15 @@ export function parseProcessTable(stdout: string): ProcessRow[] {
 
 /** Every process on the machine; null when ps fails, since a cut-off table reads as dead tasks. */
 export async function readProcessTable(run: RunFile = runFile): Promise<ProcessRow[] | null> {
-  const ps = await run('ps', PS_ARGS);
+  const ps = await run('ps', PS_ARGS, psEnv());
   return ps.failed ? null : parseProcessTable(ps.stdout);
 }
 
 /** The same table, read synchronously for app quit, when no timer may fire again. */
 export function readProcessTableSync(): ProcessRow[] | null {
   try {
-    return parseProcessTable(execFileSync('ps', PS_ARGS, { ...EXEC_OPTIONS, encoding: 'utf8' }));
+    const options = { ...EXEC_OPTIONS, env: psEnv(), encoding: 'utf8' } as const;
+    return parseProcessTable(execFileSync('ps', PS_ARGS, options));
   } catch {
     return null;
   }

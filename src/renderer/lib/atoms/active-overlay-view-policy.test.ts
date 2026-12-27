@@ -192,6 +192,23 @@ const POLICY_CASES: PolicyCase[] = [
     },
   },
   {
+    name: 'an added app sits beside the unified sidebar like Work Queue',
+    destination: 'app',
+    isMobile: false,
+    isSplitActive: false,
+    sidebarOpen: true,
+    filesSidebarOpen: true,
+    isFlowEditorOpen: false,
+    expected: {
+      isMainPaneInset: true,
+      canToggleUnifiedSidebar: true,
+      isUnifiedSidebarOpen: true,
+      showFilesSidebar: false,
+      showFileSearch: false,
+      canArchiveFocusedChat: false,
+    },
+  },
+  {
     name: 'Flows dashboard keeps the sidebar toggleable while it is collapsed',
     destination: 'flows',
     isMobile: false,
@@ -256,6 +273,7 @@ describe('resolveLayoutDestination', () => {
     ['settings', 'settings'],
     ['flows', 'flows'],
     ['workqueue', 'workqueue'],
+    ['app', 'app'],
   ] as const)('maps %s to %s', (overlay, expected) => {
     expect(resolveLayoutDestination(overlay)).toBe(expected);
   });

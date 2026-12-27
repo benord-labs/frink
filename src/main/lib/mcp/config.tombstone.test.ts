@@ -31,6 +31,7 @@ import {
   _resetMcpCredentialsMutexForTests,
   FRINK_MCP_CONFIG_PATH,
   FRINK_MCP_CREDENTIALS_PATH,
+  getGlobalMcpServers,
   onMcpCredentialsWritten,
   removeGlobalMcpServer,
   setGlobalMcpServer,
@@ -277,6 +278,26 @@ describe('setGlobalMcpServer (tombstone interaction)', () => {
     await setGlobalMcpServer('github', makeServer('github'));
     const written = getWrittenConfig();
     expect(written.deletedImports?.slack).toBeDefined();
+  });
+});
+
+describe('a config file that cannot be read', () => {
+  it.each([
+    ['a typo in it', async () => '{ "servers": { "mine": {} }, }'],
+    ['no permission to read it', async () => Promise.reject(new Error('EACCES'))],
+  ])('is never written over: %s', async (_what, read) => {
+    readFileMock.mockImplementation(read);
+    await expect(setGlobalMcpServer('github', makeServer('github'))).rejects.toThrow(
+      "Frink can't read its tool settings, so nothing was changed.",
+    );
+    expect(writeFileMock).not.toHaveBeenCalled();
+    expect(await getGlobalMcpServers()).toEqual({});
+  });
+
+  it('is started afresh when it is empty', async () => {
+    readFileMock.mockResolvedValue('');
+    await setGlobalMcpServer('github', makeServer('github'));
+    expect(Object.keys(getWrittenConfig().servers)).toEqual(['github']);
   });
 });
 

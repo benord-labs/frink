@@ -4,6 +4,7 @@ import { router } from '../index';
 import { agentAccountsRouter } from './agent-accounts';
 import { agentsRouter } from './agents';
 import { analyticsRouter } from './analytics';
+import { appsRouter } from './apps';
 import { briefRouter } from './brief';
 import { browserRouter } from './browser';
 import { chatsRouter } from './chats';
@@ -66,6 +67,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     agents: agentsRouter,
     agentAccounts: agentAccountsRouter,
     analytics: analyticsRouter,
+    apps: appsRouter,
     hooks: hooksRouter,
     worktreeConfig: worktreeConfigRouter,
     commands: commandsRouter,

@@ -6,11 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // Flags toggled per-test via the mocked module; default both on so the
 // destination rows render regardless of launch defaults. `vi.hoisted` makes the
 // shared object available inside the hoisted `vi.mock` factory.
-const launchFlags = vi.hoisted(() => ({
-  flows: true,
-  workQueue: true,
-  integrations: true,
-}));
+const launchFlags = vi.hoisted(() => {
+  // `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.
+  Object.assign(globalThis, {
+    electronTRPC: { onMessage: () => () => undefined, sendMessage: () => undefined },
+  });
+  return { flows: true, workQueue: true, integrations: true };
+});
 vi.mock('../../../../../../shared/launch-flags', () => ({
   get LAUNCH_FLAGS() {
     return launchFlags;
@@ -318,6 +320,21 @@ describe('SidebarNav flows destination', () => {
     renderNav({ isFlowsActive: true });
 
     expect(screen.getByRole('button', { name: 'View chats' })).toBeTruthy();
+  });
+
+  it('offers View chats while an app is showing, and leaves focus off the other rows', () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 1;
+    });
+    const workQueueTriggerRef = createRef<HTMLButtonElement>();
+    const onViewChats = vi.fn(() => true);
+    renderNav({ isAppActive: true, onViewChats, workQueueTriggerRef });
+
+    fireEvent.click(screen.getByRole('button', { name: 'View chats' }));
+
+    expect(onViewChats).toHaveBeenCalledOnce();
+    expect(document.activeElement).not.toBe(workQueueTriggerRef.current);
   });
 
   /** Returning from Flows must restore focus to the Flows row, not Work Queue's trigger. */

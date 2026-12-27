@@ -1686,6 +1686,7 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
           flowsTriggerRef={flowsTriggerRef}
           isWorkQueueActive={activeOverlay === 'workqueue'}
           isFlowsActive={isFlowsActive}
+          isAppActive={activeOverlay === 'app'}
           inboxTaskCount={inboxTaskCount}
           pendingReviewCount={pendingReviewCount}
           runningTaskCount={runningTaskCount}

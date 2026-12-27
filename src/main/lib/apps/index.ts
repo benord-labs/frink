@@ -1,0 +1,239 @@
+import { TRPCError } from '@trpc/server';
+import type { BrowserWindow } from 'electron';
+import log from 'electron-log';
+import {
+  type AppCommands,
+  type AppListItem,
+  appBrowserKey,
+  type FolderApp,
+} from '../../../shared/types/apps';
+import { describeApp } from './description';
+import { appHost } from './host';
+import {
+  appChanges,
+  appUrl,
+  deleteApp,
+  findApp,
+  type InstalledApp,
+  installedApps,
+  isLocal,
+  requireApp,
+  saveApp,
+} from './installed';
+import { readPluginFolder, sameCommands, toFolderApp } from './plugin-folder';
+import { appsChanged, isAppRunning, runningToken, runStateOf, startApp, stopApp } from './runner';
+import { endLeftovers } from './runner/leftovers';
+import { STOPPED } from './runner/messages';
+import { choosePort, originAt } from './runner/port';
+import {
+  assertServerNameFree,
+  checkToken,
+  dropLocalToken,
+  makeToken,
+  removeTools,
+  setUpTools,
+  toolsStates,
+} from './tools';
+
+export { describeApp } from './description';
+export { findFolderApps } from './plugin-folder';
+
+const BAD_FOLDER =
+  "Frink can't run the app in that folder. Its frink-app.json is missing or has a mistake in it.";
+const COMMANDS_CHANGED = "This app's commands just changed. Check them again.";
+const NO_WINDOWS = "Frink can't run apps on Windows yet. Start it yourself, then use its address.";
+
+const badRequest = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message });
+const conflict = (message: string) => new TRPCError({ code: 'CONFLICT', message });
+const alreadyHave = (name: string) =>
+  conflict(`You already have ${name}. Remove it first, then add it again.`);
+
+async function toItems(apps: InstalledApp[]): Promise<AppListItem[]> {
+  const tools = await toolsStates(apps);
+  return apps.map(({ local, ...app }, index) => ({
+    ...app,
+    tools: tools[index],
+    local: local && { folder: local.folder, state: runStateOf({ ...app, local }) },
+  }));
+}
+
+export function listApps(): Promise<AppListItem[]> {
+  return toItems(installedApps());
+}
+
+/** A different program at another address cannot take over an installed app's id. */
+async function assertCanAdd(app: InstalledApp): Promise<void> {
+  const existing = findApp(app.id);
+  if (existing?.local) throw alreadyHave(existing.name);
+  if (existing && existing.origin !== app.origin) {
+    throw conflict(
+      `You already have an app called ${existing.name} from another address. Remove it first.`,
+    );
+  }
+  await assertServerNameFree(app);
+}
+
+/** Sets up the tools of a saved app, then reports it as the list would. */
+async function connect(app: InstalledApp, token: string | undefined): Promise<AppListItem> {
+  // The app stays in the list when its tools fail, so the list is read again either way.
+  await setUpTools(app, token).finally(appsChanged);
+  const [item] = await toItems([app]);
+  return item;
+}
+
+/** Adds the app at an address, or refreshes it when it is already installed from there. */
+export async function addApp(address: string, typedToken?: string): Promise<AppListItem> {
+  const app: InstalledApp = { ...(await describeApp(address)), local: null };
+  await assertCanAdd(app);
+  const token = await checkToken(app, typedToken);
+  return appChanges.runExclusive(async () => {
+    await assertCanAdd(app);
+    saveApp(app);
+    return connect(app, token);
+  });
+}
+
+/** The app in a folder the user picks, or null when they cancel. Adds nothing. */
+export async function chooseFolder(window: BrowserWindow | null): Promise<FolderApp | null> {
+  if (process.platform === 'win32') throw badRequest(NO_WINDOWS);
+  const folder = await appHost.pickFolder(window, {
+    title: "Choose the app's folder",
+    buttonLabel: 'Choose',
+  });
+  if (folder === null) return null;
+  const plugin = await readPluginFolder(folder);
+  if (!plugin) throw badRequest(BAD_FOLDER);
+  return toFolderApp(plugin);
+}
+
+/** Adds the app in a folder and starts it. `shown` is what the user read and said yes to. */
+export async function addFolderApp(folder: string, shown: AppCommands): Promise<AppListItem> {
+  if (process.platform === 'win32') throw badRequest(NO_WINDOWS);
+  const plugin = await readPluginFolder(folder);
+  if (!plugin) throw badRequest(BAD_FOLDER);
+  if (!sameCommands(plugin.commands, shown)) throw conflict(COMMANDS_CHANGED);
+  const { folder: realFolder, commands, ...described } = plugin;
+  return appChanges.runExclusive(async () => {
+    const existing = findApp(plugin.id);
+    if (existing) throw alreadyHave(existing.name);
+    const app: InstalledApp = {
+      ...described,
+      origin: originAt(await choosePort(installedApps())),
+      icon: null,
+      local: { folder: realFolder, commands, hasRun: false, setupDue: true },
+    };
+    await assertServerNameFree(app);
+    await makeToken(app.id).catch(() => {
+      throw new TRPCError({
+        code: 'INTERNAL_SERVER_ERROR',
+        message: STOPPED.noToken(app.name),
+      });
+    });
+    saveApp(app);
+    startApp(app.id);
+    const [item] = await toItems([app]);
+    return item;
+  });
+}
+
+/** Allows the commands now in the app's file, if they are the ones the user was shown, and starts it. */
+export async function approveCommands(id: string, shown: AppCommands): Promise<void> {
+  const folder = requireApp(id).local?.folder;
+  const plugin = folder === undefined ? null : await readPluginFolder(folder);
+  if (!plugin || plugin.id !== id || !sameCommands(plugin.commands, shown)) {
+    // Reads the file again, so the tab shows what is in it now. Nothing new runs without a yes.
+    startApp(id);
+    throw conflict(COMMANDS_CHANGED);
+  }
+  await appChanges.runExclusive(async () => {
+    const app = requireApp(id);
+    if (!isLocal(app)) throw conflict(COMMANDS_CHANGED);
+    saveApp({ ...app, local: { ...app.local, commands: plugin.commands, setupDue: true } });
+  });
+  startApp(id);
+}
+
+function noTools(): TRPCError {
+  return badRequest("This app doesn't have any tools.");
+}
+
+/** Turns on the tools of an app Frink runs, with the token Frink gave it. */
+function connectLocalTools(id: string): Promise<AppListItem> {
+  return appChanges.runExclusive(async () => {
+    const app = requireApp(id);
+    const token = runningToken(id);
+    if (!app.local || !token) throw badRequest(STOPPED.notRunning(app.name));
+    if (!app.mcp) throw noTools();
+    await assertServerNameFree(app);
+    return connect(app, token);
+  });
+}
+
+/** Turns an app's tools on, with a new token or the stored one. */
+export async function connectAppTools(id: string, typedToken?: string): Promise<AppListItem> {
+  const app = requireApp(id);
+  if (app.local) return connectLocalTools(id);
+  if (!app.mcp) throw noTools();
+  const token = await checkToken(app, typedToken);
+  return appChanges.runExclusive(async () => {
+    const current = requireApp(id);
+    // The token was checked with this app; one added meanwhile from another address never gets it.
+    await assertCanAdd(app);
+    const [tools] = await toolsStates([current]);
+    if (tools === 'needs_token' && !token) throw badRequest("Paste the app's token first.");
+    return connect(current, token);
+  });
+}
+
+/** Makes sure the app has its one page; an existing page is left exactly as it is. */
+export async function openApp(id: string): Promise<void> {
+  const session = await appHost.getBrowserRegistry().ensureSession(appBrowserKey(id));
+  // Read again: the app may have been removed meanwhile. Nothing is awaited from here to openPage,
+  // so two calls at once still make one page.
+  const app = requireApp(id);
+  if (app.local && !isAppRunning(id)) throw badRequest(STOPPED.notRunning(app.name));
+  if (session.pages.length > 0) return;
+  await session.openPage({
+    url: appUrl(app.origin, app.page),
+    ownerSubChatId: null,
+    activate: true,
+  });
+}
+
+/** Gives the app's page the keyboard. */
+export async function focusApp(id: string): Promise<void> {
+  const page = appHost.getBrowserRegistry().getSession(appBrowserKey(id))?.pages[0];
+  if (!page) return;
+  await page.wake();
+  page.webContents.focus();
+}
+
+/** Stops the app if Frink runs it, then removes its tools, tab and page, never its data. `tokenLeft`:
+ * the credential store could not be read, so the token the user typed for it is still there. */
+export async function removeApp(id: string): Promise<{ tokenLeft: boolean }> {
+  const local = !!findApp(id)?.local;
+  // Before taking the lock: an app that is just becoming ready waits for it.
+  await stopApp(id);
+  const tokenLeft = await appChanges.runExclusive(async () => {
+    try {
+      // It may not have been started since a Frink crash.
+      if (local) await endLeftovers(id);
+      const left = await removeTools(id, true);
+      if (local) await dropLocalToken(id);
+      deleteApp(id);
+      return left && !local;
+    } catch {
+      log.warn('[apps] app removal failed');
+      throw new TRPCError({
+        code: 'INTERNAL_SERVER_ERROR',
+        message: "We couldn't remove that app. Try again.",
+      });
+    }
+  });
+  // Again, for a start clicked in between. It cannot start once its record is gone.
+  await stopApp(id);
+  // After the record is gone, a tab that is still mounted cannot bring the page back.
+  appHost.disposeChatBrowser(appBrowserKey(id));
+  appsChanged();
+  return { tokenLeft };
+}

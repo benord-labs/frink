@@ -486,6 +486,9 @@ if (gotTheLock) {
     // background so every later session can use filtered MCP servers.
     void importerPromise.then(() => {
       void import('./lib/mcp/runtime/oauth-keeper').then((keeper) => keeper.startMcpOAuthKeeper());
+      void import('./lib/apps/runner')
+        .then((runner) => runner.startInstalledApps())
+        .catch((error) => log.warn('[apps] could not start the added apps', error));
       setTimeout(async () => {
         try {
           const { getAllMcpConfigHandler } = await import('./lib/trpc/routers/claude-mcp-config');
@@ -578,6 +581,9 @@ if (gotTheLock) {
     try {
       // ── Phase 1: Stop event sources (sync — prevents new work) ──
       stopHeapWatch();
+      const appsStopped = import('./lib/apps/runner') // awaited at the end of Phase 2
+        .then((runner) => runner.stopAllApps())
+        .catch((error) => log.warn('[Shutdown] apps did not stop cleanly:', error));
       await stopMobileAccess();
       cancelAllPendingOAuth();
       getTaskPoller().stop();
@@ -615,6 +621,7 @@ if (gotTheLock) {
       await (await import('./lib/agent-runner/acp')).disposeAllAcpAgents();
       await (await import('./lib/agent-runner/copilot')).disposeAllCopilotClients();
       await (await import('./lib/agent-runner/cursor')).disposeAllCursorHosts();
+      await appsStopped;
 
       // ── Phase 3: Close DB and flush analytics ──
       // Drain any background rollback-stash promises kicked off by the socket
