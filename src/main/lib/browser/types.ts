@@ -69,7 +69,9 @@ export interface BrowserPage {
   readonly webContents: WebContents;
   readonly cdp: BrowserCdp;
   readonly tier: BrowserTier;
-  wake(): Promise<void>;
+  /** `blank` wakes a discarded page without loading where it was, for a caller about to load
+   * another address; its way back is kept. */
+  wake(opts?: { blank?: boolean }): Promise<void>;
   state(): BrowserPageState;
   /** Always CDP `Page.captureScreenshot`, so hidden and covered pages capture current pixels. */
   screenshot(opts: BrowserScreenshotOptions): Promise<NativeImage>;

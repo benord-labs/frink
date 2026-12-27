@@ -72,6 +72,8 @@ const ASK_COPY: Partial<Record<Permission, string>> = {
 };
 
 const policySessions = new WeakSet<PolicySession>();
+/** Where downloads still running will be saved: nothing is on disk there until they finish. */
+const pendingPaths = new Set<string>();
 
 function originOf(url: string | undefined): string | null {
   return url ? toOrigin(url) : null;
@@ -144,20 +146,22 @@ function handleDownload(
 ): void {
   const dir = path.join(deps.userDataDir(), 'browser-downloads');
   deps.makeDir(dir);
-  const savePath = uniquePath(dir, safeDownloadName(item.getFilename()), deps.exists);
+  const taken = (file: string) => pendingPaths.has(file) || deps.exists(file);
+  const savePath = uniquePath(dir, safeDownloadName(item.getFilename()), taken);
+  pendingPaths.add(savePath);
   item.setSavePath(savePath);
   const webContentsId = webContents.id;
   const report = options.onDownload?.(webContentsId);
-  if (!report) return;
-  item.once('done', (_event, state) =>
-    report({
+  item.once('done', (_event, state) => {
+    pendingPaths.delete(savePath);
+    report?.({
       webContentsId,
       url: item.getURL(),
       filename: path.basename(savePath),
       path: savePath,
       state,
-    }),
-  );
+    });
+  });
 }
 
 /** Deny-by-default permissions and a downloads folder for a browser session; applied once. */

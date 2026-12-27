@@ -3,7 +3,7 @@ import type {
   BrowserScreenshotOutput,
   ViewRect,
 } from '../../../../shared/types/browser';
-import { noteFocusKnown, withOverlayHidden } from '../../browser/control';
+import { withOverlayHidden } from '../../browser/control';
 import { toPageIssues } from '../../browser/driver';
 import { cleanPageText, screenshotPreface } from '../../browser/safety';
 import { markAgentSeen, takeAgentProblems } from '../../browser/watch';
@@ -42,7 +42,6 @@ export async function browserSnapshot(
   const { scopeRef, interactiveOnly, query } = input;
   const opts = { scopeRef, interactiveOnly, query };
   const snapshot = await deps.driver.snapshot(env.page, opts, binding(env));
-  noteFocusKnown(env.page);
   return pageResult(env, [untrusted(env, snapshot.text, 'snapshot')]);
 }
 

@@ -9,6 +9,7 @@ import type {
 } from '../../../shared/types/browser';
 import { scaleViewBounds } from '../../windows/native-view';
 import { type BrowserPageContext, type BrowserPageDeps, Page } from './browser-page';
+import { forgetPage } from './control';
 import type { SavedTabs } from './saved-tabs';
 import type { BrowserSession, OpenBrowserPageOptions } from './types';
 
@@ -72,8 +73,9 @@ export class Session implements BrowserSession {
   async openPage(opts: OpenBrowserPageOptions): Promise<Page> {
     // A page a site opens while the chat's browser is closing would outlive it.
     if (this.disposed) throw new Error("This chat's browser was closed.");
-    if (this.pageList.length >= MAX_PAGES_PER_SESSION) this.closeStaleAgentPage();
+    const stale = this.pageList.length >= MAX_PAGES_PER_SESSION ? this.staleAgentPage() : null;
     this.ctx.reserveLivePage();
+    if (stale) this.closePage(stale.id);
     const page = new Page(this.pageContext(), randomUUID(), opts.ownerSubChatId);
     this.pageList.push(page);
     if (opts.activate || this.activeId === null) this.selectPage(page.id);
@@ -90,6 +92,7 @@ export class Session implements BrowserSession {
     if (index < 0) return;
     const [page] = this.pageList.splice(index, 1);
     page.dispose();
+    forgetPage(page);
     if (this.activeId === pageId) {
       const next = this.pageList[index] ?? this.pageList[index - 1] ?? null;
       this.activeId = next?.id ?? null;
@@ -166,7 +169,10 @@ export class Session implements BrowserSession {
     this.disposed = true;
     if (this.emitTimer) clearTimeout(this.emitTimer);
     this.emitTimer = null;
-    for (const page of this.pageList.splice(0)) page.dispose();
+    for (const page of this.pageList.splice(0)) {
+      page.dispose();
+      forgetPage(page);
+    }
     this.activeId = null;
   }
 
@@ -188,15 +194,15 @@ export class Session implements BrowserSession {
     };
   }
 
-  /** Makes room at the tab limit: the tab an agent opened that has gone unused longest. */
-  private closeStaleAgentPage(): void {
+  /** What can make room at the tab limit: the tab an agent opened that has gone unused longest. */
+  private staleAgentPage(): Page {
     const [stale] = this.pageList
       .filter(
         (page) => page.tier === 'discarded' && page.ownerSubChatId && page.id !== this.activeId,
       )
       .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
     if (!stale) throw new Error(TOO_MANY_TABS_MESSAGE);
-    this.closePage(stale.id);
+    return stale;
   }
 
   private savedTabs(): SavedTabs | null {

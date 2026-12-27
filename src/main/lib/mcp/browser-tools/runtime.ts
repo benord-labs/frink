@@ -9,6 +9,7 @@ import {
   showAgentPointer,
   STOPPED_BY_USER,
   takeHandBackNote,
+  USER_HAS_PAGE,
 } from '../../browser/control';
 import { listDevServers } from '../../browser/dev-servers';
 import {
@@ -212,14 +213,28 @@ export async function claimPage(
   deps: BrowserToolDeps,
   session: BrowserSession,
   page: BrowserPage,
+  { blank = false } = {},
 ): Promise<void> {
-  if (page.tier === 'discarded') await page.wake();
+  if (page.tier === 'discarded') await page.wake({ blank });
   // A turn stopped during the wake takes no lease.
   ctx.abortSignal?.throwIfAborted();
   deps.lease.acquire(page.webContents, ctx.executionId);
   trackTurnPage(ctx.executionId, page);
   await page.wake();
   await syncEmulation(page, session.state().emulation).catch(() => undefined);
+}
+
+/** Claims a page about to load another address. The site a sleeping page was on is not loaded first:
+ * only the new address was checked. A page the user has is refused before it changes at all. */
+export async function claimForLoad(
+  ctx: BrowserToolContext,
+  deps: BrowserToolDeps,
+  session: BrowserSession,
+  page: BrowserPage,
+): Promise<McpToolResult | null> {
+  if (page.state().controller.kind === 'human') return failure(USER_HAS_PAGE);
+  await claimPage(ctx, deps, session, page, { blank: true });
+  return null;
 }
 
 /** The page a call means: `pageId`, or this sub-chat's own page, never the user's tab implicitly. */
@@ -403,10 +418,15 @@ export async function runAgentAction<T>(
     const caption = meta.caption(targetName(point));
     page.update({ caption });
     if (point) await showAgentPointer(page.webContents, point, point.box, caption);
+    // The user may have stopped the action or taken the page while it was being shown.
+    action.signal.throwIfAborted();
     const value = await fn(action.signal);
     return action.stoppedByUser() ? { ok: false, message: STOPPED_BY_USER } : { ok: true, value };
   } catch (error) {
     if (action.stoppedByUser()) return { ok: false, message: STOPPED_BY_USER };
+    if (error instanceof Error && error.message === USER_HAS_PAGE) {
+      return { ok: false, message: USER_HAS_PAGE };
+    }
     throw error;
   } finally {
     action.end();

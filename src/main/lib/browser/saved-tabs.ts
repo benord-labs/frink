@@ -30,12 +30,20 @@ export function readHistory(wc: WebContents, fallback: TabHistory): TabHistory {
   }
 }
 
-/** Loads the page's current address again, with its way back. */
-export async function restoreHistory(wc: WebContents, history: TabHistory): Promise<void> {
-  if (history.entries.length === 0) return;
-  const restored = wc.navigationHistory.restore(history);
+/** Loads the page's current address again, with its way back. With `blank`, an empty page stands in
+ * for that address, which is not loaded, until the next navigation. */
+export async function restoreHistory(
+  wc: WebContents,
+  { entries, index }: TabHistory,
+  blank: boolean,
+): Promise<void> {
+  if (entries.length === 0) return;
+  const at = blank ? index + 1 : index;
+  const kept = blank ? [...entries.slice(0, at), { url: 'about:blank', title: '' }] : entries;
+  const restored = wc.navigationHistory.restore({ entries: kept, index: at });
   const waited = new Promise((resolve) => setTimeout(resolve, RESTORE_WAIT_MS));
   await Promise.race([restored.catch(() => undefined), waited]);
+  if (blank) wc.once('did-navigate', () => wc.navigationHistory.removeEntryAtIndex(at));
 }
 
 /** The part of a tab's history worth keeping: addresses and titles, never what was typed into a

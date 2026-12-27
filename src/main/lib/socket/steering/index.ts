@@ -149,7 +149,6 @@ export async function steerActiveTurn(
   subChatId: string,
   message: SteerMessage,
 ): Promise<SteerOutcome> {
-  returnPagesTo(subChatId);
   // Pin the turn SYNCHRONOUSLY, before the push and before any await, so the marker can only ever
   // land on the turn this steer actually joined.
   const steeredTurn = getSession(subChatId)?.currentTurn ?? null;
@@ -159,6 +158,7 @@ export async function steerActiveTurn(
   const noteTexts = composer.notes.map((note) => note.text);
   const claude = steerClaudeTurn(subChatId, projected, noteTexts);
   if (claude === 'delivered') {
+    returnPagesTo(subChatId);
     log.info(`[Steer] delivered into the running Claude turn for ${subChatId}`);
     if (steeredTurn) await markSteerInTranscript(subChatId, message.text, steeredTurn);
     return claude;
@@ -175,6 +175,7 @@ export async function steerActiveTurn(
       projected.text,
       codexComposerContext(composer.notes),
     );
+    if (codex === 'delivered') returnPagesTo(subChatId);
     if (codex === 'delivered' && codexTurnId) {
       log.info(`[Steer] delivered into the running Codex turn for ${subChatId}`);
       // Pushed into the turn's own chunk queue: a Codex turn has no ClaudeTurnContext, so it cannot

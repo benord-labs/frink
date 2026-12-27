@@ -141,7 +141,6 @@ const MOVES_FOCUS: ReadonlySet<BrowserActInput['action']> = new Set([
   'dblclick',
   'type',
   'press',
-  'select',
 ]);
 
 /** Typing or a key press sent to whatever has the focus. */
@@ -224,7 +223,8 @@ export async function browserEmulate(
 ): Promise<McpToolResult> {
   const session = await deps.registry().ensureSession(ctx.chatId);
   const own = session.pageFor(ctx.subChatId);
-  if (own) await claimPage(ctx, deps, session, own);
+  // An asleep page catches up when it wakes; waking it here would load its site unasked.
+  if (own && own.tier !== 'discarded') await claimPage(ctx, deps, session, own);
   const before = session.state().emulation;
   const emulation = await emulate(session, input);
   trackAgentEmulation(ctx.executionId, session, before, emulation);

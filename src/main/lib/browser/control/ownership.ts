@@ -9,7 +9,7 @@ export const STOPPED_BY_USER =
 export const USER_IS_BUSY =
   'The user is still using this page, so nothing was done. Try this step again in a moment, or ask them in the chat to say when they are finished.';
 export const FOCUS_UNKNOWN =
-  'The user has used this page since you last read it, so another field may have the focus. Call browser_snapshot, then pass a ref.';
+  'The user has used this page, so another field may have the focus. Pass a ref from a fresh browser_snapshot.';
 const WAITING_CAPTION = 'Waiting while you use the page';
 
 type Flight = {
@@ -24,7 +24,7 @@ type PageControl = {
   inFlight: Set<Flight>;
   lastAgentInputAt: number;
   lastHumanInputAt: number;
-  /** The user acted since the agent last read the page or chose a field itself. */
+  /** The user acted since the agent last chose a field itself. */
   focusUnknown: boolean;
   /** The sub-chat whose agent acted here last: the user's next message to it returns the page. */
   drivenBy: string | null;
@@ -118,7 +118,29 @@ async function userIsBusy(
   const pause = Date.now() - lastHumanInputAt;
   if (pause < USER_PAUSE_MS) return true;
   if (lastHumanInputAt <= lastAgentInputAt || pause >= SECRET_PAUSE_MS) return false;
-  return typingSecret().catch(() => false);
+  const secret = await typingSecret().catch(() => false);
+  // The user may have used the page again while it answered.
+  return secret || control.lastHumanInputAt !== lastHumanInputAt;
+}
+
+type WaitLimit = { reached: Promise<'late'>; dispose: () => void };
+
+/** Resolves when the wait has gone on too long; rejects once the user stops the action or takes
+ * the page, so nothing slow on the page holds either up. */
+function waitLimit(signal: AbortSignal): WaitLimit {
+  let dispose = () => {};
+  const reached = new Promise<'late'>((resolve, reject) => {
+    const timer = setTimeout(() => resolve('late'), USER_WAIT_MAX_MS);
+    const cut = () => reject(signal.reason);
+    signal.addEventListener('abort', cut, { once: true });
+    if (signal.aborted) cut();
+    dispose = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cut);
+    };
+  });
+  reached.catch(() => undefined);
+  return { reached, dispose };
 }
 
 async function untilUserPauses(
@@ -127,15 +149,18 @@ async function untilUserPauses(
   typingSecret: () => Promise<boolean>,
 ): Promise<string | null> {
   const control = controlOf(page);
-  const deadline = Date.now() + USER_WAIT_MAX_MS;
-  while (await userIsBusy(control, typingSecret)) {
-    if (Date.now() >= deadline) return USER_IS_BUSY;
-    if (page.state().caption !== WAITING_CAPTION) page.update({ caption: WAITING_CAPTION });
-    await new Promise((resolve) => setTimeout(resolve, USER_POLL_MS));
-    signal.throwIfAborted();
-    if (page.state().controller.kind === 'human') return USER_HAS_PAGE;
+  const { reached, dispose } = waitLimit(signal);
+  try {
+    for (;;) {
+      const busy = await Promise.race([reached, userIsBusy(control, typingSecret)]);
+      if (busy === 'late') return USER_IS_BUSY;
+      if (!busy) return null;
+      if (page.state().caption !== WAITING_CAPTION) page.update({ caption: WAITING_CAPTION });
+      await Promise.race([reached, new Promise((resolve) => setTimeout(resolve, USER_POLL_MS))]);
+    }
+  } finally {
+    dispose();
   }
-  return null;
 }
 
 /** Starts one agent action, or refuses while the user has the page. */
@@ -175,15 +200,22 @@ export function isFocusUnknown(page: BrowserPage): boolean {
   return controls.get(page)?.focusUnknown ?? false;
 }
 
-/** The agent read the page or chose a field, so it knows where typing goes. */
+/** The agent chose a field, so it knows where typing goes. */
 export function noteFocusKnown(page: BrowserPage): void {
   controlOf(page).focusUnknown = false;
 }
 
-/** The user takes the page: the agent can still read it, but its actions are refused. */
+/** The user takes the page: the agent can still read it, but its actions are refused, and one that
+ * is waiting or part way through sends nothing more. */
 export function takeOver(page: BrowserPage): void {
   takenPages.add(page);
   page.update({ controller: { kind: 'human' }, caption: null });
+  for (const { abort } of controlOf(page).inFlight) abort.abort(new Error(USER_HAS_PAGE));
+}
+
+/** The page's tab is closed for good, so no message can give it back. */
+export function forgetPage(page: BrowserPage): void {
+  takenPages.delete(page);
 }
 
 /** The user lets the agent continue; its next result says what changed meanwhile. */

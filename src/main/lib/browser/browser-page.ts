@@ -174,10 +174,10 @@ export class Page implements BrowserPage {
     return this.isLive && !this.placement && !this.isLeased();
   }
 
-  wake(): Promise<void> {
+  wake({ blank = false } = {}): Promise<void> {
     this.lastUsedAt = Date.now();
     return this.enqueue(async () => {
-      if (!this.view) await this.restore();
+      if (!this.view) await this.restore(blank);
       else if (this.frozen) await this.thaw();
       await syncEmulation(this, this.ctx.emulation()).catch(() => undefined);
     });
@@ -380,13 +380,13 @@ export class Page implements BrowserPage {
     this.view.setVisible(true);
   }
 
-  private async restore(): Promise<void> {
+  private async restore(blank: boolean): Promise<void> {
     if (this.disposed) return;
     this.discardQueued = false;
     this.createView();
     this.crashed = false;
     this.ctx.revived(this);
-    await restoreHistory(this.webContents, this.history);
+    await restoreHistory(this.webContents, this.history, blank);
     this.applyPlacement();
     if (!this.placement) this.scheduleTiers();
     this.ctx.changed();

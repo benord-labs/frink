@@ -8,6 +8,7 @@ export {
 export {
   beginAgentAction,
   FOCUS_UNKNOWN,
+  forgetPage,
   handBack,
   isFocusUnknown,
   isHumanInput,

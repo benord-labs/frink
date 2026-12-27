@@ -12,6 +12,7 @@ import type { BrowserState } from '../../../shared/types/browser';
 import { DISCARD_AFTER_MS, FREEZE_AFTER_MS, type BrowserView } from './browser-page';
 import { BROWSERS_BUSY_MESSAGE, MAX_LIVE_PAGES, Registry } from './browser-registry';
 import { TOO_MANY_TABS_MESSAGE } from './browser-session';
+import { returnPagesTo, takeOver, beginAgentAction } from './control';
 import { emulate } from './emulation';
 import { BROWSER_PARTITION } from './profile';
 import type { SavedTabs } from './saved-tabs';
@@ -54,6 +55,10 @@ class FakeContents extends EventEmitter {
         this.on(event, listener);
         return this.webContents;
       },
+      once: (event: string, listener: Listener) => {
+        this.once(event, listener);
+        return this.webContents;
+      },
       loadURL: (url) => this.loadURL(url),
       getZoomFactor: () => this.zoom,
       getURL: () => this.url,
@@ -82,6 +87,11 @@ class FakeContents extends EventEmitter {
     goBack: vi.fn(),
     goForward: vi.fn(),
     restore: (options) => this.restoreHistory(options.entries, options.index ?? 0),
+    removeEntryAtIndex: (index) => {
+      this.entries = this.entries.filter((_entry, at) => at !== index);
+      if (index < this.index) this.index -= 1;
+      return true;
+    },
   });
   readonly reload = vi.fn();
   readonly stop = vi.fn();
@@ -616,6 +626,21 @@ describe('tabs across a restart', () => {
     expect(after.views[0].contents.restoredFrom).toMatchObject({ index: 1 });
   });
 
+  it('wakes a tab bound for another address without loading its old one, and keeps the way back', async () => {
+    const before = harness();
+    await openPages(before, 'chat-a', 1);
+    await vi.advanceTimersByTimeAsync(100);
+    const after = harness(before.tabs);
+    const page = after.registry.getSession('chat-a')?.pages[0];
+    await page?.wake({ blank: true });
+    expect(page?.state()).toMatchObject({ url: 'about:blank', canGoBack: true });
+    await page?.navigate('https://new.test');
+    expect(after.views[0].contents.entries.map(({ url }) => url)).toEqual([
+      'http://localhost:3000/0',
+      'https://new.test',
+    ]);
+  });
+
   it('forgets the tabs of a chat deleted before its browser was used again', async () => {
     const before = harness();
     await openPages(before, 'chat-a', 1);
@@ -678,9 +703,41 @@ describe('tabs across a restart', () => {
       's3',
     ]);
   });
+
+  it('closes no tab to make room when the new one cannot open anyway', async () => {
+    const h = harness();
+    const session = await h.registry.ensureSession('chat-a');
+    for (const owner of ['s1', null, null, null, null, null]) {
+      await session.openPage({ url: 'https://site.test', ownerSubChatId: owner, activate: false });
+    }
+    session.selectPage(session.pages[1].id);
+    await vi.advanceTimersByTimeAsync(DISCARD_AFTER_MS);
+    const busy = await openPages(h, 'chat-b', MAX_LIVE_PAGES);
+    for (const page of busy.pages) h.leased.add(page.webContents);
+    await expect(
+      session.openPage({ url: 'https://new.test', ownerSubChatId: 's3', activate: false }),
+    ).rejects.toThrow(BROWSERS_BUSY_MESSAGE);
+    expect(session.pages).toHaveLength(6);
+  });
 });
 
 describe('closing a chat', () => {
+  it('lets go of pages the user had taken once their tab or chat is closed', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 2);
+    const pages = [...session.pages];
+    for (const page of pages) {
+      const action = beginAgentAction(page, 's1');
+      if ('end' in action) action.end();
+      takeOver(page);
+    }
+    session.closePage(pages[0].id);
+    h.registry.disposeSession('chat-a');
+    // A page still remembered would be handed back here.
+    returnPagesTo('s1');
+    expect(pages.map((page) => page.state().controller.kind)).toEqual(['human', 'human']);
+  });
+
   it('removes a session the chat was still creating when it closed', async () => {
     const h = harness();
     const creating = h.registry.ensureSession('chat-a');
