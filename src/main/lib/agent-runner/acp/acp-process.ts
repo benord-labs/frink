@@ -1,14 +1,7 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
-import { setTimeout as sleep } from 'node:timers/promises';
 import log from 'electron-log';
-import {
-  adoptAgentProcess,
-  killProcessTree,
-  noteTaskGroupsNow,
-  processTreeGone,
-  signalProcessTree,
-} from '../process-settlement';
+import { adoptAgentProcess, STOP_GRACE_MS, stopProcessTree } from '../process-settlement';
 import type { AcpAgentRules } from './acp-permissions';
 
 /** How to start one agent in ACP mode. The caller supplies it; nothing here knows any agent. */
@@ -38,43 +31,11 @@ export type AcpAgentProcess = {
 };
 
 const STDERR_TAIL_CHARS = 2000;
-/** How long a stop waits to note what the agent's commands started before signalling. */
-const PRE_STOP_NOTE_MS = 2_000;
 /** The most of the agent's last error line a person is shown; the whole tail goes to the log. */
 const SHOWN_STDERR_CHARS = 200;
-/** Time the agent gets to stop on its own before its process group is killed. */
-const STOP_GRACE_MS = 1500;
-const STOP_TIMEOUT_MS = 5000;
-const STOP_POLL_MS = 25;
 
 /** Agents not yet stopped, so quitting Frink can stop them all. */
 const liveAgents = new Set<AcpAgentProcess>();
-
-async function treeGoneWithin(child: ChildProcess, withinMs: number): Promise<boolean> {
-  const deadline = Date.now() + withinMs;
-  while (!processTreeGone(child)) {
-    if (Date.now() >= deadline) return false;
-    await sleep(STOP_POLL_MS);
-  }
-  return true;
-}
-
-/** Asks the group to stop, then force-stops whatever is left, even after the agent itself exited. */
-async function stopProcessTree(
-  child: ChildProcess,
-  closed: Promise<void>,
-  graceMs: number,
-): Promise<void> {
-  // A command started since the last note would otherwise end unlinked to the agent.
-  await Promise.race([noteTaskGroupsNow({ teardown: true }), sleep(PRE_STOP_NOTE_MS)]);
-  signalProcessTree(child, 'SIGTERM');
-  await treeGoneWithin(child, graceMs);
-  killProcessTree(child);
-  if (!(await treeGoneWithin(child, STOP_TIMEOUT_MS))) {
-    throw new Error('The agent process did not stop');
-  }
-  await closed;
-}
 
 export function startAcpAgentProcess(launch: AcpAgentLaunch): AcpAgentProcess {
   const child = spawn(launch.command, launch.args, {

@@ -5,8 +5,10 @@ import { persistThinking } from './composer-persistence';
 
 export {
   type ActiveOverlay,
+  activeAppIdAtom,
   activeOverlayAtom,
   agentsSettingsDialogOpenAtom,
+  appFocusRequestAtom,
   exitTransientDestinationForNavigationAtom,
   flowEditorDirtyAtom,
   flowsFocusRunAtom,
@@ -14,6 +16,7 @@ export {
   focusAgentChatAtom,
   leaveOverlayStackForChatSurfaceAtom,
   navigateToAgentChatAtom,
+  openAppAtom,
   openDestinationAtom,
   openFlowRunAtom,
 } from './agent-navigation-atoms';

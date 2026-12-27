@@ -13,6 +13,54 @@ Every connected HTTP MCP plugin gets a "Call any … tool" step in the Flow buil
 
 Where a service has no sign-in path for chat tools (GitHub), Connect asks you to paste a personal access token instead and checks it with the service before keeping it. Example prompts on a plugin page unlock the same way: a click on a locked prompt runs that plugin's Connect.
 
+## Add your own app
+
+Give an app its own tab in Frink and let your chats use it. Frink runs the app for you, so there is no terminal, address or token to deal with.
+
+1. Click **Add app** in the sidebar. Frink lists the apps it finds in your projects. Pick one, or click **Choose a folder**.
+2. Check the name, the folder and the commands Frink will run. The app runs on this computer with the same access you have, so only add apps you trust.
+3. Click **Add app**. Its tab opens, and the first setup can take a few minutes. You can cancel it.
+
+- **Starting and stopping.** Your apps start in the background when Frink opens and stop when Frink quits. If an app crashes, Frink starts it again. If it keeps stopping, its tab says so and offers **Try again**. **Show details** shows the last lines the app printed.
+- **New commands.** If the commands in the app's file change, Frink asks you before it runs the new ones. It can't tell when the code behind them changes.
+- **The tab** shows the real app. Links to other sites ask before opening in your browser. An app you haven't looked at for a while may reload when you come back, so save what you type.
+- **The tools** work in new chats that use Claude or Codex, and in Flow steps that run them, while the app is running. The ready-made "Call any … tool" step doesn't list them. Chats can't see or click in the tab itself.
+- **The ⋯ menu** has **Reload**, **Restart**, **Show folder** and **Remove**. Remove stops the app and takes away its tab and tools. Its folder and data stay where they are.
+- **Your data** stays in the app's own folder. If you also start the app yourself, both copies use the same data. Deleting its project from Frink keeps the folder while the app is added.
+
+### An app that runs somewhere else
+
+If the app already runs on another machine or online, click **Add app**, then **Use an address**, and paste its address. It must be `https`, or a local one like `http://localhost:3000`. If the app asks for a token, copy it from the app's own settings or choose **Skip for now**. You can add it later from the **⋯** menu. It is stored encrypted on this computer and only sent to that app. Frink doesn't start or stop these apps. If one isn't running, start it and click **Try again**. An app that keeps an offline copy may show its own message instead. If one moves to a new address, remove it and add it again.
+
+On Windows, Frink can't run apps for you yet. Start the app yourself and use its address.
+
+### Make your own
+
+Put a file called `frink-app.json` at the top of the app's folder:
+
+```json
+{
+  "version": 1,
+  "id": "stockroom",
+  "name": "Stockroom",
+  "description": "Track what you buy and sell",
+  "icon": "/icons/icon-192.png",
+  "page": "/",
+  "mcp": { "url": "/mcp", "auth": "bearer" },
+  "run": { "setup": "bun install", "start": "bun run start" }
+}
+```
+
+`version` is always 1. `id` uses lowercase letters, numbers and single dashes, up to 32 characters. `run.start` starts the app and has to keep running. `run.setup` runs first and can be left out. Each is one line of up to 500 characters, run in the app's folder. `icon`, `page` and `mcp.url` are paths on the app's own address. The tools come from an MCP server the app runs over HTTP (the "Streamable HTTP" kind), and `mcp.url` is its address. Leave out `mcp` if the app has no tools.
+
+The app has to follow three rules:
+
+1. **Listen on `127.0.0.1` only**, at the port in `PORT`. `localhost` can mean a different address, so write the numbers. Frink stops an app that is open to other devices.
+2. **Answer `/.well-known/frink-app.json`** with the same description.
+3. **Check the token.** On the tools address, accept only requests with `Authorization: Bearer <FRINK_APP_TOKEN>`. If the tools need no token, set `auth` to `none`.
+
+Frink sets `PORT` and `FRINK_APP_TOKEN` when it starts the app, but not during setup. Most other variables from your shell are not passed on, so keep the app's own settings in its folder.
+
 ## Letting a service tell Frink when something happens
 
 A Flow can start the moment something happens somewhere else. Frink receives those events for you and there is nothing to set up for that; what is left is either **Set up automatically**, where Frink arranges it inside the service, or a short **Set up _Service_ events** panel with numbered steps to follow. The plugin's Triggers card says which, and each service arranges it its own way:

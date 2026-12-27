@@ -13,6 +13,7 @@ import { DISCARD_AFTER_MS, FREEZE_AFTER_MS, type BrowserView } from './browser-p
 import { BROWSERS_BUSY_MESSAGE, MAX_LIVE_PAGES, Registry } from './browser-registry';
 import { TOO_MANY_TABS_MESSAGE } from './browser-session';
 import { emulate } from './emulation';
+import { browserPartition } from './partition';
 import { stub } from './test-stub';
 import type { BrowserCdp, BrowserPagePolicy, CdpParams } from './types';
 
@@ -179,7 +180,10 @@ function harness() {
     },
     cdpFor,
     policy: { webPreferences, install },
-    projectIdFor: async (chatId) => (chatId.startsWith('general') ? null : 'proj_1'),
+    profileFor: async (chatId) => {
+      const projectId = chatId.startsWith('general') ? null : 'proj_1';
+      return { projectId, partition: browserPartition(projectId, chatId) };
+    },
   });
   const lifecycle = (view: FakeView) =>
     cdpCalls.filter((call) => call.wc === view.webContents).map((call) => call.state);
@@ -476,6 +480,19 @@ describe('slot presentation', () => {
 });
 
 describe('crash recovery', () => {
+  it('closes the tab of a page whose own script closed it, and never loads it again', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 2);
+    const [other] = session.pages;
+    const { contents } = h.views[1];
+    contents.destroyed = true;
+    contents.emit('destroyed');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.pages).toEqual([other]);
+    expect(session.state().pages.map(({ pageId }) => pageId)).toEqual([other.id]);
+    expect(h.views).toHaveLength(2);
+  });
+
   it('restores a crashed page three times in 30 s, then reports it crashed until reloaded', async () => {
     const h = harness();
     const session = await openPages(h, 'chat-a', 1);

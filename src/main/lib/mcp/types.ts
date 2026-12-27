@@ -73,9 +73,11 @@ export type FrinkMcpServerConfig = {
   enabled?: boolean;
   /** Set when this entry was auto-imported from a native config (Claude/Cursor) */
   importedFrom?: FrinkMcpImportProvenance;
-  /** Marks a server Frink registered for a connected plugin, so dedup never keys on the server name.
-   * Inert to the importer and tombstone machinery, unlike `importedFrom`. */
-  managedBy?: 'vendor_plugin';
+  /** Marks a server Frink registered for a connected plugin or an installed app, so dedup never keys
+   * on the server name. Inert to the importer and tombstone machinery, unlike `importedFrom`. */
+  managedBy?: 'vendor_plugin' | 'app';
+  /** Frink runs the app behind this server, so it is offered only while that app is up. */
+  whileRunning?: boolean;
   /** Canonical plugin package owning this managed connector. */
   managedPluginId?: string;
   /** Immutable Frink connection bound to this managed connector. */

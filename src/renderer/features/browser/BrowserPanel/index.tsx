@@ -1,9 +1,11 @@
-import { useCallback, useMemo, useRef } from 'react';
-import type { BrowserZoomStep } from '../../../../shared/types/browser';
+import { useAtomValue } from 'jotai';
+import { type RefObject, useCallback, useMemo, useRef } from 'react';
+import { activeOverlayAtom } from '@/lib/atoms';
 import { activeBrowserPage, useBrowserState } from '@/lib/browser/browser-state';
-import { createBrowserActions } from '@/lib/browser/browser-actions';
+import { type BrowserActions, createBrowserActions } from '@/lib/browser/browser-actions';
 import {
   type BrowserPanelCommand,
+  runPageCommand,
   useBrowserPanelCommands,
   useBrowserShortcutBridge,
 } from '@/lib/browser/browser-shortcuts';
@@ -31,10 +33,33 @@ type BrowserPanelProps = {
   isPaneActive?: boolean;
 };
 
-const ZOOM_STEPS: Record<
-  Exclude<BrowserPanelCommand, 'focus-address' | 'reload'>,
-  BrowserZoomStep
-> = { 'zoom-in': 'in', 'zoom-out': 'out', 'zoom-reset': 'reset' };
+type PanelKeysOptions = {
+  chatId: string;
+  isPaneActive: boolean;
+  pageId: string | undefined;
+  actions: BrowserActions;
+  addressRef: RefObject<HTMLInputElement | null>;
+};
+
+/** Answers the panel's keys: the address field, and reload and zoom for the page. */
+function usePanelKeys({
+  chatId,
+  isPaneActive,
+  pageId,
+  actions,
+  addressRef,
+}: PanelKeysOptions): void {
+  const onCommand = useCallback(
+    (command: BrowserPanelCommand) => {
+      if (command === 'focus-address') addressRef.current?.focus();
+      else if (pageId) runPageCommand(command, pageId, actions);
+    },
+    [actions, addressRef, pageId],
+  );
+  // Behind an app or another full page, the keys belong to what is on screen.
+  const isCovered = useAtomValue(activeOverlayAtom) !== null;
+  useBrowserPanelCommands(chatId, isPaneActive && !isCovered, onCommand);
+}
 
 /** The Browser tab: toolbar, page tabs, the page itself and the agent strip. */
 export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelProps) {
@@ -48,17 +73,7 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
   const editor = usePageEditor(chatId, picker);
   useBrowserShortcutBridge();
 
-  const pageId = page?.pageId;
-  const onCommand = useCallback(
-    (command: BrowserPanelCommand) => {
-      if (command === 'focus-address') addressRef.current?.focus();
-      else if (!pageId) return;
-      else if (command === 'reload') actions.reload(pageId);
-      else actions.zoom(pageId, ZOOM_STEPS[command]);
-    },
-    [actions, pageId],
-  );
-  useBrowserPanelCommands(chatId, isPaneActive, onCommand);
+  usePanelKeys({ chatId, isPaneActive, pageId: page?.pageId, actions, addressRef });
 
   if (!state || !page) {
     return (

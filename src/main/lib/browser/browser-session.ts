@@ -76,6 +76,7 @@ export class Session implements BrowserSession {
         changed: () => this.scheduleEmit(),
         attached: this.ctx.attached,
         revived: this.ctx.revived,
+        closed: ({ id }) => this.closePage(id),
         openPopup: (url) => this.openPopup(url),
         downloaded: (entry) => {
           this.downloads = [...this.downloads, entry].slice(-DOWNLOADS_KEPT);

@@ -80,7 +80,8 @@ function usableIcon(url: string): boolean {
   }
 }
 
-async function readCapped(response: Response): Promise<Buffer | null> {
+/** The body, or null when it is empty or over 64 KB; an oversized one is never read in full. */
+export async function readCapped(response: Response): Promise<Buffer | null> {
   if (Number(response.headers.get('content-length') ?? 0) > FAVICON_MAX_BYTES) return null;
   const reader = response.body?.getReader();
   if (!reader) return null;

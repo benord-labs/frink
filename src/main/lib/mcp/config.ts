@@ -14,6 +14,7 @@ import { safeStorage } from 'electron';
 import { GLOBAL_MCP_PATH, resolveProjectPathFromWorktree } from '../claude-config';
 import { ensureDirExistsAsync } from '../fs-helpers';
 import { preserveMcpServerMetadata } from './managed-config';
+import { isAppServerUp } from './running-app-servers';
 
 import {
   type FrinkMcpConfig,
@@ -52,25 +53,33 @@ const ensureMcpDirExistsAsync = (): Promise<void> => ensureDirExistsAsync(FRINK_
 // Config File (No Secrets)
 // ============================================================================
 
-/**
- * Read ~/.frink/mcp/config.json
- */
-export async function readMcpConfig(): Promise<FrinkMcpConfig> {
+// Fresh object per call: a shared default would let a caller mutating
+// `config.servers[name]` leak state into every later reader.
+const emptyMcpConfig = (): FrinkMcpConfig => ({
+  version: MCP_CONFIG_VERSION,
+  servers: {},
+  deletedImports: {},
+});
+
+/** Throws when the file exists but cannot be read, so a write never replaces the servers in it. */
+async function loadMcpConfig(): Promise<FrinkMcpConfig> {
   try {
     const content = await fs.readFile(FRINK_MCP_CONFIG_PATH, 'utf-8');
+    if (!content.trim()) return emptyMcpConfig();
     const config = JSON.parse(content) as FrinkMcpConfig;
-
-    // Handle version migrations if needed
-    if (config.version !== MCP_CONFIG_VERSION) {
-      return migrateConfig(config);
-    }
-
-    return config;
-  } catch {
-    // Fresh object per call: a shared default would let a caller mutating
-    // `config.servers[name]` leak state into every later reader.
-    return { version: MCP_CONFIG_VERSION, servers: {}, deletedImports: {} };
+    return config.version === MCP_CONFIG_VERSION ? config : migrateConfig(config);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyMcpConfig();
+    throw new Error(
+      `Frink can't read its tool settings, so nothing was changed. Check ${FRINK_MCP_CONFIG_PATH} for a typo, then try again.`,
+      { cause: error },
+    );
   }
+}
+
+/** Read ~/.frink/mcp/config.json; one that cannot be read counts as empty. */
+export async function readMcpConfig(): Promise<FrinkMcpConfig> {
+  return loadMcpConfig().catch(emptyMcpConfig);
 }
 
 /**
@@ -87,7 +96,7 @@ export function readMcpConfigSync(): FrinkMcpConfig {
 
     return config;
   } catch {
-    return { version: MCP_CONFIG_VERSION, servers: {}, deletedImports: {} };
+    return emptyMcpConfig();
   }
 }
 
@@ -180,7 +189,7 @@ export async function updateMcpConfigAtomic(
   updater: (config: FrinkMcpConfig) => FrinkMcpConfig | Promise<FrinkMcpConfig>,
 ): Promise<FrinkMcpConfig> {
   return mcpConfigMutex.runExclusive(async () => {
-    const config = await readMcpConfig();
+    const config = await loadMcpConfig();
     const updated = await updater(config);
     await writeMcpConfig(updated);
     return updated;
@@ -225,26 +234,29 @@ export function normalizeMcpServerConfigForStorage(
 // Credentials File (Encrypted)
 // ============================================================================
 
+/** What encrypts the credentials file. Injection seam for tests; production keeps the default. */
+export const mcpCredentialDeps = { keychain: () => safeStorage };
+
 /**
  * Encrypt credentials file content
  */
 function encryptCredentials(credentials: FrinkMcpCredentialsFile): string {
-  if (!safeStorage.isEncryptionAvailable()) {
+  if (!mcpCredentialDeps.keychain().isEncryptionAvailable()) {
     throw new Error('Encryption not available - cannot store MCP credentials securely');
   }
   const json = JSON.stringify(credentials);
-  return safeStorage.encryptString(json).toString('base64');
+  return mcpCredentialDeps.keychain().encryptString(json).toString('base64');
 }
 
 /**
  * Decrypt credentials file content
  */
 function decryptCredentials(encrypted: string): FrinkMcpCredentialsFile {
-  if (!safeStorage.isEncryptionAvailable()) {
+  if (!mcpCredentialDeps.keychain().isEncryptionAvailable()) {
     throw new Error('Encryption not available - cannot read MCP credentials');
   }
   const buffer = Buffer.from(encrypted, 'base64');
-  const json = safeStorage.decryptString(buffer);
+  const json = mcpCredentialDeps.keychain().decryptString(buffer);
   return JSON.parse(json) as FrinkMcpCredentialsFile;
 }
 
@@ -362,11 +374,16 @@ export async function toggleGlobalMcpEnabled(name: string, enabled: boolean): Pr
 }
 
 /**
- * Get all global MCP servers
+ * Get all global MCP servers that can be used now. One of an app Frink runs is left out while that
+ * app is down, so its token is never sent to another program that took its port.
  */
 export async function getGlobalMcpServers(): Promise<Record<string, FrinkMcpServerConfig>> {
-  const config = await readMcpConfig();
-  return config.servers;
+  const { servers } = await readMcpConfig();
+  return Object.fromEntries(
+    Object.entries(servers).filter(
+      ([name, server]) => !server.whileRunning || isAppServerUp(name, server.url),
+    ),
+  );
 }
 
 /**

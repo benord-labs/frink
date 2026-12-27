@@ -1,12 +1,16 @@
 import { type App, type BrowserWindow, type WebContents, WebContentsView } from 'electron';
 import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
+import { UNSAFE_REDIRECT } from '../../../shared/lib/browser/load-error';
+import { appForBrowserKey } from '../apps/installed';
 import { getDatabase } from '../db';
 import { getChatById } from '../db/repos/chats';
+import { installAppNavigation } from './app-navigation';
 import { installGuestInput, registerBrowserIpcHandlers } from './browser-ipc';
 import { type BrowserView, isBrowserPageContents } from './browser-page';
-import { Registry } from './browser-registry';
+import { type BrowserRegistryDeps, Registry } from './browser-registry';
 import { agentLease, BrowserCdp } from './driver';
 import { reportExternalLink } from './page-status';
+import { appPartition, browserPartition } from './partition';
 import { BROWSER_SAFETY, installBrowserCertificatePolicy } from './safety';
 import type { BrowserGuestContext, BrowserPage, BrowserRegistry } from './types';
 import { noteDownload, watchErrorBadge } from './watch';
@@ -24,11 +28,17 @@ function createView(webPreferences: Electron.WebPreferences): BrowserView {
   };
 }
 
-async function projectIdFor(chatId: string): Promise<string | null> {
-  const chat = await getChatById(getDatabase(), chatId);
+/** What chat browsers are built from. Injection seam for tests; production keeps the defaults. */
+export const browserDeps = { createView, getDatabase };
+
+const profileFor: BrowserRegistryDeps['profileFor'] = async (chatId) => {
+  const app = appForBrowserKey(chatId);
+  if (app) return { projectId: null, partition: appPartition(app.id, app.origin) };
+  const chat = await getChatById(browserDeps.getDatabase(), chatId);
   if (!chat) throw new Error('This chat no longer exists, so its browser cannot open.');
-  return chat.projectId ?? null;
-}
+  const projectId = chat.projectId ?? null;
+  return { projectId, partition: browserPartition(projectId, chatId) };
+};
 
 let getHost: () => BrowserWindow | null = () => null;
 let registry: BrowserRegistry | null = null;
@@ -63,12 +73,20 @@ function installPage(wc: WebContents, ctx: BrowserGuestContext): void {
     },
   });
   installGuestInput(wc, ctx.chatId, ctx.host);
+  const onExternalLink = (url: string): void => {
+    const page = livePage(wc, ctx.chatId);
+    if (page) reportExternalLink(page, url);
+  };
+  const nothingToShow = (url: string): void => {
+    const loadError = { code: UNSAFE_REDIRECT, description: new URL(url).host, url };
+    livePage(wc, ctx.chatId)?.update({ loadError });
+  };
+  const app = appForBrowserKey(ctx.chatId);
   BROWSER_SAFETY.installGuestPolicy(wc, {
-    openPage: ctx.openPage,
-    onExternalLink: (url) => {
-      const page = livePage(wc, ctx.chatId);
-      if (page) reportExternalLink(page, url);
-    },
+    openPage: app
+      ? installAppNavigation(wc, app.origin, { link: onExternalLink, nothingToShow })
+      : ctx.openPage,
+    onExternalLink,
     host: ctx.host,
   });
   watchPageErrors(wc, ctx);
@@ -78,14 +96,14 @@ function installPage(wc: WebContents, ctx: BrowserGuestContext): void {
 export function getBrowserRegistry(): BrowserRegistry {
   registry ??= new Registry({
     getHost: () => getHost(),
-    createView,
+    createView: (webPreferences) => browserDeps.createView(webPreferences),
     lease: agentLease,
     cdpFor: (wc) => BrowserCdp.for(wc),
     policy: {
       webPreferences: (partition) => ({ ...BROWSER_SAFETY.webPreferences, partition }),
       install: installPage,
     },
-    projectIdFor,
+    profileFor,
   });
   return registry;
 }

@@ -169,6 +169,19 @@ export async function listListeners(): Promise<Listener[]> {
   return parseLsofListeners(await run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pcn']));
 }
 
+/** The addresses these processes listen on at one port, or null when lsof is not installed. Naming
+ * the pids keeps lsof from walking every process, which can hang on macOS. */
+export async function listenAddresses(pids: number[], port: number): Promise<string[] | null> {
+  if (pids.length === 0) return [];
+  const query = ['-nP', '-a', '-p', pids.join(','), `-iTCP:${port}`, '-sTCP:LISTEN', '-F', 'pcn'];
+  return new Promise((resolve) => {
+    execFile('lsof', query, EXEC_OPTIONS, (error, stdout) => {
+      if (error?.code === 'ENOENT') resolve(null);
+      else resolve(parseLsofListeners(stdout).map(({ address }) => address));
+    });
+  });
+}
+
 export async function listCwds(pids: number[]): Promise<Map<number, string>> {
   if (pids.length === 0) return new Map();
   return parseLsofPaths(await run('lsof', ['-a', '-d', 'cwd', '-p', pids.join(','), '-F', 'pn']));

@@ -13,13 +13,11 @@ import { Badge } from '@benord-labs/frink-primitives';
 import {
   Blocks,
   ChevronDown,
-  Columns2,
   FolderPlus,
   ListTodo,
   MessageSquare,
   Plus,
   RefreshCw,
-  SquarePlus,
   Workflow,
 } from 'lucide-react';
 import { memo, type ReactElement, type RefObject } from 'react';
@@ -36,8 +34,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../../componen
 import { SidebarNavList } from '../../../components/SidebarNavList';
 import { SidebarNavRow } from '../../../components/SidebarNavRow';
 import { STRINGS, TIMING } from '../../constants';
-import { SplitViewControls } from '../QuickActions';
+import { AppNavRows } from '../AppNavRows';
 import { getPaneReplaceMenuItemKey } from '../QuickActions/get-pane-replace-menu-item-key';
+import { SplitViewNavRow } from './SplitViewNavRow';
 
 /* ── Work Queue status indicator ───────────────────────────────────── */
 type WorkQueueCounts = {
@@ -273,6 +272,7 @@ type SidebarNavProps = {
   isWorkQueueActive?: boolean;
   /** The Flows dashboard is showing. The flow editor is a takeover and never sets this. */
   isFlowsActive?: boolean;
+  isAppActive?: boolean;
   inboxTaskCount: number;
   pendingReviewCount: number;
   runningTaskCount: number;
@@ -394,6 +394,7 @@ function SidebarNavComponent({
   flowsTriggerRef,
   isWorkQueueActive = false,
   isFlowsActive = false,
+  isAppActive = false,
   inboxTaskCount,
   pendingReviewCount,
   runningTaskCount,
@@ -411,19 +412,23 @@ function SidebarNavComponent({
     failedTaskCount,
   };
 
+  // No ref reaches an app's own row, and focus must not land on another destination's.
+  const destinationRef = isFlowsActive ? flowsTriggerRef : workQueueTriggerRef;
+  const returnFocusRef = isAppActive ? undefined : destinationRef;
+
   return (
     <SidebarNavList aria-label="Primary">
       <NewChatNavRow
         onNewChat={onNewChat}
         onViewChats={onViewChats}
-        returnFocusRef={isFlowsActive ? flowsTriggerRef : workQueueTriggerRef}
+        returnFocusRef={returnFocusRef}
         onAddNewChatPane={onAddNewChatPane}
         onReplacePaneAt={onReplacePaneAt}
         paneChatIds={paneChatIds}
         paneLabels={paneLabels}
         activePaneIndex={activePaneIndex}
         isSplitActive={isSplitActive}
-        isTransientDestinationActive={isWorkQueueActive || isFlowsActive}
+        isTransientDestinationActive={isWorkQueueActive || isFlowsActive || isAppActive}
         canAddSplitPane={canAddSplitPane}
         hasEmptyPane={hasEmptyPane}
       />
@@ -431,29 +436,14 @@ function SidebarNavComponent({
       <SidebarNavRow icon={<FolderPlus />} label={STRINGS.NEW_FOLDER} onClick={onNewFolder} />
 
       {onAddSplitPane && (
-        <div className="flex items-center gap-1">
-          <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
-            <TooltipTrigger asChild>
-              <SidebarNavRow
-                className="flex-1"
-                icon={isSplitActive ? <SquarePlus /> : <Columns2 />}
-                label={isSplitActive ? STRINGS.ADD_PANE : 'Split view'}
-                onClick={onAddSplitPane}
-                disabled={!canAddSplitPane}
-              />
-            </TooltipTrigger>
-            <TooltipContent side="right">
-              {isSplitActive ? STRINGS.ADD_PANE : STRINGS.SPLIT_PANE}
-              <Kbd shortcutId="new-agent-split" />
-            </TooltipContent>
-          </Tooltip>
-          {/* Layout/reset controls — inline, each shown only when it can act. */}
-          <SplitViewControls
-            onCycleLayout={onCycleLayout}
-            onResetPaneSizes={onResetPaneSizes}
-            onResetPaneZoom={onResetPaneZoom}
-          />
-        </div>
+        <SplitViewNavRow
+          onAddSplitPane={onAddSplitPane}
+          isSplitActive={isSplitActive}
+          canAddSplitPane={canAddSplitPane}
+          onCycleLayout={onCycleLayout}
+          onResetPaneSizes={onResetPaneSizes}
+          onResetPaneZoom={onResetPaneZoom}
+        />
       )}
 
       <DestinationNavRows
@@ -468,6 +458,7 @@ function SidebarNavComponent({
         isWorkQueueActive={isWorkQueueActive}
         counts={counts}
       />
+      {LAUNCH_FLAGS.inAppBrowser && <AppNavRows />}
     </SidebarNavList>
   );
 }

@@ -63,6 +63,7 @@ export type BrowserPageContext = {
   attached: (host: BrowserWindow) => void;
   /** A discarded or crashed page came back to life, so the live cap may need trimming. */
   revived: (page: Page) => void;
+  closed: (page: Page) => void;
   openPopup: (url: string) => void;
   downloaded: (entry: BrowserDownloadEntry) => void;
   /** The session's device emulation, which a page catches up on whenever it wakes. */
@@ -346,6 +347,8 @@ export class Page implements BrowserPage {
     wc.on('did-start-loading', push);
     wc.on('did-stop-loading', push);
     wc.on('render-process-gone', () => this.onCrash(wc));
+    // window.close() closes the tab. Loading the address again could repeat a one-time sign-in.
+    wc.on('destroyed', () => this.view === view && this.ctx.closed(this));
     this.stopStatus = watchPageStatus(wc, {
       update: (patch) => this.update(patch),
       downloaded: this.ctx.downloaded,

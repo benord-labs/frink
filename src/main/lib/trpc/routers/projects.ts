@@ -1,9 +1,9 @@
 import { TRPCError } from '@trpc/server';
 import { eq, inArray } from 'drizzle-orm';
-import { app, type BrowserWindow, dialog } from 'electron';
 import log from 'electron-log';
 import { z } from 'zod';
 import { trackProjectOpened, trackWorkspaceDeleted } from '../../analytics';
+import { appRunsFrom } from '../../apps/installed';
 import { disposeChatBrowser } from '../../browser';
 import { removeSubChatArtifacts } from '../../chat-artifacts';
 import { getLaunchDirectory } from '../../cli';
@@ -34,7 +34,7 @@ import { abortActiveExecutionsForSubChats, clearCodexSession } from '../../socke
 import { publicProcedure, router } from '../index';
 import { removeProjectWorktrees } from './chats/teardown-worktree';
 import { frinkUserHome } from '../../platform/frink-home';
-import { windowManager } from '../../../windows/window-manager';
+import { pickFolder } from '../../../windows/pick-folder';
 
 /** `chatIds`: the caller's snapshot of the project's chats, so the answer covers all of them. */
 const deleteInput = z.object({ id: z.string(), chatIds: z.array(z.string()).optional() });
@@ -45,6 +45,35 @@ async function goneChatIds(db: ReturnType<typeof getDatabase>, chatIds: string[]
   const rows = await db.select({ id: chats.id }).from(chats).where(inArray(chats.id, chatIds));
   const remaining = new Set(rows.map((row) => row.id));
   return chatIds.filter((id) => !remaining.has(id));
+}
+
+type ProjectChat = { id: string; worktreePath: string | null };
+
+/** Ends the agent turns and flow runs of a project's chats; returns the chats' sub-chats. */
+async function stopChatWork(db: ReturnType<typeof getDatabase>, projectChats: ProjectChat[]) {
+  if (projectChats.length === 0) return [];
+  const chatIds = projectChats.map((chat) => chat.id);
+  const subChatRows = await db
+    .select({ id: subChats.id, chatId: subChats.chatId })
+    .from(subChats)
+    .where(inArray(subChats.chatId, chatIds));
+  abortActiveExecutionsForSubChats(
+    subChatRows.map((row) => row.id),
+    'project deleted',
+  );
+  // Cancel the flow runs these chats drive (JSON link, no FK cascade — else they keep running).
+  for (const id of chatIds) await cancelFlowRunsForChatOrThrow(id);
+  return subChatRows;
+}
+
+/** Drops what a deleted chat leaves in memory: its session, browser and git caches. */
+function forgetDeletedChat(chat: ProjectChat): void {
+  clearCodexSession(chat.id);
+  disposeChatBrowser(chat.id);
+  trackWorkspaceDeleted(chat.id);
+  if (!chat.worktreePath) return;
+  gitCache.invalidateStatus(chat.worktreePath);
+  gitCache.invalidateParsedDiff(chat.worktreePath);
 }
 
 /** The delete itself, run while the project is marked as being deleted. */
@@ -58,24 +87,7 @@ async function deleteExistingProject(
     .select({ id: chats.id, worktreePath: chats.worktreePath, branch: chats.branch })
     .from(chats)
     .where(eq(chats.projectId, existing.id));
-  let subChatRows: Array<{ id: string; chatId: string }> = [];
-  if (projectChats.length > 0) {
-    subChatRows = await db
-      .select({ id: subChats.id, chatId: subChats.chatId })
-      .from(subChats)
-      .where(
-        inArray(
-          subChats.chatId,
-          projectChats.map((c) => c.id),
-        ),
-      );
-    abortActiveExecutionsForSubChats(
-      subChatRows.map((r) => r.id),
-      'project deleted',
-    );
-    // Cancel the flow runs these chats drive (JSON link, no FK cascade — else they keep running).
-    for (const c of projectChats) await cancelFlowRunsForChatOrThrow(c.id);
-  }
+  const subChatRows = await stopChatWork(db, projectChats);
 
   const attempts: DeleteProjectResult[] = [];
   await settleChatOwnedFlowDeletion(async () => {
@@ -89,17 +101,12 @@ async function deleteExistingProject(
   if (!deletedChats) return { project: null, deletedChatIds: await goneChatIds(db, chatIds) };
   // Clean up the chats the cascade really dropped, not the pre-delete snapshot: a chat moved to
   // another project in between survives, and keeps its session, cache and worktree.
-  for (const c of deletedChats) {
-    clearCodexSession(c.id);
-    disposeChatBrowser(c.id);
-    trackWorkspaceDeleted(c.id);
-    if (c.worktreePath) {
-      gitCache.invalidateStatus(c.worktreePath);
-      gitCache.invalidateParsedDiff(c.worktreePath);
-    }
+  for (const chat of deletedChats) forgetDeletedChat(chat);
+  // Frink-managed builds live under ~/.frink/builds — remove the folder too (no-op for user dirs),
+  // unless an added app runs from it: the app keeps its data there.
+  if (!appRunsFrom(existing.path)) {
+    await removeManagedBuildFolder(existing.path, frinkUserHome());
   }
-  // Frink-managed builds live under ~/.frink/builds — remove the folder too (no-op for user dirs).
-  await removeManagedBuildFolder(existing.path, frinkUserHome());
   void removeProjectWorktrees(db, existing.path, deletedChats).catch((error) =>
     log.warn('[projects.delete] worktree cleanup failed; boot sweep will reclaim', error),
   );
@@ -120,48 +127,6 @@ const liveProjectDeps = {
   spawnGit,
 };
 const cloneGitHubRepo = createGitHubCloner(liveProjectDeps);
-
-function resolvePickerWindow(ctxWindow: BrowserWindow | null): BrowserWindow {
-  const window = ctxWindow ?? windowManager.getAll()[0];
-  if (window) return window;
-  log.error('[projects.openFolder] No window available for folder picker', {
-    isPackaged: app.isPackaged,
-    windowCount: windowManager.count(),
-  });
-  throw new Error('No app window available to open folder picker');
-}
-
-async function focusForPicker(window: BrowserWindow): Promise<void> {
-  if (window.isFocused()) return;
-  window.focus();
-  // Small delay to ensure focus is applied by the OS (fixes first-launch on macOS)
-  await new Promise((resolve) => setTimeout(resolve, 100));
-}
-
-async function showFolderPicker(window: BrowserWindow): Promise<Electron.OpenDialogReturnValue> {
-  try {
-    return await dialog.showOpenDialog(window, {
-      properties: ['openDirectory', 'createDirectory'],
-      title: 'Select Project Folder',
-      buttonLabel: 'Open Project',
-    });
-  } catch (error) {
-    log.error('[projects.openFolder] Failed to show folder picker dialog', {
-      isPackaged: app.isPackaged,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    throw new Error('Failed to open folder picker dialog');
-  }
-}
-
-/** The folder the user picked, or null when they cancelled. */
-async function pickProjectFolder(window: BrowserWindow): Promise<string | null> {
-  await focusForPicker(window);
-  const result = await showFolderPicker(window);
-  const folderPath = result.canceled ? undefined : result.filePaths[0];
-  if (!folderPath) log.info('[projects.openFolder] Folder picker canceled');
-  return folderPath ?? null;
-}
 
 export const projectsRouter = router({
   /**
@@ -227,7 +192,10 @@ export const projectsRouter = router({
    * Open folder picker and create (or refresh) a local project.
    */
   openFolder: publicProcedure.mutation(async ({ ctx }) => {
-    const folderPath = await pickProjectFolder(resolvePickerWindow(ctx.getWindow?.() ?? null));
+    const folderPath = await pickFolder(ctx.getWindow?.() ?? null, {
+      title: 'Select Project Folder',
+      buttonLabel: 'Open Project',
+    });
     return folderPath ? openProjectAtPath(liveProjectDeps, folderPath) : null;
   }),
 

@@ -6,6 +6,7 @@
  * Part of Phase 13 - MCP Proxy Architecture
  */
 
+import { TRPCError } from '@trpc/server';
 import log from 'electron-log';
 import { z } from 'zod';
 import {
@@ -24,6 +25,7 @@ import {
   setGlobalMcpServer,
   setMcpCredentials,
 } from '../../mcp';
+import { readMcpConfig } from '../../mcp/config';
 import {
   buildMcpToolFingerprint,
   hashConfigValues,
@@ -158,6 +160,13 @@ export const mcpRouter = router({
   setGlobalServer: publicProcedure
     .input(z.object({ name: z.string(), config: mcpServerConfigSchema }))
     .mutation(async ({ input }): Promise<void> => {
+      // Its stored token must only ever reach the app's own address.
+      if ((await readMcpConfig()).servers[input.name]?.managedBy === 'app') {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'This server belongs to an app. Remove the app to change it.',
+        });
+      }
       const normalizedConfig = normalizeMcpServerConfigForStorage(input.config);
 
       // Save to local config (this is the primary storage)

@@ -1,16 +1,23 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { createStore, Provider } from 'jotai';
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AppListItem } from '../../../../shared/types/apps';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { activeAppIdAtom } from '@/lib/atoms';
+import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 import { useWorkQueueDestination } from '@/lib/work-queue/use-work-queue-destination';
 import { AgentsDestinationPane } from './index';
 
-const agentsContentState = vi.hoisted(() => ({
-  showChatInput: true,
-  showHiddenChatInputFirst: false,
-}));
+const agentsContentState = vi.hoisted(() => {
+  // `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.
+  Object.assign(globalThis, {
+    electronTRPC: { onMessage: () => () => undefined, sendMessage: () => undefined },
+  });
+  return { showChatInput: true, showHiddenChatInputFirst: false };
+});
 
 vi.mock('@/features/agents', () => ({
   AgentsContent: () => (
@@ -73,6 +80,26 @@ vi.mock('@/features/work-queue', () => ({
     </button>
   ),
 }));
+
+const STOCKROOM: AppListItem = {
+  id: 'stockroom',
+  name: 'Stockroom',
+  description: '',
+  origin: 'http://127.0.0.1:4321',
+  page: '/',
+  icon: null,
+  mcp: null,
+  tools: 'none',
+  local: null,
+};
+
+const DESKTOP_PROPS = {
+  isMobile: false,
+  onCloseOverlay: vi.fn(),
+  onCloseSettings: vi.fn(),
+  onRequestWorkQueueClose: vi.fn(),
+  onNavigateWorkQueueToChat: vi.fn(),
+};
 
 let animationFrameCallbacks: FrameRequestCallback[] = [];
 
@@ -270,14 +297,7 @@ describe('AgentsDestinationPane', () => {
 
   it('mounts one Work Queue on one atmosphere without a duplicate destination', () => {
     const { container } = render(
-      <AgentsDestinationPane
-        activeOverlay="workqueue"
-        isMobile={false}
-        onCloseOverlay={vi.fn()}
-        onCloseSettings={vi.fn()}
-        onRequestWorkQueueClose={vi.fn()}
-        onNavigateWorkQueueToChat={vi.fn()}
-      />,
+      <AgentsDestinationPane {...DESKTOP_PROPS} activeOverlay="workqueue" />,
     );
 
     expect(screen.getAllByTestId('work-queue')).toHaveLength(1);
@@ -315,17 +335,10 @@ describe('AgentsDestinationPane', () => {
   });
 
   it('keeps the chat runtime mounted across Work Queue navigation', () => {
-    const props = {
-      isMobile: false,
-      onCloseOverlay: vi.fn(),
-      onCloseSettings: vi.fn(),
-      onRequestWorkQueueClose: vi.fn(),
-      onNavigateWorkQueueToChat: vi.fn(),
-    };
-    const { rerender } = render(<AgentsDestinationPane {...props} activeOverlay={null} />);
+    const { rerender } = render(<AgentsDestinationPane {...DESKTOP_PROPS} activeOverlay={null} />);
     const agentsContent = screen.getByTestId('agents-content');
 
-    rerender(<AgentsDestinationPane {...props} activeOverlay="workqueue" />);
+    rerender(<AgentsDestinationPane {...DESKTOP_PROPS} activeOverlay="workqueue" />);
 
     expect(screen.getByTestId('agents-content')).toBe(agentsContent);
     expect(agentsContent.parentElement).toMatchObject({
@@ -338,25 +351,43 @@ describe('AgentsDestinationPane', () => {
     expect(agentsContent.parentElement).toHaveClass('hidden');
   });
 
+  it('hides the chat behind an app, so a chat page is never drawn over it', async () => {
+    // Loaded ahead, so that finding the page does not also wait for its first import.
+    await import('@/features/apps');
+    const store = createStore();
+    store.set(activeAppIdAtom, 'stockroom');
+    renderWithTrpc(
+      <Provider store={store}>
+        <TooltipProvider>
+          <AgentsDestinationPane
+            {...DESKTOP_PROPS}
+            activeOverlay="app"
+            sidebar={{ canToggle: true, isOpen: false, onOpen: vi.fn() }}
+          />
+        </TooltipProvider>
+      </Provider>,
+      async ({ path }) => (path === 'apps.list' ? [STOCKROOM] : null),
+    );
+    const app = await screen.findByRole('main', { name: 'Stockroom' });
+    const trigger = within(app).getByRole('button', { name: 'Open sidebar' });
+    // The app's bar starts at the pane's edge, so its trigger keeps room ahead of the title.
+    expect(trigger.closest('span')).not.toHaveClass('contents');
+    expect(screen.getByTestId('agents-content').parentElement).toHaveClass('hidden');
+    expect(screen.getByTestId('code-editor-panel').parentElement).toHaveClass('hidden');
+  });
+
   it('keeps the chat mounted but covered and inert behind Settings', () => {
-    const props = {
-      isMobile: false,
-      onCloseOverlay: vi.fn(),
-      onCloseSettings: vi.fn(),
-      onRequestWorkQueueClose: vi.fn(),
-      onNavigateWorkQueueToChat: vi.fn(),
-    };
-    const { rerender } = render(<AgentsDestinationPane {...props} activeOverlay={null} />);
+    const { rerender } = render(<AgentsDestinationPane {...DESKTOP_PROPS} activeOverlay={null} />);
     const agentsContent = screen.getByTestId('agents-content');
 
-    rerender(<AgentsDestinationPane {...props} activeOverlay="settings" />);
+    rerender(<AgentsDestinationPane {...DESKTOP_PROPS} activeOverlay="settings" />);
     const chat = agentsContent.parentElement;
     expect(screen.getByTestId('settings-page')).toBeInTheDocument();
     expect(chat).toHaveAttribute('inert');
     expect(chat).toHaveAttribute('aria-hidden', 'true');
     expect(chat).toHaveClass('[content-visibility:hidden]');
 
-    rerender(<AgentsDestinationPane {...props} activeOverlay={null} />);
+    rerender(<AgentsDestinationPane {...DESKTOP_PROPS} activeOverlay={null} />);
     expect(screen.getByTestId('agents-content')).toBe(agentsContent);
     expect(chat).not.toHaveAttribute('inert');
     expect(chat).not.toHaveClass('[content-visibility:hidden]');

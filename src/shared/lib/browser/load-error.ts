@@ -8,6 +8,7 @@ const OFFLINE = new Set([-106]);
 const TOO_SLOW = new Set([-7, -118]);
 const DROPPED = new Set([-21, -100, -101, -324]);
 const REDIRECT_LOOP = -310;
+export const UNSAFE_REDIRECT = -311;
 
 function isLocal(url: string): boolean {
   try {
@@ -17,11 +18,16 @@ function isLocal(url: string): boolean {
   }
 }
 
+/** Nothing on this computer is listening at the address, so its program is not running. */
+export function isLocalNotRunning({ code, url }: BrowserLoadError): boolean {
+  return NOT_ANSWERING.has(code) && isLocal(url);
+}
+
 /** Why a page did not load, with what to try, in words for people. */
 export function loadErrorReason({ code, url }: BrowserLoadError): string {
   if (NOT_ANSWERING.has(code)) {
     return isLocal(url)
-      ? "Nothing is answering at this address. If it's your dev server, check that it's running."
+      ? "Nothing is answering at this address. Check that it's running, then try again."
       : "The site isn't answering. Check the address, then try again.";
   }
   if (NOT_FOUND.has(code)) return "This address couldn't be found. Check it for typos.";
@@ -30,6 +36,9 @@ export function loadErrorReason({ code, url }: BrowserLoadError): string {
   if (DROPPED.has(code)) return 'The connection dropped before the page arrived. Try again.';
   if (code === REDIRECT_LOOP) {
     return "This page keeps redirecting. Clearing this site's data from the menu may fix it.";
+  }
+  if (code === UNSAFE_REDIRECT) {
+    return "It sent you to another address, which can't open here.";
   }
   if (code <= -200 && code > -300) {
     return "This site's security certificate can't be trusted, so the page wasn't opened.";

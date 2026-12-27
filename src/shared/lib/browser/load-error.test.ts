@@ -5,8 +5,8 @@ const reason = (code: number, url = 'https://example.com/') =>
   loadErrorReason({ code, url, description: '' });
 
 describe('loadErrorReason', () => {
-  it('points at a dev server that is not running only for a local address', () => {
-    expect(reason(-102, 'http://localhost:5173/')).toContain('dev server');
+  it('asks whether the program is running only for a local address', () => {
+    expect(reason(-102, 'http://localhost:5173/')).toContain("Check that it's running");
     expect(reason(-102)).toContain("site isn't answering");
     expect(reason(-102, 'not a url')).toContain("site isn't answering");
   });
@@ -17,6 +17,7 @@ describe('loadErrorReason', () => {
     [-118, 'too long'],
     [-101, 'connection dropped'],
     [-310, 'redirecting'],
+    [-311, 'another address'],
     [-202, 'certificate'],
     [-299, 'certificate'],
     [-300, 'Something went wrong'],

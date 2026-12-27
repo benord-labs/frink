@@ -110,6 +110,13 @@ async function listAllTools(
   return [...byName.values()];
 }
 
+/** Header values as sent, then without their "Bearer " prefix. */
+function headerSecrets(headers: Record<string, string> = {}): string[] {
+  return Object.values(headers)
+    .flatMap((value) => [value, value.replace(/^Bearer\s+/i, '')])
+    .filter(Boolean);
+}
+
 /**
  * Fetch full tool descriptors from an HTTP MCP server.
  * @param serverUrl The MCP server URL
@@ -124,6 +131,7 @@ export async function fetchMcpToolDescriptors(
   const context: McpClientContext = {
     kind: 'http',
     serverName,
+    secrets: headerSecrets(headers),
     operationTimeoutMs: MCP_OPERATION_TIMEOUT_MS,
   };
   const outcome = await withMcpClient(

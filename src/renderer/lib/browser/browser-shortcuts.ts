@@ -1,12 +1,17 @@
 import { useAtomValue } from 'jotai';
 import { useEffect, useRef } from 'react';
-import type { BrowserBridgeApi, BrowserShortcutEvent } from '../../../shared/types/browser';
+import type {
+  BrowserBridgeApi,
+  BrowserShortcutEvent,
+  BrowserZoomStep,
+} from '../../../shared/types/browser';
 import { customHotkeysAtom } from '../atoms';
 import { type HotkeyEventLike, matchesHotkey } from '../hotkeys/match-hotkey';
 import { toPlatformHotkey } from '../hotkeys/platform-hotkey';
 import { ALL_SHORTCUT_ACTIONS, getResolvedHotkey } from '../hotkeys/shortcut-registry';
 import type { CustomHotkeysConfig } from '../hotkeys/types';
 import { isMacOS } from '../utils/platform';
+import type { BrowserActions } from './browser-actions';
 
 export type BrowserShortcutBridge = Pick<BrowserBridgeApi, 'setShortcuts' | 'onShortcut'>;
 
@@ -17,6 +22,21 @@ export type BrowserPanelCommand =
   | 'zoom-in'
   | 'zoom-out'
   | 'zoom-reset';
+
+const ZOOM_STEPS: Record<
+  Exclude<BrowserPanelCommand, 'focus-address' | 'reload'>,
+  BrowserZoomStep
+> = { 'zoom-in': 'in', 'zoom-out': 'out', 'zoom-reset': 'reset' };
+
+/** Runs a panel key that acts on the page itself, for any panel that shows one. */
+export function runPageCommand(
+  command: Exclude<BrowserPanelCommand, 'focus-address'>,
+  pageId: string,
+  actions: Pick<BrowserActions, 'reload' | 'zoom'>,
+): void {
+  if (command === 'reload') actions.reload(pageId);
+  else actions.zoom(pageId, ZOOM_STEPS[command]);
+}
 
 type PanelKeys = ReadonlyArray<readonly [string, BrowserPanelCommand]>;
 

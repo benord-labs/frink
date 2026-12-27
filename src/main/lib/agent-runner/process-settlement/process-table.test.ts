@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   parseProcessTable,
   readOutputWriters,
   readProcessTable,
+  readProcessTableSync,
   readStdoutPaths,
   type RunFile,
 } from './process-table';
@@ -21,6 +22,27 @@ describe('parseProcessTable', () => {
       { pid: 357, ppid: 1, pgid: 357, start: 'Wed 18 Nov 18:42:22 2026' },
     ]);
   });
+});
+
+describe('start times', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.skipIf(process.platform === 'win32')(
+    'read the same whatever language and time zone Frink was opened with',
+    async () => {
+      const startsIn = async (locale: string, zone: string) => {
+        vi.stubEnv('LC_ALL', locale);
+        vi.stubEnv('TZ', zone);
+        const isThis = ({ pid }: { pid: number }) => pid === process.pid;
+        const tables = [await readProcessTable(), readProcessTableSync()];
+        return tables.map((table) => table?.find(isThis)?.start);
+      };
+      const starts = await startsIn('en_GB.UTF-8', 'Asia/Tokyo');
+      expect(starts[0]).toBeTruthy();
+      expect(starts[1]).toBe(starts[0]);
+      expect(await startsIn('C', 'America/New_York')).toEqual(starts);
+    },
+  );
 });
 
 describe('reading under load', () => {

@@ -3,7 +3,6 @@ import log from 'electron-log';
 import type { BrowserState } from '../../../shared/types/browser';
 import type { BrowserPageDeps, Page } from './browser-page';
 import { Session } from './browser-session';
-import { browserPartition } from './partition';
 import type { BrowserRegistry } from './types';
 
 export const MAX_LIVE_PAGES = 6;
@@ -12,8 +11,8 @@ export const BROWSERS_BUSY_MESSAGE =
   'Too many browsers are busy right now. Close a browser tab or wait for an agent to finish, then try again.';
 
 export type BrowserRegistryDeps = BrowserPageDeps & {
-  /** The chat's project, read from its row; rejects when the chat does not exist. */
-  projectIdFor: (chatId: string) => Promise<string | null>;
+  /** The chat's project and browser storage; rejects when the chat or installed app is gone. */
+  profileFor: (chatId: string) => Promise<{ projectId: string | null; partition: string }>;
 };
 
 type StateListener = (state: BrowserState) => void;
@@ -76,8 +75,7 @@ export class Registry implements BrowserRegistry {
   }
 
   private async createSession(chatId: string): Promise<Session> {
-    const projectId = await this.deps.projectIdFor(chatId);
-    const partition = browserPartition(projectId, chatId);
+    const { projectId, partition } = await this.deps.profileFor(chatId);
     const raced = this.sessions.get(chatId);
     if (raced) return raced;
     const session = new Session({

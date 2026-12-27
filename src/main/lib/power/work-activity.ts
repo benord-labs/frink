@@ -1,10 +1,11 @@
 import log from 'electron-log';
+import { Listeners } from '../../../shared/utils/listeners';
 
 /** Every kind of live work that should keep the Mac awake. Each owning registry reports its own. */
 export type WorkSource = 'agent-turns' | 'background-waits' | 'flow-nodes' | 'limit-waits';
 
 const busySources = new Set<WorkSource>();
-const listeners = new Set<() => void>();
+const listeners = new Listeners();
 
 /** Called by a registry after it mutates; listeners hear only when a source flips busy ↔ idle. */
 export function reportWork(source: WorkSource, active: boolean): void {
@@ -25,8 +26,7 @@ export function isWorkActive(): boolean {
 }
 
 export function onWorkChange(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  return listeners.subscribe(listener);
 }
 
 /** Test-only: forget reported sources and listeners. */

@@ -25,7 +25,7 @@ function parseMcpArgs(rawArgs: string): string[] {
  * Refetch every query that reflects MCP server state. Called after any mutation
  * that can change server config, credentials, or enabled state.
  */
-async function invalidateMcpQueries(utils: ReturnType<typeof trpc.useUtils>): Promise<void> {
+export async function invalidateMcpQueries(utils: ReturnType<typeof trpc.useUtils>): Promise<void> {
   await Promise.all([
     utils.mcp.getAggregatedMcpInfo.invalidate(),
     utils.mcp.listGlobalServers.invalidate(),

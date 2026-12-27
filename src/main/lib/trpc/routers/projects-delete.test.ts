@@ -38,6 +38,9 @@ vi.mock('../../project-scaffold', () => ({
   scaffoldBuild: vi.fn(),
 }));
 
+import { saveApp } from '../../apps/installed';
+import { makeAppFolder } from '../../apps/test-app';
+import { removeManagedBuildFolder } from '../../project-scaffold';
 import { projectsRouter } from './projects';
 
 const GRAPH = { nodes: [{ id: 'st', blockType: 'start_task' }], edges: [] };
@@ -222,6 +225,32 @@ describe('projectsRouter.delete', () => {
       baseBranch: null,
       stalePrunedProjectId: null,
     });
+
+  it('keeps the folder of an app Frink runs, and removes any other build folder', async () => {
+    const [appFolder, otherFolder] = [makeAppFolder(), makeAppFolder()];
+    saveApp({
+      id: 'stockroom',
+      name: 'Stockroom',
+      description: '',
+      origin: 'http://127.0.0.1:20001',
+      page: '/',
+      icon: null,
+      mcp: null,
+      local: {
+        folder: appFolder,
+        commands: { setup: null, start: 'start' },
+        hasRun: true,
+        setupDue: false,
+      },
+    });
+    vi.mocked(removeManagedBuildFolder).mockClear();
+    for (const path of [appFolder, otherFolder]) {
+      await caller().delete({ id: (await createProject(db, { name: 'P', path })).id });
+    }
+    expect(vi.mocked(removeManagedBuildFolder).mock.calls.map(([path]) => path)).toEqual([
+      otherFolder,
+    ]);
+  });
 
   it('refuses to move a chat out of, or into, a project while its delete is in flight', async () => {
     const project = await createProject(db, { name: 'P', path: '/tmp/p-lock' });

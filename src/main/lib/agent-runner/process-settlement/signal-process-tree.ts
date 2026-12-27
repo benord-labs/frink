@@ -26,7 +26,7 @@ export function killProcessTree(child: ChildProcess): void {
 }
 
 /** True once nothing is left in the child's process group, or it never started. */
-export function processTreeGone(child: ChildProcess): boolean {
+export function processTreeGone(child: Pick<ChildProcess, 'pid'>): boolean {
   try {
     return child.pid === undefined || !process.kill(-child.pid, 0);
   } catch {

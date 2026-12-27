@@ -1,0 +1,267 @@
+import { EventEmitter } from 'node:events';
+import type {
+  HandlerDetails,
+  NavigationHistory,
+  Session,
+  WebContents,
+  WebPreferences,
+  WindowOpenHandlerResponse,
+} from 'electron';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadErrorReason } from '../../../shared/lib/browser/load-error';
+import { appBrowserKey } from '../../../shared/types/apps';
+import { browserDeps, getBrowserRegistry } from '../browser';
+import { presentToSession } from '../browser/browser-ipc';
+import { stub } from '../browser/test-stub';
+import { chats } from '../db/schema';
+import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
+import { dispatchBrowserToolCall } from '../mcp/browser-tools';
+import { makeLocalChat } from '../trpc/routers/chats/test-factories';
+import { focusApp, openApp, removeApp } from '.';
+import { appStorage, type InstalledApp, saveApp } from './installed';
+
+type Listener = Parameters<EventEmitter['on']>[1];
+
+/** Just enough of a page's contents for the browser to open it and for the page to go somewhere. */
+class FakeContents extends EventEmitter {
+  static made: FakeContents[] = [];
+  readonly id = FakeContents.made.push(this);
+  readonly loaded: string[] = [];
+  readonly focus = vi.fn();
+  destroyed = false;
+  openWindow: (details: Partial<HandlerDetails>) => WindowOpenHandlerResponse = () => ({
+    action: 'deny',
+  });
+  private readonly session: Session = stub<Session>({
+    on: () => this.session,
+    off: () => this.session,
+    setPermissionRequestHandler: () => undefined,
+    setPermissionCheckHandler: () => undefined,
+    setDevicePermissionHandler: () => undefined,
+    setDisplayMediaRequestHandler: () => undefined,
+  });
+  /** The page's view of these contents. */
+  readonly webContents: WebContents = stub<WebContents>({
+    id: this.id,
+    session: this.session,
+    navigationHistory: stub<NavigationHistory>({
+      canGoBack: () => false,
+      canGoForward: () => false,
+    }),
+    on: (event: string, listener: Listener) => {
+      this.on(event, listener);
+      return this.webContents;
+    },
+    once: (event: string, listener: Listener) => {
+      this.once(event, listener);
+      return this.webContents;
+    },
+    off: (event: string, listener: Listener) => {
+      this.off(event, listener);
+      return this.webContents;
+    },
+    setWindowOpenHandler: (handler) => {
+      this.openWindow = (details) => handler(stub<HandlerDetails>(details));
+    },
+    loadURL: async (url) => {
+      this.loaded.push(url);
+    },
+    getURL: () => this.loaded.at(-1) ?? '',
+    getTitle: () => '',
+    focus: this.focus,
+    isLoading: () => false,
+    getZoomFactor: () => 1,
+    isDestroyed: () => this.destroyed,
+    close: () => {
+      this.destroyed = true;
+    },
+  });
+  constructor(readonly webPreferences: WebPreferences) {
+    super();
+  }
+}
+
+browserDeps.createView = (webPreferences) => ({
+  webContents: new FakeContents(webPreferences).webContents,
+  setBounds: () => undefined,
+  setVisible: () => undefined,
+  attach: () => undefined,
+  detach: () => undefined,
+});
+
+const NOT_INSTALLED = "That app isn't in Frink anymore.";
+const STOCKROOM: InstalledApp = {
+  id: 'stockroom',
+  name: 'Stockroom',
+  description: '',
+  origin: 'http://127.0.0.1:4321',
+  page: '/stock',
+  icon: null,
+  mcp: null,
+  local: null,
+};
+
+const pagesOf = (id: string) => getBrowserRegistry().getSession(appBrowserKey(id))?.pages ?? [];
+
+function newestContents(): FakeContents {
+  const contents = FakeContents.made.at(-1);
+  if (!contents) throw new Error('No page was opened');
+  return contents;
+}
+
+let db: TestDb;
+
+beforeEach(() => {
+  db = freshDb();
+  appStorage.getDatabase = () => db;
+  browserDeps.getDatabase = () => db;
+  for (const id of ['stockroom', 'notes']) getBrowserRegistry().disposeSession(appBrowserKey(id));
+  saveApp(STOCKROOM);
+});
+
+describe('opening an app', () => {
+  it('makes one page, however often it is asked, and never reloads it', async () => {
+    await Promise.all([openApp('stockroom'), openApp('stockroom')]);
+    await openApp('stockroom');
+    expect(pagesOf('stockroom')).toHaveLength(1);
+    await vi.waitFor(() => expect(newestContents().loaded).toHaveLength(1));
+    expect(newestContents().loaded).toEqual(['http://127.0.0.1:4321/stock']);
+  });
+
+  it('gives the page nothing of Frink, and storage no other app shares', async () => {
+    const partitionOf = async (app: InstalledApp) => {
+      saveApp(app);
+      await openApp(app.id);
+      const { webPreferences } = newestContents();
+      expect(webPreferences).toMatchObject({ sandbox: true, nodeIntegration: false });
+      expect(webPreferences.preload).toBeUndefined();
+      getBrowserRegistry().disposeSession(appBrowserKey(app.id));
+      return webPreferences.partition;
+    };
+    const first = await partitionOf(STOCKROOM);
+    expect(first).toMatch(/^persist:frink-app-stockroom-[0-9a-f]{12}$/);
+    expect(await partitionOf(STOCKROOM)).toBe(first);
+    const others = [
+      await partitionOf({ ...STOCKROOM, id: 'notes' }),
+      await partitionOf({ ...STOCKROOM, origin: 'http://127.0.0.1:5555' }),
+    ];
+    expect(new Set([first, ...others]).size).toBe(3);
+  });
+
+  it('refuses an app that is not installed, and leaves chats as they were', async () => {
+    await expect(openApp('missing')).rejects.toThrow(NOT_INSTALLED);
+    await expect(getBrowserRegistry().ensureSession('app:missing')).rejects.toThrow(NOT_INSTALLED);
+    await expect(getBrowserRegistry().ensureSession('no-chat')).rejects.toThrow(
+      /chat no longer exists/,
+    );
+  });
+});
+
+describe('an open app page', () => {
+  it('says why when its first load is sent to another site, even after the link is dismissed', async () => {
+    await openApp('stockroom');
+    const event = {
+      url: 'https://login.example.com/?a=1',
+      isMainFrame: true,
+      preventDefault: vi.fn(),
+    };
+    newestContents().emit('will-redirect', event);
+    const [page] = pagesOf('stockroom');
+    expect(page.state().externalLink).toBe(event.url);
+    page.update({ externalLink: null });
+    const { loadError } = page.state();
+    expect(loadError).toMatchObject({ description: 'login.example.com' });
+    expect(loadError && loadErrorReason(loadError)).toContain('sent you to another address');
+  });
+
+  it('goes away when the app closes it, and opens again at the start page', async () => {
+    await openApp('stockroom');
+    const contents = newestContents();
+    contents.destroyed = true;
+    contents.emit('destroyed');
+    expect(pagesOf('stockroom')).toEqual([]);
+    expect(newestContents()).toBe(contents);
+    await openApp('stockroom');
+    await vi.waitFor(() =>
+      expect(newestContents().loaded).toEqual(['http://127.0.0.1:4321/stock']),
+    );
+    expect(newestContents()).not.toBe(contents);
+  });
+
+  it('takes the keyboard on request, and only while it is open', async () => {
+    await expect(focusApp('stockroom')).resolves.toBeUndefined();
+    await openApp('stockroom');
+    await focusApp('stockroom');
+    expect(newestContents().focus).toHaveBeenCalledOnce();
+  });
+
+  it('reports links off its origin instead of following them, and opens no second tab', async () => {
+    await openApp('stockroom');
+    const contents = newestContents();
+    const [page] = pagesOf('stockroom');
+    const event = { url: 'https://example.com/', isMainFrame: true, preventDefault: vi.fn() };
+    contents.emit('will-navigate', event);
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(page.state().externalLink).toBe('https://example.com/');
+
+    const link = { url: 'http://127.0.0.1:4321/phone/1', disposition: 'foreground-tab' as const };
+    expect(contents.openWindow(link)).toEqual({ action: 'deny' });
+    expect(contents.loaded.at(-1)).toBe(link.url);
+    contents.openWindow({ ...link, url: 'mailto:ada@example.com' });
+    expect(page.state().externalLink).toBe('mailto:ada@example.com');
+    expect(pagesOf('stockroom')).toHaveLength(1);
+  });
+
+  it('is out of reach of the browser tools in a chat', async () => {
+    db.insert(chats)
+      .values(makeLocalChat({ id: 'chat-a' }))
+      .run();
+    await getBrowserRegistry().ensureSession('chat-a');
+    await openApp('stockroom');
+    const [page] = pagesOf('stockroom');
+    const ctx = {
+      executionId: 'run-1',
+      chatId: 'chat-a',
+      subChatId: 'sub-a',
+      mode: 'agent' as const,
+    };
+    const listed = await dispatchBrowserToolCall('browser_pages', { action: 'list' }, ctx);
+    expect(JSON.stringify(listed)).not.toContain(page.id);
+    for (const [name, args] of [
+      ['browser_pages', { action: 'select', pageId: page.id }],
+      ['browser_pages', { action: 'close', pageId: page.id }],
+      ['browser_snapshot', { pageId: page.id }],
+      ['browser_screenshot', { pageId: page.id }],
+      ['browser_navigate', { pageId: page.id, action: 'reload' }],
+    ] as const) {
+      const result = await dispatchBrowserToolCall(name, args, ctx);
+      expect(result?.isError, name).toBe(true);
+      expect(JSON.stringify(result)).toContain(
+        `There is no page ${page.id} in this chat's browser`,
+      );
+    }
+    expect(pagesOf('stockroom')).toEqual([page]);
+    expect(page.state().controller).toEqual({ kind: 'none' });
+  });
+});
+
+describe('removing an open app', () => {
+  it('closes its page, and a tab still showing it cannot bring it back', async () => {
+    await openApp('stockroom');
+    const contents = newestContents();
+    await removeApp('stockroom');
+    expect(contents.destroyed).toBe(true);
+    const bounds = { x: 0, y: 0, width: 800, height: 600 };
+    presentToSession(getBrowserRegistry(), { chatId: 'app:stockroom', bounds, epoch: 1 }, 1);
+    await expect(openApp('stockroom')).rejects.toThrow(NOT_INSTALLED);
+    expect(getBrowserRegistry().getSession('app:stockroom')).toBeNull();
+  });
+
+  it('leaves nothing behind when it is removed while opening', async () => {
+    const opening = openApp('stockroom').catch((error: Error) => error.message);
+    await removeApp('stockroom');
+    const outcome = await opening;
+    expect([undefined, NOT_INSTALLED]).toContain(outcome);
+    expect(getBrowserRegistry().getSession('app:stockroom')).toBeNull();
+  });
+});

@@ -135,7 +135,7 @@ On Windows the dev-server list is always empty for now, so dev servers don't app
 
 ## Troubleshooting
 
-**The page didn't load.** The panel shows "This page didn't load" with the reason and **Retry**. For your own app, check the dev server is running and the port is right; if you started it in Frink, the **Terminal** tab shows its output. "This page stopped working" means the page crashed, often from running out of memory. Click **Retry** to open it again.
+**The page didn't load.** The panel shows "This page didn't load" with the reason and **Try again**. For your own app, check the dev server is running and the port is right; if you started it in Frink, the **Terminal** tab shows its output. "This page stopped working" means the page crashed, often from running out of memory. Click **Try again** to open it again.
 
 **The agent says you are using the page.** You took over, by clicking **Take over** or by clicking or typing in the page while the agent was using it. Click **Hand back** in the strip at the bottom, then tell the agent to carry on.
 

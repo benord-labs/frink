@@ -6,6 +6,7 @@ import type { BrowserDownloadEntry, BrowserPageState } from '../../../../shared/
 import type { BrowserActions } from '@/lib/browser/browser-actions';
 
 const DOWNLOAD_SHOWN_MS = 8_000;
+const HOST_SHOWN_CHARS = 40;
 
 type NoticeActions = Pick<BrowserActions, 'answerExternalLink' | 'showDownload'>;
 
@@ -52,18 +53,26 @@ function NoticeButton({ label, onClick }: { label: string; onClick: () => void }
 
 type LinkNoticeProps = { pageId: string; link: string; actions: NoticeActions };
 
-/** A page asked for another app (an email link, say); nothing opens until the user says so. */
+function linkQuestion(link: string): string {
+  if (!isAllowedShellOpenExternalUrl(link)) {
+    return "This link needs another app, and Frink can't open it from here.";
+  }
+  if (!/^https?:/i.test(link)) return 'This link opens another app. Open it?';
+  const { host } = new URL(link);
+  // The end of a long address names the site; a page can put anything in front of it.
+  const site = host.length > HOST_SHOWN_CHARS ? `…${host.slice(-HOST_SHOWN_CHARS)}` : host;
+  return `Open ${site} in your browser?`;
+}
+
+/** A link that leaves Frink: an email link, or an app's link to another site. Nothing opens until
+ * the user says so. */
 function LinkNotice({ pageId, link, actions }: LinkNoticeProps) {
   const openable = isAllowedShellOpenExternalUrl(link);
   return (
     <NoticeRow
       icon={ExternalLink}
       title={link}
-      text={
-        openable
-          ? 'This link opens another app. Open it?'
-          : "This link needs another app, and Frink can't open it from here."
-      }
+      text={linkQuestion(link)}
       action={
         openable && (
           <NoticeButton label="Open" onClick={() => actions.answerExternalLink(pageId, true)} />
