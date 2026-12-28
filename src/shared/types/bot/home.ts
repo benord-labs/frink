@@ -104,8 +104,7 @@ export type BotItem = {
   preview: string | null;
   state: BotJobState;
   summary: string | null;
-  /** What it saw that shows the job was done, and that page when it is on a site of the job. */
-  proof: string | null;
+  /** The page that shows the job was done, when it is on a site of the job. */
   proofLink: string | null;
   picture: PictureUrl | null;
   /** `permission`: a yes, always or no. Any other kind comes with `question`. */

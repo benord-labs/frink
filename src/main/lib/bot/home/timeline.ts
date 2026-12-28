@@ -21,9 +21,9 @@ function linkIn(proof: string, sites: BotJobRow['sites']): string | null {
 }
 
 /** The summary as the bot gave it ends with its proof. */
-function saidIn({ summary, sites }: BotJobRow): Pick<BotItem, 'summary' | 'proof' | 'proofLink'> {
+function saidIn({ summary, sites }: BotJobRow): Pick<BotItem, 'summary' | 'proofLink'> {
   const [said, proof = null] = summary?.split(PROOF) ?? [];
-  return { summary: said ?? null, proof, proofLink: proof && linkIn(proof, sites) };
+  return { summary: said ?? null, proofLink: proof && linkIn(proof, sites) };
 }
 
 function appOf({ sourceKind, sourceId: id, sourceName: name }: BotJobRow): BotItem['app'] {

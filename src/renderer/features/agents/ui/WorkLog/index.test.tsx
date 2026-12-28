@@ -46,6 +46,12 @@ describe('the live line of a reply', () => {
     expect(screen.queryByText(/·/)).toBeNull();
   });
 
+  it('says nothing about tools before the first step has a name', () => {
+    show({ ...step('tool-mcp__frink__tasks'), state: 'input-streaming' }, 'mint');
+    expect(screen.getByText('Thinking')).toBeInTheDocument();
+    expect(screen.queryByText(/tool/)).toBeNull();
+  });
+
   it('names the server and tool in any other chat', () => {
     show(step('tool-mcp__stock__get_phone'), null);
     expect(screen.getByText(/stock · Get Phone/)).toBeInTheDocument();

@@ -110,15 +110,15 @@ const { id } = await answer.json(); // 202
 
 `GET /jobs/<id>` answers `{ id, state, summary, question, ask }`, and `POST /jobs/<id>/cancel` stops the job. `state` is one of:
 
-| State       | What it means                                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------------------------------ |
-| `waiting`   | The owner has to allow it first.                                                                                   |
-| `queued`    | It starts when the app's earlier job is over, or once the bot wakes up.                                            |
-| `running`   | The bot is on it.                                                                                                  |
-| `needs_you` | It stopped to ask the owner; `question` says what, and `ask` is `question`, `sign_in`, `human_check` or `warning`. |
-| `done`      | `summary` says what was done, and what the bot saw as proof.                                                       |
-| `failed`    | `summary` says why. Part of it may have been done, so check before you retry.                                      |
-| `cancelled` | The owner or the app stopped it, or the owner turned the bot off for the app.                                      |
+| State       | What it means                                                                                                                                                                                              |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `waiting`   | The owner has to allow it first.                                                                                                                                                                           |
+| `queued`    | It starts when the app's earlier job is over, or once the bot wakes up.                                                                                                                                    |
+| `running`   | The bot is on it.                                                                                                                                                                                          |
+| `needs_you` | It stopped to ask the owner; `question` says what, and `ask` is `question`, `sign_in`, `human_check` or `warning`.                                                                                         |
+| `done`      | `summary` says what was done, and what the bot saw as proof.                                                                                                                                               |
+| `failed`    | `summary` says why. Part of it may have been done, so check before you retry. The owner can press **Try again**, which runs this same job again, so ask for its state once more before you send a new key. |
+| `cancelled` | The owner or the app stopped it, or the owner turned the bot off for the app.                                                                                                                              |
 
 A refused request answers `{ error }`: 400 for a mistake in it, 401 for a wrong token, 403 when the owner has not allowed it, 429 after 60 jobs in a day.
 

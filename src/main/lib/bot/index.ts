@@ -77,15 +77,24 @@ export async function startBot(): Promise<void> {
   if (stopWaking) return;
   const unsubscribe = onAppsChanged(onApps);
   let checkedAt = botHost.now();
-  const timer = setInterval(() => {
-    const slept = botHost.now() - checkedAt > 2 * CHECK_MS;
-    checkedAt = botHost.now();
-    // Right after the computer wakes its network may be missing, so what is due waits a minute.
-    if (!slept) check();
-  }, CHECK_MS);
-  timer.unref();
+  let timer: NodeJS.Timeout;
+  // Times are set to the minute, so it looks as each minute begins.
+  const checkNextMinute = (): void => {
+    timer = setTimeout(
+      () => {
+        const slept = botHost.now() - checkedAt > 2 * CHECK_MS;
+        checkedAt = botHost.now();
+        // Right after the computer wakes its network may be missing, so what is due waits a minute.
+        if (!slept) check();
+        checkNextMinute();
+      },
+      CHECK_MS - (botHost.now() % CHECK_MS),
+    );
+    timer.unref();
+  };
+  checkNextMinute();
   stopWaking = () => {
-    clearInterval(timer);
+    clearTimeout(timer);
     unsubscribe();
   };
   openRunner();

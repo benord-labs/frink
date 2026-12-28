@@ -85,15 +85,13 @@ function NeedsYou(props: StateProps): ReactElement {
 
 /** One sentence, and a card only when there is something to see. */
 function Done({ item, onOpenPicture, onOpenProof }: StateProps): ReactElement {
-  const { title, summary, proof, proofLink, picture } = item;
-  const hasCard = proof ?? proofLink ?? picture;
+  const { title, summary, proofLink, picture } = item;
   return (
     <>
       <BotBubble>{summary ?? `Done: ${title}.`}</BotBubble>
-      {hasCard && (
+      {(proofLink ?? picture) && (
         <BotResultCard
           title={title}
-          line={proofLink ? null : proof}
           picture={picture}
           onOpenPicture={() => onOpenPicture(item)}
           link={proofLink ? { label: 'See it', onOpen: () => onOpenProof(item) } : null}
@@ -148,14 +146,19 @@ function ItemState(props: StateProps): ReactElement {
 
 /** One piece of background work in the chat, as it stands: asked, working, stuck, done or failed. */
 export function BotWork({ isNew = false, ...props }: Props): ReactElement {
-  const { app, says, said, state } = props.item;
-  const news = state === 'waiting' ? 'has a job for me' : 'asked for this';
+  const { app, title, says, said, state } = props.item;
+  const isUnderWay = state === 'queued' || state === 'running';
+  const news = isUnderWay ? `asked: ${title}` : 'asked for this';
   return (
     <div
       key={state}
       className={cn('flex w-full flex-col items-start gap-1.5', isNew && BOT_ARRIVE_CLASS)}
     >
-      {app && <BotAppLine app={app}>{says ? `says ${says}` : news}</BotAppLine>}
+      {app && (
+        <BotAppLine app={app}>
+          {says ? `says ${says}` : state === 'waiting' ? 'has a job for me' : news}
+        </BotAppLine>
+      )}
       {said === 'always' && <BotBubble>Will do, every time.</BotBubble>}
       <ItemState {...props} />
     </div>

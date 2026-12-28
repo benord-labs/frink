@@ -177,7 +177,7 @@ function WorkLogRun({ running, isLive, leadIn, ...context }: WorkLogRunProps) {
   const label = isLive
     ? liveRunLabel(named, isBotHome ? botStepLabel : liveStepLabel)
     : finishedRunLabel(named);
-  if (isBotHome) return isLive ? <BotDoing>{label ?? summarizeWorkRun(parts)}</BotDoing> : null;
+  if (isBotHome) return isLive ? <BotDoing>{label ?? 'Thinking'}</BotDoing> : null;
   return (
     <WorkRun
       label={label ?? summarizeWorkRun(parts)}

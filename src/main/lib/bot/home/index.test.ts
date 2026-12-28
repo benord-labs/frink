@@ -426,7 +426,7 @@ describe('what the chat shows', () => {
     host.agent = worksForever;
     const { id } = await ask();
     const live = { doing: 'Reading a page', picture: expect.stringMatching(/^data:image/) };
-    expect(await reaches(id, 'running')).toMatchObject({ live, proof: null });
+    expect(await reaches(id, 'running')).toMatchObject({ live, proofLink: null });
     expect(await caller.home()).toMatchObject({
       status: 'working',
       lastLine: 'Post the blue phone',
@@ -437,7 +437,6 @@ describe('what the chat shows', () => {
     expect(await reaches(next.id, 'done')).toMatchObject({
       live: null,
       summary: 'Posted it.',
-      proof: 'shop.example/1',
       proofLink: `${SHOP}/1`,
     });
   });

@@ -6,8 +6,6 @@ import { BOT_LINK_CLASS } from '../constants';
 
 type Props = {
   title: string;
-  /** One quiet line: what it saw that shows the job is done, when there is no link to it. */
-  line?: string | null;
   picture?: string | null;
   onOpenPicture?: () => void;
   /** Where to see it for yourself. */
@@ -15,7 +13,7 @@ type Props = {
 };
 
 /** What a job left behind. */
-export function BotResultCard({ title, line, picture, onOpenPicture, link }: Props): ReactElement {
+export function BotResultCard({ title, picture, onOpenPicture, link }: Props): ReactElement {
   /** The address that would not load, so a broken picture never shows. */
   const [broken, setBroken] = useState<string | null>(null);
   const image = picture && picture !== broken && (
@@ -43,12 +41,9 @@ export function BotResultCard({ title, line, picture, onOpenPicture, link }: Pro
         image
       )}
       <div className="flex items-center gap-3 px-4 pt-[11px] pb-3">
-        <div className="min-w-0 flex-1 leading-5">
-          <p className="text-[14.5px] font-semibold wrap-anywhere">{title}</p>
-          {line && (
-            <p className="line-clamp-2 text-[13px] text-muted-foreground wrap-anywhere">{line}</p>
-          )}
-        </div>
+        <p className="min-w-0 flex-1 text-[14.5px] leading-5 font-semibold wrap-anywhere">
+          {title}
+        </p>
         {link && (
           <Button
             variant="ghost"

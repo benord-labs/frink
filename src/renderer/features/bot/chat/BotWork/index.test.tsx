@@ -58,6 +58,14 @@ describe('BotWork', () => {
     expect(onOpenPicture).toHaveBeenCalledOnce();
   });
 
+  it('names a job that began without a question, while it can still be stopped', () => {
+    show({ state: 'running', said: 'always' });
+    expect(screen.getByText(/asked: List the blue phone/)).toBeTruthy();
+    cleanup();
+    show({ state: 'done', said: 'always', summary: 'Posted.' });
+    expect(screen.queryByText(/List the blue phone/)).toBeNull();
+  });
+
   it('stops while it works', () => {
     const { onStop } = show({ state: 'running', live: { doing: 'Adding photos', picture: null } });
     expect(screen.getByText('Adding photos')).toBeTruthy();
@@ -95,16 +103,14 @@ describe('BotWork', () => {
     expect(onDone).toHaveBeenCalledExactlyOnceWith('job-1');
   });
 
-  it('shows a card only when there is something to see, and no proof text beside its link', () => {
+  it('shows a card only when there is something to see', () => {
     const { onOpenProof } = show({
       state: 'done',
       summary: 'It is listed.',
-      proof: 'The page says "Live"',
       proofLink: 'https://shop.example/1',
     });
     press('See it');
     expect(onOpenProof).toHaveBeenCalledOnce();
-    expect(screen.queryByText(/The page says/)).toBeNull();
     cleanup();
     show({ state: 'done', summary: 'Nothing new.' });
     expect(screen.getByText('Nothing new.')).toBeTruthy();

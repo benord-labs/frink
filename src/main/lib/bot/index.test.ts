@@ -619,7 +619,7 @@ describe('routines', () => {
 
   it('waits a minute after the computer wakes, for its network', async () => {
     await stopBot();
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       await startBot();
       await save({ ...daily, appIds: [] });
@@ -630,6 +630,24 @@ describe('routines', () => {
       minute(22 * HOUR_MS);
       expect(await jobs()).toEqual([]);
       minute(60_000);
+      expect(await jobs()).toHaveLength(1);
+      await stopBot();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('looks as each minute begins, whenever Frink was started', async () => {
+    await stopBot();
+    host.now += 45_000;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await startBot();
+      await save({ ...daily, appIds: [], when: { kind: 'once', at: host.now + 15_000 } });
+      vi.advanceTimersByTime(14_999);
+      host.now += 15_000;
+      expect(await jobs()).toEqual([]);
+      vi.advanceTimersByTime(1);
       expect(await jobs()).toHaveLength(1);
       await stopBot();
     } finally {

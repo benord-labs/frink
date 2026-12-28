@@ -26,7 +26,6 @@ export const BOT_ITEM: BotItem = {
   preview: null,
   state: 'waiting',
   summary: null,
-  proof: null,
   proofLink: null,
   picture: null,
   ask: 'permission',
