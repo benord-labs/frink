@@ -5,9 +5,11 @@ import type { Brief, BriefLine, BriefRow } from '../../../shared/types/brief';
 import type { LimitWait } from '../../../shared/types/limit-wait';
 import { findApprovablePlan, type PlanMessageLike } from '../../../shared/types/plan';
 import type { MobileQuestion } from '../../../shared/types/remote/mobile';
+import type { TrayTarget } from '../../../shared/types/tray';
 import { buildTrayModel, chatIdsIn, type TrayRow } from '../../windows/tray/model';
 import { readTrayLive, readTraySaved } from '../../windows/tray/sources';
 import { botBriefRows } from '../bot';
+import { readHome } from '../bot/home/store';
 import { getDatabase } from '../db';
 import { getActiveFlowRunForSubChat, listChatIdsWithActiveFlowRun } from '../db/repos/flow-runs';
 import { listPrWatchRows } from '../db/repos/pr-watches';
@@ -58,6 +60,7 @@ type Waits = Map<string, LimitWait>;
 
 /** Every tab of every chat that is not archived, newest first. */
 export function listOpenTabs(db: Db) {
+  const home = readHome(db);
   return db
     .select({
       id: subChats.id,
@@ -87,6 +90,7 @@ export function listOpenTabs(db: Db) {
       ...tab,
       chat: tab.chat || 'Untitled chat',
       at: tab.updatedAt?.getTime() ?? 0,
+      isBotHome: tab.chatId === home?.chatId,
     }));
 }
 
@@ -108,13 +112,15 @@ export function questionKey(pending: MobileQuestion) {
 }
 
 export function rowOf(tab: OpenTab) {
+  const chat: TrayTarget = { chatId: tab.chatId, subChatId: tab.id };
+  const target: TrayTarget = tab.isBotHome ? { view: 'bot' } : chat;
   return {
     chatId: tab.chatId,
     subChatId: tab.id,
     chat: tab.chat,
     project: tab.project,
     since: tab.at,
-    target: { chatId: tab.chatId, subChatId: tab.id },
+    target,
   };
 }
 

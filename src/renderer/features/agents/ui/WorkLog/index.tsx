@@ -16,6 +16,8 @@ import {
 } from '../../../../lib/agent-chat/work-log/run-label';
 import { summarizeWorkRun } from '../../../../lib/agent-chat/work-log/summarize-work-run';
 import { agentActivityAtomFamily } from '../../../../lib/stores/active-transport-registry';
+import { useBotColour } from '../../../../lib/bot/bot-chat';
+import { BotDoing } from '../../bot-chat/BotReply';
 import {
   groupExploringTools,
   groupTaskTools,
@@ -157,6 +159,7 @@ function WorkLogRun({ running, isLive, leadIn, ...context }: WorkLogRunProps) {
   const renderBody = () => <WorkRunBody {...context} isActive={running !== undefined} />;
   const { entries } = context;
   const failedCount = useFailedCount(context);
+  const isBotHome = useBotColour() !== null;
   const toolCallIds = useMemo(
     () => entries.flatMap(({ part }) => part.toolCallId ?? []),
     [entries],
@@ -164,6 +167,7 @@ function WorkLogRun({ running, isLive, leadIn, ...context }: WorkLogRunProps) {
   const parts = entries.map(({ part }) => part);
   const named = [...leadIn, ...parts];
   const label = isLive ? liveRunLabel(named, liveStepLabel) : finishedRunLabel(named);
+  if (isBotHome) return isLive ? <BotDoing>{label ?? summarizeWorkRun(parts)}</BotDoing> : null;
   return (
     <WorkRun
       label={label ?? summarizeWorkRun(parts)}

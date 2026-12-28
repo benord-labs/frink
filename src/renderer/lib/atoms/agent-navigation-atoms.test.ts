@@ -368,21 +368,6 @@ describe('openDestinationAtom', () => {
   });
 });
 
-describe('the Bot page', () => {
-  it('gives way to a chosen chat and to a navigation hotkey, and Settings returns to it', () => {
-    const store = createStore();
-    store.set(openDestinationAtom, 'bot');
-    store.set(agentsSettingsDialogOpenAtom, true);
-    store.set(agentsSettingsDialogOpenAtom, false);
-    expect(store.get(activeOverlayAtom)).toBe('bot');
-    store.set(focusAgentChatAtom, 'chat-1');
-    expect(store.get(activeOverlayAtom)).toBeNull();
-    store.set(openDestinationAtom, 'bot');
-    expect(store.set(exitTransientDestinationForNavigationAtom)).toBe(true);
-    expect(store.get(activeOverlayAtom)).toBeNull();
-  });
-});
-
 describe('openAppAtom', () => {
   function storeOnApp() {
     const store = createStore();

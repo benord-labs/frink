@@ -1,34 +1,27 @@
 // Ported from openclaw (MIT, Copyright (c) 2026 OpenClaw Foundation), extensions/browser/src/browser/cdp-role-snapshot*.ts.
 import { z } from 'zod';
-import { hiddenFrameSite } from '../../../../shared/lib/browser/origin';
-import type { CdpValue } from '../types';
 import type { BrowserCdp } from './cdp-session';
-import { collectDomHints, type DomHint, type DomHints } from './dom-hints';
-import { capSnapshot, type CappedSnapshot, linesToText } from './output';
-import { type FrameOwner, type RefEntry, type RefTable, StaleRefError } from './ref-table';
-
-type AxValue = { value?: CdpValue };
-type AxNode = {
-  nodeId: string;
-  ignored?: boolean;
-  role?: AxValue;
-  name?: AxValue;
-  value?: AxValue;
-  properties?: Array<{ name: string; value: AxValue }>;
-  childIds?: string[];
-  parentId?: string;
-  backendDOMNodeId?: number;
-};
-
-/** Where a frame's nodes live: its session, its same-process frame id, and its iframe chain. */
-type FrameContext = { sessionId?: string; frameId?: string; owner?: FrameOwner };
-
-type FrameCapture = FrameContext & {
-  nodes: AxNode[];
-  hints: DomHints;
-  /** Child frames by the backendNodeId of their <iframe> element; `otherSite` is not shown. */
-  frames: Map<number, FrameCapture | { error: string } | { otherSite: string }>;
-};
+import type { DomHint } from './dom-hints';
+import {
+  type AxNode,
+  axString,
+  captureStable,
+  countNodes,
+  type FrameCapture,
+  type MayReadFrame,
+  showsSecretField,
+  TEXT_INPUTS,
+} from './frames';
+import {
+  capSnapshot,
+  type CappedSnapshot,
+  clip,
+  FULL_TEXT,
+  linesToText,
+  SHORT_TEXT,
+  type TextLimits,
+} from './output';
+import { type RefEntry, type RefTable, StaleRefError } from './ref-table';
 
 type SnapshotMode = 'compact' | 'interactive';
 
@@ -36,11 +29,16 @@ export type SnapshotOptions = {
   scopeRef?: string;
   interactiveOnly?: boolean;
   query?: string;
-  /** Whether another site's frame has a grant of its own; without one it is never read. */
-  mayReadFrame?: (origin: string) => Promise<boolean>;
+  /** Long text in full, not cut at 100 characters. */
+  fullText?: boolean;
+  mayReadFrame?: MayReadFrame;
 };
 
-export type PageSnapshot = CappedSnapshot & { axNodes: number };
+export type PageSnapshot = CappedSnapshot & {
+  axNodes: number;
+  /** A field for a password, a code or a card is showing. */
+  asksSecret: boolean;
+};
 
 function roleSet(words: string): ReadonlySet<string> {
   return new Set(words.split(' '));
@@ -59,7 +57,6 @@ const STRUCTURAL = roleSet(
 );
 const TRANSPARENT = new Set(['none', 'presentation', 'generic', 'LabelText', 'MenuListPopup']);
 const DROPPED = new Set(['InlineTextBox', 'LineBreak', 'ListMarker']);
-const TEXT_INPUTS = new Set(['textbox', 'searchbox', 'spinbutton']);
 // No 'focused': it moves on every click and would fill each action's delta.
 const STATES = ['checked', 'disabled', 'expanded', 'pressed', 'selected'] as const;
 const LABELS = new Map([
@@ -67,23 +64,9 @@ const LABELS = new Map([
   ['StaticText', 'text'],
   ['Iframe', 'iframe'],
 ]);
-const AX_SCALAR = z.union([z.string(), z.number(), z.boolean()]);
 const AX_LEVEL = z.number();
-const NAME_MAX = 100;
-const VALUE_MAX = 200;
 const CLICKABLE_TEXT_MAX = 80;
-const MAX_FRAME_DEPTH = 4;
 const MASKED_VALUE = '••••';
-
-function axString(value: AxValue | undefined): string {
-  const scalar = AX_SCALAR.safeParse(value?.value);
-  return scalar.success ? String(scalar.data) : '';
-}
-
-function clip(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
 
 function stateSuffix(node: AxNode): string {
   const props = new Map((node.properties ?? []).map((p) => [p.name, p.value.value]));
@@ -103,7 +86,12 @@ type FrameRender = {
   interactiveBelow: Map<string, boolean>;
 };
 
-type RenderState = { refs: RefTable; mode: SnapshotMode; lines: string[] };
+type RenderState = {
+  refs: RefTable;
+  mode: SnapshotMode;
+  limits: TextLimits;
+  lines: string[];
+};
 
 function hasInteractiveDescendant(render: FrameRender, node: AxNode): boolean {
   const known = render.interactiveBelow.get(node.nodeId);
@@ -184,16 +172,17 @@ function isRefRole(role: string): boolean {
 }
 
 /** A clickable div without an accessible name is named by its text. */
-function nodeName(render: FrameRender, node: AxNode, clickable: boolean): string {
-  const own = clip(axString(node.name), NAME_MAX);
+function nodeName(render: FrameRender, node: AxNode, clickable: boolean, max: number): string {
+  const own = clip(axString(node.name), max);
   if (own || !clickable) return own;
-  return clip(descendantNames(render, node, isStaticText).join(' '), CLICKABLE_TEXT_MAX);
+  const shown = descendantNames(render, node, isStaticText).join(' ');
+  return clip(shown, max === SHORT_TEXT.name ? CLICKABLE_TEXT_MAX : max);
 }
 
 function viewNode(
   render: FrameRender,
   node: AxNode,
-  mode: SnapshotMode,
+  { mode, limits }: RenderState,
   parentName: string,
 ): NodeView | null {
   const role = axString(node.role);
@@ -205,7 +194,7 @@ function viewNode(
     role,
     backendId,
     label: clickable ? 'clickable' : nodeLabel(role),
-    name: nodeName(render, node, clickable),
+    name: nodeName(render, node, clickable, limits.name),
     wantsRef: backendId !== undefined && (clickable || isRefRole(role)),
     secret: hint?.secret === true,
   };
@@ -214,8 +203,8 @@ function viewNode(
   return { ...view, emitted };
 }
 
-function valueSuffix(node: AxNode, view: NodeView): string {
-  const value = clip(axString(node.value), VALUE_MAX);
+function valueSuffix(node: AxNode, view: NodeView, max: number): string {
+  const value = clip(axString(node.value), max);
   if (!value || value === view.name) return '';
   return ` value=${JSON.stringify(view.secret ? MASKED_VALUE : value)}`;
 }
@@ -232,7 +221,7 @@ function nodeLine(
       ? ` [ref=${assignRef(render.frame, state.refs, view.backendId, view.label, view.name)}]`
       : '';
   const name = view.name ? ` ${JSON.stringify(view.name)}` : '';
-  return `${'  '.repeat(depth)}- ${view.label}${name}${ref}${stateSuffix(node)}${valueSuffix(node, view)}`;
+  return `${'  '.repeat(depth)}- ${view.label}${name}${ref}${stateSuffix(node)}${valueSuffix(node, view, state.limits.value)}`;
 }
 
 function renderChildFrame(
@@ -274,7 +263,7 @@ function walkNode(
   depth: number,
   parentName: string,
 ): void {
-  const view = viewNode(render, node, state.mode, parentName);
+  const view = viewNode(render, node, state, parentName);
   if (!view) return;
   const site = hiddenSite(render, view);
   if (site) {
@@ -299,7 +288,11 @@ function assignRef(
   role: string,
   name: string,
 ): string {
-  const target: Omit<RefEntry, 'ref'> = { backendNodeId, role, name };
+  const target: Omit<RefEntry, 'ref'> = {
+    backendNodeId,
+    role,
+    name: clip(name, SHORT_TEXT.name),
+  };
   if (frame.sessionId) target.sessionId = frame.sessionId;
   if (frame.frameId) target.frameId = frame.frameId;
   if (frame.owner) target.owner = frame.owner;
@@ -330,127 +323,11 @@ function renderCapture(
   refs: RefTable,
   mode: SnapshotMode,
   rootBackendNodeId?: number,
+  limits = SHORT_TEXT,
 ): string[] {
-  const state: RenderState = { refs, mode, lines: [] };
+  const state: RenderState = { refs, mode, limits, lines: [] };
   renderFrameInto(capture, state, 0, rootBackendNodeId);
   return state.lines;
-}
-
-/** `loaderId` names one document of the frame; navigating to another changes it. */
-type FrameInfo = { id: string; url?: string; loaderId?: string };
-type FrameTree = { frame: FrameInfo; childFrames?: FrameTree[] };
-
-function findFrame(tree: FrameTree, frameId: string): FrameInfo | null {
-  if (tree.frame.id === frameId) return tree.frame;
-  const inChildren = (tree.childFrames ?? []).map((child) => findFrame(child, frameId));
-  return inChildren.find((frame) => frame !== null) ?? null;
-}
-
-async function frameInfo(cdp: BrowserCdp, frameId: string, sessionId?: string) {
-  const { frameTree } = await cdp.send<{ frameTree: FrameTree }>(
-    'Page.getFrameTree',
-    {},
-    sessionId,
-  );
-  return findFrame(frameTree, frameId);
-}
-
-type ChildFrame = FrameCapture | { otherSite: string };
-
-async function captureChildFrame(
-  run: CaptureRun,
-  parent: FrameContext,
-  iframeBackendId: number,
-  depth: number,
-): Promise<ChildFrame> {
-  const { cdp } = run;
-  const { node } = await cdp.send<{ node: { frameId?: string } }>(
-    'DOM.describeNode',
-    { backendNodeId: iframeBackendId },
-    parent.sessionId,
-  );
-  if (!node.frameId) throw new Error('the frame has no document');
-  const outOfProcess = cdp.frameSessions.get(node.frameId);
-  const session = outOfProcess ?? parent.sessionId;
-  const checked = await frameInfo(cdp, node.frameId, session);
-  if (!checked?.url) throw new Error('its address is unknown');
-  const otherSite = await hiddenFrameSite(checked.url, cdp.topOrigin, run.mayReadFrame);
-  if (otherSite) return { otherSite };
-  const child: FrameContext = outOfProcess
-    ? {
-        sessionId: outOfProcess,
-        owner: { backendNodeId: iframeBackendId, sessionId: parent.sessionId, owner: parent.owner },
-      }
-    : { sessionId: parent.sessionId, frameId: node.frameId, owner: parent.owner };
-  const capture = await captureFrameAt(run, child, depth + 1);
-  // The check covers only the document it saw; a frame that navigated meanwhile is not shown.
-  const now = await frameInfo(cdp, node.frameId, session);
-  if (now?.loaderId !== checked.loaderId || now?.url !== checked.url)
-    throw new Error('it navigated while it was read');
-  return capture;
-}
-
-/** One snapshot's reads: DOM hints once per session, and the frame grant check. */
-type CaptureRun = {
-  cdp: BrowserCdp;
-  hints: Map<string, Promise<DomHints>>;
-  mayReadFrame?: (origin: string) => Promise<boolean>;
-};
-
-async function captureFrameAt(
-  run: CaptureRun,
-  ctx: FrameContext,
-  depth: number,
-): Promise<FrameCapture> {
-  const { cdp } = run;
-  const sessionKey = ctx.sessionId ?? 'main';
-  // One DOMSnapshot covers every same-process document of a session.
-  let hintsPromise = run.hints.get(sessionKey);
-  if (!hintsPromise) {
-    hintsPromise = collectDomHints((m, p, s) => cdp.send(m, p, s), ctx.sessionId);
-    run.hints.set(sessionKey, hintsPromise);
-  }
-  const [{ nodes }, hints] = await Promise.all([
-    cdp.send<{ nodes: AxNode[] }>(
-      'Accessibility.getFullAXTree',
-      ctx.frameId ? { frameId: ctx.frameId } : {},
-      ctx.sessionId,
-    ),
-    hintsPromise,
-  ]);
-  const frames: FrameCapture['frames'] = new Map();
-  if (depth < MAX_FRAME_DEPTH) {
-    for (const node of nodes) {
-      const backendId = node.backendDOMNodeId;
-      if (axString(node.role) !== 'Iframe' || !backendId || hints.overlay.has(backendId)) continue;
-      const child = await captureChildFrame(run, ctx, backendId, depth).catch((error) => ({
-        error: error instanceof Error ? error.message : String(error),
-      }));
-      frames.set(backendId, child);
-    }
-  }
-  return { ...ctx, nodes, hints, frames };
-}
-
-function countNodes(capture: FrameCapture): number {
-  let total = capture.nodes.length;
-  for (const child of capture.frames.values()) if ('nodes' in child) total += countNodes(child);
-  return total;
-}
-
-/** Reads a frame's accessibility tree and DOM hints, recursing into its iframes, retrying once
- * when the page commits a new document meanwhile. */
-async function captureStable(
-  cdp: BrowserCdp,
-  ctx: FrameContext,
-  mayReadFrame?: SnapshotOptions['mayReadFrame'],
-): Promise<FrameCapture> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const gen = cdp.navGen;
-    const capture = await captureFrameAt({ cdp, hints: new Map(), mayReadFrame }, ctx, 0);
-    if (cdp.navGen === gen) return capture;
-  }
-  throw new Error('The page kept navigating while it was read. Call browser_snapshot again.');
 }
 
 /** The page as a role tree with refs, capped near 20 KB. Unscoped snapshots become the delta base. */
@@ -467,15 +344,21 @@ export async function snapshotPage(
   if (scope && !capture.nodes.some((n) => n.backendDOMNodeId === root)) {
     throw new StaleRefError(scope.ref, 'the element is no longer on the page');
   }
-  const compact = renderCapture(capture, cdp.refs, 'compact', root);
+  const render = (mode: SnapshotMode, limits?: TextLimits) =>
+    renderCapture(capture, cdp.refs, mode, root, limits);
+  const compact = render('compact');
   const axNodes = countNodes(capture);
+  const asksSecret = showsSecretField(capture);
   if (!scope) cdp.lastSnapshot = { lines: new Set(compact), axNodes };
-  const interactive = () =>
-    linesToText(renderCapture(capture, cdp.refs, 'interactive', root), 'interactive', opts.query);
-  const capped = opts.interactiveOnly
-    ? capSnapshot(interactive(), null)
-    : capSnapshot(linesToText(compact, 'compact', opts.query), interactive);
-  return { ...capped, mode: opts.interactiveOnly ? 'interactive' : capped.mode, axNodes };
+  const { interactiveOnly, query, fullText } = opts;
+  if (!interactiveOnly && !fullText) {
+    const interactive = () => linesToText(render('interactive'), 'interactive', query);
+    const capped = capSnapshot(linesToText(compact, 'compact', query), interactive);
+    return { ...capped, axNodes, asksSecret };
+  }
+  const mode = interactiveOnly ? 'interactive' : 'compact';
+  const lines = render(mode, fullText ? FULL_TEXT : SHORT_TEXT);
+  return { ...capSnapshot(linesToText(lines, mode, query), null), mode, axNodes, asksSecret };
 }
 
 /** Delta bases above this many accessibility nodes are skipped: re-reading them is too slow. */
@@ -484,7 +367,7 @@ const DELTA_MAX_AX_NODES = 2_000;
 /** Lines new since the last unscoped snapshot, and how many went away; null without a base. */
 export async function snapshotDelta(
   cdp: BrowserCdp,
-  mayReadFrame?: SnapshotOptions['mayReadFrame'],
+  mayReadFrame?: MayReadFrame,
 ): Promise<{ added: string[]; removed: number } | null> {
   const base = cdp.lastSnapshot;
   if (!base || base.axNodes >= DELTA_MAX_AX_NODES) return null;

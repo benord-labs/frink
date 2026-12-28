@@ -7,6 +7,7 @@ import type { ChatMode } from '../../../../../shared/types/chat-mode';
 import type { ExecutionSettings } from '../../../../../shared/types/execution';
 import { parseClaudeModel } from '../../../../../shared/types/execution';
 import { buildDebugModePrompt } from '../../../agent-runner/debug-mode';
+import { homePrompt, homeTools } from '../../../bot/home/registry';
 import { botScope, botServers, botSpawnOptions } from '../../../bot/scope';
 import {
   buildClaudeEnv,
@@ -121,14 +122,14 @@ export function buildOAuthServersForConfig(
 }
 
 /** Every server Frink passes, bar its own, defers its tools behind tool search, so a late one never
- * changes the cached tools list. A turn owing a task signal connects Frink's first, tools in full. */
+ * changes the cached tools list. A turn that must have Frink's own connects it first, tools in full. */
 function setMcpToolLoading(
   mcpServers: Awaited<ReturnType<typeof resolveFrinkMcpServers>>['servers'],
-  owesTaskSignal: boolean,
+  needsOwnTools: boolean,
 ) {
   for (const [name, server] of Object.entries(mcpServers ?? {})) {
     if (name !== FRINK_MCP_KEY) server.alwaysLoad = false;
-    else if (owesTaskSignal) server.alwaysLoad = true;
+    else if (needsOwnTools) server.alwaysLoad = true;
   }
 }
 
@@ -222,7 +223,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
   // Task signal (frink_task_signal) flows through the dynamic-chat MCP. Only enforce Stop-hook
   // retries, lifecycle prompt, and signal persistence when that server is mounted and we have a task id.
   const taskSignalIntegrationReady = Boolean(signalTaskId && claudeDynamicChatMcpUrl);
-  setMcpToolLoading(servers, taskSignalIntegrationReady);
+  setMcpToolLoading(servers, taskSignalIntegrationReady || !!homeTools(subChatId));
   const mcpServers = botServers(subChatId, servers);
 
   // Log MCP server count (not full config to avoid leaking API keys)
@@ -253,7 +254,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
 
   const frinkSystemPromptAppend =
     botScope(subChatId)?.systemPrompt ??
-    (await buildSessionPromptAppend(inputs, taskSignalIntegrationReady));
+    (await buildSessionPromptAppend(inputs, taskSignalIntegrationReady)) + homePrompt(subChatId);
 
   // The SDK inlines options.mcpServers in argv; project the same startup config through a protected
   // file path, keeping its dynamic-config precedence.

@@ -207,6 +207,18 @@ export async function gateOrigin(
   return decision.allowed ? null : failure(decision.message);
 }
 
+/** Nobody opens the bot's page. Chromium paints no frame of a page never shown, and drops clicks on
+ * it, unless it is told that the page has the focus. */
+async function giveFocus(page: BrowserPage): Promise<void> {
+  const send = () =>
+    page.cdp
+      .send('Emulation.setFocusEmulationEnabled', { enabled: true })
+      .catch(() => undefined);
+  if (page.state().url) await send();
+  // Before its first document a page answers no command, and the first load would wait for one.
+  else page.webContents.once('did-navigate', () => void send());
+}
+
 /** Wakes the page with the lease held (a hidden, throttled page answers CDP slowly), and brings
  * it in line with the session's emulation. */
 export async function claimPage(
@@ -222,12 +234,7 @@ export async function claimPage(
   deps.lease.acquire(page.webContents, ctx.executionId);
   trackTurnPage(ctx.executionId, page);
   await page.wake();
-  // Nobody opens the bot's page. Chromium paints no frame of a page never shown, and drops clicks
-  // on it, unless it is told that the page has the focus.
-  if (botScope(ctx.subChatId)) {
-    const focus = page.cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    await focus.catch(() => undefined);
-  }
+  if (botScope(ctx.subChatId)) await giveFocus(page);
   await syncEmulation(page, session.state().emulation).catch(() => undefined);
 }
 

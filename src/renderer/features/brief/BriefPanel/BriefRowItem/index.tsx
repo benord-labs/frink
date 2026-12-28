@@ -135,7 +135,7 @@ function WaitingRow({
 
 function RowActions({ row, panel }: Omit<BriefRowItemProps, 'writing'>): ReactElement {
   const inFrink = row.kind === 'review';
-  // The bot's jobs are answered on its own page, but any of them can be put aside from here.
+  // The bot's jobs are answered in its own chat, but any of them can be put aside from here.
   const isBotJob = 'view' in row.target && row.target.view === 'bot';
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">

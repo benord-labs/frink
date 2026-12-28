@@ -4,6 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useWorkQueueDestination } from '../../../lib/work-queue/use-work-queue-destination';
 import { useAgentsHotkeys } from './agents-hotkeys-manager';
 
+await vi.hoisted(async () => {
+  const { installFakeMain } = await import('../../../lib/test-utils/fake-main');
+  installFakeMain();
+});
+
 function Harness(props: Parameters<typeof useAgentsHotkeys>[0]) {
   useAgentsHotkeys(props);
   return null;

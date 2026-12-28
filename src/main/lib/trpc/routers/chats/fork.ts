@@ -7,6 +7,7 @@ import { getProjectById } from '../../../db/repos/projects';
 import type { Chat, SubChat } from '../../../db/schema';
 import { publicProcedure, router } from '../../index';
 import { mapLocalChatResponse } from './map-chat-response';
+import { mapSubChatShell } from './sub-chats/map-sub-chat-response';
 
 type Db = ReturnType<typeof getDatabase>;
 
@@ -22,20 +23,7 @@ async function forkResponse(db: Db, chat: Chat, subChats: SubChat[]) {
     worktreePath: chat.worktreePath ?? project?.path ?? null,
     branch: chat.branch ?? null,
     baseBranch: chat.baseBranch ?? null,
-    subChats: subChats.map((sc) => ({
-      id: sc.id,
-      name: sc.name,
-      chatId: sc.chatId,
-      sessionId: sc.sessionId,
-      streamId: sc.streamId,
-      mode: sc.mode,
-      messages: '[]', // like chats.get: the renderer loads a transcript per sub-chat
-      createdAt: sc.createdAt,
-      updatedAt: sc.updatedAt,
-      additions: sc.additions ?? 0,
-      deletions: sc.deletions ?? 0,
-      fileCount: sc.fileCount ?? 0,
-    })),
+    subChats: subChats.map(mapSubChatShell),
   };
 }
 

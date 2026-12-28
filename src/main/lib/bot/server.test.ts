@@ -3,6 +3,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AppBotRequest } from '../../../shared/types/bot';
+import { setAppBotMode } from '../apps';
 import { appHost } from '../apps/host';
 import { findApp } from '../apps/installed';
 import { resetAppRunnerForTests, stopAllApps } from '../apps/runner';
@@ -14,7 +15,7 @@ import { botRouter } from '../trpc/routers/bot';
 import { startBot } from '.';
 import { BOT_TIMING } from './runner';
 import { resetBotScopesForTests } from './scope';
-import { SHOP, TestHost } from './test-host';
+import { SHOP, TestHost, worksForever } from './test-host';
 
 const context = { getWindow: () => null };
 const apps = appsRouter.createCaller(context);
@@ -103,10 +104,8 @@ async function callAs(folder: string, { method = 'POST', path = '/jobs', headers
 it('takes a job from a running app, waits for the first yes, and reports back to it', async () => {
   const folder = await addApp(ASKING_SERVER);
   await vi.waitFor(() => expect(read(folder, 'job.json').state).toBe('waiting'), WAIT);
-  expect((await bot.state()).apps).toEqual([
-    { appId: 'stockroom', name: 'Stockroom', mode: 'ask', ...BOT },
-  ]);
-  await bot.allow({ id: read(folder, 'job.json').id });
+  expect(findApp('stockroom')?.local?.bot).toEqual({ ...BOT, mode: 'ask' });
+  await bot.decide({ id: read(folder, 'job.json').id, say: 'yes' });
   await vi.waitFor(() => expect(read(folder, 'job.json').state).toBe('done'), WAIT);
   expect(read(folder, 'job.json')).toMatchObject({
     status: 202,
@@ -132,7 +131,7 @@ it('answers only a program on this computer that has the token of a running app'
   expect(await refused({ host: 'evil.example' })).toBe(403);
   expect(await refused({ authorization: 'Bearer nope' })).toBe(401);
   expect(await refused({ authorization: '' })).toBe(401);
-  expect((await bot.state()).jobs).toEqual([]);
+  expect((await bot.home()).items).toEqual([]);
 
   const { json } = await callAs(folder, { body: JOB });
   expect(await callAs(folder, { body: JOB })).toEqual({ status: 202, json: { id: json.id } });
@@ -153,27 +152,48 @@ it('answers only a program on this computer that has the token of a running app'
 
 it('says what is wrong with a request', async () => {
   const folder = await addApp();
-  const asked = async (change: Partial<typeof JOB>) =>
-    callAs(folder, { body: { ...JOB, ...change } });
+  const asked = async (
+    change: Partial<Record<keyof typeof JOB | 'says' | 'preview', string | string[]>>,
+  ) => callAs(folder, { body: { ...JOB, ...change } });
   expect(await asked({ files: ['../../etc/hosts'] })).toMatchObject({ status: 400 });
   expect(await asked({ tools: ['x mcp__frink__browser_evaluate'] })).toMatchObject({ status: 400 });
   expect(await asked({ data: 'x'.repeat(16_001) })).toMatchObject({ status: 400 });
   expect(await asked({ sites: undefined })).toMatchObject({ status: 400 });
-  expect(await asked({ instructions: 'x'.repeat(300_000) })).toMatchObject({
-    status: 400,
-    json: { error: 'The request is too large.' },
-  });
+  expect(await asked({ says: 'x'.repeat(81) })).toMatchObject({ status: 400 });
+  expect(await asked({ preview: 'x'.repeat(601) })).toMatchObject({ status: 400 });
+  for (const size of [300_000, 20_000_000])
+    expect(await asked({ instructions: 'x'.repeat(size) })).toMatchObject({
+      status: 400,
+      json: { error: 'The request is too large.' },
+    });
   expect(await asked({ sites: ['https://other.example'] })).toMatchObject({
     status: 403,
     json: { error: 'https://other.example is not one of the sites the owner allowed.' },
   });
 }, 60_000);
 
-it('asks the owner again when the sites in the file change, and starts over in Ask me', async () => {
+it('shows the owner what an app says as plain text, with nothing hidden in it', async () => {
   const folder = await addApp();
-  await bot.setAppMode({ appId: 'stockroom', mode: 'auto' });
+  const says = 'you bought\nan iPhone 13\u202e';
+  const preview = '  Hi,\nis it \u202etherE\u200b?  ';
+  const { status } = await callAs(folder, { body: { ...JOB, says, preview } });
+  expect(status).toBe(202);
+  expect((await bot.home()).items).toMatchObject([
+    { says: 'you bought an iPhone 13', preview: 'Hi,\nis it therE?' },
+  ]);
+}, 60_000);
+
+it('asks the owner again when the sites in the file change, and asks for a yes again', async () => {
+  const folder = await addApp();
+  await setAppBotMode('stockroom', 'auto', BOT);
   expect(findApp('stockroom')?.local?.bot?.mode).toBe('auto');
-  const wider = { ...BOT, sites: [SHOP, 'https://more.example'] };
+  host.agent = worksForever;
+  const running = (await callAs(folder, { body: JOB })).json.id;
+  const queued = (await callAs(folder, { body: { ...JOB, key: 'phone-2', sites: [] } })).json.id;
+  const stateOf = async (id: string) =>
+    (await bot.home()).items.find((item) => item.id === id)?.state;
+  expect([await stateOf(running), await stateOf(queued)]).toEqual(['running', 'queued']);
+  const wider = { ...BOT, sites: ['https://more.example'] };
   writeAppFile(folder, { file: { ...STOCKROOM_FILE, bot: wider } });
   await apps.start({ id: 'stockroom' });
   await vi.waitFor(async () => {
@@ -187,6 +207,9 @@ it('asks the owner again when the sites in the file change, and starts over in A
   expect(findApp('stockroom')?.local?.bot).toEqual({ ...BOT, mode: 'auto' });
   await approve(wider);
   expect(findApp('stockroom')?.local?.bot).toEqual({ ...wider, mode: 'ask' });
+  // The job on the site that is gone ends, and the one that has not started waits for a new yes.
+  await vi.waitFor(async () => expect(await stateOf(running)).toBe('failed'), WAIT);
+  expect(await stateOf(queued)).toBe('waiting');
 }, 60_000);
 
 it('needs the owner to have seen the sites before the app is added', async () => {

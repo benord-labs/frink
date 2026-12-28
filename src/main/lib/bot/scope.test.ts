@@ -73,7 +73,7 @@ describe('judgeBotTool', () => {
 
   it('allows nothing once the job is over', () => {
     const scope = open();
-    scope.outcome = { ok: true, nothingNew: false, summary: 'Done.' };
+    scope.outcome = { ok: true, nothingNew: false, note: null, summary: 'Done.' };
     expect(allows('mcp__frink__browser_act')).toBe(false);
     scope.outcome = null;
     scope.running = false;

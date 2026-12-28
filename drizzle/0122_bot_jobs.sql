@@ -1,6 +1,7 @@
 -- One row per job Frink's bot was asked to do. source_id + key makes the same request one job; apps,
--- sites and files are what the job may use, as JSON; data is what strangers wrote; reply is the owner's answer not yet passed on;
--- chat_id marks the chat the job runs in as the bot's.
+-- sites and files are what the job may use, as JSON; data is what strangers wrote; says and
+-- preview are shown to the owner only; said is their yes, always or no; reply is their answer not
+-- yet passed on; chat_id marks the chat the job runs in as the bot's.
 --
 -- IF NOT EXISTS because ensureBotJobsTable (db/index.ts) creates the same table on a machine whose
 -- journal skipped this migration. Hand-written: drizzle's snapshot chain is stale (see 0078).
@@ -14,6 +15,9 @@ CREATE TABLE IF NOT EXISTS `bot_jobs` (
 	`title` text NOT NULL,
 	`instructions` text NOT NULL,
 	`data` text,
+	`says` text,
+	`preview` text,
+	`said` text,
 	`apps` text NOT NULL,
 	`sites` text NOT NULL,
 	`files` text NOT NULL,

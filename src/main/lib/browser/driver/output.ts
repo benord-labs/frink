@@ -3,6 +3,17 @@ import type { PageLogDrain } from './page-log';
 const SNAPSHOT_MAX_CHARS = 20_000;
 const DELTA_MAX_CHARS = 2_000;
 
+/** The most characters a snapshot shows of one text and of one field's value. */
+export type TextLimits = { name: number; value: number };
+export const SHORT_TEXT: TextLimits = { name: 100, value: 200 };
+export const FULL_TEXT: TextLimits = { name: 4_000, value: 4_000 };
+
+/** Text on one line, cut with an ellipsis past `max` characters. */
+export function clip(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
 export type CappedSnapshot = {
   text: string;
   truncated: boolean;

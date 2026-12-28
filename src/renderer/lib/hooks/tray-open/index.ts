@@ -2,6 +2,7 @@ import { useSetAtom } from 'jotai';
 import { useEffect, useRef } from 'react';
 import type { TrayTarget } from '../../../../shared/types/tray';
 import { useSettingsNavigation } from '../../../hooks/useSettingsNavigation';
+import { useOpenBot } from '../../bot/use-open-bot';
 import { messageReveal, revealedCardAtom } from '../../agent-chat/agents/reveal-card';
 import { getUrlParam } from '../../utils/url-params';
 import {
@@ -21,25 +22,33 @@ const SETTINGS_TABS = { 'voice-settings': 'voice', accounts: 'models' } as const
 
 type Destinations = {
   leaveOverlays: () => void;
-  openPage: (page: 'bot' | 'workqueue') => void;
+  openWorkQueue: () => void;
+  /** Opens the bot's chat, wherever `showChat` puts one. */
+  openBot: () => void;
   /** Opens Settings at one of its pages. */
   openSettings: (tab: (typeof SETTINGS_TABS)[keyof typeof SETTINGS_TABS]) => void;
   /** Scrolls the opened chat to one of its replies. */
   revealMessage: (messageId: string, subChatId: string) => void;
 };
 
-/** Shows a menu bar row's target: its chat (in the active pane when split) or a page. */
+/** Shows a chat in front, in the active pane when split. An open Flow editor is never dismissed for
+ * this: the chat waits behind it, selected. */
+function showChat(chatId: string, route: Route, leaveOverlays: () => void): void {
+  leaveOverlays();
+  if (!route.isMobile && route.isSplitActive) route.fillActivePane(chatId);
+  else route.selectChat(chatId);
+}
+
+/** Shows a menu bar row's target: its chat, the bot's, or a page. */
 export function routeTrayTarget(target: TrayTarget, route: Route, destinations: Destinations) {
   if ('view' in target) {
     const { view } = target;
-    if (view === 'workqueue' || view === 'bot') destinations.openPage(view);
+    if (view === 'workqueue') destinations.openWorkQueue();
+    else if (view === 'bot') destinations.openBot();
     else destinations.openSettings(SETTINGS_TABS[view]);
     return;
   }
-  // An open Flow editor is never dismissed for this: the chat waits behind it, selected.
-  destinations.leaveOverlays();
-  if (!route.isMobile && route.isSplitActive) route.fillActivePane(target.chatId);
-  else route.selectChat(target.chatId);
+  showChat(target.chatId, route, destinations.leaveOverlays);
   if (target.messageId && target.subChatId)
     destinations.revealMessage(target.messageId, target.subChatId);
 }
@@ -61,12 +70,16 @@ export function useTrayOpen(route: Route) {
   const { openSettingsTab } = useSettingsNavigation();
   const routeRef = useRef(route);
   routeRef.current = route;
+  const openBot = useOpenBot((chatId) => showChat(chatId, routeRef.current, leaveOverlays));
   // A window reopened on macOS carries where it leads in its URL.
   useEffect(() => {
     const view = getUrlParam('view');
-    if (view === 'workqueue' || view === 'bot') {
+    if (view === 'workqueue') {
       takeUrlParams('view');
       openDestination(view);
+    } else if (view === 'bot') {
+      takeUrlParams('view');
+      openBot();
     } else if (view === 'voice-settings' || view === 'accounts') {
       takeUrlParams('view');
       openSettingsTab(SETTINGS_TABS[view]);
@@ -74,17 +87,18 @@ export function useTrayOpen(route: Route) {
     if (!getUrlParam('message')) return;
     const [messageId, subChatId] = takeUrlParams('message', 'tab');
     if (messageId && subChatId) reveal(messageReveal(messageId, subChatId));
-  }, [openDestination, openSettingsTab, reveal]);
+  }, [openDestination, openBot, openSettingsTab, reveal]);
   useEffect(
     () =>
       window.desktopApi?.onTrayOpen?.((target) =>
         routeTrayTarget(target, routeRef.current, {
           leaveOverlays,
-          openPage: openDestination,
+          openWorkQueue: () => openDestination('workqueue'),
+          openBot,
           openSettings: openSettingsTab,
           revealMessage: (messageId, subChatId) => reveal(messageReveal(messageId, subChatId)),
         }),
       ),
-    [leaveOverlays, openDestination, openSettingsTab, reveal],
+    [leaveOverlays, openDestination, openBot, openSettingsTab, reveal],
   );
 }

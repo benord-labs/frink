@@ -1,5 +1,7 @@
 import type { AppCommands } from '../../../../shared/types/apps';
-import type { AppBotRequest } from '../../../../shared/types/bot';
+import { useAtomValue } from 'jotai';
+import { botChatAtom } from '@/lib/bot/bot-chat';
+import { type AppBotRequest, BOT_PROFILE } from '../../../../shared/types/bot';
 
 function CommandLine({ label, command }: { label: string; command: string }) {
   return (
@@ -14,9 +16,10 @@ function CommandLine({ label, command }: { label: string; command: string }) {
 
 /** Every site in full: on each one the bot acts as the owner. The reason is the app's own words. */
 function BotRequest({ name, bot: { sites, why } }: { name: string; bot: AppBotRequest }) {
+  const { name: botName } = useAtomValue(botChatAtom)?.profile ?? BOT_PROFILE;
   return (
     <>
-      <h3 className="pt-1 text-sm font-medium text-foreground">Frink's bot will work for it</h3>
+      <h3 className="pt-1 text-sm font-medium text-foreground">{botName} will work for it</h3>
       <dl className="space-y-3 text-sm wrap-anywhere">
         {why && (
           <div>
@@ -33,9 +36,7 @@ function BotRequest({ name, bot: { sites, why } }: { name: string; bot: AppBotRe
           ))}
         </div>
       </dl>
-      <p className="text-sm text-muted-foreground">
-        It asks you before each job. You can change that on the Bot page.
-      </p>
+      <p className="text-sm text-muted-foreground">{botName} asks you before each job.</p>
     </>
   );
 }

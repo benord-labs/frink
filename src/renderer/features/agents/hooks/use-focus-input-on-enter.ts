@@ -37,6 +37,11 @@ export function useFocusInputOnEnter(
         return;
       }
 
+      // Enter presses whatever has the keyboard.
+      if (target.closest('button, a[href], summary, select, [role="button"], [role="tab"]')) {
+        return;
+      }
+
       const isInsideOverlay = target.closest(
         '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper], [data-state="open"]',
       );

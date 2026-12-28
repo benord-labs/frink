@@ -11,6 +11,8 @@ import {
   PromptInputContextItems,
 } from '../../../components/ui/prompt-input';
 import { useComposerPlaceholder } from '../../../lib/agent-chat/use-composer-placeholder';
+import { useBotLook } from '../../../lib/bot/bot-chat';
+import { botAccentStyle } from '../../../lib/bot/bot-colours';
 import { unsupportedChatControls } from '../../../lib/ai-providers/chat-options';
 import { splitPageParts } from '../../../lib/chat-artifacts';
 import { useProviderModels } from '../../../lib/ai-providers/use-provider-models';
@@ -25,6 +27,12 @@ import { cn } from '../../../lib/utils';
 import { useAfterWords } from '../../../lib/voice/dictation/dictation';
 import { runChatShortcutAction } from '../../../lib/work-queue/chat-owns-keyboard-shortcuts';
 import { lastSelectedModelIdAtomFamily, splitViewAtom } from '../atoms';
+import {
+  BOT_COMPOSER_BUTTONS_CLASS,
+  BOT_COMPOSER_CLASS,
+  BOT_COMPOSER_SEND_CLASS,
+  BOT_COMPOSER_TEXT_CLASS,
+} from '../bot-chat/constants';
 import {
   AgentsSlashCommand,
   insertPickedCommand,
@@ -92,6 +100,9 @@ type ChatInputAreaProps = ComposerForwardedProps & {
   // Callback to notify parent when input has content (for custom text with questions)
   onInputContentChange?: (hasContent: boolean) => void;
 };
+
+/** Commands that switch to a mode the bot's chat does not have. */
+const BOT_HIDDEN_COMMANDS = ['plan', 'debug'];
 
 /**
  * Custom comparison for memo to prevent re-renders from unstable array references.
@@ -335,8 +346,12 @@ export const ChatInputArea = memo(function ChatInputArea({
     keepUnavailable: true,
   });
   const controls = unsupportedChatControls(resolvedAccount?.type);
-  const hiddenModes: ChatMode[] = projectId ? controls.modes : [...controls.modes, 'debug'];
-  const composerPlaceholder = useComposerPlaceholder(parentChatId, isStreaming);
+  // The bot's chat has no modes, models or folder to choose: only words, files and a voice.
+  const bot = useBotLook(parentChatId);
+  const projectModes: ChatMode[] = projectId ? controls.modes : [...controls.modes, 'debug'];
+  const hiddenModes: ChatMode[] = bot ? ['plan', 'debug'] : projectModes;
+  const plainPlaceholder = useComposerPlaceholder(parentChatId, isStreaming);
+  const composerPlaceholder = bot ? `Message ${bot.name}` : plainPlaceholder;
   const stopEndsBackgroundWork = useAtomValue(wakeHoldAdoptedAtomFamily(subChatId));
   const { chatMode, commitModeChange } = useChatMode(subChatId, parentChatId);
   // A saved mode this agent has no equivalent for becomes Agent, once per chat: a failed save
@@ -636,7 +651,10 @@ export const ChatInputArea = memo(function ChatInputArea({
   const hasEditorContext = Boolean(codeSelectionContext || attachedFileName);
 
   return (
-    <div className="relative z-10 min-w-0 px-2 pb-2" data-chat-composer-root>
+    <div
+      className={cn('relative z-10 min-w-0 px-2 pb-2', bot && 'pb-5')}
+      data-chat-composer-root={parentChatId}
+    >
       <div className="@container/composer mx-auto w-full max-w-2xl">
         <section
           className="relative w-full"
@@ -645,9 +663,12 @@ export const ChatInputArea = memo(function ChatInputArea({
           onDrop={handleDrop}
           aria-label="Drop zone for files"
         >
-          <div className="relative w-full">
+          <div className="relative w-full" style={bot ? botAccentStyle(bot.colour) : undefined}>
             <PromptInput
-              className={agentsChatComposerShellClass(isDragOver, isFocused)}
+              className={cn(
+                agentsChatComposerShellClass(isDragOver, isFocused),
+                bot && BOT_COMPOSER_CLASS,
+              )}
               maxHeight={200}
               onSubmit={handlePromptInputSubmit}
               contextItems={
@@ -756,67 +777,79 @@ export const ChatInputArea = memo(function ChatInputArea({
               }
             >
               <PromptInputContextItems />
-              <AgentsMentionsEditor
-                ref={editorRef}
-                onTrigger={handleMentionTrigger}
-                onCloseTrigger={handleCloseMentionTrigger}
-                onSlashTrigger={handleSlashTrigger}
-                onCloseSlashTrigger={handleCloseSlashTrigger}
-                onContentChange={handleContentChange}
-                onSubmit={handleMentionsEditorSubmit}
-                onForceSubmit={handleForceSubmit}
-                onShiftTab={handleEditorShiftTab}
-                placeholder={composerPlaceholder}
-                className={cn(
-                  'max-h-[200px] overflow-y-auto bg-transparent px-0.5 pb-1 pt-0.5',
-                  isMobile && 'min-h-[56px]',
-                )}
-                onPaste={handlePaste}
-                onFocus={() => setIsFocused(true)}
-                onBlur={handleEditorBlur}
-                slashActiveDescendantId={slashActiveDescendantId}
-                slashCommandListboxId={showSlashDropdown ? SLASH_COMMAND_LISTBOX_ID : undefined}
-              />
+              <div className={bot ? BOT_COMPOSER_TEXT_CLASS : 'contents'}>
+                <AgentsMentionsEditor
+                  ref={editorRef}
+                  onTrigger={handleMentionTrigger}
+                  onCloseTrigger={handleCloseMentionTrigger}
+                  onSlashTrigger={handleSlashTrigger}
+                  onCloseSlashTrigger={handleCloseSlashTrigger}
+                  onContentChange={handleContentChange}
+                  onSubmit={handleMentionsEditorSubmit}
+                  onForceSubmit={handleForceSubmit}
+                  onShiftTab={handleEditorShiftTab}
+                  placeholder={composerPlaceholder}
+                  className={cn(
+                    'max-h-[200px] overflow-y-auto bg-transparent px-0.5 pb-1 pt-0.5',
+                    isMobile && !bot && 'min-h-[56px]',
+                  )}
+                  onPaste={handlePaste}
+                  onFocus={() => setIsFocused(true)}
+                  onBlur={handleEditorBlur}
+                  slashActiveDescendantId={slashActiveDescendantId}
+                  slashCommandListboxId={showSlashDropdown ? SLASH_COMMAND_LISTBOX_ID : undefined}
+                />
+              </div>
               <DictationLine composer={subChatId} />
               <PromptInputActions
-                className="mt-0.5 w-full gap-2 border-t border-border/35 pt-2.5"
+                className={cn(
+                  'mt-0.5 w-full gap-2 border-t border-border/35 pt-2.5',
+                  bot && BOT_COMPOSER_BUTTONS_CLASS,
+                )}
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className={COMPOSER_ACTION_ROW_CLASS}>
-                  <ModeSelector
-                    chatMode={chatMode}
-                    onModeChange={commitModeChange}
-                    modeDropdownOpen={modeDropdownOpen}
-                    onDropdownOpenChange={setModeDropdownOpen}
-                    modeTooltip={modeTooltip}
-                    onTooltipChange={setModeTooltip}
-                    tooltipTimeoutRef={tooltipTimeoutRef}
-                    hasShownTooltipRef={hasShownTooltipRef}
-                    hiddenModes={hiddenModes}
-                  />
+                {!bot && (
+                  <div className={COMPOSER_ACTION_ROW_CLASS}>
+                    <ModeSelector
+                      chatMode={chatMode}
+                      onModeChange={commitModeChange}
+                      modeDropdownOpen={modeDropdownOpen}
+                      onDropdownOpenChange={setModeDropdownOpen}
+                      modeTooltip={modeTooltip}
+                      onTooltipChange={setModeTooltip}
+                      tooltipTimeoutRef={tooltipTimeoutRef}
+                      hasShownTooltipRef={hasShownTooltipRef}
+                      hiddenModes={hiddenModes}
+                    />
 
-                  <ChatAutoModeToggle
-                    chatId={parentChatId}
-                    accountResolved={accountResolved}
-                    account={resolvedAccount}
-                    selectedModelId={lastSelectedModelId}
-                  />
+                    <ChatAutoModeToggle
+                      chatId={parentChatId}
+                      accountResolved={accountResolved}
+                      account={resolvedAccount}
+                      selectedModelId={lastSelectedModelId}
+                    />
 
-                  <ModelSelector
-                    selectedModel={models.selected}
-                    availableModels={models.items}
-                    onModelChange={(m) => setLastSelectedModelId(m.id)}
-                    modelVariant={models.variant}
-                    isOpen={isModelDropdownOpen}
-                    onOpenChange={setIsModelDropdownOpen}
-                    onOpenModelSettings={openModelSettings}
-                    chatId={parentChatId}
-                    unavailable={models.unavailable}
-                    hint={models.hint}
-                  />
-                </div>
+                    <ModelSelector
+                      selectedModel={models.selected}
+                      availableModels={models.items}
+                      onModelChange={(m) => setLastSelectedModelId(m.id)}
+                      modelVariant={models.variant}
+                      isOpen={isModelDropdownOpen}
+                      onOpenChange={setIsModelDropdownOpen}
+                      onOpenModelSettings={openModelSettings}
+                      chatId={parentChatId}
+                      unavailable={models.unavailable}
+                      hint={models.hint}
+                    />
+                  </div>
+                )}
 
-                <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                <div
+                  className={cn(
+                    'ml-auto flex shrink-0 items-center gap-0.5',
+                    bot && BOT_COMPOSER_BUTTONS_CLASS,
+                  )}
+                >
                   {/* Hidden file input - accepts any files */}
                   <input
                     type="file"
@@ -831,7 +864,7 @@ export const ChatInputArea = memo(function ChatInputArea({
                   />
 
                   {/* Context window indicator - click to compact */}
-                  {controls.commands.includes('compact') ? null : (
+                  {bot || controls.commands.includes('compact') ? null : (
                     <AgentContextIndicator
                       className={HIDE_CONTEXT_RING_TIER}
                       tokenData={messageTokenData}
@@ -872,6 +905,7 @@ export const ChatInputArea = memo(function ChatInputArea({
                       onClick={handleSendClick}
                       onStop={onStop}
                       chatMode={chatMode}
+                      className={bot ? BOT_COMPOSER_SEND_CLASS : undefined}
                     />
                   </div>
                 </div>
@@ -918,7 +952,7 @@ export const ChatInputArea = memo(function ChatInputArea({
         projectPath={projectPath}
         hasProject={Boolean(projectId)}
         chatMode={chatMode}
-        disabledCommands={controls.commands}
+        disabledCommands={bot ? BOT_HIDDEN_COMMANDS : controls.commands}
         onCreateCommand={commandEditor.openCreate}
         onEditCommand={commandEditor.openEdit}
         onForkCommand={commandEditor.handleFork}

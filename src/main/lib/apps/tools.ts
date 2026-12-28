@@ -17,7 +17,7 @@ import { readMcpConfig, updateMcpConfigAtomic } from '../mcp/config';
 import { markAppServerDown, markAppServerUp } from '../mcp/running-app-servers';
 import { fetchMcpToolDescriptors } from '../mcp/tools-probe';
 import { appHost } from './host';
-import { appUrl, type InstalledApp } from './installed';
+import { appUrl, findApp, type InstalledApp } from './installed';
 
 type ToolRecords = {
   servers: Record<string, FrinkMcpServerConfig>;
@@ -211,4 +211,15 @@ export async function setUpTools(
     });
   }
   appHost.retireRetainedSessions('mcp-config-change');
+}
+
+/** The app's tools that say they only read; none while it does not answer. */
+export async function readOnlyTools(id: string): Promise<string[]> {
+  const app = findApp(id);
+  if (!app?.mcp) return [];
+  const headers = (await getMcpCredentials(serverName(id)))?.headers;
+  const url = appUrl(app.origin, app.mcp.url);
+  const listed = await fetchMcpToolDescriptors(url, headers, serverName(id));
+  if (!listed.ok) return [];
+  return listed.tools.flatMap(({ name, annotations }) => (annotations?.readOnlyHint ? [name] : []));
 }

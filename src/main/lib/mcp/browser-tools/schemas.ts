@@ -267,7 +267,11 @@ export const browserSnapshotInputSchema = z.strictObject({
     .min(1)
     .max(200)
     .optional()
-    .describe('Only lines containing this text, with their ancestors.'),
+    .describe('Only lines containing this text, with their ancestors. Add fullText to search long text whole.'),
+  fullText: z
+    .boolean()
+    .optional()
+    .describe('Each text whole, up to 4,000 characters, instead of cut with … at 100.'),
 });
 
 export const browserScreenshotInputSchema = z.strictObject({
@@ -425,7 +429,7 @@ export const BROWSER_TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   ),
   readTool(
     'browser_snapshot',
-    `Read a page as an accessibility tree, one element per line with refs like [ref=e12]. Prefer this over browser_screenshot: it is cheaper, works for models without vision, and its refs are what browser_act targets. Refs stay valid until the page navigates. Capped near 20 KB; narrow it with scopeRef, query or interactiveOnly. Do not repeat a snapshot from an earlier turn. ${UNTRUSTED}`,
+    `Read a page as an accessibility tree, one element per line with refs like [ref=e12]. Prefer this over browser_screenshot: it is cheaper, works for models without vision, and its refs are what browser_act targets. Refs stay valid until the page navigates. Text over 100 characters ends in …: pass fullText to read it whole. Capped near 20 KB; narrow it with scopeRef, query or interactiveOnly. Do not repeat a snapshot from an earlier turn. ${UNTRUSTED}`,
     browserSnapshotInputSchema,
   ),
   actTool(

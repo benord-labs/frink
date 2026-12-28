@@ -599,6 +599,12 @@ function hitLimit(resetsInSeconds) {
   });
 }
 
+/** What the real CLI answers, for the requests whose answer Frink reads. */
+const ANSWERS = {
+  initialize: { commands: [], models: [], account: {}, output_style: 'default', available_output_styles: ['default'] },
+  mcp_status: { mcpServers: [] },
+};
+
 function onControlRequest({ request_id: requestId, request: body }) {
   if (body?.subtype === 'initialize') {
     hooksByEvent = body.hooks ?? {};
@@ -612,7 +618,7 @@ function onControlRequest({ request_id: requestId, request: body }) {
     liveTasks.delete(body.task_id);
     send({ type: 'system', subtype: 'task_notification', task_id: body.task_id, status: 'stopped', output_file: join(tasksDir, `${body.task_id}.output`), summary: 'Stopped', ...base() });
   }
-  respond(requestId, body?.subtype === 'initialize' ? { commands: [], models: [], account: {}, output_style: 'default', available_output_styles: ['default'] } : {});
+  respond(requestId, ANSWERS[body?.subtype] ?? {});
 }
 
 const messageText = (message) =>

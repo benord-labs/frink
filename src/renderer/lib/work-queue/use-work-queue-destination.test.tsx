@@ -8,6 +8,11 @@ import {
 } from '../atoms/agent-navigation-atoms';
 import { EXIT_HOTKEY_ACTIONS, useWorkQueueDestination } from './use-work-queue-destination';
 
+await vi.hoisted(async () => {
+  const { installFakeMain } = await import('../test-utils/fake-main');
+  installFakeMain();
+});
+
 type Input = Parameters<typeof useWorkQueueDestination>[0];
 
 function makeInput(overrides: Partial<Input> = {}): Input {

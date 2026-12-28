@@ -9,6 +9,8 @@ type AppsBot = {
   start: () => Promise<void>;
   stop: () => Promise<void>;
   url: () => Promise<string | null>;
+  /** Holds an app's open jobs to what the owner allows it from now on. */
+  applyRule: (appId: string) => void;
 };
 
 /** The parts of Frink that apps act on. Injection seam for tests; production keeps the defaults. */

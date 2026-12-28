@@ -16,6 +16,7 @@ import {
   useChatMarkdownToggle,
 } from '../../../hooks/use-chat-markdown-toggle';
 import { useReadImageFile } from '../../../lib/code-editor/files/use-read-image-file';
+import { useBotColour } from '../../../lib/bot/bot-chat';
 import { useCollapseBoundary } from '../../../lib/agent-chat/collapse/use-collapse-boundary';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import { isLiveStatus } from '../../../lib/agent-chat/agents/agents-atoms';
@@ -28,8 +29,10 @@ import { segmentWorkLog } from '../../../lib/agent-chat/work-log/segment-work-lo
 import { useStableStreaming } from '../../../lib/agent-chat/work-log/use-stable-streaming';
 import * as FlowPatch from '../../../lib/flows/flow-change-tool';
 import { chatMarkdownModeAtom, showMessageJsonAtom } from '../atoms';
+import { BotReply } from '../bot-chat/BotReply';
 import { ChatArtifactCard } from '../ChatArtifactCard';
 import { HtmlArtifactCard } from '../HtmlArtifactCard';
+import { cn } from '../../../lib/utils';
 import { FileLinkScope } from '../mentions/FileLinkBadge';
 import { PeerMessageQuote } from '../PeerMessageQuote';
 import type { Message, MessagePart } from '../stores/message-store';
@@ -154,6 +157,15 @@ const AssistantMessageFooterRow = memo(function AssistantMessageFooterRow({
   const answer = getAnswerText(message);
   // One toggle governs every text part of the message (getMessageTextContent joins them).
   const { renderMarkdown, showToggle, toggle } = useChatMarkdownToggle('assistant', text);
+  if (useBotColour() !== null) {
+    if (!text) return null;
+    return (
+      <div className="flex h-6 items-center gap-0.5 px-2 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100">
+        <CopyButton text={text} isMobile={isMobile} />
+        <ReadAloudButton messageId={message.id} subChatId={subChatId} text={answer} />
+      </div>
+    );
+  }
   return (
     <div className="flex justify-between items-center h-6 px-2 mt-1">
       <div className="flex items-center gap-0.5">
@@ -182,6 +194,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   subChatId,
   todoScopeId = subChatId,
 }: AssistantMessageItemProps) {
+  const isBotHome = useBotColour() !== null;
   const root = useRevealedMessage<HTMLDivElement>(message.id, subChatId);
   const messageParts = message?.parts || [];
   const { interruptedBy, peerMessage } = (message?.metadata ?? {}) as AgentMessageMetadata;
@@ -298,16 +311,17 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         const isFinalText = isLastAssistantMessage && idx === collapseBeforeIndex;
         const isTextStreaming = isLastMessage && isStreaming;
         return (
-          <MemoizedTextPart
-            key={idx}
-            text={part.text}
-            messageId={message.id}
-            partIndex={idx}
-            isFinalText={isFinalText}
-            visibleStepsCount={visibleStepsCount}
-            isStreaming={isTextStreaming}
-            renderMarkdown={renderMarkdown}
-          />
+          <BotReply key={idx}>
+            <MemoizedTextPart
+              text={part.text}
+              messageId={message.id}
+              partIndex={idx}
+              isFinalText={isFinalText}
+              visibleStepsCount={isBotHome ? 0 : visibleStepsCount}
+              isStreaming={isTextStreaming}
+              renderMarkdown={renderMarkdown}
+            />
+          </BotReply>
         );
       }
 
@@ -530,6 +544,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
       todoScopeId,
       message.id,
       renderMarkdown,
+      isBotHome,
     ],
   );
 
@@ -538,10 +553,14 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
 
   return (
     <FileLinkScope isStreaming={isStreaming && isLastMessage}>
-      <div ref={root} data-assistant-message-id={message.id} className="group/message w-full mb-4">
+      <div
+        ref={root}
+        data-assistant-message-id={message.id}
+        className={cn('group/message w-full', isBotHome ? 'mb-1' : 'mb-4')}
+      >
         {peerMessage && <PeerMessageQuote message={peerMessage} />}
         <div className="flex flex-col gap-1.5">
-          {shouldCollapse && visibleStepsCount > 0 && (
+          {shouldCollapse && visibleStepsCount > 0 && !isBotHome && (
             <CollapsibleSteps
               label={
                 <WorkedLabel

@@ -32,9 +32,10 @@ async function readBody(request: IncomingMessage): Promise<string> {
     // SAFETY: a request without an encoding set yields buffers.
     const part = chunk as Buffer;
     size += part.length;
-    if (size > MAX_BODY_BYTES) throw new BotRefusal(400, 'The request is too large.');
-    chunks.push(part);
+    if (size <= MAX_BODY_BYTES) chunks.push(part);
   }
+  // Read to its end first: a request left half read is cut off, and the app never hears why.
+  if (size > MAX_BODY_BYTES) throw new BotRefusal(400, 'The request is too large.');
   return Buffer.concat(chunks).toString('utf8');
 }
 

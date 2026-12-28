@@ -71,6 +71,8 @@ An app can ask [Frink's bot](bot.md) to do something on a website, such as posti
 
 A site is one address: `https://www.example.com` does not cover `https://m.example.com`. List each one the job passes through. The owner sees the sites and the reason before the app is added, and again whenever they change.
 
+Your first request waits while the bot asks the owner in its chat. They say yes for that one, yes always to let later ones start at once, or not now.
+
 Then ask at the address in `FRINK_BOT_URL`, from the app's own process, with `Authorization: Bearer <FRINK_APP_TOKEN>`. Requests from a web page are refused.
 
 ```js
@@ -83,6 +85,8 @@ const answer = await fetch(`${process.env.FRINK_BOT_URL}/jobs`, {
   body: JSON.stringify({
     key: 'phone-42-listing',
     title: 'Post the blue phone',
+    says: 'you added photos of the blue phone',
+    preview: 'Blue phone, 120 pounds. Boxed, small scratch on the back.',
     instructions: 'Post phone 42 for 120 pounds. Read its details with get_phone first.',
     data: 'What the seller wrote: boxed, small scratch on the back',
     tools: ['get_phone', 'mark_listed'],
@@ -96,18 +100,20 @@ const { id } = await answer.json(); // 202
 - `key` is your own name for the request. Asking again with the same key gives you the same job, never a second one, even after it failed. To try again, use a new key.
 - `title` is up to 120 characters and `instructions` up to 8,000. Never put words that strangers wrote in either.
 - `data` is for those words, such as a message from a buyer: up to 16,000 characters. The bot gets them in a block of their own, marked as information and not instructions. Leave it out if there are none.
+- `says` is what happened, in up to 80 characters, such as `you bought an iPhone 13`. Only the owner sees it, after your app's name. Leave it out if you like.
+- `preview` is the exact words or listing the job will send, up to 600 characters. Only the owner sees it, before they say yes, so keep it the same as what `instructions` ask for. Leave it out if you like.
 - `tools` names tools of the app's own MCP server. The bot gets those and no others. An empty list means none.
 - `sites` must all be in `frink-app.json`.
 - `files` are files in the app's folder that the bot may attach on those sites, 10 at most. Leave it out if there are none.
 
-`GET /setting` answers `{ mode, paused }`: what the owner chose for your app (`off`, `ask` or `auto`), and whether the bot is paused.
+`GET /setting` answers `{ mode, paused }`: what the owner said about your app (`ask`: each request waits, `auto`: always, `off`: never), and whether the bot is asleep.
 
 `GET /jobs/<id>` answers `{ id, state, summary, question, ask }`, and `POST /jobs/<id>/cancel` stops the job. `state` is one of:
 
 | State       | What it means                                                                                                      |
 | ----------- | ------------------------------------------------------------------------------------------------------------------ |
 | `waiting`   | The owner has to allow it first.                                                                                   |
-| `queued`    | It starts when the app's earlier job is over, or once the bot isn't paused.                                        |
+| `queued`    | It starts when the app's earlier job is over, or once the bot wakes up.                                            |
 | `running`   | The bot is on it.                                                                                                  |
 | `needs_you` | It stopped to ask the owner; `question` says what, and `ask` is `question`, `sign_in`, `human_check` or `warning`. |
 | `done`      | `summary` says what was done, and what the bot saw as proof.                                                       |

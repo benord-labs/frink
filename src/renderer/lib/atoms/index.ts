@@ -60,6 +60,8 @@ export type SettingsTab =
   | 'voice'
   | `project-${string}`; // Dynamic project tabs
 export const agentsSettingsDialogActiveTabAtom = atom<SettingsTab>('preferences');
+/** The plugin whose page Settings → Plugins opens on. Leaving that page then leaves Settings too. */
+export const settingsPluginAtom = atom<string | null>(null);
 
 // Preferences - Extended Thinking (toggled from the model picker header)
 // When enabled, Claude will use extended thinking for deeper reasoning. Default on for new installs.

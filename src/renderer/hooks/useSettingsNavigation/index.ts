@@ -10,6 +10,7 @@ import { useCallback } from 'react';
 import {
   agentsSettingsDialogActiveTabAtom,
   agentsSettingsDialogOpenAtom,
+  settingsPluginAtom,
   type SettingsTab,
 } from '../../lib/atoms';
 
@@ -18,6 +19,8 @@ type SettingsNavigation = {
   openSettings: () => void;
   /** Open Settings on a named tab. */
   openSettingsTab: (tab: SettingsTab) => void;
+  /** Open Settings on one plugin's page, and come back from it. */
+  openPlugin: (pluginId: string) => void;
 };
 
 export function useSettingsNavigation(): SettingsNavigation {
@@ -33,5 +36,14 @@ export function useSettingsNavigation(): SettingsNavigation {
     [setActiveTab, setOpen],
   );
 
-  return { openSettings, openSettingsTab };
+  const setPlugin = useSetAtom(settingsPluginAtom);
+  const openPlugin = useCallback(
+    (pluginId: string) => {
+      setPlugin(pluginId);
+      openSettingsTab('integrations');
+    },
+    [openSettingsTab, setPlugin],
+  );
+
+  return { openSettings, openSettingsTab, openPlugin };
 }

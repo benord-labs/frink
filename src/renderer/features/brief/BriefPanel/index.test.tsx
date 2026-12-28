@@ -329,7 +329,7 @@ describe('BriefPanel', () => {
     expect(calls).toEqual([['brief.openTarget', MERGE.target]]);
   });
 
-  it("opens the Bot page for one of the bot's jobs, or puts it aside", async () => {
+  it("opens the bot's chat for one of its jobs, or puts it aside", async () => {
     const job = row('stockroom', 'Asks the bot to: List the blue phone', [], {
       key: 'bot:j1',
       kind: 'review',

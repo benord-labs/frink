@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { BotColourContext } from '../../../../../lib/bot/bot-chat';
 import { MessageGroup } from './MessageGroup';
 
 afterEach(cleanup);
@@ -22,6 +23,15 @@ describe('MessageGroup', () => {
       'calc(var(--chat-container-height) - var(--chat-dock-height) - 1.5rem)',
     );
     expect(live).toHaveAttribute('data-last-group');
+  });
+
+  it("leaves the messages before the last in view in the bot's chat", () => {
+    render(
+      <BotColourContext.Provider value="violet">
+        <MessageGroup isLastGroup>live</MessageGroup>
+      </BotColourContext.Provider>,
+    );
+    expect(screen.getByText('live').style.minHeight).toBe('');
   });
 
   // An inline content-visibility would override the :nth-last-child live-tail exemption.

@@ -1,45 +1,48 @@
 import { TRPCError } from '@trpc/server';
 import log from 'electron-log';
-import { BOT_MEMORY_MAX, type BotMode, type BotState } from '../../../shared/types/bot';
+import { BOT_MEMORY_MAX } from '../../../shared/types/bot';
 import type { BriefRow } from '../../../shared/types/brief';
-import { setAppBotMode } from '../apps';
 import { setAppsBot } from '../apps/host';
-import { findApp, installedApps } from '../apps/installed';
+import { findApp } from '../apps/installed';
 import { onAppsChanged } from '../apps/runner';
 import { captureContained } from '../sentry';
+import { startHome, stopHome } from './home';
+import { readProfile } from './home/store';
 import { botHost } from './host';
-import { checkRoutines, listRoutines } from './routines';
-import { botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
+import { checkRoutines } from './routines';
+import { applyRule, botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
 import { type BotServer, startBotServer } from './server';
 import {
   type BotJobRow,
   dismissJob,
   jobsForBrief,
   jobsIn,
-  moveJob,
-  newestJobs,
   OPEN_STATES,
   readMemory,
   readPaused,
   saveMemory,
   savePaused,
-  toJob,
 } from './store';
 
-export { deleteRoutine, runRoutine, saveRoutine } from './routines';
-export { cancelJob, onBotChanged } from './runner';
+export { deleteRoutine } from './routines';
+export { retryJob } from './requests';
+export { answerJob, cancelJob } from './runner';
+export { decide } from './home/answers';
+export { readCustomize } from './home/customize';
+export { readFiles } from './home/files';
+export { markSeen, readBotHome, readSummary, setProfile } from './home';
+export { watchBot } from './home/watch';
 
 const CHECK_MS = 60_000;
 const DAY_MS = 86_400_000;
 const BRIEF_KEY = 'bot:';
 
-const conflict = (message: string) => new TRPCError({ code: 'CONFLICT', message });
-
 let server: Promise<BotServer> | null = null;
 let stopWaking: (() => void) | null = null;
 
-/** The address given to the apps Frink runs; null when it could not be opened. */
+/** The address given to the apps Frink runs; null when it could not be opened, or while Frink quits. */
 async function botUrl(): Promise<string | null> {
+  if (!stopWaking) return null;
   server ??= startBotServer();
   try {
     return (await server).url;
@@ -86,6 +89,7 @@ export async function startBot(): Promise<void> {
     unsubscribe();
   };
   openRunner();
+  startHome();
   check();
   await botUrl();
 }
@@ -94,82 +98,61 @@ export async function startBot(): Promise<void> {
 export async function stopBot(): Promise<void> {
   stopWaking?.();
   stopWaking = null;
+  stopHome();
   const open = server;
   server = null;
   (await open?.catch(() => null))?.close();
   await closeRunner();
 }
 
-setAppsBot({ start: startBot, stop: stopBot, url: botUrl });
+setAppsBot({ start: startBot, stop: stopBot, url: botUrl, applyRule });
 
-export function readState(): BotState {
-  const db = botHost.getDatabase();
-  return {
-    paused: readPaused(db),
-    memory: readMemory(db),
-    jobs: newestJobs(db).map(toJob),
-    routines: listRoutines(),
-    apps: installedApps().flatMap(({ id, name, local }) =>
-      local?.bot ? [{ appId: id, name, ...local.bot }] : [],
-    ),
-  };
-}
-
-/** Paused, nothing new starts; a job that is running goes on. */
+/** Asleep, it starts nothing new and only tells what it was asked to; a job that runs goes on. */
 export function setPaused(paused: boolean): void {
-  savePaused(botHost.getDatabase(), paused);
+  const db = botHost.getDatabase();
+  if (readPaused(db) === paused) return;
+  savePaused(db, paused);
   botChanged();
   startJobs();
   check();
 }
 
-export function setMemory(text: string): void {
+/** Saves the owner's edit of the instructions they were shown. Lines the bot added or dropped
+ * meanwhile stay so; returns what is kept. */
+export function setMemory(edited: string, shown: string): string {
+  const db = botHost.getDatabase();
+  const stored = readMemory(db);
+  const [now, before, next] = [stored, shown, edited].map((text) => text.split('\n'));
+  const dropped = new Set(before.filter((line) => !now.includes(line)));
+  const added = now.filter((line) => line && !before.includes(line) && !next.includes(line));
+  const merged = [...next.filter((line) => !line || !dropped.has(line)), ...added].join('\n');
+  const text = stored === shown ? edited : merged;
   if (text.length > BOT_MEMORY_MAX) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: 'Keep it under 4,000 characters.' });
   }
-  saveMemory(botHost.getDatabase(), text);
+  saveMemory(db, text);
   botChanged();
+  return text;
 }
 
-export async function setAppMode(appId: string, mode: BotMode): Promise<void> {
-  await setAppBotMode(appId, mode);
-  if (mode === 'off') {
-    for (const job of jobsIn(botHost.getDatabase(), OPEN_STATES)) {
-      if (job.sourceKind === 'app' && job.sourceId === appId) cancelJob(job.id);
-    }
-  }
-  botChanged();
-}
-
-function queue(id: string, from: 'waiting' | 'needs_you', reply: string | null): void {
-  if (!moveJob(botHost.getDatabase(), id, [from], { state: 'queued', reply })) {
-    throw conflict('That job has moved on. Look at it again.');
-  }
-  botChanged();
-  startJobs();
-}
-
-/** The owner says yes to a job an app asked for. */
-export const allowJob = (id: string): void => queue(id, 'waiting', null);
-/** The owner answers what the bot asked, and it carries on. */
-export const answerJob = (id: string, text: string): void => queue(id, 'needs_you', text);
-
-function briefText({ state, title, question, summary }: BotJobRow) {
-  if (state === 'waiting') return { title: `Asks the bot to: ${title}`, why: null };
-  if (state === 'needs_you') return { title: question ?? 'The bot needs you', why: title };
-  return { title: `The bot couldn't finish: ${title}`, why: summary };
+function briefText({ state, title, question, summary }: BotJobRow, name: string) {
+  if (state === 'waiting') return { title: `Asks ${name} to: ${title}`, why: null };
+  if (state === 'needs_you') return { title: question ?? `${name} needs you`, why: title };
+  return { title: `${name} couldn’t finish: ${title}`, why: summary };
 }
 
 /** Jobs that need the owner, or failed in the last day, as the brief lists them. */
 export function botBriefRows(): BriefRow[] {
-  return jobsForBrief(botHost.getDatabase(), botHost.now() - DAY_MS).map((job) => ({
+  const db = botHost.getDatabase();
+  const { name } = readProfile(db);
+  return jobsForBrief(db, botHost.now() - DAY_MS).map((job) => ({
     key: BRIEF_KEY + job.id,
     kind: 'review',
     chatId: null,
     subChatId: null,
     chat: job.sourceName,
     project: null,
-    ...briefText(job),
+    ...briefText(job, name),
     options: [],
     since: job.endedAt ?? job.startedAt ?? job.createdAt,
     reply: null,

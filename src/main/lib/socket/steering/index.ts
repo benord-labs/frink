@@ -6,6 +6,8 @@ import {
   getCodexLiveTurn,
   steerCodexTurn,
 } from '../../agent-runner/codex/codex-live-turn';
+import { tellBot } from '../../bot/home/registry';
+import { botScope } from '../../bot/scope';
 import { returnPagesTo } from '../../browser/control';
 import { pendingToolApprovals } from '../../claude/ask-user-question-approval';
 import type { UIMessageChunk } from '../../claude/types';
@@ -149,6 +151,8 @@ export async function steerActiveTurn(
   subChatId: string,
   message: SteerMessage,
 ): Promise<SteerOutcome> {
+  // Nobody writes in the bot's chats, not even while a job runs.
+  if (botScope(subChatId)) return 'not-steerable';
   // Pin the turn SYNCHRONOUSLY, before the push and before any await, so the marker can only ever
   // land on the turn this steer actually joined.
   const steeredTurn = getSession(subChatId)?.currentTurn ?? null;
@@ -159,6 +163,8 @@ export async function steerActiveTurn(
   const claude = steerClaudeTurn(subChatId, projected, noteTexts);
   if (claude === 'delivered') {
     returnPagesTo(subChatId);
+    const parts = [{ type: 'text', text: message.text }];
+    tellBot(subChatId, { id: 'steer', role: 'user', parts });
     log.info(`[Steer] delivered into the running Claude turn for ${subChatId}`);
     if (steeredTurn) await markSteerInTranscript(subChatId, message.text, steeredTurn);
     return claude;

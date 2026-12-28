@@ -1,5 +1,5 @@
 /** Where Frink opens from outside its window: a chat (scrolled to one of its messages when it names
- * one), the Work Queue for waits that are not one chat, the Bot page, the settings for reading aloud,
+ * one), the Work Queue for waits that are not one chat, the bot, the settings for reading aloud,
  * or the page where AI accounts are added. */
 export type TrayTarget =
   | { chatId: string; subChatId?: string; messageId?: string }

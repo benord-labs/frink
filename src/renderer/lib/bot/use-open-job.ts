@@ -1,26 +1,35 @@
 import { useSetAtom } from 'jotai';
-import { useCallback } from 'react';
+import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
-import { openSidePanelTabAtom } from '../atoms/side-panel-dock';
+import type { BotItem } from '../../../shared/types/bot';
 import { trpc } from '../trpc';
+import { botPageAtom } from './bot-chat';
 
-/** Opens the chat a job ran in; with `page`, also the web page it is on. */
-export type OpenJob = (subChatId: string, page?: 'page') => void;
+const CANT_OPEN = "Frink couldn't open that page. Try again.";
 
-export function useOpenJob(onOpenChat: (chatId: string) => void): OpenJob {
+/** Shows the web page a job is on, beside the bot's chat. Opens nothing once that chat is left: a late
+ * answer must not take the person away from where they are. */
+export function useOpenJob(): (item: BotItem) => void {
   const utils = trpc.useUtils();
-  const openPanel = useSetAtom(openSidePanelTabAtom);
-  return useCallback(
-    (subChatId, page) => {
-      utils.chats.getSubChat.fetch({ id: subChatId }).then(
-        (subChat) => {
-          if (!subChat?.chat) return void toast.error('That chat is no longer in Frink.');
-          onOpenChat(subChat.chat.id);
-          if (page) openPanel({ chatId: subChat.chat.id, tab: 'browser' });
-        },
-        () => toast.error("Frink couldn't open that chat. Try again."),
-      );
-    },
-    [utils, onOpenChat, openPanel],
-  );
+  const setPage = useSetAtom(botPageAtom);
+  const isLeft = useRef(false);
+  useEffect(() => {
+    isLeft.current = false;
+    return () => {
+      isLeft.current = true;
+    };
+  }, []);
+  return ({ id: itemId, subChatId }) => {
+    if (!subChatId) return void toast.error(CANT_OPEN);
+    utils.chats.getSubChat.fetch({ id: subChatId }).then(
+      (subChat) => {
+        if (isLeft.current) return;
+        if (!subChat?.chat) return void toast.error(CANT_OPEN);
+        setPage({ chatId: subChat.chat.id, itemId });
+      },
+      () => {
+        if (!isLeft.current) toast.error(CANT_OPEN);
+      },
+    );
+  };
 }

@@ -1,6 +1,6 @@
 import type { SubChatHydrated } from '../../../../db/repos/sub-chats';
 
-export function mapSubChatResponse(subChat: SubChatHydrated) {
+function mapSubChat(subChat: Omit<SubChatHydrated, 'messages'>, messages: string) {
   return {
     id: subChat.id,
     name: subChat.name,
@@ -8,7 +8,7 @@ export function mapSubChatResponse(subChat: SubChatHydrated) {
     sessionId: subChat.sessionId,
     streamId: subChat.streamId,
     mode: subChat.mode,
-    messages: JSON.stringify(subChat.messages),
+    messages,
     createdAt: subChat.createdAt,
     updatedAt: subChat.updatedAt,
     additions: subChat.additions ?? 0,
@@ -16,3 +16,10 @@ export function mapSubChatResponse(subChat: SubChatHydrated) {
     fileCount: subChat.fileCount ?? 0,
   };
 }
+
+export const mapSubChatResponse = (subChat: SubChatHydrated) =>
+  mapSubChat(subChat, JSON.stringify(subChat.messages));
+
+/** Without its transcript, which the renderer loads for each sub-chat on its own. */
+export const mapSubChatShell = (subChat: Omit<SubChatHydrated, 'messages'>) =>
+  mapSubChat(subChat, '[]');

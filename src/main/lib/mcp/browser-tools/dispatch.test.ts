@@ -838,6 +838,42 @@ describe('browser tool calls', () => {
   });
 });
 
+describe("the bot's page", () => {
+  afterEach(resetBotScopesForTests);
+
+  it('loads at once, and gets the focus as soon as it has a document', async () => {
+    const h = harness();
+    const page = h.session.add('p1', CTX.subChatId, '');
+    // As in Chromium: a page answers no command before its first document.
+    const send = page.cdp.send.bind(page.cdp);
+    vi.spyOn(page.cdp, 'send').mockImplementation((method) =>
+      page.url ? send(method) : Promise.reject(new Error('The page did not answer.')),
+    );
+    page.navigate = async (url) => {
+      expect(page.cdp.send).not.toHaveBeenCalled();
+      page.url = url;
+      page.contents.emit('did-navigate');
+      expect(page.calls).toEqual(['cdp:Emulation.setFocusEmulationEnabled']);
+    };
+    openBotScope({
+      chatId: CTX.chatId,
+      subChatId: CTX.subChatId,
+      systemPrompt: '',
+      apps: [],
+      sites: new Set(['https://shop.example']),
+      files: new Set(),
+    });
+    const opened = await call(h, 'browser_open', { url: 'https://shop.example/sell' });
+    expect(texts(opened)).toMatch('Opened');
+    // It is told again with each call, as a page that crashed and came back has forgotten.
+    await call(h, 'browser_snapshot', {});
+    expect(page.calls).toHaveLength(2);
+    expect(page.cdp.send).toHaveBeenLastCalledWith('Emulation.setFocusEmulationEnabled', {
+      enabled: true,
+    });
+  });
+});
+
 /** Rejects like Electron's loadURL, whose error carries a net error name as `code`. */
 function failLoad(code?: string): () => Promise<void> {
   return async () => {

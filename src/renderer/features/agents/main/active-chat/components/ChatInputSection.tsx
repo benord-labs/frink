@@ -4,6 +4,8 @@ import { useAtomValue } from 'jotai';
 import { memo } from 'react';
 import { chatContextFileAtomFamily } from '@/lib/code-editor/state';
 import { usePendingInputIntake } from '@/lib/agent-chat/composer-input/use-pending-input-intake';
+import { useBotLook } from '@/lib/bot/bot-chat';
+import { BotSignIn } from '../../../bot-chat/BotSignIn';
 import { NoAccountsEmptyState } from '../../../components/no-accounts-empty-state';
 import type { PastedTextFile, PastedTextOptions } from '../../../hooks/use-pasted-text-files';
 import type { CodeSelectionContext, DiffTextContext } from '../../../lib/queue-utils';
@@ -91,6 +93,7 @@ export const ChatInputSection = memo(function ChatInputSection({
     editorRef,
     composerShown: isLoadingResolvedAccount || isResolvedExecutionAccountReady,
   });
+  const bot = useBotLook(parentChatId);
   const activeFilePath = useAtomValue(chatContextFileAtomFamily(parentChatId))?.path ?? null;
 
   // Full composer width, like NoAccountsEmptyState's compact card: the transcript scrolls under it.
@@ -161,6 +164,8 @@ export const ChatInputSection = memo(function ChatInputSection({
         </section>
       </div>
     </div>
+  ) : !isResolvedExecutionAccountReady && bot ? (
+    <BotSignIn profile={bot} account={unauthAccount?.label ?? null} />
   ) : !isResolvedExecutionAccountReady ? (
     <div className="relative z-10 min-w-0 px-2 pb-2">
       <div className="mx-auto w-full max-w-2xl">

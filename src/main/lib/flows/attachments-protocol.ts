@@ -10,8 +10,10 @@
  * upload types — see ALLOWED_ATTACHMENT_MIME_TYPES in shared/run-attachment).
  */
 
-import { protocol } from 'electron';
+import { protocol, session } from 'electron';
 import log from 'electron-log';
+import { RENDERER_PARTITION } from '../../windows/renderer-window';
+import { serveBotPicture } from '../bot/home/files';
 import {
   ATTACHMENT_PROTOCOL,
   AttachmentPathError,
@@ -41,26 +43,27 @@ export function registerAttachmentSchemeAsPrivileged(): void {
   ]);
 }
 
+/** `frink-attachment://<runId>/<filename>`, or a picture of the bot's under `bot`. */
+async function serve({ hostname: runId, pathname }: URL): Promise<Response> {
+  if (runId === 'bot') return serveBotPicture(pathname);
+  const filename = pathname.replace(LEADING_SLASH_RE, '');
+  const body = new Uint8Array(await readAttachment(runId, filename));
+  return new Response(body, { headers: { 'Content-Type': attachmentMimeType(filename) } });
+}
+
 /**
  * Register the protocol handler. Must be called after `app.whenReady()`.
+ * It goes on the session of Frink's own windows: the global `protocol` only serves the default one.
  * Idempotent — calling twice unregisters and re-registers.
  */
 export function registerAttachmentProtocol(): void {
-  if (protocol.isProtocolHandled(ATTACHMENT_PROTOCOL)) {
-    protocol.unhandle(ATTACHMENT_PROTOCOL);
+  const pages = session.fromPartition(RENDERER_PARTITION).protocol;
+  if (pages.isProtocolHandled(ATTACHMENT_PROTOCOL)) {
+    pages.unhandle(ATTACHMENT_PROTOCOL);
   }
-  protocol.handle(ATTACHMENT_PROTOCOL, async (req) => {
+  pages.handle(ATTACHMENT_PROTOCOL, async (req) => {
     try {
-      const url = new URL(req.url);
-      // frink-attachment://<runId>/<filename>
-      const runId = url.hostname;
-      const filename = url.pathname.replace(LEADING_SLASH_RE, '');
-      const buffer = await readAttachment(runId, filename);
-      const body = new Uint8Array(buffer);
-      return new Response(body, {
-        status: 200,
-        headers: { 'Content-Type': attachmentMimeType(filename) },
-      });
+      return await serve(new URL(req.url));
     } catch (err) {
       const status = err instanceof AttachmentPathError ? 400 : 404;
       log.warn('[FlowsAttachments] protocol handle error', {

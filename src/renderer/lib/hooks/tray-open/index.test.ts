@@ -9,7 +9,14 @@ import {
   agentsSettingsDialogActiveTabAtom,
   agentsSettingsDialogOpenAtom,
 } from '../../atoms';
+import { botChatAtom } from '../../bot/bot-chat';
+import { BOT_HOME } from '../../test-utils/bot-home';
 import { routeTrayTarget, useTrayOpen } from '.';
+
+const main = await vi.hoisted(async () => {
+  const { installFakeMain } = await import('../../test-utils/fake-main');
+  return installFakeMain();
+});
 
 function setup(overrides: { isMobile?: boolean; isSplitActive?: boolean } = {}) {
   const route = {
@@ -21,7 +28,8 @@ function setup(overrides: { isMobile?: boolean; isSplitActive?: boolean } = {}) 
   };
   const destinations = {
     leaveOverlays: vi.fn(),
-    openPage: vi.fn(),
+    openWorkQueue: vi.fn(),
+    openBot: vi.fn(),
     openSettings: vi.fn(),
     revealMessage: vi.fn(),
   };
@@ -66,18 +74,17 @@ describe('routeTrayTarget', () => {
     expect(route.selectChat).toHaveBeenCalledWith('a');
   });
 
-  it.each(['workqueue', 'bot'] as const)(
-    'opens the %s page for waits that are not one chat',
-    (view) => {
-      const { route, destinations } = setup();
+  it.each([
+    ['workqueue', 'openWorkQueue'],
+    ['bot', 'openBot'],
+  ] as const)('opens %s for waits that are not one chat', (view, opens) => {
+    const { route, destinations } = setup();
 
-      routeTrayTarget({ view }, route, destinations);
+    routeTrayTarget({ view }, route, destinations);
 
-      expect(destinations.openPage).toHaveBeenCalledWith(view);
-      expect(destinations.leaveOverlays).not.toHaveBeenCalled();
-      expect(route.selectChat).not.toHaveBeenCalled();
-    },
-  );
+    expect(destinations[opens]).toHaveBeenCalledOnce();
+    expect(route.selectChat).not.toHaveBeenCalled();
+  });
 });
 
 describe('useTrayOpen', () => {
@@ -108,14 +115,28 @@ describe('useTrayOpen', () => {
     expect(unsubscribe).toHaveBeenCalled();
   });
 
-  it.each(['workqueue', 'bot'])('opens %s once when a reopened window carries it', (view) => {
-    getDefaultStore().set(activeOverlayAtom, null);
-    window.history.replaceState(null, '', `/?view=${view}`);
+  it("opens the bot's chat from a reopened window, over whatever was in front", async () => {
+    main.answer = async () => ({ ...BOT_HOME, chatId: 'bot-chat' });
+    getDefaultStore().set(activeOverlayAtom, 'workqueue');
+    window.history.replaceState(null, '', '/?view=bot');
     const { route } = setup();
 
     renderHook(() => useTrayOpen(route));
 
-    expect(getDefaultStore().get(activeOverlayAtom)).toBe(view);
+    await vi.waitFor(() => expect(route.selectChat).toHaveBeenCalledExactlyOnceWith('bot-chat'));
+    expect(getDefaultStore().get(activeOverlayAtom)).toBeNull();
+    expect(getDefaultStore().get(botChatAtom)?.chatId).toBe('bot-chat');
+    expect(window.location.search).toBe('');
+  });
+
+  it('opens the work queue once when a reopened window carries it', () => {
+    getDefaultStore().set(activeOverlayAtom, null);
+    window.history.replaceState(null, '', '/?view=workqueue');
+    const { route } = setup();
+
+    renderHook(() => useTrayOpen(route));
+
+    expect(getDefaultStore().get(activeOverlayAtom)).toBe('workqueue');
     expect(window.location.search).toBe('');
   });
 

@@ -20,6 +20,7 @@ import { RESUME_PAUSED_WAKE_TEXT } from '../../../../../../lib/agent-chat/resume
 import { useSteerOrQueue } from '../../../../../../lib/agent-chat/steer';
 import { createQueueItem, generateQueueId } from '../../../../lib/queue-utils';
 import { useMessageQueueStore } from '../../../../stores/message-queue-store';
+import { BotChatGate } from '../BotChatGate';
 import { FlowPausedBar, FlowRunStrip } from '../FlowRunStrip';
 import { ParkAnswerSurface } from '../ParkAnswerSurface';
 import { SecretRequestGate } from '../SecretRequestCard';
@@ -147,7 +148,7 @@ export const FlowChatBottomSurface = memo(function FlowChatBottomSurface({
           onStopTurn={onStopTurn}
         />
       ) : bottomSurface.kind === 'park' ? null : (
-        children
+        <BotChatGate chatId={parentChatId}>{children}</BotChatGate>
       )}
     </>
   );

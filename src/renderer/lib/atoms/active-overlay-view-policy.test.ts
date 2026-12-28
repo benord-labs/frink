@@ -209,23 +209,6 @@ const POLICY_CASES: PolicyCase[] = [
     },
   },
   {
-    name: 'the Bot page sits beside the unified sidebar like Work Queue',
-    destination: 'bot',
-    isMobile: false,
-    isSplitActive: false,
-    sidebarOpen: true,
-    filesSidebarOpen: true,
-    isFlowEditorOpen: false,
-    expected: {
-      isMainPaneInset: true,
-      canToggleUnifiedSidebar: true,
-      isUnifiedSidebarOpen: true,
-      showFilesSidebar: false,
-      showFileSearch: false,
-      canArchiveFocusedChat: false,
-    },
-  },
-  {
     name: 'Flows dashboard keeps the sidebar toggleable while it is collapsed',
     destination: 'flows',
     isMobile: false,
@@ -291,7 +274,6 @@ describe('resolveLayoutDestination', () => {
     ['flows', 'flows'],
     ['workqueue', 'workqueue'],
     ['app', 'app'],
-    ['bot', 'bot'],
   ] as const)('maps %s to %s', (overlay, expected) => {
     expect(resolveLayoutDestination(overlay)).toBe(expected);
   });

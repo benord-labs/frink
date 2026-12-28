@@ -6,6 +6,7 @@ import {
   ensureOpenTurnsTable,
 } from './index';
 import type { NodeSqliteDatabase } from './node-sqlite-driver';
+import { botJobs } from './schema/bot-jobs';
 import { freshDb } from './test-utils/fresh-db';
 
 vi.mock('electron', () => ({ app: {} }));
@@ -36,6 +37,24 @@ describe('ensured tables', () => {
 
     expect(tableDefinition(sqlite, table)).toEqual(migrated);
     expect(migrated[2]).toHaveLength(indexes);
+  });
+
+  it('adds what a bot_jobs table made by an earlier build lacks, and keeps its rows', () => {
+    const db = freshDb();
+    const sqlite = db.$client;
+    const added = ['says', 'preview', 'said'];
+    for (const column of added) sqlite.exec(`ALTER TABLE bot_jobs DROP COLUMN ${column}`);
+    sqlite.exec(`
+      INSERT INTO bot_jobs (id, source_kind, source_id, source_name, key, title, instructions,
+        apps, sites, files, state, created_at)
+      VALUES ('old', 'app', 'stockroom', 'Stockroom', 'phone-1', 'Post it', 'Post it.',
+        '[]', '[]', '[]', 'done', 1)`);
+
+    ensureBotJobsTable(sqlite);
+
+    expect(db.select().from(botJobs).all()).toMatchObject([
+      { id: 'old', title: 'Post it', says: null, preview: null, said: null },
+    ]);
   });
 
   it('adds the restart column to a limit_waits table made before it', () => {

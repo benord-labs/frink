@@ -3,6 +3,7 @@ import { Notification } from 'electron';
 import { HIDDEN_WAKE_MARKER } from '../../../shared/lib/message-markers/hidden-wake-marker';
 import { BRIEF_CHANGED } from '../../../shared/types/brief';
 import { isAppRunning } from '../apps/runner';
+import { readOnlyTools } from '../apps/tools';
 import { disposeChatBrowser } from '../browser';
 import { extractTrailingUsageLimitText, type FinalPartLike } from '../claude/stream-classifiers';
 import { getDatabase } from '../db';
@@ -20,6 +21,7 @@ let shown: Notification | null = null;
 export const botHost = {
   getDatabase: () => getDatabase(),
   isAppRunning,
+  readOnlyTools,
   now: (): number => Date.now(),
   /** Settles once the turn has started; it runs in this process, with no window needed. */
   send: ({ chatId, subChatId }: JobChat, text: string): Promise<void> =>
@@ -35,7 +37,7 @@ export const botHost = {
           parts: [{ type: 'text', text: text.replaceAll(HIDDEN_WAKE_MARKER, '') }],
         },
       },
-      { rejectIfBusy: true },
+      { rejectIfBusy: true, fromBot: true },
     ),
   isTurnRunning: (subChatId: string): boolean => getActiveExecution(subChatId) !== undefined,
   /** Ends the turn, and the agent's process once it is idle. */

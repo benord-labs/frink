@@ -1,7 +1,7 @@
 /**
  * SidebarNav - the sidebar's top navigation: a vertical list of borderless, labeled rows.
- * One list, two clusters — Actions (New Chat, New Folder, Split view) then flag-gated
- * Destinations (Flows, Bot, Work Queue) — separated by a divider only when destinations are present.
+ * One list, two clusters — Actions (New Chat, the bot, New Folder, Split view) then flag-gated
+ * Destinations (Flows, Work Queue) — separated by a divider only when destinations are present.
  * Split-view *tuning* controls (cycle layout / reset sizes / reset zoom) live in SplitViewControls
  * and render contextually beneath this nav, so the default view stays clean.
  *
@@ -273,8 +273,11 @@ type SidebarNavProps = {
   isWorkQueueActive?: boolean;
   /** The Flows dashboard is showing. The flow editor is a takeover and never sets this. */
   isFlowsActive?: boolean;
-  /** An added app or the Bot page is showing; each marks its own row. */
+  /** An added app is showing; it marks its own row. */
   isAppActive?: boolean;
+  /** The chat in front, so the bot's row can mark its own. */
+  openChatId?: string | null;
+  onOpenChat: (chatId: string) => void;
   inboxTaskCount: number;
   pendingReviewCount: number;
   runningTaskCount: number;
@@ -331,8 +334,6 @@ function DestinationNavRows({
           </TooltipContent>
         </Tooltip>
       )}
-
-      {LAUNCH_FLAGS.inAppBrowser && <BotNavRow />}
 
       {showWorkQueue && (
         <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
@@ -399,6 +400,8 @@ function SidebarNavComponent({
   isWorkQueueActive = false,
   isFlowsActive = false,
   isAppActive = false,
+  openChatId = null,
+  onOpenChat,
   inboxTaskCount,
   pendingReviewCount,
   runningTaskCount,
@@ -416,7 +419,7 @@ function SidebarNavComponent({
     failedTaskCount,
   };
 
-  // No ref reaches an app's or the bot's own row, and focus must not land on another destination's.
+  // No ref reaches an app's own row, and focus must not land on another destination's.
   const destinationRef = isFlowsActive ? flowsTriggerRef : workQueueTriggerRef;
   const returnFocusRef = isAppActive ? undefined : destinationRef;
 
@@ -436,6 +439,8 @@ function SidebarNavComponent({
         canAddSplitPane={canAddSplitPane}
         hasEmptyPane={hasEmptyPane}
       />
+
+      {LAUNCH_FLAGS.inAppBrowser && <BotNavRow openChatId={openChatId} onOpenChat={onOpenChat} />}
 
       <SidebarNavRow icon={<FolderPlus />} label={STRINGS.NEW_FOLDER} onClick={onNewFolder} />
 

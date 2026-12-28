@@ -2,9 +2,9 @@ import { TRPCError } from '@trpc/server';
 import type { BrowserWindow } from 'electron';
 import log from 'electron-log';
 import { type AppListItem, appBrowserKey, type FolderApp } from '../../../shared/types/apps';
-import type { BotMode } from '../../../shared/types/bot';
+import type { AppBotRequest, BotMode } from '../../../shared/types/bot';
 import { describeApp } from './description';
-import { appHost } from './host';
+import { appHost, appsBot } from './host';
 import {
   appChanges,
   appUrl,
@@ -155,18 +155,28 @@ export async function approveChange(id: string, shown: AppAsk): Promise<void> {
     const { commands, bot } = plugin;
     // A yes to the old sites was no yes to these, so the app asks before each job again.
     const asks: LocalApp['local']['bot'] = bot && { ...bot, mode: 'ask' };
-    const allowed = sameBot(bot, app.local.bot) ? app.local.bot : asks;
+    const isSame = sameBot(bot, app.local.bot);
+    const allowed = isSame ? app.local.bot : asks;
     saveApp({ ...app, local: { ...app.local, commands, setupDue: true, bot: allowed } });
+    if (!isSame) appsBot()?.applyRule(id);
   });
   startApp(id);
 }
 
-/** Whether the app's jobs for the bot start at once, wait for a yes each time, or are refused. */
-export async function setAppBotMode(id: string, mode: BotMode): Promise<void> {
+/** Whether the app's jobs for the bot start at once, wait for a yes each time, or are refused.
+ * Automatic is only for the sites and reason in `shown`, which the owner read. */
+export async function setAppBotMode(
+  id: string,
+  mode: BotMode,
+  shown?: AppBotRequest,
+): Promise<void> {
   await appChanges.runExclusive(async () => {
     const app = requireApp(id);
-    if (!app.local?.bot) throw badRequest("This app doesn't use the bot.");
-    saveApp({ ...app, local: { ...app.local, bot: { ...app.local.bot, mode } } });
+    const bot = app.local?.bot;
+    if (!app.local || !bot) throw badRequest("This app doesn't use the bot.");
+    if (mode === 'auto' && !sameBot(bot, shown)) throw conflict(COMMANDS_CHANGED);
+    saveApp({ ...app, local: { ...app.local, bot: { ...bot, mode } } });
+    if (mode !== bot.mode) appsBot()?.applyRule(id);
   });
   appsChanged();
 }

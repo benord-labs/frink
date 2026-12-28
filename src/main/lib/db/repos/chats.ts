@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { getDatabase } from '../index';
 import { type Chat, chats, type NewChat, type SubChat, subChats } from '../schema';
-import { notABotChat } from '../schema/bot-jobs';
+import { inChatLists, notABotChat } from '../schema/bot-jobs';
 import { createId } from '../utils';
 import { copyChatLinks, settleLinksAfterMove } from './chat-linked-projects';
 import { assertProjectNotBeingDeleted } from './projects';
@@ -50,7 +50,7 @@ export async function listChatsForProject(db: Db, projectId: string | null): Pro
     .where(
       and(
         projectId === null ? isNull(chats.projectId) : eq(chats.projectId, projectId),
-        isNull(chats.archivedAt),
+        inChatLists,
       ),
     )
     .orderBy(desc(chats.updatedAt), desc(chats.id));
@@ -58,11 +58,7 @@ export async function listChatsForProject(db: Db, projectId: string | null): Pro
 
 /** Non-archived chats across all projects (and null/general), newest first. */
 export async function listAllChats(db: Db): Promise<Chat[]> {
-  return db
-    .select()
-    .from(chats)
-    .where(isNull(chats.archivedAt))
-    .orderBy(desc(chats.updatedAt), desc(chats.id));
+  return db.select().from(chats).where(inChatLists).orderBy(desc(chats.updatedAt), desc(chats.id));
 }
 
 /** Archived chats across all projects (and null/general), most recently archived first. */
@@ -78,7 +74,7 @@ export async function listAllArchivedChats(db: Db): Promise<Chat[]> {
 
 /**
  * Count of non-archived chats grouped by project_id (NULL projectId = general bucket).
- * Filter-parity invariant: this MUST share the same `isNull(archivedAt)` + projectId filter as
+ * Filter-parity invariant: this MUST share the same `inChatLists` + projectId filter as
  * `pageChatsForProjects`. The sidebar derives its folder header count from here and its rows from
  * there; the count-drift self-heal assumes they can only diverge transiently, so a permanent
  * filter mismatch would leave the header count and the rows silently out of sync.
@@ -94,7 +90,7 @@ export async function countChatsByProject(
       flowCount: sql<number>`count(${chats.taskId})`,
     })
     .from(chats)
-    .where(isNull(chats.archivedAt))
+    .where(inChatLists)
     .groupBy(chats.projectId);
   return rows.map((r) => ({ ...r, count: Number(r.count), flowCount: Number(r.flowCount) }));
 }
@@ -325,7 +321,7 @@ export async function unarchiveChat(db: Db, id: string): Promise<Chat | null> {
 
 /**
  * Paginated chats across one or more projects, keyset cursor on (updated_at, id) descending.
- * Filter-parity invariant: keep the same `isNull(archivedAt)` + projectId filter as
+ * Filter-parity invariant: keep the same `inChatLists` + projectId filter as
  * `countChatsByProject` — the sidebar's folder rows come from here, its header count from there,
  * and any divergence drifts them apart permanently.
  */
@@ -337,7 +333,7 @@ function folderChatsWhere(projectIds: readonly (string | null)[], hideFlowChats:
   const general = projectIds.includes(null) ? isNull(chats.projectId) : undefined;
   const inFolder = ids.length > 0 ? or(inArray(chats.projectId, ids), general) : general;
   // A chat a Flow opened carries its task id; a chat the user starts never does.
-  return and(inFolder, isNull(chats.archivedAt), hideFlowChats ? isNull(chats.taskId) : undefined);
+  return and(inFolder, inChatLists, hideFlowChats ? isNull(chats.taskId) : undefined);
 }
 
 export async function pageChatsForProjects(

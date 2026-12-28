@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { BotAskKind, BotJobState } from '../../../../shared/types/bot';
+import type { BotAskKind, BotJobState, BotSay, BotSites } from '../../../../shared/types/bot';
+import { appPreferences } from './app-preferences';
 import { chats } from './index';
 
 /** An app whose tools a job may use: the named ones, or every one it has. */
@@ -20,8 +21,13 @@ export const botJobs = sqliteTable(
     instructions: text('instructions').notNull(),
     /** Words by strangers that came with the request. */
     data: text('data'),
+    /** The app's words for the owner alone: what happened, and exactly what the job will send. */
+    says: text('says'),
+    preview: text('preview'),
+    /** What the owner last said to the request. */
+    said: text('said').$type<BotSay>(),
     apps: text('apps', { mode: 'json' }).$type<BotJobApp[]>().notNull(),
-    sites: text('sites', { mode: 'json' }).$type<string[]>().notNull(),
+    sites: text('sites', { mode: 'json' }).$type<BotSites>().notNull(),
     /** Real paths the browser may attach. */
     files: text('files', { mode: 'json' }).$type<string[]>().notNull(),
     state: text('state').$type<BotJobState>().notNull(),
@@ -47,3 +53,12 @@ export const botJobs = sqliteTable(
 
 /** A `chats` filter: Frink's bot has no job in it. Its chats are left out of every list. */
 export const notABotChat = sql`not exists (select 1 from ${botJobs} where ${botJobs.chatId} = ${chats.id})`;
+
+/** The preference that names the chat the bot has with its owner. */
+export const BOT_HOME_KEY = 'bot.home';
+
+const homeChatId = sql`(select json_extract(${appPreferences.value}, '$.chatId') from ${appPreferences} where ${appPreferences.key} = ${BOT_HOME_KEY})`;
+
+/** A `chats` filter for the chat lists: not archived, and not the bot's own chat, which has a place
+ * of its own. */
+export const inChatLists = sql`(${chats.archivedAt} is null and ${chats.id} is not ${homeChatId})`;

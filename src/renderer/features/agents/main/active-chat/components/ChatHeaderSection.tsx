@@ -1,5 +1,6 @@
 import type { UIMessage } from 'ai';
 import type { ReactElement } from 'react';
+import { useBotLook } from '../../../../../lib/bot/bot-chat';
 import type { TextSelectionSource } from '../../../context/text-selection-context';
 import { useIsPaneActive } from '../../../hooks/use-is-pane-active';
 import { ChatSearchBar } from '../../../search';
@@ -37,6 +38,29 @@ type Props = {
   /** Stops the chat following new output. */
   stopScroll: () => void;
 };
+
+type ChatTitleProps = Pick<
+  Props,
+  'chatId' | 'subChatId' | 'subChatName' | 'handleRenameSubChat' | 'isMobile'
+> & { hasMessages: boolean };
+
+/** Desktop only; a Compact split pane's PaneHeader already shows it. The bot's one chat has none. */
+function ChatTitle(props: ChatTitleProps): ReactElement | null {
+  const isBotHome = useBotLook(props.chatId) !== null;
+  if (props.isMobile || isBotHome) return null;
+  return (
+    <div className="shrink-0 pb-2 pt-2 @max-[30rem]/pane:hidden">
+      <ChatTitleEditor
+        name={props.subChatName}
+        placeholder={STRINGS.NEW_CHAT}
+        onSave={props.handleRenameSubChat}
+        isMobile={false}
+        chatId={props.subChatId}
+        hasMessages={props.hasMessages}
+      />
+    </div>
+  );
+}
 
 /**
  * ChatHeaderSection - Text selection, quick comment, search bar, and title
@@ -98,19 +122,14 @@ export function ChatHeaderSection({
       {/* Chat search bar - only shown in the active pane during split view */}
       <ChatSearchBar messages={messages} splitPaneIndex={splitPaneIndex} />
 
-      {/* Chat title (desktop only); a Compact split pane's PaneHeader already shows it */}
-      {!isMobile && (
-        <div className="shrink-0 pb-2 pt-2 @max-[30rem]/pane:hidden">
-          <ChatTitleEditor
-            name={subChatName}
-            placeholder={STRINGS.NEW_CHAT}
-            onSave={handleRenameSubChat}
-            isMobile={false}
-            chatId={subChatId}
-            hasMessages={messages.length > 0}
-          />
-        </div>
-      )}
+      <ChatTitle
+        chatId={chatId}
+        subChatId={subChatId}
+        subChatName={subChatName}
+        handleRenameSubChat={handleRenameSubChat}
+        isMobile={isMobile}
+        hasMessages={messages.length > 0}
+      />
     </>
   );
 }

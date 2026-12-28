@@ -45,12 +45,13 @@ export type TestApp = {
   close: () => Promise<void>;
 };
 
-/** A stateless MCP server with one tool, `list_phones`, as an app would serve it. */
+/** A stateless MCP server as an app would serve it: `list_phones` reads, `sell_phone` does not say. */
 async function serveMcp(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const server = new McpServer({ name: 'test-app', version: '1.0.0' });
-  server.registerTool('list_phones', { description: 'Lists phones in stock' }, () => ({
-    content: [{ type: 'text', text: 'iPhone 13, Pixel 8' }],
-  }));
+  const answer = () => ({ content: [{ type: 'text' as const, text: 'iPhone 13, Pixel 8' }] });
+  const annotations = { readOnlyHint: true };
+  server.registerTool('list_phones', { description: 'Lists phones in stock', annotations }, answer);
+  server.registerTool('sell_phone', { description: 'Marks a phone as sold' }, answer);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   response.on('close', () => void server.close());
   await server.connect(transport);

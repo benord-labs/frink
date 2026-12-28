@@ -3,7 +3,7 @@ import { isHtmlArtifactPart } from '../../../../shared/lib/artifacts/html-artifa
 import type { ChatMode } from '../../../../shared/types/chat-mode';
 import { isFrinkPlanReadyPart, type MessagePartLike } from '../../../../shared/types/plan';
 import { recordCheckpointPersist } from '../../diagnostics/stream-cadence';
-import { assertBotMayWork } from '../../bot/store';
+import { assertNotBotChat } from '../../bot/store';
 import type { getDatabase } from '../index';
 import { type NewSubChat, type SubChat, subChats } from '../schema';
 import {
@@ -391,7 +391,7 @@ export async function resolveSendMode(
   subChatId: string,
   intent: ChatMode | undefined,
 ): Promise<ChatMode> {
-  assertBotMayWork(db, subChatId);
+  assertNotBotChat(db, subChatId);
   if (intent) {
     await db
       .update(subChats)

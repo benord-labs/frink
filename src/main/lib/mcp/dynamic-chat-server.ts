@@ -403,6 +403,8 @@ async function handleToolsCall(
   params: unknown,
   executionId?: string,
   channelAddressed?: boolean,
+  /** The sub-chat whose process asks, known between turns too. */
+  channelSubChatId?: string,
 ): Promise<McpToolResult> {
   const {
     name,
@@ -418,7 +420,7 @@ async function handleToolsCall(
   const ctx = getExecutionContext(executionId);
   const browserCtx = ctx && executionId ? { ...ctx, executionId } : null;
   const browse = () => browser.dispatchBrowserToolCall(name, a, browserCtx);
-  const botResult = callBotTool(ctx?.subChatId, { name, arguments: a }, browse);
+  const botResult = callBotTool(channelSubChatId ?? ctx?.subChatId, { name, arguments: a }, browse);
   if (botResult) return botResult;
 
   if (name === toolCatalog.CODEX_TASK_STOP_GUARD_TOOL_NAME) {
@@ -863,6 +865,7 @@ async function processMethod(
   executionId?: string,
   identity: ExecutionIdentity = {},
 ): Promise<unknown> {
+  const subChatId = channelOwner(identity.channel)?.subChatId;
   switch (method) {
     case 'initialize': {
       // Echo the client's requested protocol version so the handshake always succeeds.
@@ -872,9 +875,7 @@ async function processMethod(
         protocolVersion: clientVersion,
         capabilities: { tools: {} },
         serverInfo: { name: FRINK_MCP_KEY, version: '1.0.0' },
-        instructions: botScope(channelOwner(identity.channel)?.subChatId ?? '')
-          ? undefined
-          : browser.SERVER_INSTRUCTIONS,
+        instructions: botScope(subChatId ?? '') ? undefined : browser.SERVER_INSTRUCTIONS,
       };
     }
     case 'initialized':
@@ -882,7 +883,7 @@ async function processMethod(
     case 'tools/list':
       return handleToolsList(identity);
     case 'tools/call':
-      return handleToolsCall(params, executionId, Boolean(identity.channel));
+      return handleToolsCall(params, executionId, Boolean(identity.channel), subChatId);
     case 'ping':
       return {};
     default:

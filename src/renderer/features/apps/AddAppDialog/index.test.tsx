@@ -94,7 +94,7 @@ describe('adding an app from a folder', () => {
     expect(screen.getByText('bun install')).toBeInTheDocument();
     expect(screen.getByText(FOUND.commands.start)).toBeInTheDocument();
     expect(screen.getByText(/runs on this computer with the same access you have/)).toBeVisible();
-    expect(screen.queryByText(/Frink's bot/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/will work for it/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add app' })).not.toHaveFocus();
     expect(inputsOf('apps.addFolder')).toEqual([]);
 
@@ -113,9 +113,9 @@ describe('adding an app from a folder', () => {
     };
     const { inputsOf } = renderDialog({ found: [{ ...FOUND, bot }] });
     fireEvent.click(await screen.findByRole('button', { name: /Stockroom/ }));
-    expect(screen.getByRole('heading', { name: "Frink's bot will work for it" })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Pip will work for it' })).toBeVisible();
     for (const text of [...bot.sites, bot.why]) expect(screen.getByText(text)).toBeInTheDocument();
-    expect(screen.getByText(/It asks you before each job/)).toBeInTheDocument();
+    expect(screen.getByText('Pip asks you before each job.')).toBeInTheDocument();
     click('Add app');
     const { folder, commands } = FOUND;
     await waitFor(() => expect(inputsOf('apps.addFolder')).toEqual([{ folder, commands, bot }]));

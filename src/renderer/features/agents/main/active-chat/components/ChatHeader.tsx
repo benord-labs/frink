@@ -4,9 +4,12 @@ import { ListTodo, Undo2 } from 'lucide-react';
 import { memo } from 'react';
 import { Kbd } from '../../../../../components/ui/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../../components/ui/tooltip';
+import { useBotLook } from '../../../../../lib/bot/bot-chat';
+import { useIsBotChat } from '../../../../../lib/bot/use-is-bot-chat';
 import { cn } from '../../../../../lib/utils';
 import { isMacOS } from '../../../../../lib/utils/platform';
 import { splitViewActivePaneIndexAtom } from '../../../atoms';
+import { BotPaneToggle } from '../../../bot-chat/BotPaneToggle';
 import { PaneUtilityButtons } from '../../../components/pane-utility-buttons';
 import { useFileTreeToggle } from '../../../hooks/use-file-tree-toggle';
 import { AccountIndicator } from '../../../ui/account-indicator';
@@ -43,6 +46,87 @@ type ChatHeaderProps = {
   restoreWorkspaceMutationIsPending: boolean;
 };
 
+type RestoreButtonProps = { onRestore: () => void; isPending: boolean };
+
+function RestoreButton({ onRestore, isPending }: RestoreButtonProps) {
+  return (
+    <Tooltip delayDuration={500}>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          onClick={onRestore}
+          disabled={isPending}
+          className="h-6 px-2 gap-1.5 text-foreground shrink-0 rounded-md ml-2 flex"
+          aria-label="Restore workspace"
+        >
+          <Undo2 className="h-4 w-4" />
+          <span className="text-xs">Restore</span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        Restore workspace
+        <Kbd shortcutId="collapse-all-sidebar" />
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+type PaneActionsProps = Pick<
+  ChatHeaderProps,
+  | 'chatId'
+  | 'isMobileFullscreen'
+  | 'splitPaneIndex'
+  | 'gitContextPath'
+  | 'canOpenDiff'
+  | 'diffStats'
+  | 'isArchived'
+  | 'handleRestoreWorkspace'
+  | 'restoreWorkspaceMutationIsPending'
+> & { isBotHome: boolean };
+
+/** The end of the header. A fixed column, so it stays visible in narrow multi-pane. */
+function PaneActions({
+  chatId,
+  isBotHome,
+  isMobileFullscreen,
+  splitPaneIndex,
+  gitContextPath,
+  canOpenDiff,
+  diffStats,
+  isArchived,
+  handleRestoreWorkspace,
+  restoreWorkspaceMutationIsPending,
+}: PaneActionsProps) {
+  const hasProject = !!gitContextPath;
+  const { fileTreeOpen, toggleFileTree } = useFileTreeToggle({
+    splitPaneIndex,
+    projectPath: gitContextPath ?? undefined,
+  });
+  return (
+    <div className="flex items-center gap-1 shrink-0">
+      {isBotHome && <BotPaneToggle chatId={chatId} />}
+      {!isMobileFullscreen && !isBotHome && (
+        <PaneUtilityButtons
+          panelKey={chatId}
+          showFileTree={splitPaneIndex !== undefined && hasProject}
+          fileTreeOpen={fileTreeOpen}
+          onToggleFileTree={toggleFileTree}
+          canOpenChanges={canOpenDiff}
+          canOpenTerminal={hasProject}
+          hasChanges={diffStats.hasChanges}
+        />
+      )}
+      {/* Restore Button - shows when viewing archived workspace (desktop only) */}
+      {!isMobileFullscreen && isArchived && (
+        <RestoreButton
+          onRestore={handleRestoreWorkspace}
+          isPending={restoreWorkspaceMutationIsPending}
+        />
+      )}
+    </div>
+  );
+}
+
 export const ChatHeader = memo(function ChatHeader({
   isMobileFullscreen,
   isSidebarOpen,
@@ -63,11 +147,9 @@ export const ChatHeader = memo(function ChatHeader({
 }: ChatHeaderProps) {
   const isInSplitView = splitPaneIndex !== undefined;
   const activePaneIndex = useAtomValue(splitViewActivePaneIndexAtom);
-  const hasProject = !!gitContextPath;
-  const { fileTreeOpen, toggleFileTree } = useFileTreeToggle({
-    splitPaneIndex,
-    projectPath: gitContextPath ?? undefined,
-  });
+  const isBotChat = useIsBotChat(chatId);
+  const isBotHome = useBotLook(chatId) !== null;
+  const canRestore = isArchived && !isBotChat;
 
   return (
     <div
@@ -91,8 +173,9 @@ export const ChatHeader = memo(function ChatHeader({
               diffStats={diffStats}
               onOpenTerminal={onOpenTerminal}
               canOpenTerminal={!!gitContextPath}
-              isArchived={isArchived}
+              isArchived={canRestore}
               onRestore={handleRestoreWorkspace}
+              hasModes={!isBotHome}
             />
           ) : (
             <>
@@ -104,7 +187,7 @@ export const ChatHeader = memo(function ChatHeader({
                 hasUnseenChanges={hasAnyUnseenChanges}
               />
               {/* Account badge - which Claude account is used */}
-              <AccountIndicator chatId={chatId} />
+              {!isBotHome && <AccountIndicator chatId={chatId} />}
               {/* Styled like the icon buttons beside it; its word goes with the account's provider. */}
               {taskId && (
                 <HeaderBadge
@@ -131,41 +214,18 @@ export const ChatHeader = memo(function ChatHeader({
           )}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          {/* Pane utilities: fixed column so they stay visible in narrow multi-pane. */}
-          {!isMobileFullscreen && (
-            <PaneUtilityButtons
-              panelKey={chatId}
-              showFileTree={isInSplitView && hasProject}
-              fileTreeOpen={fileTreeOpen}
-              onToggleFileTree={toggleFileTree}
-              canOpenChanges={canOpenDiff}
-              canOpenTerminal={hasProject}
-              hasChanges={diffStats.hasChanges}
-            />
-          )}
-          {/* Restore Button - shows when viewing archived workspace (desktop only) */}
-          {!isMobileFullscreen && isArchived && (
-            <Tooltip delayDuration={500}>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  onClick={handleRestoreWorkspace}
-                  disabled={restoreWorkspaceMutationIsPending}
-                  className="h-6 px-2 gap-1.5 text-foreground shrink-0 rounded-md ml-2 flex"
-                  aria-label="Restore workspace"
-                >
-                  <Undo2 className="h-4 w-4" />
-                  <span className="text-xs">Restore</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                Restore workspace
-                <Kbd shortcutId="collapse-all-sidebar" />
-              </TooltipContent>
-            </Tooltip>
-          )}
-        </div>
+        <PaneActions
+          chatId={chatId}
+          isBotHome={isBotHome}
+          isMobileFullscreen={isMobileFullscreen}
+          splitPaneIndex={splitPaneIndex}
+          gitContextPath={gitContextPath}
+          canOpenDiff={canOpenDiff}
+          diffStats={diffStats}
+          isArchived={canRestore}
+          handleRestoreWorkspace={handleRestoreWorkspace}
+          restoreWorkspaceMutationIsPending={restoreWorkspaceMutationIsPending}
+        />
       </div>
     </div>
   );

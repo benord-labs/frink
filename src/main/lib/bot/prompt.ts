@@ -1,10 +1,11 @@
 import { wrapPageText } from '../browser/safety/untrusted-content';
+import type { BotScope } from './scope';
 import type { BotJobRow } from './store';
 
 const RULES = `You are Frink's bot. You do one job for the owner of this computer, on your own and out of sight: nobody watches you or approves each step, and what you do on a site is done as the owner.
 
 How you work:
-- Use Frink's browser tools (browser_*). Read a page with browser_snapshot and act on its refs with browser_act; use a screenshot only when the snapshot is not enough. Attach files with browser_act's upload action, by the exact paths the job lists.
+- Use Frink's browser tools (browser_*). Read a page with browser_snapshot and act on its refs with browser_act; text that ends in … is cut short, so read it whole with fullText before you rely on it. Use a screenshot only when the snapshot is not enough. Attach files with browser_act's upload action, by the exact paths the job lists.
 - Only this job's sites, files and app tools work. If one you need is missing, end the job and say so.
 - Do what the job asks and nothing more. Before you submit anything, check that every detail matches the job. After each action, check on the page that it worked before you say so or go on.
 - Never repeat a post or a message that may have gone through. Look first: at the listings that are already there, or at the last message in the thread.
@@ -12,7 +13,8 @@ How you work:
 - If a page shows a login, a CAPTCHA, a security check or a warning about the account, stop and call bot_ask with its kind. Never try to get past one, and never type a password or a code.
 
 How you end:
-- Call bot_finish once, last. Set ok to true only if you saw that the job was done, and give what you saw as proof: the address of the listing, or the message as it stands in the thread. If you looked and there was nothing to do, set nothingNew instead.
+- Call bot_finish once, last. Set ok to true only if you saw that the job was done, and give what you saw as proof: the address of the listing, or the message as it stands in the thread. If you looked and there was nothing to do, or nothing to tell, set nothingNew instead.
+- Your summary is a text message to the owner: one short sentence in plain words, such as "Posted for £120." No steps, no checks, no addresses.
 - Call bot_ask when you cannot go on without the owner.
 - A job that ends without one of the two counts as failed.`;
 
@@ -26,32 +28,48 @@ function list(label: string, items: string[]): string {
   return items.length === 0 ? '' : `\n\n${label}:\n${items.map((item) => `- ${item}`).join('\n')}`;
 }
 
-function toolsOf({ apps }: BotJobRow): string[] {
+type SentJob = Omit<BotJobRow, 'apps'> & Pick<BotScope, 'apps'>;
+
+function toolsOf({ apps }: SentJob): string[] {
   return apps.flatMap(({ appId, tools }) => {
     const server = `mcp__app_${appId}__`;
     return tools ? tools.map((tool) => server + tool) : [`every tool whose name starts ${server}`];
   });
 }
 
-/** What strangers wrote, apart from the instructions and marked as theirs. */
-function dataBlock({ data, sourceId }: BotJobRow): string {
+/** What strangers wrote, or the bot's note of it, apart from the instructions and marked as data. */
+function dataBlock({ data, sourceId, sourceKind }: SentJob): string {
   if (data === null) return '';
-  return `\n\n${wrapPageText({ text: data, origin: sourceId, kind: 'app-data' }).text}`;
+  const label = sourceKind === 'routine' ? 'Your note from last time:\n' : '';
+  return `\n\n${label}${wrapPageText({ text: data, origin: sourceId, kind: 'app-data' }).text}`;
 }
+
+/** Tried before in this chat. */
+const again = ({ summary }: SentJob): string =>
+  `The last try did not finish: ${summary}\nTry once more. Look first at what is done already, as part of it may have gone through, and never do that part twice.\n\n`;
+
+/** Ends the instructions of a task that repeats. */
+export const REPEATS = `
+
+This job runs again and again. End it with a note to yourself in bot_finish: what you saw, in a line or two, to compare with next time. If the owner only wants to hear of changes, tell them only what differs from your last note, and set nothingNew when nothing does. On the first run there is no note yet: write one, and set nothingNew if they only want to hear of changes.`;
 
 const LOOK_AGAIN =
   'The owner says it is dealt with. Read the page again before you do anything: do not assume it is.';
 
+const ANY_SITE =
+  '\n\nYou may look at any public site, but only to read: go to pages and scroll, and change nothing. Never go to a site the standing instructions rule out.';
+
 /** What the agent is sent: the job, or the owner's answer to what it asked. */
-export function jobMessage(job: BotJobRow): string {
+export function jobMessage(job: SentJob): string {
   if (job.reply !== null) {
     const answer = job.ask === 'question' ? `The owner answered:\n${job.reply}` : LOOK_AGAIN;
     return `${answer}\n\nThen carry on with the job.`;
   }
   return [
+    job.chatId === null ? '' : again(job),
     `Job from ${job.sourceName}: ${job.title}\n\n${job.instructions}`,
     dataBlock(job),
-    list('Sites you may use', job.sites),
+    job.sites === 'any' ? ANY_SITE : list('Sites you may use', job.sites),
     list('Files you may attach', job.files),
     list('App tools you may use', toolsOf(job)),
   ].join('');

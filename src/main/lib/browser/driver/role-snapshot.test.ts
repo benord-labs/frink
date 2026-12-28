@@ -145,6 +145,41 @@ describe('snapshotPage on the recorded spike page', () => {
     ]);
   });
 
+  it('gives long text whole when asked, up to a cap, and leaves the next change report alone', async () => {
+    const { cdp, fake } = spikePage();
+    const message = `Hello there. ${'It is in good shape. '.repeat(10)}I could do 145.`;
+    const recorded = fake.wire.sendCommand;
+    let said = message;
+    fake.wire.sendCommand = async (method, params, sessionId) => {
+      const reply = await recorded(method, params, sessionId);
+      return JSON.parse(JSON.stringify(reply).replaceAll('Hover me', said));
+    };
+    const short = await snapshotPage(cdp);
+    expect(short.text).toContain('Hello there.');
+    expect(short.text).not.toContain('could do 145');
+    const find = (fullText: boolean) => snapshotPage(cdp, { query: 'could do 145', fullText });
+    expect((await find(false)).text).toMatch('nothing matches');
+    expect((await find(true)).text).toContain(`- text "${message}"`);
+    expect((await find(true)).text).not.toContain('hunter2');
+    expect(await snapshotDelta(cdp)).toEqual({ added: [], removed: 0 });
+
+    said = 'long '.repeat(3_000);
+    const capped = await snapshotPage(cdp, { fullText: true });
+    expect(Math.max(...capped.text.split('\n').map((each) => each.length))).toBeLessThan(4_100);
+  });
+
+  it('says whether a field for a secret is showing', async () => {
+    const { cdp, fake } = spikePage();
+    expect((await snapshotPage(cdp)).asksSecret).toBe(true);
+    const recorded = fake.wire.sendCommand;
+    // A field that is there and not shown is in no accessibility tree.
+    fake.wire.sendCommand = async (method, params, sessionId) => {
+      const reply = await recorded(method, params, sessionId);
+      return JSON.parse(JSON.stringify(reply).replaceAll('"textbox"', '"none"'));
+    };
+    expect((await snapshotPage(cdp)).asksSecret).toBe(false);
+  });
+
   it('scopes to a ref and reports nothing new when the page did not change', async () => {
     const { cdp } = spikePage();
     const full = await snapshotPage(cdp);

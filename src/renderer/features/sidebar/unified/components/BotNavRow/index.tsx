@@ -1,36 +1,35 @@
-import { useAtomValue, useSetAtom } from 'jotai';
-import { Bot } from 'lucide-react';
-import type { ReactElement } from 'react';
-import { activeOverlayAtom } from '@/lib/atoms';
-import { openDestinationAtom } from '@/lib/atoms/agent-navigation-atoms';
-import { jobsNeedingOwner } from '@/lib/bot/bot-jobs';
-import { useBot } from '@/lib/bot/use-bot';
-import { SidebarNavRow } from '../../../components/SidebarNavRow';
+import { useAtomValue } from 'jotai';
+import { type ReactElement, useState } from 'react';
+import { BotSidebarRow } from '@/features/bot';
+import { botChatAtom, botHomeAtom, botMoodAtom } from '@/lib/bot/bot-chat';
+import { useOpenBot } from '@/lib/bot/use-open-bot';
+import { trpc } from '@/lib/trpc';
+import { BOT_PROFILE, type BotSummary, knownBotProfile } from '../../../../../../shared/types/bot';
 
-/** Opens the Bot page, with how many of its jobs wait for the owner. */
-export function BotNavRow(): ReactElement {
-  const { data } = useBot();
-  const isActive = useAtomValue(activeOverlayAtom) === 'bot';
-  const openDestination = useSetAtom(openDestinationAtom);
-  const count = jobsNeedingOwner(data?.jobs ?? []).length;
+type Props = {
+  /** The chat in front; null while something else is. */
+  openChatId: string | null;
+  onOpenChat: (chatId: string) => void;
+};
+
+/** The bot's chat, right under New Chat, with how the bot is doing. */
+export function BotNavRow({ openChatId, onOpenChat }: Props): ReactElement {
+  const [summary, setSummary] = useState<BotSummary | null>(null);
+  trpc.bot.summaryLive.useSubscription(undefined, { onData: setSummary });
+  const known = useAtomValue(botChatAtom);
+  const open = useOpenBot(onOpenChat);
+  const isActive = known !== null && openChatId === known.chatId;
+  // Its open chat shows its face too, and the two never differ.
+  const hasBigFace = useAtomValue(botHomeAtom) !== null && isActive;
+  const mood = useAtomValue(botMoodAtom);
+  const profile = summary?.profile ?? known?.profile ?? BOT_PROFILE;
   return (
-    <SidebarNavRow
-      icon={<Bot />}
-      label="Bot"
-      trailing={
-        count > 0 && (
-          <span
-            aria-hidden
-            className="min-w-5 rounded-full bg-warning/10 px-1.5 text-center text-xs font-semibold text-warning tabular-nums"
-          >
-            {count}
-          </span>
-        )
-      }
-      active={isActive}
-      aria-current={isActive ? 'page' : undefined}
-      aria-label={count > 0 ? `Bot, ${count} waiting for you` : 'Bot'}
-      onClick={() => openDestination('bot')}
+    <BotSidebarRow
+      profile={knownBotProfile(profile)}
+      mood={hasBigFace ? mood : (summary?.status ?? 'idle')}
+      hasNews={summary?.unread ?? false}
+      isActive={isActive}
+      onClick={open}
     />
   );
 }

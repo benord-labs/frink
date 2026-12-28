@@ -10,8 +10,11 @@ import type { BotJobApp } from '../db/schema/bot-jobs';
 
 /** How the agent says its job is over. */
 export type BotOutcome =
-  | { ok: boolean; summary: string; nothingNew: boolean }
+  | { ok: boolean; summary: string; nothingNew: boolean; note: string | null }
   | { question: string; ask: BotAskKind };
+
+/** Named sites, or any public one but `except`, to read and change nothing. */
+type ScopeSites = ReadonlySet<string> | { except: (origin: string) => boolean };
 
 export type BotScope = {
   readonly chatId: string;
@@ -19,12 +22,14 @@ export type BotScope = {
   /** The agent's instructions, in place of the ones a chat gets. */
   readonly systemPrompt: string;
   readonly apps: readonly BotJobApp[];
-  readonly sites: ReadonlySet<string>;
+  readonly sites: ScopeSites;
   /** Real paths the browser may attach. */
   readonly files: ReadonlySet<string>;
   /** Aborted the moment the job is stopped: no tool works from then on, while its pages stay kept
    * to its sites until they close. */
   readonly signal?: AbortSignal;
+  /** Keeps a picture of the page the job ended on; called once, when its work is done. */
+  readonly keepPicture?: () => Promise<void>;
   /** False once the turn is over. */
   running: boolean;
   outcome: BotOutcome | null;
@@ -92,6 +97,19 @@ function appToolAllowed({ apps }: BotScope, fullName: string): boolean {
 const mayAct = ({ running, outcome, signal }: BotScope): boolean =>
   running && outcome === null && !signal?.aborted;
 
+/** Whether a job may use any site, and so only read. */
+export const readsOnly = ({ sites }: BotScope): boolean => 'except' in sites;
+
+/** A site with a name on the internet, so nothing on this computer or its network. */
+export function isPublicSite(origin: string): boolean {
+  const { hostname } = new URL(origin);
+  const isNamed = /\.[a-z][a-z\d-]*$/i.test(hostname) && !isLoopbackHost(hostname);
+  return isNamed && !/\.(?:local|internal|lan|home|arpa)$/i.test(hostname);
+}
+
+const isOneOf = (sites: ScopeSites, origin: string): boolean =>
+  'except' in sites ? isPublicSite(origin) && !sites.except(origin) : sites.has(origin);
+
 type BotVerdict = { allowed: true } | { allowed: false; message: string };
 
 /** Frink's whole answer for a tool the bot's agent calls, which nobody is asked about; undefined for
@@ -120,7 +138,10 @@ export function botPermission(
 /** Whether a job may use a site, or why not. */
 export function judgeBotSite(scope: BotScope, origin: string): BotVerdict {
   if (!mayAct(scope)) return { allowed: false, message: JOB_OVER };
-  if (scope.sites.has(origin)) return { allowed: true };
+  if (isOneOf(scope.sites, origin)) return { allowed: true };
+  if ('except' in scope.sites) {
+    return { allowed: false, message: `${origin} is not a site this job may look at.` };
+  }
   const sites = [...scope.sites].join(', ') || 'none';
   return {
     allowed: false,
@@ -164,7 +185,7 @@ type NavigationEvent = Electron.Event<{ url: string; isMainFrame: boolean }>;
  * them, but not this computer's own pages, which a frame would let the agent read. */
 function mayGo(scope: BotScope, url: string, isMainFrame: boolean): boolean {
   const origin = toOrigin(url);
-  if (!origin || scope.sites.has(origin)) return true;
+  if (!origin || isOneOf(scope.sites, origin)) return true;
   return !isMainFrame && !isLoopbackHost(new URL(origin).hostname);
 }
 
