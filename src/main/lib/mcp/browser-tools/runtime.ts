@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { type AgentRuntime, reviewsBrowserSitesInAuto } from '../../../../shared/lib/ai-providers';
+import { type AgentRuntime, reviewsBrowserActionsInAuto } from '../../../../shared/lib/ai-providers';
 import { OPAQUE_ORIGIN, topDocumentOrigin } from '../../../../shared/lib/browser/origin';
 import type { BrowserGrantKind, DevServerTarget } from '../../../../shared/types/browser';
 import type { ChatArtifact } from '../../../../shared/types/chat-artifacts';
@@ -109,7 +109,7 @@ export type BrowserToolDeps = {
  * dotfile, which often holds secrets, still go to the person. */
 function uploadReviewedInAuto(ctx: BrowserToolContext, filePath: string): boolean {
   if (!ctx.autoReviewTools || ctx.isFlowDrivenTurn) return false;
-  return reviewsBrowserSitesInAuto(ctx.runtime) && !path.basename(filePath).startsWith('.');
+  return reviewsBrowserActionsInAuto(ctx.runtime) && !path.basename(filePath).startsWith('.');
 }
 
 // Lazy: the permission prompt pulls in the executor and the database.

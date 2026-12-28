@@ -58,14 +58,17 @@ describe('reading a file to attach it', () => {
     validate.mockReset().mockImplementation(noRule);
   });
 
-  it('opens no card in Auto, where the reviewer already judged the upload', async () => {
-    expect(await read(auto)).toBeNull();
-    expect(validate).toHaveBeenCalledTimes(1);
-  });
+  it.each(['claude', 'codex'] as const)(
+    'opens no card in Auto on %s, whose reviewer already judged the upload',
+    async (runtime) => {
+      expect(await read({ ...auto, runtime })).toBeNull();
+      expect(validate).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it.each<[string, BrowserToolContext, string]>([
     ['with Auto off', turn, photo],
-    ['on a runtime whose reviewer does not see browser calls', { ...auto, runtime: 'codex' }, photo],
+    ['on a runtime with no Auto reviewer', { ...auto, runtime: 'cursor' }, photo],
     ['on a Flow run', { ...auto, isFlowDrivenTurn: true }, photo],
     ['for a dotfile', auto, path.join(home, 'shop', '.npmrc')],
   ])('asks the person %s', async (_when, ctx, file) => {
