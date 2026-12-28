@@ -334,16 +334,18 @@ describe('an app Frink runs', () => {
     expect(await screen.findByText('Nothing to show yet.')).toBeInTheDocument();
   });
 
-  it('asks before running new commands, and allows only the ones it showed', async () => {
+  it('asks before running new commands, and allows only what it showed', async () => {
     const commands = { setup: null, start: 'node <i>new</i>.js' };
     failures.set('apps.approve', "This app's commands just changed. Check them again.");
-    await renderPage(runBy({ phase: 'changed', commands }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Stockroom has new commands');
+    const bot = { sites: ['https://www.example.com'], why: '' };
+    await renderPage(runBy({ phase: 'changed', commands, bot }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Stockroom has changed');
+    expect(screen.getByText('https://www.example.com')).toBeInTheDocument();
     expect(screen.getByText(commands.start)).toBeInTheDocument();
     expect(screen.getByText(/runs on this computer with the same access you have/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Allow and start' }));
     expect(await screen.findByText(/commands just changed/)).toBeInTheDocument();
-    expect(inputsOf('apps.approve')).toEqual([{ id: 'stockroom', commands }]);
+    expect(inputsOf('apps.approve')).toEqual([{ id: 'stockroom', commands, bot }]);
     expect(inputsOf('apps.start')).toEqual([]);
   });
 

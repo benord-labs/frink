@@ -102,6 +102,7 @@ export function initDatabase() {
     ensurePrWatchesTable(sqlite);
     ensureLimitWaitsTable(sqlite);
     ensureOpenTurnsTable(sqlite);
+    ensureBotJobsTable(sqlite);
 
     // One-shot sweep: classify legacy OAuth-snapshot rows vs API-key rows.
     // Idempotent (guarded by user_version). Aborts safely on no-keyring / decrypt errors.
@@ -293,6 +294,40 @@ export function ensureOpenTurnsTable(dbInstance: NodeSqliteDatabase): void {
       asking integer DEFAULT false NOT NULL,
       background text
     );
+  `);
+}
+
+/** Mirrors migration 0122 for the same risk; every send and the archived list read it. */
+export function ensureBotJobsTable(dbInstance: NodeSqliteDatabase): void {
+  dbInstance.exec(`
+    CREATE TABLE IF NOT EXISTS bot_jobs (
+      id text PRIMARY KEY NOT NULL,
+      source_kind text NOT NULL,
+      source_id text NOT NULL,
+      source_name text NOT NULL,
+      key text NOT NULL,
+      title text NOT NULL,
+      instructions text NOT NULL,
+      data text,
+      apps text NOT NULL,
+      sites text NOT NULL,
+      files text NOT NULL,
+      state text NOT NULL,
+      summary text,
+      question text,
+      ask text,
+      reply text,
+      nothing_new integer DEFAULT false NOT NULL,
+      dismissed integer DEFAULT false NOT NULL,
+      created_at integer NOT NULL,
+      started_at integer,
+      ended_at integer,
+      chat_id text,
+      sub_chat_id text,
+      FOREIGN KEY (chat_id) REFERENCES chats(id) ON UPDATE no action ON DELETE set null
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS bot_jobs_source_key_idx ON bot_jobs (source_id, key);
+    CREATE UNIQUE INDEX IF NOT EXISTS bot_jobs_chat_id_unique ON bot_jobs (chat_id);
   `);
 }
 

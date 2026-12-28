@@ -1,4 +1,5 @@
 import type { AppCommands } from '../../../../shared/types/apps';
+import type { AppBotRequest } from '../../../../shared/types/bot';
 
 function CommandLine({ label, command }: { label: string; command: string }) {
   return (
@@ -11,8 +12,38 @@ function CommandLine({ label, command }: { label: string; command: string }) {
   );
 }
 
-/** What the user says yes to: every command in full, as plain text, never cut short. */
-export function AppConsent({ name, commands }: { name: string; commands: AppCommands }) {
+/** Every site in full: on each one the bot acts as the owner. The reason is the app's own words. */
+function BotRequest({ name, bot: { sites, why } }: { name: string; bot: AppBotRequest }) {
+  return (
+    <>
+      <h3 className="pt-1 text-sm font-medium text-foreground">Frink's bot will work for it</h3>
+      <dl className="space-y-3 text-sm wrap-anywhere">
+        {why && (
+          <div>
+            <dt className="text-xs text-muted-foreground">What {name} wants it for</dt>
+            <dd className="mt-1 text-foreground">{why}</dd>
+          </div>
+        )}
+        <div>
+          <dt className="text-xs text-muted-foreground">Where it can act as you</dt>
+          {sites.map((site) => (
+            <dd key={site} className="mt-1 text-foreground">
+              {site}
+            </dd>
+          ))}
+        </div>
+      </dl>
+      <p className="text-sm text-muted-foreground">
+        It asks you before each job. You can change that on the Bot page.
+      </p>
+    </>
+  );
+}
+
+type Props = { name: string; commands: AppCommands; bot?: AppBotRequest };
+
+/** What the user says yes to: every command and site in full, as plain text, never cut short. */
+export function AppConsent({ name, commands, bot }: Props) {
   return (
     <section className="space-y-3 text-left">
       <h3 className="text-sm font-medium text-foreground">Frink will run</h3>
@@ -23,6 +54,7 @@ export function AppConsent({ name, commands }: { name: string; commands: AppComm
       <p className="text-sm text-muted-foreground">
         {name} runs on this computer with the same access you have, so only add apps you trust.
       </p>
+      {bot && <BotRequest name={name} bot={bot} />}
     </section>
   );
 }

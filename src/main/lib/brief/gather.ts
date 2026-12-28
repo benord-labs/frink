@@ -7,6 +7,7 @@ import { findApprovablePlan, type PlanMessageLike } from '../../../shared/types/
 import type { MobileQuestion } from '../../../shared/types/remote/mobile';
 import { buildTrayModel, chatIdsIn, type TrayRow } from '../../windows/tray/model';
 import { readTrayLive, readTraySaved } from '../../windows/tray/sources';
+import { botBriefRows } from '../bot';
 import { getDatabase } from '../db';
 import { getActiveFlowRunForSubChat, listChatIdsWithActiveFlowRun } from '../db/repos/flow-runs';
 import { listPrWatchRows } from '../db/repos/pr-watches';
@@ -415,6 +416,8 @@ export async function gatherBrief(
     const { chatId } = ready.row;
     if (chatId && !asking.has(chatId) && !busy.has(chatId)) needs.push(ready);
   }
+
+  for (const row of botBriefRows()) needs.push({ row, action: { kind: 'open' }, taskId: null });
 
   needs.sort((a, b) => b.row.since - a.row.since);
 

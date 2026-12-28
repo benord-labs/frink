@@ -218,6 +218,11 @@ export function answersOneShots(type: string | null | undefined): boolean {
   return runtimeFor(type) === 'claude';
 }
 
+/** Whether Frink's bot can work on a login of this type: its tools are only limited on Claude. */
+export function canRunBot(type: string | null | undefined): boolean {
+  return runtimeFor(type) === 'claude';
+}
+
 /** Providers a person may pick or connect, in table order. */
 export function selectableProviderIds(
   flags: LaunchFlags = LAUNCH_FLAGS,

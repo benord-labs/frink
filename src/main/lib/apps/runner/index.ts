@@ -1,9 +1,11 @@
+import { timingSafeEqual } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import log from 'electron-log';
 import { LAUNCH_FLAGS } from '../../../../shared/launch-flags';
 import type { AppRunState } from '../../../../shared/types/apps';
 import { Listeners } from '../../../../shared/utils/listeners';
 import { findApp, installedApps, isLocal, type LocalApp, requireApp } from '../installed';
+import { appsBot } from '../host';
 import { type AppRun, Halt, needsSetup, runOnce } from './attempt';
 import { AppOutput } from './command';
 import { endLeftovers } from './leftovers';
@@ -64,6 +66,17 @@ export function appOutput(id: string): string {
 /** The token of an app that is up. */
 export function runningToken(id: string): string | null {
   return isAppRunning(id) ? (runs.get(id)?.token ?? null) : null;
+}
+
+/** The app a token belongs to, while a process Frink started has it. */
+export function appOfToken(token: string): string | null {
+  const given = Buffer.from(token);
+  for (const { id, token: own, command } of runs.values()) {
+    if (own === null || command === null) continue;
+    const known = Buffer.from(own);
+    if (known.length === given.length && timingSafeEqual(known, given)) return id;
+  }
+  return null;
 }
 
 /** The state after the app ended by itself: about to start again, unless it keeps happening. */
@@ -155,9 +168,13 @@ function endUnfinishedSetup(app: LocalApp): void {
   runs.set(app.id, { ...newRun(app.id), state: runStateOf(app), attempt });
 }
 
-/** Starts the added apps that have run before, in the background. */
+/** Starts the bot, then the added apps that have run before, in the background. */
 export function startInstalledApps(): void {
-  if (!LAUNCH_FLAGS.inAppBrowser || process.platform === 'win32') return;
+  if (!LAUNCH_FLAGS.inAppBrowser) return;
+  appsBot()
+    ?.start()
+    .catch((error) => log.warn('[apps] the bot did not start', error));
+  if (process.platform === 'win32') return;
   for (const app of installedApps()) {
     if (!isLocal(app) || runs.has(app.id)) continue;
     if (app.local.hasRun) startApp(app.id);
@@ -168,6 +185,9 @@ export function startInstalledApps(): void {
 /** Frink is quitting: stops every app, and starts none after this. */
 export async function stopAllApps(): Promise<void> {
   quitting = true;
+  await appsBot()
+    ?.stop()
+    .catch((error) => log.warn('[apps] the bot did not stop', error));
   for (const run of runs.values()) run.attempt?.abort.abort();
   await Promise.all([...runs.values()].map((run) => run.attempt?.done));
 }

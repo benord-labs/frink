@@ -67,6 +67,8 @@ export type GuestPolicyOptions = {
   openPage: (url: string) => void;
   /** A new-tab or window.open link only another app can open, such as mailto:. */
   onExternalLink?: (url: string) => void;
+  /** False keeps a page from opening a window of its own; its link is then opened as a page. */
+  mayOpenWindow?: () => boolean;
   host: () => BrowserWindow | null;
 };
 
@@ -123,6 +125,7 @@ function windowOpenResponse(
   if (
     details.disposition === 'new-window' &&
     popups.size < MAX_POPUPS &&
+    options.mayOpenWindow?.() !== false &&
     (isWebUrl(details.url) || details.url === 'about:blank')
   ) {
     const popup: BrowserWindowConstructorOptions = {

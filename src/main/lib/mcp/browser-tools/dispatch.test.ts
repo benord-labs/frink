@@ -25,6 +25,7 @@ import {
   takeOver,
   takeWhilePicking,
 } from '../../browser/control';
+import { openBotScope, resetBotScopesForTests } from '../../bot/scope';
 import { PageLog } from '../../browser/driver/page-log';
 import type {
   AgentLease,
@@ -807,6 +808,33 @@ describe('browser tool calls', () => {
     expect(h.order).toContain('act:upload');
     // The checked file itself goes to the page, never a link that could be swapped meanwhile.
     expect(sent).toEqual([realpathSync(inside)]);
+  });
+
+  it("attaches only its job's files for the bot, without asking", async () => {
+    const folder = realpathSync(mkdtempSync(path.join(tmpdir(), 'browser-bot-')));
+    const [photo, other] = ['phone.jpg', 'notes.txt'].map((name) => path.join(folder, name));
+    for (const file of [photo, other]) writeFileSync(file, 'data');
+    const checkFileRead = vi.fn(async () => null);
+    const h = harness({ checkFileRead });
+    const page = h.session.add('p1', 's1', 'https://shop.example/');
+    openBotScope({
+      chatId: CTX.chatId,
+      subChatId: CTX.subChatId,
+      systemPrompt: '',
+      apps: [],
+      sites: new Set(['https://shop.example']),
+      files: new Set([photo]),
+    });
+    const ctx = { ...CTX, projectPath: folder };
+    const upload = (file: string) =>
+      call(h, 'browser_act', { action: 'upload', ref: 'e1', paths: [file] }, ctx);
+    expect(texts(await upload(other))).toMatch("notes.txt is not one of this job's files");
+    expect(h.order).not.toContain('act:upload');
+    expect(await upload(photo)).toMatchObject({ isError: false });
+    // Without it a page nobody sees takes no clicks.
+    expect(page.calls).toContain('cdp:Emulation.setFocusEmulationEnabled');
+    expect(checkFileRead).not.toHaveBeenCalled();
+    resetBotScopesForTests();
   });
 });
 

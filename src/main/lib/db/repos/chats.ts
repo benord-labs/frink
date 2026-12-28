@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { getDatabase } from '../index';
 import { type Chat, chats, type NewChat, type SubChat, subChats } from '../schema';
+import { notABotChat } from '../schema/bot-jobs';
 import { createId } from '../utils';
 import { copyChatLinks, settleLinksAfterMove } from './chat-linked-projects';
 import { assertProjectNotBeingDeleted } from './projects';
@@ -15,10 +16,7 @@ import {
 type Db = ReturnType<typeof getDatabase>;
 
 /**
- * Local SQLite chat repository (Phase 1 local-first migration).
- *
- * Mirrors the read/write surface that `src/main/lib/cloud/chats.ts` provides over HTTP, but
- * against the local SQLite chats table. Returns Drizzle row shapes verbatim — callers map to
+ * Local SQLite chat repository. Returns Drizzle row shapes verbatim — callers map to
  * renderer-facing types via `src/main/lib/trpc/routers/chats/map-chat-response.ts` (Task 20).
  *
  * Single-user DB, so there's no `userId` filter — every row belongs to the current desktop user.
@@ -74,7 +72,7 @@ export async function listAllArchivedChats(db: Db): Promise<Chat[]> {
   return db
     .select()
     .from(chats)
-    .where(isNotNull(chats.archivedAt))
+    .where(and(isNotNull(chats.archivedAt), notABotChat))
     .orderBy(desc(chats.archivedAt), desc(chats.id));
 }
 
@@ -318,7 +316,11 @@ export function archiveChat(db: Db, id: string): ArchiveChatResult {
 }
 
 export async function unarchiveChat(db: Db, id: string): Promise<Chat | null> {
-  return updateChat(db, id, { archivedAt: null });
+  const [own] = await db
+    .select()
+    .from(chats)
+    .where(and(eq(chats.id, id), notABotChat));
+  return own ? updateChat(db, id, { archivedAt: null }) : null;
 }
 
 /**

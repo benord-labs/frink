@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 
 // Loaded on first use, so the browser feature stays out of the main bundle.
 const AppPage = lazy(() => import('@/features/apps').then((m) => ({ default: m.AppPage })));
+const BotPage = lazy(() => import('@/features/bot').then((m) => ({ default: m.BotPage })));
 
 type Props = {
   activeOverlay: ActiveOverlay;
@@ -18,7 +19,7 @@ type Props = {
   onCloseOverlay: () => void;
   onCloseSettings: () => void;
   onRequestWorkQueueClose: () => void;
-  /** Work Queue and Flows both use this to leave their page and show a chat. */
+  /** Work Queue, Flows and the Bot page use this to leave their page and show a chat. */
   onNavigateWorkQueueToChat: (chatId: string) => void;
   /**
    * Sidebar-reopen affordance state. `canToggle` must come from the layout view policy rather than
@@ -29,7 +30,7 @@ type Props = {
 };
 
 /**
- * Work Queue and Flows are centred columns with an empty top-left corner, so their trigger is
+ * Work Queue, Flows and Bot are centred columns with an empty top-left corner, so their trigger is
  * positioned out of flow; an app's full-width bar reserves a slot for it ahead of the title.
  */
 function renderSidebarTrigger(sidebar: Props['sidebar'], reserveLayoutSpace = false): ReactNode {
@@ -49,7 +50,8 @@ function renderSidebarTrigger(sidebar: Props['sidebar'], reserveLayoutSpace = fa
 function ChatSurface({ activeOverlay, isMobile }: Pick<Props, 'activeOverlay' | 'isMobile'>) {
   const isSettings = activeOverlay === 'settings';
   // Hidden, not just covered: a chat's own browser page would be drawn over an app.
-  const isHidden = activeOverlay === 'workqueue' || activeOverlay === 'app';
+  const isHidden =
+    activeOverlay === 'workqueue' || activeOverlay === 'app' || activeOverlay === 'bot';
   const isCovered = activeOverlay !== null;
 
   return (
@@ -121,6 +123,17 @@ export function AgentsDestinationPane({
             onNavigateToChat={onNavigateWorkQueueToChat}
             sidebarTrigger={sidebarTrigger}
           />
+        </ChatAtmosphereSurface>
+      ) : null}
+      {activeOverlay === 'bot' ? (
+        <ChatAtmosphereSurface className="bg-background" data-agents-destination="bot">
+          <Suspense fallback={null}>
+            <BotPage
+              onClose={onCloseOverlay}
+              onOpenChat={onNavigateWorkQueueToChat}
+              sidebarTrigger={sidebarTrigger}
+            />
+          </Suspense>
         </ChatAtmosphereSurface>
       ) : null}
       {activeOverlay === 'app' ? (

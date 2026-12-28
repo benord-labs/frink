@@ -329,6 +329,24 @@ describe('BriefPanel', () => {
     expect(calls).toEqual([['brief.openTarget', MERGE.target]]);
   });
 
+  it("opens the Bot page for one of the bot's jobs, or puts it aside", async () => {
+    const job = row('stockroom', 'Asks the bot to: List the blue phone', [], {
+      key: 'bot:j1',
+      kind: 'review',
+      reply: null,
+      target: { view: 'bot' },
+    });
+    brief.needs = [job];
+    const user = await openPanel();
+    await user.click(screen.getByRole('button', { name: 'Open in Frink' }));
+    await user.click(screen.getByRole('button', { name: 'Not needed' }));
+
+    expect(calls).toEqual([
+      ['brief.openTarget', { view: 'bot' }],
+      ['brief.dismiss', { rowKey: 'bot:j1', reply: null }],
+    ]);
+  });
+
   describe('one message for several chats', () => {
     const TYPED = 'not yet, and yes to the repos';
     const BOTH: BriefRoute = {

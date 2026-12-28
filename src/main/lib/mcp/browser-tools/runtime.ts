@@ -3,6 +3,7 @@ import { OPAQUE_ORIGIN, topDocumentOrigin } from '../../../../shared/lib/browser
 import type { BrowserGrantKind, DevServerTarget } from '../../../../shared/types/browser';
 import type { ChatArtifact } from '../../../../shared/types/chat-artifacts';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
+import { botScope } from '../../bot/scope';
 import { getBrowserRegistry } from '../../browser';
 import {
   beginAgentAction,
@@ -221,6 +222,12 @@ export async function claimPage(
   deps.lease.acquire(page.webContents, ctx.executionId);
   trackTurnPage(ctx.executionId, page);
   await page.wake();
+  // Nobody opens the bot's page. Chromium paints no frame of a page never shown, and drops clicks
+  // on it, unless it is told that the page has the focus.
+  if (botScope(ctx.subChatId)) {
+    const focus = page.cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await focus.catch(() => undefined);
+  }
   await syncEmulation(page, session.state().emulation).catch(() => undefined);
 }
 

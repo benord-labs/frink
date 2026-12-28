@@ -7,6 +7,7 @@ import type { ChatMode } from '../../../../../shared/types/chat-mode';
 import type { ExecutionSettings } from '../../../../../shared/types/execution';
 import { parseClaudeModel } from '../../../../../shared/types/execution';
 import { buildDebugModePrompt } from '../../../agent-runner/debug-mode';
+import { botScope, botServers, botSpawnOptions } from '../../../bot/scope';
 import {
   buildClaudeEnv,
   clampEffortForBundledBinary,
@@ -212,7 +213,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     hasSignalTask: Boolean(signalTaskId),
     channel: claudeChannel,
   })?.url;
-  const { servers: mcpServers } = await resolveFrinkMcpServers({
+  const { servers } = await resolveFrinkMcpServers({
     projectId: inputs.projectId,
     projectPath,
     dynamicChatMcpUrl: claudeDynamicChatMcpUrl,
@@ -221,7 +222,8 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
   // Task signal (frink_task_signal) flows through the dynamic-chat MCP. Only enforce Stop-hook
   // retries, lifecycle prompt, and signal persistence when that server is mounted and we have a task id.
   const taskSignalIntegrationReady = Boolean(signalTaskId && claudeDynamicChatMcpUrl);
-  setMcpToolLoading(mcpServers, taskSignalIntegrationReady);
+  setMcpToolLoading(servers, taskSignalIntegrationReady);
+  const mcpServers = botServers(subChatId, servers);
 
   // Log MCP server count (not full config to avoid leaking API keys)
   if (mcpServers && Object.keys(mcpServers).length > 0) {
@@ -249,10 +251,9 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     abortSources: inputs.abortSources,
   };
 
-  const frinkSystemPromptAppend = await buildSessionPromptAppend(
-    inputs,
-    taskSignalIntegrationReady,
-  );
+  const frinkSystemPromptAppend =
+    botScope(subChatId)?.systemPrompt ??
+    (await buildSessionPromptAppend(inputs, taskSignalIntegrationReady));
 
   // The SDK inlines options.mcpServers in argv; project the same startup config through a protected
   // file path, keeping its dynamic-config precedence.
@@ -337,6 +338,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     ...(settings?.betas?.length && {
       betas: settings.betas as import('@anthropic-ai/claude-agent-sdk').SdkBeta[],
     }),
+    ...botSpawnOptions(subChatId),
   };
   // Log the resolved SDK configuration before calling Claude
   const resolvedModel = (sdkOptions as Record<string, unknown>).model ?? 'sonnet';

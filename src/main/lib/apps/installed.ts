@@ -5,6 +5,7 @@ import { Mutex } from 'async-mutex';
 import { z } from 'zod';
 import { toOrigin } from '../../../shared/lib/browser/origin';
 import { type AppCommands, type AppDescription, appBrowserKey } from '../../../shared/types/apps';
+import type { AppBotRequest, BotMode } from '../../../shared/types/bot';
 import { getDatabase } from '../db';
 import { getPreference, setPreference } from '../db/repos/composer-settings';
 
@@ -64,6 +65,22 @@ export const appFields = {
     .transform((mcp) => mcp ?? null),
 };
 
+/** A site is its origin alone: that is what the owner is shown, and what the bot is kept to. */
+export const siteSchema = z
+  .string()
+  .max(2_048)
+  .transform((url, issues) => {
+    const origin = toOrigin(url);
+    if (!origin) issues.addIssue('A site is an address that starts with https:// or http://.');
+    return origin ?? '';
+  });
+
+/** What an app's file asks of the bot. */
+export const appBotSchema = z.object({
+  sites: z.array(siteSchema).min(1).max(20),
+  why: plainLine(160).pipe(z.string().min(1)),
+});
+
 const storedAppSchema = z.object({
   ...appFields,
   origin: z.string().refine((origin) => toOrigin(origin) === origin),
@@ -74,6 +91,7 @@ const storedAppSchema = z.object({
       commands: appCommandsSchema,
       hasRun: z.boolean(),
       setupDue: z.boolean(),
+      bot: appBotSchema.extend({ mode: z.enum(['off', 'ask', 'auto']) }).optional(),
     })
     .nullish()
     .transform((local) => local ?? null),
@@ -89,6 +107,8 @@ type LocalRun = {
   hasRun: boolean;
   /** The next start sets it up first: its commands are new, or it did not start last time. */
   setupDue: boolean;
+  /** What the owner let it ask of the bot, and whether it still has to ask each time. */
+  bot?: AppBotRequest & { mode: BotMode };
 };
 
 /** `local` is null for an app added by address. */

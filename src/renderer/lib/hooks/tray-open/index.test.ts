@@ -21,7 +21,7 @@ function setup(overrides: { isMobile?: boolean; isSplitActive?: boolean } = {}) 
   };
   const destinations = {
     leaveOverlays: vi.fn(),
-    openWorkQueue: vi.fn(),
+    openPage: vi.fn(),
     openSettings: vi.fn(),
     revealMessage: vi.fn(),
   };
@@ -66,15 +66,18 @@ describe('routeTrayTarget', () => {
     expect(route.selectChat).toHaveBeenCalledWith('a');
   });
 
-  it('opens the Work Queue for waits that are not one chat', () => {
-    const { route, destinations } = setup();
+  it.each(['workqueue', 'bot'] as const)(
+    'opens the %s page for waits that are not one chat',
+    (view) => {
+      const { route, destinations } = setup();
 
-    routeTrayTarget({ view: 'workqueue' }, route, destinations);
+      routeTrayTarget({ view }, route, destinations);
 
-    expect(destinations.openWorkQueue).toHaveBeenCalled();
-    expect(destinations.leaveOverlays).not.toHaveBeenCalled();
-    expect(route.selectChat).not.toHaveBeenCalled();
-  });
+      expect(destinations.openPage).toHaveBeenCalledWith(view);
+      expect(destinations.leaveOverlays).not.toHaveBeenCalled();
+      expect(route.selectChat).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('useTrayOpen', () => {
@@ -105,14 +108,14 @@ describe('useTrayOpen', () => {
     expect(unsubscribe).toHaveBeenCalled();
   });
 
-  it('opens the Work Queue once when a reopened window carries it in its URL', () => {
+  it.each(['workqueue', 'bot'])('opens %s once when a reopened window carries it', (view) => {
     getDefaultStore().set(activeOverlayAtom, null);
-    window.history.replaceState(null, '', '/?view=workqueue');
+    window.history.replaceState(null, '', `/?view=${view}`);
     const { route } = setup();
 
     renderHook(() => useTrayOpen(route));
 
-    expect(getDefaultStore().get(activeOverlayAtom)).toBe('workqueue');
+    expect(getDefaultStore().get(activeOverlayAtom)).toBe(view);
     expect(window.location.search).toBe('');
   });
 

@@ -1,4 +1,4 @@
-export type LayoutDestination = 'chat' | 'workqueue' | 'settings' | 'flows' | 'app';
+export type LayoutDestination = 'chat' | 'workqueue' | 'settings' | 'flows' | 'app' | 'bot';
 
 export type OverlayDestination = Exclude<LayoutDestination, 'chat'>;
 
@@ -46,7 +46,11 @@ export function getActiveOverlayViewPolicy({
   const isChat = destination === 'chat';
   const isFlowsDashboard = destination === 'flows' && !isFlowEditorOpen;
   const supportsUnifiedSidebar =
-    isChat || destination === 'workqueue' || destination === 'app' || isFlowsDashboard;
+    isChat ||
+    destination === 'workqueue' ||
+    destination === 'app' ||
+    destination === 'bot' ||
+    isFlowsDashboard;
   const canToggleUnifiedSidebar = supportsUnifiedSidebar && !isMobile;
   const isUnifiedSidebarOpen = canToggleUnifiedSidebar && sidebarOpen;
   const showFilesSidebar = isChat && !isSplitActive;

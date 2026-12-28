@@ -1,4 +1,5 @@
 import type { TurnEndedPayload } from '../../../../../shared/types/turn-ended';
+import { botScope } from '../../../bot/scope';
 import {
   broadcastToRenderer,
   sendStreamChunkDirect,
@@ -24,7 +25,8 @@ export function createExecutionSenders(
     end: Pick<TurnEndedPayload, 'held' | 'failed'>,
   ): void => {
     const { streamEpoch, flow } = current();
-    if (!streamEpoch || !assistantMessageId) return;
+    // The bot tells how its own jobs went.
+    if (!streamEpoch || !assistantMessageId || botScope(subChatId)) return;
     const run = exactRecord(subChatId, assistantMessageId, streamEpoch);
     if (!run || run.settledAt || run.deliveryOwnerWebContentsId !== undefined) return;
     const payload: TurnEndedPayload = { chatId, subChatId, flow, ...end };
@@ -39,7 +41,7 @@ export function createExecutionSenders(
       if (streamEpoch)
         armLiveStreamNotification(
           { ...completion, streamEpoch },
-          failed || flow ? undefined : signal,
+          failed || flow || botScope(payload.subChatId) ? undefined : signal,
         );
       // A wake burst extends a turn already told; its wait's own end is what finishes it.
       if (!signal?.aborted && !payload.wakeBurst)

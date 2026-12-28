@@ -1,0 +1,207 @@
+import type { EventEmitter } from 'node:events';
+import type { CanUseTool, PermissionResult } from '@anthropic-ai/claude-agent-sdk';
+import { isLoopbackHost, toOrigin } from '../../../shared/lib/browser/origin';
+import type { BrowserToolName } from '../../../shared/lib/browser/tool-names';
+import { FRINK_MCP_KEY, frinkToolPartName } from '../../../shared/lib/mcp-tool-name';
+import type { BotAskKind } from '../../../shared/types/bot';
+import type { BotJobApp } from '../db/schema/bot-jobs';
+
+// What the chat of a job may use. Every gate asks here, so this file imports no other part of Frink.
+
+/** How the agent says its job is over. */
+export type BotOutcome =
+  | { ok: boolean; summary: string; nothingNew: boolean }
+  | { question: string; ask: BotAskKind };
+
+export type BotScope = {
+  readonly chatId: string;
+  readonly subChatId: string;
+  /** The agent's instructions, in place of the ones a chat gets. */
+  readonly systemPrompt: string;
+  readonly apps: readonly BotJobApp[];
+  readonly sites: ReadonlySet<string>;
+  /** Real paths the browser may attach. */
+  readonly files: ReadonlySet<string>;
+  /** Aborted the moment the job is stopped: no tool works from then on, while its pages stay kept
+   * to its sites until they close. */
+  readonly signal?: AbortSignal;
+  /** False once the turn is over. */
+  running: boolean;
+  outcome: BotOutcome | null;
+  /** Where a page last tried to go and was stopped, until the agent has been told. */
+  blocked: string | null;
+};
+
+/** Reads and input. No scripts: one could send what a page shows to any other site. */
+const BROWSER_TOOLS = [
+  'browser_status',
+  'browser_open',
+  'browser_navigate',
+  'browser_snapshot',
+  'browser_act',
+  'browser_screenshot',
+  'browser_pages',
+] as const satisfies readonly BrowserToolName[];
+
+export const BOT_FINISH = 'bot_finish';
+export const BOT_ASK = 'bot_ask';
+
+/** The tools of Frink's own server a job has. */
+export const BOT_FRINK_TOOLS: ReadonlySet<string> = new Set([
+  ...BROWSER_TOOLS,
+  BOT_FINISH,
+  BOT_ASK,
+]);
+
+const JOB_OVER = 'This job is over, so no tool can be used. Stop here.';
+
+// Never removed: a chat that was the bot's once stays limited until Frink closes, and after that
+// the send gate refuses it.
+const scopes = new Map<string, BotScope>();
+
+/** Limits a chat to one job from now on, before its turn starts. */
+export function openBotScope(limits: Omit<BotScope, 'running' | 'outcome' | 'blocked'>): BotScope {
+  const scope: BotScope = { ...limits, running: true, outcome: null, blocked: null };
+  scopes.set(limits.subChatId, scope);
+  return scope;
+}
+
+/** What a tab's agent may use; undefined for a chat that is not the bot's. */
+export function botScope(subChatId: string): BotScope | undefined {
+  return scopes.get(subChatId);
+}
+
+/** The job at work in a chat, which its pages are kept to. */
+function workingScope(chatId: string): BotScope | undefined {
+  for (const scope of scopes.values()) {
+    if (scope.chatId === chatId && scope.running) return scope;
+  }
+  return undefined;
+}
+
+const appServer = (appId: string): string => `app_${appId}`;
+
+function appToolAllowed({ apps }: BotScope, fullName: string): boolean {
+  return apps.some(({ appId, tools }) => {
+    const prefix = `mcp__${appServer(appId)}__`;
+    if (tools === null) return fullName.startsWith(prefix);
+    return tools.some((tool) => fullName === prefix + tool);
+  });
+}
+
+const mayAct = ({ running, outcome, signal }: BotScope): boolean =>
+  running && outcome === null && !signal?.aborted;
+
+type BotVerdict = { allowed: true } | { allowed: false; message: string };
+
+/** Frink's whole answer for a tool the bot's agent calls, which nobody is asked about; undefined for
+ * a chat that is not the bot's. */
+export function judgeBotTool(subChatId: string, fullName: string): BotVerdict | undefined {
+  const scope = botScope(subChatId);
+  if (!scope) return undefined;
+  if (!mayAct(scope)) return { allowed: false, message: JOB_OVER };
+  const own = [...BOT_FRINK_TOOLS].some((tool) => fullName === frinkToolPartName(tool));
+  if (own || appToolAllowed(scope, fullName)) return { allowed: true };
+  return { allowed: false, message: `${fullName} is not one of this job's tools.` };
+}
+
+/** The same answer as Claude's permission callback gives it. */
+export function botPermission(
+  subChatId: string,
+  toolName: string,
+  updatedInput: Parameters<CanUseTool>[1],
+): PermissionResult | undefined {
+  const verdict = judgeBotTool(subChatId, toolName);
+  if (!verdict) return undefined;
+  if (verdict.allowed) return { behavior: 'allow', updatedInput };
+  return { behavior: 'deny', message: verdict.message };
+}
+
+/** Whether a job may use a site, or why not. */
+export function judgeBotSite(scope: BotScope, origin: string): BotVerdict {
+  if (!mayAct(scope)) return { allowed: false, message: JOB_OVER };
+  if (scope.sites.has(origin)) return { allowed: true };
+  const sites = [...scope.sites].join(', ') || 'none';
+  return {
+    allowed: false,
+    message: `${origin} is not one of this job's sites (${sites}), and there is no way to add it.`,
+  };
+}
+
+/** The tool servers a chat's agent connects to, only those of its job. Their tools load at once,
+ * because a job has no tool search. */
+export function botServers<T extends object>(
+  subChatId: string,
+  servers: Record<string, T> | undefined,
+): Record<string, T> | undefined {
+  const scope = botScope(subChatId);
+  if (!scope || !servers) return servers;
+  const names = new Set([FRINK_MCP_KEY, ...scope.apps.map(({ appId }) => appServer(appId))]);
+  return Object.fromEntries(
+    Object.entries(servers).flatMap(([name, server]) =>
+      names.has(name) ? [[name, { ...server, alwaysLoad: true }]] : [],
+    ),
+  );
+}
+
+/** Spawn options that take away what a job never has: built-in tools, sub-agents, skills, plugins,
+ * the owner's hooks and memory. Nothing for a chat that is not the bot's. */
+export function botSpawnOptions(subChatId: string) {
+  if (!botScope(subChatId)) return {};
+  return {
+    tools: [],
+    agents: {},
+    settingSources: [],
+    strictMcpConfig: true,
+    settings: { ultracode: false, autoMemoryEnabled: false },
+  };
+}
+
+type Guarded = { on: EventEmitter['on'] };
+type NavigationEvent = Electron.Event<{ url: string; isMainFrame: boolean }>;
+
+/** Whether a page of a working job may go there. Other sites' frames may load, as many sites need
+ * them, but not this computer's own pages, which a frame would let the agent read. */
+function mayGo(scope: BotScope, url: string, isMainFrame: boolean): boolean {
+  const origin = toOrigin(url);
+  if (!origin || scope.sites.has(origin)) return true;
+  return !isMainFrame && !isLoopbackHost(new URL(origin).hostname);
+}
+
+/** Keeps the pages of a chat on its job's sites while the job works, through links, forms, redirects
+ * and scripts. In between the owner may be signing in, which can lead anywhere. */
+export function installBotNavigation(wc: Guarded, chatId: string) {
+  const guard = (event: NavigationEvent): void => {
+    const scope = workingScope(chatId);
+    if (!scope || mayGo(scope, event.url, event.isMainFrame)) return;
+    event.preventDefault();
+    if (event.isMainFrame) scope.blocked = toOrigin(event.url);
+  };
+  wc.on('will-navigate', guard);
+  wc.on('will-frame-navigate', guard);
+  wc.on('will-redirect', guard);
+  return {
+    /** Whether a link that opens a new page may do so. */
+    mayOpen: (url: string): boolean => {
+      const scope = workingScope(chatId);
+      if (!scope || mayGo(scope, url, true)) return true;
+      scope.blocked = toOrigin(url);
+      return false;
+    },
+    /** A sign-in window would open on the owner's screen, outside the job's own browser. */
+    mayOpenWindow: (): boolean => workingScope(chatId) === undefined,
+  };
+}
+
+/** What to tell the agent about a page that was stopped since the last call. */
+export function takeBlockedNote(subChatId: string): string | null {
+  const scope = botScope(subChatId);
+  if (!scope?.blocked) return null;
+  const note = `Frink stopped the page from going to ${scope.blocked}, which is not one of this job's sites.`;
+  scope.blocked = null;
+  return note;
+}
+
+export function resetBotScopesForTests(): void {
+  scopes.clear();
+}

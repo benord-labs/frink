@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { app } from 'electron';
 import type { BrowserEmulateOutput, BrowserEvaluateOutput } from '../../../../shared/types/browser';
+import { botScope } from '../../bot/scope';
 import { FOCUS_UNKNOWN, isFocusUnknown, noteFocusKnown } from '../../browser/control';
 import { type ActTarget, PAGE_NAVIGATED } from '../../browser/driver';
 import { emulate } from '../../browser/emulation';
@@ -103,6 +104,8 @@ async function checkFile(
     return { refused: `Pass the full path of ${name}, not a relative one.` };
   const real = await realpath(file).catch(() => null);
   if (!real) return { refused: `There is no file at ${file}.` };
+  const bot = botScope(ctx.subChatId);
+  if (bot) return bot.files.has(real) ? { real } : { refused: `${name} is not one of this job's files.` };
   const own =
     isInside(real, folders.artifacts) || folders.project.some((root) => isInside(real, root));
   const outside = folders.general

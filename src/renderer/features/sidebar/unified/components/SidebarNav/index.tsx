@@ -1,7 +1,7 @@
 /**
  * SidebarNav - the sidebar's top navigation: a vertical list of borderless, labeled rows.
  * One list, two clusters — Actions (New Chat, New Folder, Split view) then flag-gated
- * Destinations (Flows, Work Queue) — separated by a divider only when destinations are present.
+ * Destinations (Flows, Bot, Work Queue) — separated by a divider only when destinations are present.
  * Split-view *tuning* controls (cycle layout / reset sizes / reset zoom) live in SplitViewControls
  * and render contextually beneath this nav, so the default view stays clean.
  *
@@ -35,6 +35,7 @@ import { SidebarNavList } from '../../../components/SidebarNavList';
 import { SidebarNavRow } from '../../../components/SidebarNavRow';
 import { STRINGS, TIMING } from '../../constants';
 import { AppNavRows } from '../AppNavRows';
+import { BotNavRow } from '../BotNavRow';
 import { getPaneReplaceMenuItemKey } from '../QuickActions/get-pane-replace-menu-item-key';
 import { SplitViewNavRow } from './SplitViewNavRow';
 
@@ -272,6 +273,7 @@ type SidebarNavProps = {
   isWorkQueueActive?: boolean;
   /** The Flows dashboard is showing. The flow editor is a takeover and never sets this. */
   isFlowsActive?: boolean;
+  /** An added app or the Bot page is showing; each marks its own row. */
   isAppActive?: boolean;
   inboxTaskCount: number;
   pendingReviewCount: number;
@@ -329,6 +331,8 @@ function DestinationNavRows({
           </TooltipContent>
         </Tooltip>
       )}
+
+      {LAUNCH_FLAGS.inAppBrowser && <BotNavRow />}
 
       {showWorkQueue && (
         <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
@@ -412,7 +416,7 @@ function SidebarNavComponent({
     failedTaskCount,
   };
 
-  // No ref reaches an app's own row, and focus must not land on another destination's.
+  // No ref reaches an app's or the bot's own row, and focus must not land on another destination's.
   const destinationRef = isFlowsActive ? flowsTriggerRef : workQueueTriggerRef;
   const returnFocusRef = isAppActive ? undefined : destinationRef;
 

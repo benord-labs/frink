@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MAX_AUTO_CARRY_ONS } from '../../../shared/types/limit-wait';
+import { createJobChat, insertJob } from '../bot/store';
 import { readTranscript } from '../db/repos/sub-chat-messages';
 import { appendUserMessage, updateSubChatMessages } from '../db/repos/sub-chats';
 import * as schema from '../db/schema';
@@ -254,5 +255,49 @@ describe('while Frink runs and quits', () => {
     freezeOpenTurns();
     await relaunch(setup);
     expect(setup.world.sent).toEqual([]);
+  });
+});
+
+describe("the chats of Frink's bot", () => {
+  /** A job's chat with a turn that was cut short. */
+  async function jobChat({ db }: ReturnType<typeof limitWaitWorld>['world']): Promise<string> {
+    await db.insert(schema.claudeCodeCredentials).values({ id: 'login', type: 'claude-code' });
+    const job = insertJob(db, {
+      sourceKind: 'app',
+      sourceId: 'stockroom',
+      sourceName: 'Stockroom',
+      key: 'phone-1',
+      title: 'Post the blue phone',
+      instructions: 'Post it.',
+      data: null,
+      apps: [],
+      sites: [],
+      files: [],
+      createdAt: NOW,
+      state: 'queued',
+    });
+    const { subChatId } = createJobChat(db, job, 'login');
+    await updateSubChatMessages(db, subChatId, () => [
+      { id: `p-${subChatId}`, role: 'user', parts: [{ type: 'text', text: 'Post it' }] },
+      { id: `a-${subChatId}`, role: 'assistant', parts: CUT_SHORT },
+    ]);
+    return subChatId;
+  }
+
+  it('are never carried on, after a restart or a usage limit: a job is not done twice', async () => {
+    const setup = limitWaitWorld();
+    const { world, deps, open } = setup;
+    const id = await jobChat(world);
+    open(id);
+    await relaunch(setup);
+    expect(getWaitRow(world.db, id)).toBeUndefined();
+
+    const limit = { resetsAt: NOW + HOUR };
+    await settleWait({ subChatId: id, messageId: `a-${id}`, limit }, deps);
+    expect(listWaits(deps, false)).toEqual([]);
+    world.clock += 2 * HOUR;
+    await tickLimitWaits(deps);
+    await carryOn(id, false, deps);
+    expect(world.sent).toEqual([]);
   });
 });

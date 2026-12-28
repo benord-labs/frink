@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  ensureBotJobsTable,
   ensureChatLinkedProjectsTable,
   ensureLimitWaitsTable,
   ensureOpenTurnsTable,
@@ -19,11 +20,13 @@ function tableDefinition(sqlite: NodeSqliteDatabase, table: string) {
 }
 
 describe('ensured tables', () => {
+  // The last number is its key's own index, and one more for each other way the table is read.
   it.each([
-    ['chat_linked_projects', ensureChatLinkedProjectsTable],
-    ['limit_waits', ensureLimitWaitsTable],
-    ['open_turns', ensureOpenTurnsTable],
-  ])('recreates a missing %s as migrated, and is safe to run twice', (table, ensure) => {
+    ['chat_linked_projects', ensureChatLinkedProjectsTable, 2],
+    ['limit_waits', ensureLimitWaitsTable, 2],
+    ['open_turns', ensureOpenTurnsTable, 1],
+    ['bot_jobs', ensureBotJobsTable, 3],
+  ])('recreates a missing %s as migrated, and is safe to run twice', (table, ensure, indexes) => {
     const sqlite = freshDb().$client;
     const migrated = tableDefinition(sqlite, table);
     sqlite.exec(`DROP TABLE ${table}`);
@@ -32,8 +35,7 @@ describe('ensured tables', () => {
     ensure(sqlite);
 
     expect(tableDefinition(sqlite, table)).toEqual(migrated);
-    // Its key's own index, and one more where the table is read another way too.
-    expect(migrated[2]).toHaveLength(table === 'open_turns' ? 1 : 2);
+    expect(migrated[2]).toHaveLength(indexes);
   });
 
   it('adds the restart column to a limit_waits table made before it', () => {

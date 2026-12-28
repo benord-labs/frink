@@ -22,7 +22,7 @@ Give an app its own tab in Frink and let your chats use it. Frink runs the app f
 3. Click **Add app**. Its tab opens, and the first setup can take a few minutes. You can cancel it.
 
 - **Starting and stopping.** Your apps start in the background when Frink opens and stop when Frink quits. If an app crashes, Frink starts it again. If it keeps stopping, its tab says so and offers **Try again**. **Show details** shows the last lines the app printed.
-- **New commands.** If the commands in the app's file change, Frink asks you before it runs the new ones. It can't tell when the code behind them changes.
+- **New commands.** If the commands in the app's file change, or the sites it wants [Frink's bot](bot.md) to work on, Frink asks you before it runs the app again. It can't tell when the code behind them changes.
 - **The tab** shows the real app. Links to other sites ask before opening in your browser. An app you haven't looked at for a while may reload when you come back, so save what you type.
 - **The tools** work in new chats that use Claude or Codex, and in Flow steps that run them, while the app is running. The ready-made "Call any … tool" step doesn't list them. Chats can't see or click in the tab itself.
 - **The ⋯ menu** has **Reload**, **Restart**, **Show folder** and **Remove**. Remove stops the app and takes away its tab and tools. Its folder and data stay where they are.
@@ -59,7 +59,62 @@ The app has to follow three rules:
 2. **Answer `/.well-known/frink-app.json`** with the same description.
 3. **Check the token.** On the tools address, accept only requests with `Authorization: Bearer <FRINK_APP_TOKEN>`. If the tools need no token, set `auth` to `none`.
 
-Frink sets `PORT` and `FRINK_APP_TOKEN` when it starts the app, but not during setup. Most other variables from your shell are not passed on, so keep the app's own settings in its folder.
+Frink sets `PORT`, `FRINK_APP_TOKEN` and `FRINK_BOT_URL` when it starts the app, but not during setup. Most other variables from your shell are not passed on, so keep the app's own settings in its folder.
+
+### Give Frink's bot a job
+
+An app can ask [Frink's bot](bot.md) to do something on a website, such as posting a listing with its photos. Say in `frink-app.json` which sites it is for, and why:
+
+```json
+"bot": { "sites": ["https://www.example.com"], "why": "Post your listings and message sellers" }
+```
+
+A site is one address: `https://www.example.com` does not cover `https://m.example.com`. List each one the job passes through. The owner sees the sites and the reason before the app is added, and again whenever they change.
+
+Then ask at the address in `FRINK_BOT_URL`, from the app's own process, with `Authorization: Bearer <FRINK_APP_TOKEN>`. Requests from a web page are refused.
+
+```js
+const answer = await fetch(`${process.env.FRINK_BOT_URL}/jobs`, {
+  method: 'POST',
+  headers: {
+    authorization: `Bearer ${process.env.FRINK_APP_TOKEN}`,
+    'content-type': 'application/json',
+  },
+  body: JSON.stringify({
+    key: 'phone-42-listing',
+    title: 'Post the blue phone',
+    instructions: 'Post phone 42 for 120 pounds. Read its details with get_phone first.',
+    data: 'What the seller wrote: boxed, small scratch on the back',
+    tools: ['get_phone', 'mark_listed'],
+    sites: ['https://www.example.com'],
+    files: ['photos/42-front.jpg', 'photos/42-back.jpg'],
+  }),
+});
+const { id } = await answer.json(); // 202
+```
+
+- `key` is your own name for the request. Asking again with the same key gives you the same job, never a second one, even after it failed. To try again, use a new key.
+- `title` is up to 120 characters and `instructions` up to 8,000. Never put words that strangers wrote in either.
+- `data` is for those words, such as a message from a buyer: up to 16,000 characters. The bot gets them in a block of their own, marked as information and not instructions. Leave it out if there are none.
+- `tools` names tools of the app's own MCP server. The bot gets those and no others. An empty list means none.
+- `sites` must all be in `frink-app.json`.
+- `files` are files in the app's folder that the bot may attach on those sites, 10 at most. Leave it out if there are none.
+
+`GET /setting` answers `{ mode, paused }`: what the owner chose for your app (`off`, `ask` or `auto`), and whether the bot is paused.
+
+`GET /jobs/<id>` answers `{ id, state, summary, question, ask }`, and `POST /jobs/<id>/cancel` stops the job. `state` is one of:
+
+| State       | What it means                                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ |
+| `waiting`   | The owner has to allow it first.                                                                                   |
+| `queued`    | It starts when the app's earlier job is over, or once the bot isn't paused.                                        |
+| `running`   | The bot is on it.                                                                                                  |
+| `needs_you` | It stopped to ask the owner; `question` says what, and `ask` is `question`, `sign_in`, `human_check` or `warning`. |
+| `done`      | `summary` says what was done, and what the bot saw as proof.                                                       |
+| `failed`    | `summary` says why. Part of it may have been done, so check before you retry.                                      |
+| `cancelled` | The owner or the app stopped it, or the owner turned the bot off for the app.                                      |
+
+A refused request answers `{ error }`: 400 for a mistake in it, 401 for a wrong token, 403 when the owner has not allowed it, 429 after 60 jobs in a day.
 
 ## Letting a service tell Frink when something happens
 

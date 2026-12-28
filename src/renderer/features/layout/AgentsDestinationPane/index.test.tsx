@@ -376,6 +376,30 @@ describe('AgentsDestinationPane', () => {
     expect(screen.getByTestId('code-editor-panel').parentElement).toHaveClass('hidden');
   });
 
+  it('hides the chat behind the Bot page, which closes and offers the sidebar', async () => {
+    // Loaded ahead, so that finding the page does not also wait for its first import.
+    await import('@/features/bot');
+    const bot = { paused: false, memory: '', jobs: [], routines: [], apps: [] };
+    const onCloseOverlay = vi.fn();
+    renderWithTrpc(
+      <TooltipProvider>
+        <AgentsDestinationPane
+          {...DESKTOP_PROPS}
+          activeOverlay="bot"
+          onCloseOverlay={onCloseOverlay}
+          sidebar={{ canToggle: true, isOpen: false, onOpen: vi.fn() }}
+        />
+      </TooltipProvider>,
+      async ({ path }) => (path === 'bot.state' ? bot : null),
+    );
+    const page = await screen.findByRole('main', { name: 'Bot' });
+    expect(within(page).getByRole('button', { name: 'Open sidebar' })).toBeInTheDocument();
+    expect(screen.getByTestId('agents-content').parentElement).toHaveClass('hidden');
+    expect(screen.getByTestId('code-editor-panel').parentElement).toHaveClass('hidden');
+    fireEvent.click(within(page).getByRole('button', { name: 'Close Bot' }));
+    expect(onCloseOverlay).toHaveBeenCalledOnce();
+  });
+
   it('keeps the chat mounted but covered and inert behind Settings', () => {
     const { rerender } = render(<AgentsDestinationPane {...DESKTOP_PROPS} activeOverlay={null} />);
     const agentsContent = screen.getByTestId('agents-content');
