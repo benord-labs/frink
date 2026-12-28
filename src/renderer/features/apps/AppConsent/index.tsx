@@ -14,17 +14,21 @@ function CommandLine({ label, command }: { label: string; command: string }) {
   );
 }
 
-type BotRequestProps = { name: string; bot: AppBotRequest; mode: BotMode };
+type BotRequestProps = { name: string; botName: string; bot: AppBotRequest };
 
 const RULES: Record<BotMode, (bot: string, app: string) => string> = {
   ask: (bot) => `${bot} asks you before each job.`,
   auto: (bot) => `You said “Yes, always”, so ${bot} starts each job without asking.`,
-  off: (bot, app) => `You told ${bot} to do nothing for ${app}, and that stays so.`,
+  off: (bot, app) => `You told ${bot} to do no jobs for ${app}, and that stays so.`,
 };
 
 /** Every site in full: on each one the bot acts as the owner. The reason is the app's own words. */
-function BotRequest({ name, bot: { sites, why }, mode }: BotRequestProps) {
-  const { name: botName } = useAtomValue(botChatAtom)?.profile ?? BOT_PROFILE;
+function BotJobs({
+  name,
+  botName,
+  bot: { sites, why },
+  mode,
+}: BotRequestProps & { mode: BotMode }) {
   return (
     <>
       <h3 className="pt-1 text-sm font-medium text-foreground">{botName} will work for it</h3>
@@ -49,16 +53,39 @@ function BotRequest({ name, bot: { sites, why }, mode }: BotRequestProps) {
   );
 }
 
+const quoted = (words: string[]): string => words.map((each) => `“${each}”`).join(', ');
+
+/** What the app will tell, in the words of its file, and which of it stays off. */
+function BotNews({ name, botName, bot, muted }: BotRequestProps & { muted: string[] }) {
+  const all = Object.entries(bot.tells ?? {});
+  const on = all.filter(([event]) => !muted.includes(event)).map(([, words]) => words);
+  const off = all.filter(([event]) => muted.includes(event)).map(([, words]) => words);
+  return (
+    <div className="space-y-1 text-sm text-foreground wrap-anywhere">
+      {on.length > 0 && <p>{`${botName} will tell you when ${name} says: ${quoted(on)}.`}</p>}
+      {off.length > 0 && (
+        <p className="text-muted-foreground">{`You turned this off, and it stays off: ${quoted(off)}.`}</p>
+      )}
+      {bot.sites.length === 0 && bot.why && <p className="text-muted-foreground">{bot.why}</p>}
+    </div>
+  );
+}
+
 type Props = {
   name: string;
   commands: AppCommands;
   bot?: AppBotRequest;
   /** The rule the app has for the bot after a yes. A new app starts with a question each time. */
   botMode?: BotMode;
+  /** Ids of its news that the owner turned off before. */
+  botMuted?: string[];
 };
 
-/** What the user says yes to: every command and site in full, as plain text, never cut short. */
-export function AppConsent({ name, commands, bot, botMode = 'ask' }: Props) {
+/** What the user says yes to: every command, site and piece of news in full, as plain text, never cut
+ * short. */
+export function AppConsent({ name, commands, bot, botMode = 'ask', botMuted = [] }: Props) {
+  const { name: botName } = useAtomValue(botChatAtom)?.profile ?? BOT_PROFILE;
+  const asked = bot && { name, botName, bot };
   return (
     <section className="space-y-3 text-left">
       <h3 className="text-sm font-medium text-foreground">Frink will run</h3>
@@ -69,7 +96,8 @@ export function AppConsent({ name, commands, bot, botMode = 'ask' }: Props) {
       <p className="text-sm text-muted-foreground">
         {name} runs on this computer with the same access you have, so only add apps you trust.
       </p>
-      {bot && <BotRequest name={name} bot={bot} mode={botMode} />}
+      {asked && asked.bot.sites.length > 0 && <BotJobs {...asked} mode={botMode} />}
+      {asked?.bot.tells && <BotNews {...asked} muted={botMuted} />}
     </section>
   );
 }

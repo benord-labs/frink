@@ -98,6 +98,8 @@ export type BotItem = {
   /** The app that asked; null for the bot's own task. */
   app: { id: string; name: string; icon: string | null } | null;
   title: string;
+  /** News the app told, word for word in `summary`; nothing is to be done about it. */
+  isNews?: boolean;
   /** What happened, in the app's words, to follow its name: "you bought an iPhone 13". */
   says: string | null;
   /** The exact words or listing the job will send, as the app gives them. */
@@ -129,7 +131,9 @@ export type BotTask = {
   sites: BotSites;
   appIds: string[];
   isReminder: boolean;
-  /** Null while the bot is asleep. */
+  /** For one that starts on an app's news, what it waits for: "When Stockroom says: You bought a phone". */
+  whenSays?: string;
+  /** Null while the bot is asleep, and for one that starts on an app's news. */
   nextAt: number | null;
   lastRunAt: number | null;
 };

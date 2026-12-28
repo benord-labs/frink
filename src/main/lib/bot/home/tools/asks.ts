@@ -5,6 +5,7 @@ import { type BotJobRow, getJob } from '../../store';
 import { answerFor, askKey, rulesFor } from '../answers';
 import { namesApp } from '../avoid';
 import { answerWith, noteShown, saidLately, saidSince, saidTo, spend } from '../consent';
+import { setNews } from './news';
 import { asData, findAppCalled, needsYes, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
 
@@ -62,11 +63,13 @@ function assertAlways(app: InstalledApp | undefined): void {
   );
 }
 
-export async function setApp({ app: called, may }: Input<'set_app'>): Promise<string> {
-  const app = findAppCalled(called);
+type May = keyof typeof MODES;
+
+async function setWork(app: InstalledApp, may: May): Promise<string> {
   const { id, name } = app;
   const bot = app.local?.bot;
-  if (!bot) return `${name} does not ask you for work, so there is nothing to change.`;
+  if (!bot || bot.sites.length === 0)
+    return `${name} does not ask you for work, so there is nothing to change.`;
   if (may === 'always') assertAlways(app);
   const isNamed = namesApp(saidLately(2).join('\n'), name);
   if (may === 'ask' && bot.mode === 'off' && !isNamed) {
@@ -74,4 +77,13 @@ export async function setApp({ app: called, may }: Input<'set_app'>): Promise<st
   }
   await setAppBotMode(id, MODES[may], rulesFor(id, bot).shown);
   return `Done: ${name} is set to ${may}.`;
+}
+
+export async function setApp(input: Input<'set_app'>): Promise<string> {
+  const { app: called, may, news, event } = input;
+  if (!may && !news) throw new ToolRefusal('Say what changes: may or news.');
+  const app = findAppCalled(called);
+  // Work first, as that is what may be refused.
+  const said = [may && (await setWork(app, may)), news && (await setNews(app, news, event))];
+  return said.filter(Boolean).join(' ');
 }

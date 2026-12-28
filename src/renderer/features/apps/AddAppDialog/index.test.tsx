@@ -121,6 +121,19 @@ describe('adding an app from a folder', () => {
     await waitFor(() => expect(inputsOf('apps.addFolder')).toEqual([{ folder, commands, bot }]));
   });
 
+  it('says in one line what the app will tell, and nothing of work without sites', async () => {
+    const tells = { bought: 'You bought a phone', sold: 'You sold a phone' };
+    const bot = { sites: [], why: 'Keep you posted', tells };
+    const { inputsOf } = renderDialog({ found: [{ ...FOUND, bot }] });
+    fireEvent.click(await screen.findByRole('button', { name: /Stockroom/ }));
+    const line = 'Pip will tell you when Stockroom says: “You bought a phone”, “You sold a phone”.';
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.queryByText(/work for it|before each job/)).not.toBeInTheDocument();
+    click('Add app');
+    const { folder, commands } = FOUND;
+    await waitFor(() => expect(inputsOf('apps.addFolder')).toEqual([{ folder, commands, bot }]));
+  });
+
   it('leaves out the setup line for an app that has none', async () => {
     renderDialog({ found: [{ ...FOUND, commands: { setup: null, start: 'node .' } }] });
     fireEvent.click(await screen.findByRole('button', { name: /Stockroom/ }));

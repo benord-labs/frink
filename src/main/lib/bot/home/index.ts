@@ -18,6 +18,7 @@ import { botChanged, onBotChanged, startJobs } from '../runner';
 import {
   type BotChat,
   type BotJobRow,
+  isNews,
   jobsIn,
   readMemory,
   readPaused,
@@ -115,14 +116,18 @@ const askLine = ({ state, sourceName, title, question }: BotJobRow): string =>
 const replyLine = ({ role, text }: Reply): string =>
   role === 'user' ? `You: ${openingLine(text)}` : openingLine(text);
 
+/** What came of a job, or what an app told. */
+function endLine(job: BotJobRow): string {
+  const line = openingLine(job.summary?.split(PROOF)[0] ?? job.title);
+  return isNews(job) ? `${job.sourceName}: ${line}` : line;
+}
+
 /** What it does now, else the newest thing said or done. */
 function lineOf(home: BotChat | null, reply: Reply | null, ended?: BotJobRow): string | null {
   const [running] = jobsIn(botHost.getDatabase(), ['running']);
   if (running) return running.title;
   if (home && botHost.isTurnRunning(home.subChatId)) return homeHost.doing(home) ?? 'Thinking';
-  if (ended && (ended.endedAt ?? 0) > (reply?.at ?? 0)) {
-    return openingLine(ended.summary?.split(PROOF)[0] ?? ended.title);
-  }
+  if (ended && (ended.endedAt ?? 0) > (reply?.at ?? 0)) return endLine(ended);
   return reply && replyLine(reply);
 }
 

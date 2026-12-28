@@ -9,11 +9,13 @@ import {
   isNotNull,
   lte,
   ne,
+  not,
   notInArray,
   or,
+  type SQL,
   sql,
 } from 'drizzle-orm';
-import type { BotJobState, BotRoutineInput } from '../../../shared/types/bot';
+import type { BotJobState, BotNewsWhen, BotRoutineInput } from '../../../shared/types/bot';
 import type { ChatMode } from '../../../shared/types/chat-mode';
 import { canRunBot } from '../../../shared/lib/ai-providers';
 import type { getDatabase } from '../db';
@@ -29,6 +31,8 @@ export type BotJobRow = typeof botJobs.$inferSelect;
 export type StoredRoutine = Required<BotRoutineInput> & {
   /** When it was last saved. Its times count from there, and so do its failures. */
   since: number;
+  /** News told from then on starts it, for one that starts on news. A change of its work leaves it. */
+  newsSince: number;
   lastRunAt: number | null;
   /** The last due time that was let go because an earlier run was not over. */
   skippedAt: number | null;
@@ -39,8 +43,24 @@ export type StoredRoutine = Required<BotRoutineInput> & {
 const PAUSED_KEY = 'bot.paused';
 const MEMORY_KEY = 'bot.memory';
 const ROUTINES_KEY = 'bot.routines';
-const FULL_DAY_KEY = 'bot.fullDay';
 const ENDED_SHOWN = 50;
+
+/** Begins the key of news, which an app names itself. No job may have such a key, so an app can use
+ * one name for both. */
+export const NEWS_KEY = 'frink-news:';
+/** News is a job that was done when it came: its words are the summary, and the instructions, which
+ * nothing runs, hold the id of the event. */
+export const isNews = ({ sourceKind, key }: Pick<BotJobRow, 'sourceKind' | 'key'>): boolean =>
+  sourceKind === 'app' && key.startsWith(NEWS_KEY);
+/** Unlike "like", this minds capitals, as `isNews` does. */
+const keyBegins = (start: string) => sql`substr(${botJobs.key}, 1, ${start.length}) = ${start}`;
+const isNewsRow = sql`(${botJobs.sourceKind} = 'app' and ${keyBegins(NEWS_KEY)})`;
+
+const RUN_KEY = 'news:';
+/** The key of a task's run for one piece of news, so that each gets one run. */
+export const newsRunKey = (newsId: string): string => RUN_KEY + newsId;
+export const isNewsRun = ({ sourceKind, key }: Pick<BotJobRow, 'sourceKind' | 'key'>): boolean =>
+  sourceKind === 'routine' && key.startsWith(RUN_KEY);
 
 /** States a job can still leave. */
 export const OPEN_STATES: BotJobState[] = ['waiting', 'queued', 'running', 'needs_you'];
@@ -49,7 +69,7 @@ export const readPaused = (db: Db): boolean => getPreference<boolean>(db, PAUSED
 export const savePaused = (db: Db, paused: boolean): void => setPreference(db, PAUSED_KEY, paused);
 export const readMemory = (db: Db): string => getPreference<string>(db, MEMORY_KEY) ?? '';
 export const saveMemory = (db: Db, text: string): void => setPreference(db, MEMORY_KEY, text);
-/** One saved by an earlier Frink has no reminder or note, and one switched off there stays off. */
+/** One saved by an earlier Frink lacks what was added since, and one switched off there stays off. */
 export const readRoutines = (db: Db): StoredRoutine[] =>
   (getPreference<(StoredRoutine & { enabled?: boolean })[]>(db, ROUTINES_KEY) ?? [])
     .filter(({ enabled }) => enabled !== false)
@@ -57,13 +77,18 @@ export const readRoutines = (db: Db): StoredRoutine[] =>
       ...routine,
       isReminder,
       note,
+      newsSince: routine.newsSince ?? routine.since,
     }));
 export const saveRoutines = (db: Db, routines: StoredRoutine[]): void =>
   setPreference(db, ROUTINES_KEY, routines);
 
-/** The day, by when it began, that the owner was last told no more jobs start on. */
-export const readFullDay = (db: Db): number => getPreference<number>(db, FULL_DAY_KEY) ?? 0;
-export const saveFullDay = (db: Db, day: number): void => setPreference(db, FULL_DAY_KEY, day);
+/** What the owner is told at most once a day: that no more jobs start, or no more on news. */
+export type DayNotice = 'fullDay' | 'newsHeld';
+/** The day, by when it began, that the owner was last told this. */
+export const readToldDay = (db: Db, notice: DayNotice): number =>
+  getPreference<number>(db, `bot.${notice}`) ?? 0;
+export const saveToldDay = (db: Db, notice: DayNotice, day: number): void =>
+  setPreference(db, `bot.${notice}`, day);
 
 export function changeRoutine(db: Db, id: string, part: Partial<StoredRoutine>): void {
   saveRoutines(
@@ -91,6 +116,11 @@ export function insertJob(db: Db, job: NewBotJob): BotJobRow {
 
 export function getJob(db: Db, id: string): BotJobRow | undefined {
   return db.select().from(botJobs).where(eq(botJobs.id, id)).get();
+}
+
+/** Forgets a job that never started, so that its key is free again. */
+export function deleteJob(db: Db, id: string): void {
+  db.delete(botJobs).where(eq(botJobs.id, id)).run();
 }
 
 export function findJobByKey(db: Db, sourceId: string, key: string): BotJobRow | undefined {
@@ -126,16 +156,43 @@ export function jobsIn(db: Db, states: BotJobState[]): BotJobRow[] {
     .all();
 }
 
-/** Every job that is not over, however old, as only the owner can end some; then the newest that are. */
+/** Every job that is not over, however old, as only the owner can end some; then the newest that are,
+ * and the newest news. An app that tells a lot pushes no result out. */
 export function shownJobs(db: Db): BotJobRow[] {
-  const ended = db
+  const newest = (kind: SQL) =>
+    db
+      .select()
+      .from(botJobs)
+      .where(and(eq(botJobs.nothingNew, false), notInArray(botJobs.state, OPEN_STATES), kind))
+      .orderBy(desc(botJobs.createdAt), desc(sql`rowid`))
+      .limit(ENDED_SHOWN)
+      .all();
+  return [...jobsIn(db, OPEN_STATES).reverse(), ...newest(not(isNewsRow)), ...newest(isNewsRow)];
+}
+
+export function countNewsSince(db: Db, appId: string, since: number): number {
+  const row = db
+    .select({ news: count() })
+    .from(botJobs)
+    .where(and(eq(botJobs.sourceId, appId), gte(botJobs.createdAt, since), isNewsRow))
+    .get();
+  return row?.news ?? 0;
+}
+
+/** News a task starts on that it has no run for; oldest first. */
+export function newsWithoutRun(
+  db: Db,
+  { id, newsSince }: Pick<StoredRoutine, 'id' | 'newsSince'>,
+  { appId, event }: BotNewsWhen,
+): BotJobRow[] {
+  const isTold = and(eq(botJobs.sourceId, appId), eq(botJobs.instructions, event), isNewsRow);
+  const hasRun = sql`exists (select 1 from ${botJobs} as run where run.source_id = ${id} and run.key = ${RUN_KEY} || ${botJobs.id})`;
+  return db
     .select()
     .from(botJobs)
-    .where(and(eq(botJobs.nothingNew, false), notInArray(botJobs.state, OPEN_STATES)))
-    .orderBy(desc(botJobs.createdAt), desc(sql`rowid`))
-    .limit(ENDED_SHOWN)
+    .where(and(isTold, gte(botJobs.createdAt, newsSince), not(hasRun)))
+    .orderBy(botJobs.createdAt, sql`rowid`)
     .all();
-  return [...jobsIn(db, OPEN_STATES).reverse(), ...ended];
 }
 
 /** Whether a source had a job at that time that ended only later. */
@@ -160,14 +217,13 @@ export function lastRuns(db: Db, routineId: string, since: number, limit: number
     .all();
 }
 
-/** Jobs that took an agent, or may yet; a reminder is done without having started. */
-export function countJobsSince(
-  db: Db,
-  since: number,
-  sourceKind?: BotJobRow['sourceKind'],
-): number {
+/** Jobs that took an agent, or may yet; a reminder is done without having started. `runs` counts only
+ * runs of tasks: those at set times, or those on news. */
+export function countJobsSince(db: Db, since: number, runs?: 'timed' | 'news'): number {
   const tookAgent = or(ne(botJobs.state, 'done'), isNotNull(botJobs.startedAt));
-  const isKind = sourceKind && eq(botJobs.sourceKind, sourceKind);
+  const isOnNews = keyBegins(RUN_KEY);
+  const isKind =
+    runs && and(eq(botJobs.sourceKind, 'routine'), runs === 'news' ? isOnNews : not(isOnNews));
   const row = db
     .select({ jobs: count() })
     .from(botJobs)

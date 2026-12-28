@@ -9,17 +9,17 @@ import { botChanged, MOVED_ON, startJobs, tellOwner } from './runner';
 import {
   type BotJobRow,
   countJobsSince,
+  type DayNotice,
   findJobByKey,
   insertJob,
   moveJob,
+  NEWS_KEY,
   type NewBotJob,
-  readFullDay,
-  saveFullDay,
+  readToldDay,
+  saveToldDay,
 } from './store';
 
 const JOBS_A_DAY = 60;
-/** Tasks that repeat leave the rest of the day to apps and to what the owner asks for once. */
-export const REPEATS_A_DAY = 40;
 const BOT_DATA_MAX = 16_000;
 const DAY_IS_FULL = `Today's ${JOBS_A_DAY} jobs are done. Ask again tomorrow.`;
 
@@ -33,7 +33,7 @@ export class BotRefusal extends Error {
   }
 }
 
-const oneLine = z
+export const oneLine = z
   .string()
   .max(1_000)
   .transform((text) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim());
@@ -41,11 +41,18 @@ const oneLine = z
 /** Characters that show nothing, or show the words around them in another order. */
 const UNSEEN = /(?![\n\t])[\p{Cc}\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/gu;
 
+/** Words by strangers. */
+export const dataSchema = z.string().max(BOT_DATA_MAX).nullish();
+
 const jobRequestSchema = z.object({
-  key: z.string().min(1).max(200),
+  key: z
+    .string()
+    .min(1)
+    .max(200)
+    .refine((key) => !key.startsWith(NEWS_KEY), `A key can't start with ${NEWS_KEY}`),
   title: oneLine.pipe(z.string().min(1).max(120)),
   instructions: z.string().trim().min(1).max(8_000),
-  data: z.string().max(BOT_DATA_MAX).nullish(),
+  data: dataSchema,
   says: oneLine.pipe(z.string().max(80)).nullish(),
   preview: z
     .string()
@@ -58,34 +65,33 @@ const jobRequestSchema = z.object({
 });
 export type JobRequest = z.infer<typeof jobRequestSchema>;
 /** A request as it arrives, in JSON. */
-export const jobRequestJson = z
-  .string()
-  .transform((text, issues) => {
-    try {
-      return JSON.parse(text);
-    } catch {
-      issues.addIssue('The request is not JSON.');
-      return z.NEVER;
-    }
-  })
-  .pipe(jobRequestSchema);
+export const requestText = z.string().transform((text, issues) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    issues.addIssue('The request is not JSON.');
+    return z.NEVER;
+  }
+});
+export const jobRequestJson = requestText.pipe(jobRequestSchema);
 
-function startOfToday(): number {
+export function startOfToday(): number {
   return new Date(botHost.now()).setHours(0, 0, 0, 0);
 }
 
-/** Whether another job may start today. The owner is told once, on the first that may not. */
-export function dayHasRoom(repeats = false): boolean {
+/** Tells the owner something they need to hear only once a day. */
+export function tellOnceToday(notice: DayNotice, words: string): void {
   const db = botHost.getDatabase();
   const today = startOfToday();
-  if (countJobsSince(db, today) < JOBS_A_DAY) {
-    return !repeats || countJobsSince(db, today, 'routine') < REPEATS_A_DAY;
-  }
-  if (readFullDay(db) !== today) {
-    saveFullDay(db, today);
-    const news = `That was my ${JOBS_A_DAY}th job today, so I’ll go on tomorrow.`;
-    botHost.notify(readProfile(db).name, news);
-  }
+  if (readToldDay(db, notice) === today) return;
+  saveToldDay(db, notice, today);
+  botHost.notify(readProfile(db).name, words);
+}
+
+/** Whether another job may start today. The owner is told once, on the first that may not. */
+export function dayHasRoom(): boolean {
+  if (countJobsSince(botHost.getDatabase(), startOfToday()) < JOBS_A_DAY) return true;
+  tellOnceToday('fullDay', `That was my ${JOBS_A_DAY}th job today, so I’ll go on tomorrow.`);
   return false;
 }
 
@@ -144,6 +150,12 @@ export async function requestJob(appId: string, request: JobRequest): Promise<Bo
     );
   }
   if (rule.mode === 'off') throw new BotRefusal(403, 'The owner turned the bot off for this app.');
+  if (rule.sites.length === 0) {
+    throw new BotRefusal(
+      403,
+      'This app names no sites in its frink-app.json, so it may only tell.',
+    );
+  }
   const other = sites.find((site) => !rule.sites.includes(site));
   if (other !== undefined) {
     throw new BotRefusal(403, `${other} is not one of the sites the owner allowed.`);

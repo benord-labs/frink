@@ -19,6 +19,13 @@ const whenSchema = z.discriminatedUnion('kind', [
       .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/, 'Once is like 2030-01-31T09:00.')
       .describe("The owner's local time, like 2030-01-31T09:00."),
   }),
+  z
+    .object({
+      kind: z.literal('event'),
+      app: line(120),
+      event: line(32).describe('Its id, from tasks.'),
+    })
+    .describe('Each time one of their apps tells this news, at that moment.'),
 ]);
 
 export const schemas = {
@@ -54,7 +61,9 @@ export const schemas = {
       .array(z.string().max(120))
       .max(20)
       .default([])
-      .describe("Names of the owner's apps whose tools it needs."),
+      .describe(
+        "Names of the owner's apps whose tools it needs. A run that starts on an app's news is given the news and its details: leave that app out unless the owner asked you to look something up in it.",
+      ),
   }),
   unschedule: z.object({ id: line(64) }),
   tasks: z.object({}),
@@ -63,7 +72,14 @@ export const schemas = {
     id: line(64).describe('What waits, from tasks.'),
     reply: line(4_000).describe("'yes', 'always' or 'no' to a request, or what the owner said."),
   }),
-  set_app: z.object({ app: line(120), may: z.enum(['always', 'ask', 'never']) }),
+  set_app: z.object({
+    app: line(120),
+    may: z.enum(['always', 'ask', 'never']).optional().describe('Whether it may give you work.'),
+    news: z.enum(['on', 'off']).optional().describe('Whether the owner hears what it tells.'),
+    event: line(32)
+      .optional()
+      .describe('With news: only this event, by its id from tasks. Leave out for all of it.'),
+  }),
 };
 export type Name = keyof typeof schemas;
 export type Input<N extends Name> = z.output<(typeof schemas)[N]>;
@@ -77,10 +93,11 @@ const DESCRIPTIONS: Record<Name, string> = {
     'Sets up a reminder, or work you do later or regularly in the background. Or changes one.',
   unschedule: 'Drops a task that is coming up.',
   tasks:
-    'What is coming up, running and waiting for the owner, what ended last, their apps, and the time now.',
+    'What is coming up, running and waiting for the owner, what ended last, their apps with what each can tell them and told them last, and the time now.',
   stop: 'Ends a job that runs or waits.',
   answer: "Passes on the owner's reply to something that waits for them.",
-  set_app: 'Sets whether an app may give you work: always at once, ask each time, or never.',
+  set_app:
+    'Sets whether an app may give you work (always at once, ask each time, or never), or turns its news off or on.',
 };
 
 export const HOME_TOOLS = Object.entries(schemas).map(([name, schema]) => ({

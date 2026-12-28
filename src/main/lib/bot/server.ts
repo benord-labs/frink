@@ -7,7 +7,8 @@ import { appOfToken } from '../apps/runner';
 import { isLocalMcpCaller } from '../browser/safety/local-caller';
 import { captureContained } from '../sentry';
 import { botHost } from './host';
-import { BotRefusal, type JobRequest, jobRequestJson, requestJob } from './requests';
+import { newsJson, tellNews } from './news';
+import { BotRefusal, jobRequestJson, requestJob } from './requests';
 import { cancelJob } from './runner';
 import { type BotJobRow, getJob, readPaused } from './store';
 
@@ -39,8 +40,8 @@ async function readBody(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function readJobRequest(request: IncomingMessage): Promise<JobRequest> {
-  const parsed = jobRequestJson.safeParse(await readBody(request));
+async function readRequest<T>(request: IncomingMessage, schema: z.ZodType<T>): Promise<T> {
+  const parsed = schema.safeParse(await readBody(request));
   if (!parsed.success) throw new BotRefusal(400, z.prettifyError(parsed.error));
   return parsed.data;
 }
@@ -57,9 +58,13 @@ function ownJob(appId: string, id: string): BotJobRow {
 async function answer(request: IncomingMessage, appId: string): Promise<Answer> {
   const [, root, id, action, ...rest] = (request.url ?? '').split('?')[0].split('/');
   if (request.method === 'GET' && root === 'setting' && id === undefined) return setting(appId);
+  if (request.method === 'POST' && root === 'news' && id === undefined) {
+    const news = tellNews(appId, await readRequest(request, newsJson));
+    return { status: 202, body: { id: news.id } };
+  }
   const route = root === 'jobs' && rest.length === 0 ? request.method : undefined;
   if (route === 'POST' && id === undefined) {
-    const job = await requestJob(appId, await readJobRequest(request));
+    const job = await requestJob(appId, await readRequest(request, jobRequestJson));
     return { status: 202, body: { id: job.id } };
   }
   if (route === 'GET' && id && action === undefined) return report(ownJob(appId, id));

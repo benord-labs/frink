@@ -17,6 +17,7 @@ import { botRouter } from '../../trpc/routers/bot';
 import { deleteRouter } from '../../trpc/routers/chats/delete';
 import { listRouter } from '../../trpc/routers/chats/list';
 import { startBot, stopBot } from '..';
+import { tellNews } from '../news';
 import { type JobRequest, requestJob } from '../requests';
 import { checkRoutines } from '../routines';
 import { BOT_TIMING } from '../runner';
@@ -27,6 +28,7 @@ import { countSignedIn } from './customize';
 import { serveBotPicture } from './files';
 import { homeHost } from './host';
 import { homePrompt, setHomeTools, tellBot } from './registry';
+import { HOME_TOOLS } from './tools';
 
 const caller = botRouter.createCaller({ getWindow: () => null });
 const DEFAULT_TIMING = { ...BOT_TIMING };
@@ -416,6 +418,166 @@ describe('an app that asks', () => {
     await host.say('the blue one');
     await works('answer', { id, reply: 'The blue one' });
     await reaches(id, 'done');
+  });
+});
+
+describe('news of an app', () => {
+  const tells = { bought: 'You bought a phone', sold: 'You sold a phone' };
+  const tell = (key: string, event = 'bought', data: string | null = null) =>
+    tellNews('stockroom', { key, event, text: `News ${key}`, data });
+  const LOOK_UP = {
+    title: 'Look up the price',
+    instructions: 'Find what this phone sells for.',
+    when: { kind: 'event', app: 'Stockroom', event: 'bought' },
+  };
+
+  function addNews(all: Record<string, string>): void {
+    const app = findApp('stockroom');
+    if (!app?.local?.bot) throw new Error('not added');
+    const bot = { ...app.local.bot, tells: all };
+    saveApp({ ...app, local: { ...app.local, bot } });
+  }
+
+  beforeEach(async () => {
+    host.addApp('ask');
+    addNews(tells);
+    await caller.home();
+  });
+
+  it('is listed with what each app tells, marked as data', async () => {
+    tell('1', 'bought', 'Blue, 128 GB');
+    await works('set_app', { app: 'Stockroom', news: 'off', event: 'sold' });
+    const [own, ...theirs] = (await works('tasks')).split('\n');
+    expect(own).not.toMatch('You bought a phone');
+    const text = theirs.join('\n');
+    expect(text).toMatch('kind="app-data"');
+    expect(text).toMatch('{"event":"bought","words":"You bought a phone","on":true}');
+    expect(text).toMatch('{"event":"sold","words":"You sold a phone","on":false}');
+    expect(text).toMatch('{"app":"Stockroom","said":"News 1","details":"Blue, 128 GB"}');
+    const { subChatId } = await caller.home();
+    expect(homePrompt(subChatId)).toMatch(
+      /just say yes, the moment it happens, and set up nothing/,
+    );
+    // It is not in what the bot can read of the chat.
+    expect(homePrompt(subChatId)).toMatch(/"what's it worth\?"[^.]*newsAlreadyShown in tasks/);
+    // Naming the app takes a yes of its own, and a job that only looks things up can use few tools.
+    const schedule = HOME_TOOLS.find(({ name }) => name === 'schedule');
+    expect(JSON.stringify(schedule)).toMatch(
+      /is given the news and its details: leave that app out/,
+    );
+  });
+
+  it('starts a task the owner asked for, without a question', async () => {
+    await host.say('When I buy a phone, look up what it sells for');
+    expect(await works('schedule', LOOK_UP)).toMatch('each time the app says so');
+    expect((await caller.home()).tasks).toMatchObject([
+      {
+        when: { kind: 'event', appId: 'stockroom', event: 'bought' },
+        whenSays: 'When Stockroom says: You bought a phone',
+      },
+    ]);
+    const [own] = (await works('tasks')).split('\n');
+    expect(own).toMatch('When Stockroom says: You bought a phone');
+    tell('1');
+    await vi.waitFor(() => expect(host.sent[0]?.text).toMatch('News 1'));
+  });
+
+  it.each([
+    'Every time I buy a phone, look up what it sells for',
+    'every time I buy a new phone, can you look up the price?',
+    'Could you look up the price when I buy phones?',
+    'Look up the price as soon as a phone is bought',
+    'Whenever Stockroom says I got one, look up the price',
+  ])('starts a task for "%s"', async (said) => {
+    await host.say(said);
+    expect(await works('schedule', LOOK_UP)).toMatch('Set up');
+  });
+
+  it.each([
+    'What happened when I sold that?',
+    'what happened when I sold my phone',
+    'I was so happy when I sold that phone',
+    'Can you check what I paid when I bought this phone?',
+    'when the page loads read it',
+    'Every time I go out it rains',
+    'Look at the news every day at 9',
+    'Stop telling me when I buy phones',
+  ])('starts no task without a yes for "%s"', async (said) => {
+    await host.say(said);
+    expect(await refused('schedule', LOOK_UP)).toMatch('has not asked');
+    await host.say('yes');
+    expect(await works('schedule', LOOK_UP)).toMatch('Set up');
+  });
+
+  it.each([
+    ['Tell me when I buy phones', true],
+    ['can you tell me when I buy a phone again?', true],
+    ['turn the Stockroom news back on', true],
+    ['Tell me a joke', false],
+    ['any news?', false],
+    ['Hear me out', false],
+    ['tell me again', false],
+    ['Tell me about this phone', false],
+    ['What did you tell me when I bought that phone?', false],
+  ])('is on again without a question after "%s": %s', async (said, isOn) => {
+    const news = { app: 'Stockroom', event: 'bought' };
+    await works('set_app', { ...news, news: 'off' });
+    await host.say(said);
+    const { said: told, isError } = await callTool('set_app', { ...news, news: 'on' });
+    expect(!isError, told).toBe(isOn);
+  });
+
+  it('is all on again only when the owner means all of it', async () => {
+    addNews({ ...tells, late: 'A parcel is late' });
+    await works('set_app', { app: 'Stockroom', news: 'off' });
+    await host.say('Tell me when I buy phones again');
+    expect(await refused('set_app', { app: 'Stockroom', news: 'on' })).toMatch('Ask the owner');
+    await host.say('Turn all the Stockroom news back on');
+    expect(await works('set_app', { app: 'Stockroom', news: 'on' })).toMatch('is on');
+  });
+
+  it('starts nothing the owner did not ask for, that is unknown, or that is off', async () => {
+    await host.say('When is the meeting?');
+    expect(await refused('schedule', LOOK_UP)).toMatch('has not asked for anything later');
+    const when = { ...LOOK_UP.when, event: 'refunded' };
+    expect(await refused('schedule', { ...LOOK_UP, when })).toMatch(
+      /does not tell refunded[\s\S]*You bought a phone[\s\S]*nearest thing/,
+    );
+    const other = { ...LOOK_UP.when, app: 'Diary' };
+    expect(await refused('schedule', { ...LOOK_UP, when: other })).toMatch('no app called');
+    await works('set_app', { app: 'Stockroom', news: 'off' });
+    expect(await refused('schedule', LOOK_UP)).toMatch('turned that news of Stockroom off');
+    expect((await caller.home()).tasks).toEqual([]);
+  });
+
+  it('is turned off by what is said, at once, and on again only by the owner', async () => {
+    await host.say('Every time I buy a phone, look up the price');
+    await works('schedule', LOOK_UP);
+    await host.say('Stop telling me when I buy phones');
+    const off = { app: 'Stockroom', news: 'off', event: 'bought' };
+    expect(await works('set_app', off)).toMatch('do nothing until it is on: Look up the price');
+    expect(() => tell('1')).toThrow('turned this news off');
+    tell('2', 'sold');
+    const on = { ...off, news: 'on' };
+    expect(await refused('set_app', on)).toMatch('Ask the owner');
+    await host.say('Tell me when I buy phones again');
+    await host.say('thanks');
+    expect(await works('set_app', on)).toMatch('is on');
+    tell('1');
+    expect((await items()).filter(({ isNews }) => isNews)).toHaveLength(2);
+  });
+
+  it('is no work, so neither setting changes the other', async () => {
+    await works('set_app', { app: 'Stockroom', may: 'never' });
+    tell('1');
+    expect(await refused('set_app', { app: 'Stockroom' })).toMatch('Say what changes');
+    const both = { app: 'Stockroom', may: 'never', news: 'off' };
+    expect(await works('set_app', both)).toMatch(/set to never\. Done: that news/);
+    expect(await refused('set_app', { ...both, event: 'refunded' })).toMatch('does not tell');
+    host.addApp('ask', 'diary');
+    expect(await works('set_app', { app: 'diary', news: 'off' })).toMatch(
+      'tells the owner nothing',
+    );
   });
 });
 

@@ -134,6 +134,34 @@ describe('BotWork', () => {
     expect(screen.getByText(words)).toBeTruthy();
   });
 
+  it('says which news a task was for when its run failed or was stopped', () => {
+    const run = { app: null, title: 'Look up the price', says: 'You bought an iPhone 13' };
+    show({ ...run, state: 'failed', summary: 'The shop was closed.' });
+    expect(
+      screen.getByText(
+        'I couldn’t finish “Look up the price” for: You bought an iPhone 13. The shop was closed.',
+      ),
+    ).toBeTruthy();
+    cleanup();
+    show({ ...run, state: 'cancelled' });
+    expect(
+      screen.getByText('Stopped: Look up the price for: You bought an iPhone 13.'),
+    ).toBeTruthy();
+  });
+
+  it("shows an app's news as its own words, with nothing to answer", () => {
+    show({
+      isNews: true,
+      state: 'done',
+      ask: null,
+      title: 'You bought a phone',
+      summary: 'You bought an iPhone 13 for £120',
+    });
+    expect(screen.getByText('Stockroom').parentElement?.textContent).toBe('Stockroom says');
+    expect(screen.getByText('You bought an iPhone 13 for £120').className).toMatch(/\bring-1\b/);
+    expect(screen.queryAllByRole('button')).toEqual([]);
+  });
+
   it('says it understood "always"', () => {
     show({ state: 'queued', said: 'always' });
     expect(screen.getByText('Will do, every time.')).toBeTruthy();

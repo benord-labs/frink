@@ -1,5 +1,5 @@
 import { Button } from '@benord-labs/frink-primitives';
-import { Check, CircleAlert, Clock, Eye, X } from 'lucide-react';
+import { Bell, Check, CircleAlert, Clock, Eye, X } from 'lucide-react';
 import { type ReactElement, type ReactNode, useId, useState } from 'react';
 import type { BotItem, BotProfile, BotTask } from '../../../../../shared/types/bot';
 import { BOT_NEEDS_DOT_CLASS, botAccentStyle } from '@/lib/bot/bot-colours';
@@ -61,8 +61,9 @@ function TaskRow({ task, now, onStop }: { task: BotTask; now: number; onStop: ()
   const [isOpen, setOpen] = useState(false);
   const detailId = useId();
   const isWatching = task.when.kind === 'every';
-  const Icon = isWatching ? Eye : Clock;
-  const when = isWatching ? 'Watching' : comingWhen(task.nextAt ?? now, now);
+  const Icon = task.whenSays ? Bell : isWatching ? Eye : Clock;
+  const time = isWatching ? 'Watching' : comingWhen(task.nextAt ?? now, now);
+  const when = task.nextAt === null ? 'Paused' : time;
   return (
     <li className="group rounded-xl focus-within:bg-foreground/4 hover:bg-foreground/4">
       <div className={cn(BOT_ROW_CLASS, 'gap-0 px-0')}>
@@ -80,11 +81,18 @@ function TaskRow({ task, now, onStop }: { task: BotTask; now: number; onStop: ()
           <span className="flex w-5 shrink-0 justify-center">
             <Icon className={ICON_CLASS} strokeWidth={1.75} aria-hidden />
           </span>
-          <span className="min-w-0 flex-1 truncate">{task.title}</span>
+          <span className="min-w-0 flex-1 py-1.5">
+            <span className="block truncate">{task.title}</span>
+            {task.whenSays && (
+              <span className="block text-[13px] leading-[18px] whitespace-normal text-muted-foreground wrap-anywhere">
+                {task.whenSays}
+              </span>
+            )}
+          </span>
         </Button>
         <span className="grid shrink-0 items-center justify-items-end pr-2.5 *:col-start-1 *:row-start-1">
           <span className="text-sm text-muted-foreground transition-opacity group-focus-within:opacity-0 group-hover:opacity-0 [@media(hover:none)]:opacity-0">
-            {task.nextAt === null ? 'Paused' : when}
+            {!task.whenSays && when}
           </span>
           <Button
             variant="ghost"
@@ -150,12 +158,14 @@ const isOver = ({ state }: BotItem): boolean => state in ENDED_ICON;
 /** What it is on, what it will do, and what became of the rest. */
 export function BotActivity({
   colour,
-  items,
+  items: all,
   tasks,
   now,
   onOpenItem,
   onStopTask,
 }: BotActivityProps & { colour: BotProfile['colour'] }): ReactElement {
+  // What an app told is nothing the bot did; it is in the chat.
+  const items = all.filter(({ isNews }) => !isNews);
   if (items.length + tasks.length === 0) {
     return <p className="py-11 text-center text-sm text-muted-foreground">Nothing yet</p>;
   }

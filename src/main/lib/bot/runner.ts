@@ -17,6 +17,7 @@ import {
   changeRoutine,
   claudeLogin,
   createJobChat,
+  isNews,
   jobsIn,
   moveJob,
   OPEN_STATES,
@@ -73,8 +74,10 @@ export function botChanged(): void {
 }
 
 /** What a job has to tell the owner now, if anything. What an app asked for ends quietly; what a task
- * found is what the owner wanted to hear. */
-function newsOf({ sourceKind, sourceName, title, state, summary, nothingNew }: BotJobRow) {
+ * found, and what an app tells, is what the owner wanted to hear. */
+function newsOf(job: BotJobRow): string | null {
+  const { sourceKind, sourceName, title, state, summary, nothingNew } = job;
+  if (isNews(job)) return `${sourceName}: ${summary}`;
   if (state === 'waiting') return `${sourceName} asks: ${title}. Shall I?`;
   if (state === 'needs_you') return `I need you for this: ${title}`;
   if (state === 'failed') return `I couldn’t finish this: ${title}`;

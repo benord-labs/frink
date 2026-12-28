@@ -65,6 +65,38 @@ describe("reading an app folder's file", () => {
     expect(await readPluginFolder(join(folder, 'gone'))).toBeNull();
   });
 
+  interface BotSection {
+    sites?: string[];
+    why?: string;
+    tells?: Record<string, string> | null;
+  }
+  const readBot = async (bot: BotSection) =>
+    (await readPluginFolder(makeAppFolder({ file: { ...STOCKROOM_FILE, bot } })))?.bot;
+
+  it('takes what an app tells in plain words, with or without sites', async () => {
+    const why = 'Keep you posted';
+    const tells = { bought: ' You bought\na phone ', 'sold-2': 'You sold a phone' };
+    expect(await readBot({ sites: [], why, tells })).toEqual({
+      sites: [],
+      why,
+      tells: { bought: 'You bought a phone', 'sold-2': 'You sold a phone' },
+    });
+    const sites = ['https://shop.example'];
+    for (const none of [undefined, null, {}]) {
+      expect(await readBot({ sites, why, tells: none })).toEqual({ sites, why });
+    }
+  });
+
+  it.each([
+    ['neither sites nor news', {}],
+    ['an id that is none', { 'Bought it': 'You bought a phone' }],
+    ['an id that is too long', { ['a'.repeat(33)]: 'You bought a phone' }],
+    ['no words', { bought: ' ' }],
+    ['more than ten', Object.fromEntries([...'abcdefghijk'].map((id) => [id, 'News']))],
+  ])('refuses a bot with %s', async (_what, tells) => {
+    expect(await readBot({ sites: [], why: 'x', tells })).toBeUndefined();
+  });
+
   it('refuses a file over 64 KB', async () => {
     const folder = makeAppFolder({ file: { ...STOCKROOM_FILE, extra: 'x'.repeat(64 * 1024) } });
     expect(await readPluginFolder(folder)).toBeNull();

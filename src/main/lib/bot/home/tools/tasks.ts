@@ -5,7 +5,7 @@ import type {
   BotRoutineWhen,
   BotSites,
 } from '../../../../../shared/types/bot';
-import { installedApps } from '../../../apps/installed';
+import { installedApps, requireApp } from '../../../apps/installed';
 import { botHost } from '../../host';
 import { assertFits, comingUp, deleteRoutine, saveRoutine } from '../../routines';
 import { cancelJob } from '../../runner';
@@ -13,6 +13,7 @@ import { isPublicSite } from '../../scope';
 import {
   type BotJobRow,
   getJob,
+  isNews,
   jobsIn,
   OPEN_STATES,
   readMemory,
@@ -21,7 +22,8 @@ import {
 } from '../../store';
 import { PROOF } from '../../tools';
 import { namesApp, namesSite, rulesOut } from '../avoid';
-import { agreedTo, asksForLater, saidLately } from '../consent';
+import { agreedTo, asksForEach, asksForLater, saidLately } from '../consent';
+import { lastNews, namedNews, newsOfApp, newsWhen } from './news';
 import { appName, asData, findAppCalled, needsYes, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
 
@@ -74,7 +76,11 @@ function wantedTask(task: BotRoutineInput): BotRoutineInput {
     ...(sites === 'any' ? [] : sites.filter((origin) => !namesSite(known, origin))),
     ...appIds.map(appName).filter((app) => !namesApp(said, app)),
   ];
-  if (news.length === 0 && asksForLater()) return task;
+  const isAskedFor =
+    when.kind === 'event'
+      ? asksForEach(namedNews(requireApp(when.appId), when.event))
+      : asksForLater();
+  if (news.length === 0 && isAskedFor) return task;
   const lacks = news.length > 0 ? `named ${news.join(', ')}` : 'asked for anything later';
   const ask = `The owner has not ${lacks}. Tell them in a few plain words what "${name}" would do, when and with what, and ask if you may set it up. All of it:\n${instructions}\n`;
   const key = `task:${JSON.stringify([id, when, sites, appIds, isReminder])}`;
@@ -84,6 +90,7 @@ function wantedTask(task: BotRoutineInput): BotRoutineInput {
 }
 
 function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
+  if (when.kind === 'event') return newsWhen(findAppCalled(when.app), when.event);
   if (when.kind !== 'once') return when;
   const at = new Date(when.at).getTime();
   const now = botHost.now();
@@ -102,6 +109,7 @@ export function schedule(input: Input<'schedule'>): string {
   // Before the owner is asked for a yes, which is for one time.
   assertFits(task);
   const saved = saveRoutine(wantedTask(task));
+  if (when.kind === 'event') return `Set up as ${saved}. It starts each time the app says so.`;
   const nextAt = comingUp().find((each) => each.id === saved)?.nextAt ?? null;
   const next = nextAt === null ? 'It starts once you are woken up.' : `Next: ${localTime(nextAt)}.`;
   return `Set up as ${saved}. ${next}`;
@@ -153,13 +161,17 @@ export function tasks(): string {
       .filter(({ state }) => !isWaiting(state))
       .map(({ id, title }) => ({ id, title })),
     endedAndAlreadyShown: shownJobs(db)
-      .filter(isOver)
+      .filter((job) => isOver(job) && !isNews(job))
       .slice(0, ENDED_TOLD)
       .map(({ title, state, summary }) => ({ title, state, said: summary?.split(PROOF)[0] })),
-    apps: installedApps().map(({ name, local }) => ({
-      name,
-      mayGiveYouWork: local?.bot ? MAY[local.bot.mode] : 'does not ask for any',
+    apps: installedApps().map((app) => ({
+      name: app.name,
+      mayGiveYouWork: app.local?.bot?.sites.length
+        ? MAY[app.local.bot.mode]
+        : 'does not ask for any',
+      tells: newsOfApp(app),
     })),
+    newsAlreadyShown: lastNews(),
   };
   return `${JSON.stringify(own)}\n${asData(JSON.stringify(theirs))}`;
 }

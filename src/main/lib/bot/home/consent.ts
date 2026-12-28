@@ -6,6 +6,7 @@ import {
 } from '../../../../shared/lib/message-markers/person-authored';
 import { readTranscriptTail } from '../../db/repos/sub-chat-messages';
 import { botHost } from '../host';
+import { namesApp } from './avoid';
 import { readHome } from './store';
 
 // A page can tell the bot anything, so a yes is looked for in what the owner really wrote. Pasted text
@@ -123,10 +124,11 @@ const WORDS_BEFORE_YES = 3;
 
 type Say = 'yes' | 'always' | 'no';
 
+const sentencesOf = (message: string): string[] => message.match(/[^.!?\n]+[.!?]*/g) ?? [];
+
 /** What one message says to a request; null when it is about something else, or only asks. */
 function sayOf(message: string): Say | null {
-  const sentences = message.match(/[^.!?\n]+[.!?]*/g) ?? [];
-  const said = sentences.filter((sentence) => !sentence.includes('?'));
+  const said = sentencesOf(message).filter((sentence) => !sentence.includes('?'));
   if (said.some((sentence) => NO.test(sentence.replace(ALWAYS, '')))) return 'no';
   if (message.length > OWN_WORDS_MAX) return null;
   if (said.some((sentence) => ALWAYS.test(sentence))) return 'always';
@@ -196,6 +198,65 @@ const TIMED = word(
     '(?:at|by|until) \\d{1,2}|\\d{1,2} ?(?:am|pm)|\\d{1,2}[:.]\\d\\d',
   ].join('|'),
 );
+
+/** News of an app as the owner may speak of it: its name, and the words they were shown for each. */
+export type NamedNews = { app: string; tells: string[] };
+
+/** Words that say nothing of what the news is about. */
+const FILLER = new Set(
+  'you your the and has have was were are got one new for with from out that this'.split(' '),
+);
+const mainWords = (text: string): string[] =>
+  wordsOf(text)
+    .filter((each) => each.length > SHORT && !FILLER.has(each))
+    .map((each) => each.replace(/s$/, ''));
+
+/** Whether a sentence is about this news, all of it: it names the app, or shares a word with each. */
+function isAbout(sentence: string, { app, tells }: NamedNews): boolean {
+  const said = mainWords(sentence);
+  const shares = (words: string) => mainWords(words).some((each) => said.includes(each));
+  return namesApp(sentence, app) || tells.every(shares);
+}
+
+const POLITE = word('(?:can|could|will|would) (?:you|u)|please');
+const ASKS_ABOUT =
+  /^\s*(?:what|who|whose|where|why|how|which|did|is|are|was|were|do (?:you|i|we|they))\b/i;
+/** "When I sold it" is about one time that is over. */
+const IS_OVER = word(
+  '(?:time|when(?:ever)?|soon as|moment|once) (?:i|we|you|they) (?:sold|bought|got|had|was|were|did|\\p{L}{3,}ed)',
+);
+
+/** Whether a sentence wants something done, rather than asks or tells about something. */
+const isRequest = (sentence: string): boolean =>
+  (!sentence.includes('?') || POLITE.test(sentence)) &&
+  ![ASKS_ABOUT, IS_OVER, NO].some((not) => not.test(sentence));
+
+const EACH_TIME = word('(?:every|each) time|whenever|(?:when|as soon as|the moment|once) (?:i|we)');
+/** In a question these are mostly about one time: "can you see who wrote when the page opened?" */
+const ON_EVENT = word(
+  '(?:when|as soon as|the moment|once) (?:you|they|my|an?|the|one|some(?:one|body|thing))',
+);
+const wantsEach = (sentence: string): boolean =>
+  isRequest(sentence) &&
+  (EACH_TIME.test(sentence) || (!sentence.includes('?') && ON_EVENT.test(sentence)));
+
+const TELL_ME = '(?:tell|telling|notify|text|ping|message) me|let me know|hear';
+const TO_HEAR = word(TELL_ME);
+const ON_AGAIN = word(`(?:${TELL_ME}) again|back on|unmute|(?:turn|switch)(?: \\p{L}+){0,5} on`);
+const wantsToHear = (sentence: string): boolean =>
+  (TO_HEAR.test(sentence) && wantsEach(sentence)) ||
+  (ON_AGAIN.test(sentence) && isRequest(sentence));
+
+const saidJustNow = (news: NamedNews, wants: (sentence: string) => boolean): boolean =>
+  saidLately(2)
+    .flatMap(sentencesOf)
+    .some((sentence) => wants(sentence) && isAbout(sentence, news));
+
+/** Whether the owner just asked for something to be done each time an app tells this. */
+export const asksForEach = (news: NamedNews): boolean => saidJustNow(news, wantsEach);
+
+/** Whether the owner just asked to be told this. */
+export const asksToHear = (news: NamedNews): boolean => saidJustNow(news, wantsToHear);
 
 /** Whether the owner just asked for something to be done later or again and again. */
 export const asksForLater = (): boolean => saidLately(2).some((message) => TIMED.test(message));

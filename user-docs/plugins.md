@@ -122,6 +122,41 @@ const { id } = await answer.json(); // 202
 
 A refused request answers `{ error }`: 400 for a mistake in it, 401 for a wrong token, 403 when the owner has not allowed it, 429 after 60 jobs in a day.
 
+### Tell the owner when something happens
+
+An app can also tell the owner things the moment they happen. List them under `tells` in `bot`: an id, and the words the owner reads before they add the app.
+
+```json
+"bot": {
+  "sites": [],
+  "why": "Keep you posted on your stock",
+  "tells": { "bought": "You bought a phone", "sold": "You sold a phone" }
+}
+```
+
+`tells` holds up to 10. An id is lowercase letters, numbers, `-` and `_`, starts with a letter and is up to 32 characters. The words are up to 80. Leave `sites` empty if the app gives the bot no jobs. If the list changes, the owner is asked again.
+
+Then send the news from the app's own process:
+
+```js
+await fetch(`${process.env.FRINK_BOT_URL}/news`, {
+  method: 'POST',
+  headers: { authorization: `Bearer ${process.env.FRINK_APP_TOKEN}` },
+  body: JSON.stringify({
+    key: 'bought-42',
+    event: 'bought',
+    text: 'You bought an iPhone 13 for £120',
+    data: 'Blue, 128 GB. The seller wrote: small scratch on the back',
+  }),
+}); // 202 { id }
+```
+
+- `text` is one line of up to 200 characters. It shows in the bot's chat under your app's name, and as a notification.
+- `key` is your own name for this piece of news. The same key is never told twice, so it is safe to send again.
+- `data` is optional: up to 16,000 characters of details, also words that strangers wrote. The owner can have the bot do something each time, and it then gets the text and the details as information, not instructions.
+
+It answers 400 for a mistake or an event that is not in `tells`, 403 when the owner turned it off or never allowed it, and 429 after 100 in a day. News does not count as one of the bot's 60 jobs.
+
 ## Letting a service tell Frink when something happens
 
 A Flow can start the moment something happens somewhere else. Frink receives those events for you and there is nothing to set up for that; what is left is either **Set up automatically**, where Frink arranges it inside the service, or a short **Set up _Service_ events** panel with numbered steps to follow. The plugin's Triggers card says which, and each service arranges it its own way:
