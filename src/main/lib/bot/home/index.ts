@@ -28,6 +28,7 @@ import { PROOF } from '../tools';
 import { askKey, requestOf, rulesFor } from './answers';
 import { isFromOwner, noteShown, wasShown } from './consent';
 import { homeHost } from './host';
+import { factsPrompt, readFacts } from './memory';
 import { homeInstructions } from './prompt';
 import { setHomeTools } from './registry';
 import {
@@ -77,7 +78,7 @@ function giveTools({ subChatId }: BotChat): void {
     },
     prompt: () => {
       const db = botHost.getDatabase();
-      return homeInstructions(readProfile(db).name, readMemory(db));
+      return homeInstructions(readProfile(db).name, readMemory(db)) + factsPrompt(readFacts(db));
     },
     tools: HOME_TOOLS,
     call: callHomeTool,
@@ -179,7 +180,8 @@ export async function readBotHome(): Promise<BotHome> {
   giveTools(home);
   const [summary, items, live] = await Promise.all([readSummary(), readItems(), liveReply(home)]);
   const instructions = readMemory(botHost.getDatabase());
-  const own = { ...home, needsLogin, live, instructions, always: alwaysAllowed() };
+  const facts = readFacts(botHost.getDatabase()).map(({ id, text }) => ({ id, text }));
+  const own = { ...home, needsLogin, live, instructions, facts, always: alwaysAllowed() };
   return { ...summary, ...own, items, tasks: comingUp() };
 }
 

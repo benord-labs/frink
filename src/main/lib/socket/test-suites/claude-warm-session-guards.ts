@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import log from 'electron-log';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setHomeTools } from '../../bot/home/registry';
 import { claudeVersionSupportsUltra } from '../../claude';
 import { getClaudeCodeTokenById } from '../../credentials';
 import { listLinkedProjects } from '../../db/repos/chat-linked-projects';
@@ -370,6 +371,7 @@ async function sendFromChatIn(
   claudeQueryMock: WarmSessionGuardHarness['claudeQueryMock'],
   send: Send,
   cwd: string,
+  subChatId = randomUUID(),
 ) {
   // SAFETY: the executor reads only the chat's worktreePath and taskId from this row.
   const row = { chat: { worktreePath: cwd, taskId: null }, account: null } as Awaited<
@@ -377,7 +379,7 @@ async function sendFromChatIn(
   >;
   vi.mocked(getChatWithProjectAccount).mockResolvedValue(row);
   mockQuery(claudeQueryMock, answeringCli());
-  await send('hi', { subChatId: randomUUID() });
+  await send('hi', { subChatId });
   return claudeQueryMock.mock.calls.at(-1)?.[0]?.options;
 }
 
@@ -408,6 +410,15 @@ function registerAutoMemorySpawnTests(
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
+  });
+
+  it("the bot's own chat has none of it, as its owner sees all that one remembers", async () => {
+    const subChatId = randomUUID();
+    setHomeTools({ subChatId, prompt: () => '', tools: [], heard: () => {}, call: () => null });
+    const spawned = await sendFromChatIn(claudeQueryMock, send, os.tmpdir(), subChatId);
+    setHomeTools(null);
+    expect(spawned?.settings.autoMemoryEnabled).toBe(false);
+    expect(spawned?.settings).not.toHaveProperty('autoMemoryDirectory');
   });
 
   it('a chat in a Frink-managed worktree reads project config from the root checkout', async () => {

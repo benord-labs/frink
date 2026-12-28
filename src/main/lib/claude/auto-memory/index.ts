@@ -8,7 +8,7 @@ import { frinkUserHome } from '../../platform/frink-home';
 const MAX_PROJECT_DIR_NAME = 200;
 
 /** Flag-tier settings that give a chat's CLI the project's shared auto-memory. */
-type AutoMemorySettings = { autoMemoryDirectory: string; autoMemoryEnabled?: false };
+type AutoMemorySettings = { autoMemoryDirectory?: string; autoMemoryEnabled?: false };
 
 /** The bundled CLI's (2.1.289) `~/.claude/projects/<name>` for a root: non-alphanumerics become `-`;
  * past 200 chars it is cut and suffixed with the root's int32 string hash. Re-verify on a CLI bump. */
@@ -66,8 +66,13 @@ export function userAutoMemoryDirectory(): string | null {
 }
 
 /** Point a chat's CLI at the auto-memory folder Claude Code uses for its project outside Frink, shared
- * by every chat, worktree and terminal session. The user's own folder and off switch win. */
-export function resolveClaudeAutoMemorySettings(cwd: string): AutoMemorySettings {
+ * by every chat, worktree and terminal session. The user's own folder and off switch win. The bot's
+ * chat `hasOwnMemory`, all of which its owner can see, so there it is off. */
+export function resolveClaudeAutoMemorySettings(
+  cwd: string,
+  hasOwnMemory = false,
+): AutoMemorySettings {
+  if (hasOwnMemory) return { autoMemoryEnabled: false };
   const home = frinkUserHome();
   const user = readUserMemorySettings(home);
   const autoMemoryDirectory =

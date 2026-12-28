@@ -232,6 +232,72 @@ export function proseFrom(db: Db, subChatId: string, fromSeq: number, limit = 40
     });
 }
 
+type FoundMessage = { message: Message; at: number | null };
+
+/** The messages before the newest prompt that say the most of `words`, newest first among equals.
+ * Searched in SQL, as one can hold megabytes of tool output. `at` is when its turn began. */
+export function searchTranscript(
+  db: Db,
+  subChatId: string,
+  words: readonly string[],
+  limit: number,
+): FoundMessage[] {
+  const { message, seq } = subChatMessages;
+  const ofSubChat = eq(subChatMessages.subChatId, subChatId);
+  const json = (path: string) =>
+    sql`CASE WHEN json_valid(${message}) THEN json_extract(${message}, ${path}) END`;
+  const newestPrompt = db
+    .select({ seq })
+    .from(subChatMessages)
+    .where(and(ofSubChat, sql`${json('$.role')} = 'user'`))
+    .orderBy(desc(seq))
+    .limit(1)
+    .get();
+  if (!newestPrompt || words.length === 0) return [];
+  // LIKE knows the two cases of A to Z only.
+  const has = (column: SQL, each: string) => {
+    const forms = new Set([
+      each,
+      each.toUpperCase(),
+      (each[0]?.toUpperCase() ?? '') + each.slice(1),
+    ]);
+    const likes = [...forms].map((form) => sql`${column} LIKE ${`%${form}%`}`);
+    return sql`(${sql.join(likes, sql` OR `)})`;
+  };
+  const inRow = words.map((each) => has(sql`${message}`, each));
+  const score = words.map((each) => has(sql`coalesce(said, '')`, each));
+  const found = db.all<{ seq: number }>(sql`
+    WITH found AS MATERIALIZED (
+      SELECT ${seq} AS seq, CASE WHEN json_valid(${message}) THEN (
+        SELECT group_concat(coalesce(
+          json_extract(part.value, '$.text'), json_extract(part.value, '$.input.text')), char(10))
+        FROM json_each(${message}, '$.parts') part
+        WHERE json_extract(part.value, '$.type') IN ('text', 'tool-Steer')) END AS said
+      FROM ${subChatMessages}
+      WHERE ${ofSubChat} AND ${seq} < ${newestPrompt.seq} AND (${sql.join(inRow, sql` OR `)})
+    )
+    SELECT seq, ${sql.join(score, sql` + `)} AS score FROM found
+    WHERE score > 0 ORDER BY score DESC, seq DESC LIMIT ${limit}`);
+  return found.flatMap((row) => {
+    const stored = db
+      .select({ message })
+      .from(subChatMessages)
+      .where(and(ofSubChat, eq(seq, row.seq)))
+      .all();
+    const dated = db
+      .select({ at: sql<number>`${json('$.metadata.startedAt')}` })
+      .from(subChatMessages)
+      .where(and(ofSubChat, gte(seq, row.seq), sql`${json('$.metadata.startedAt')} IS NOT NULL`))
+      .orderBy(asc(seq))
+      .limit(1)
+      .get();
+    return parseRows(
+      subChatId,
+      stored.map((each) => each.message),
+    ).map((parsed) => ({ message: parsed, at: dated?.at ?? null }));
+  });
+}
+
 /** Small, because one row can hold megabytes and a page is read whole. */
 const NEWEST_PAGE_ROWS = 8;
 

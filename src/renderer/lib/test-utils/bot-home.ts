@@ -11,6 +11,7 @@ export const BOT_HOME: BotHome = {
   needsLogin: false,
   live: null,
   instructions: '',
+  facts: [],
   always: [],
   items: [],
   tasks: [],

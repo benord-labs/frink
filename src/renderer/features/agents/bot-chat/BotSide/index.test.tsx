@@ -112,6 +112,27 @@ it('keeps a sentence the bot adds while the instructions are open', async () => 
   expect(box().value).toBe('Said in the chat');
 });
 
+it('takes back an edit of its memory that is not kept, and forgets for real', async () => {
+  const fact = { id: 'a', text: 'Sells phones' };
+  asked.mockImplementation((path: string) => {
+    if (path === 'bot.setFact') throw new Error('I don’t keep passwords.');
+  });
+  renderSide({ facts: [fact] });
+  await openRow('Memory');
+  const box = await screen.findByRole('textbox', { name: 'Sells phones' });
+  fireEvent.change(box, { target: { value: 'My password is hunter2' } });
+  fireEvent.blur(box);
+  await vi.waitFor(() =>
+    expect(asked).toHaveBeenCalledWith('bot.setFact', { id: 'a', text: 'My password is hunter2' }),
+  );
+  expect(await screen.findByRole('textbox', { name: 'Sells phones' })).toHaveValue('Sells phones');
+  asked.mockReset();
+  fireEvent.click(screen.getByRole('button', { name: 'Forget: Sells phones' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await vi.waitFor(() => expect(asked).toHaveBeenCalledWith('bot.restoreFact', { id: 'a' }));
+  expect(asked).toHaveBeenCalledWith('bot.forgetFact', { id: 'a' });
+});
+
 it("opens the bot's browser and a connected app", async () => {
   renderSide({}, [APP]);
   await openRow(/^Stockroom/);

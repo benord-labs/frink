@@ -53,7 +53,7 @@ function typed(text: string): string {
 const STEER = 'steer-';
 
 /** What the owner wrote in one message, or while the bot was writing it. */
-function wordsIn(message: StoredMessage): Words[] {
+export function wordsIn(message: StoredMessage): Words[] {
   const { data } = messageSchema.safeParse(message);
   if (!data || data.metadata?.limitCarryOn || data.metadata?.triggerSummary) return [];
   const { id, role, metadata } = data;
@@ -85,6 +85,16 @@ export const saidLately = (count = LATELY): string[] =>
     .slice(-count)
     .flatMap(({ text }) => (text.length <= OWN_WORDS_MAX ? [text] : []));
 
+const AT_LENGTH_MAX = 4_000;
+
+/** Those of their last few messages that are too long to tell from a paste, but may be typed. */
+export const saidAtLength = (): string[] =>
+  ownerWords()
+    .slice(-LATELY)
+    .flatMap(({ text }) =>
+      text.length > OWN_WORDS_MAX && text.length <= AT_LENGTH_MAX ? [text] : [],
+    );
+
 /** What was put to the owner, with the messages of theirs that were there before it. */
 const shown = new Map<string, ReadonlySet<string>>();
 
@@ -108,12 +118,12 @@ export function saidSince(key: string): string[] {
     : [];
 }
 
-const word = (words: string) =>
+export const word = (words: string) =>
   new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'iu');
 const YES = word(
   'y|yes|yeah|yea|yep|yup|sure|ok|okay|okey|fine|agreed|approved?|confirm(?:ed)?|absolutely|definitely|go ahead|go for it|go on|do it|do that|please do|sounds good|of course|ja|klar|oui|si|sí|sim|claro|vale|tak|jo|hai|da|да|はい|是|是的|好|好的|可以|네|👍\\p{EMod}?|✅|👌\\p{EMod}?',
 );
-const NO = word(
+export const NO = word(
   "no|nope|nah|not|never|(?:do|does|is|ca|wo|should)n['’]?t|without|stop|cancel|avoid|wait|hold on|(?:stay|keep) (?:off|away|out)|nein|nicht|nie|kein|non|pas|não|nem|нет|не|不|不要",
 );
 const ALWAYS = word(
@@ -147,7 +157,7 @@ export function agreedTo(key: string): boolean {
   return say === 'yes' || say === 'always';
 }
 
-const wordsOf = (text: string): string[] =>
+export const wordsOf = (text: string): string[] =>
   text.toLowerCase().match(/[\p{L}\p{N}]+(?:[.,:'’@/-][\p{L}\p{N}]+)*/gu) ?? [];
 
 /** The owner's own message, whole, that has these words in it; the newest one since it was asked. */
@@ -173,7 +183,7 @@ export function isTheirs(line: string): boolean {
   });
 }
 
-const DROPS = word(
+export const DROPS = word(
   "forget|drop|remove|delete|scrap|clear|undo|ignore|change|instead|actually|stop|never mind|no longer|not|(?:do|is|does)n['’]?t|any ?more",
 );
 

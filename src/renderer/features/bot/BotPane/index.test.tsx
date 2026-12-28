@@ -50,6 +50,11 @@ function Pane(props: Partial<PaneProps>) {
         onOpenFile={() => {}}
         onOpenPlace={() => {}}
         onInstructions={() => {}}
+        facts={[]}
+        onFact={() => {}}
+        onForgetFact={() => {}}
+        onRestoreFact={() => {}}
+        onForgetAll={() => {}}
         always={[]}
         onAskFirst={() => {}}
         onProfile={setProfile}
@@ -137,7 +142,7 @@ describe('BotPane', () => {
     const { rerender } = render(<Pane />);
     const rows = (): (string | null)[] =>
       Array.from(screen.getByRole('tabpanel').querySelectorAll('button'), (b) => b.textContent);
-    expect(rows()).toEqual(['Character', 'Instructions']);
+    expect(rows()).toEqual(['Character', 'Instructions', 'Memory']);
     rerender(<Pane customize={NOTHING_YET} />);
     expect(rows()).toContain('Connect an app');
     const onOpenPlace = vi.fn();
@@ -154,6 +159,7 @@ describe('BotPane', () => {
       'Show more',
       'Character',
       'Instructions',
+      'Memory',
       'Voice',
       'PhoneConnect',
     ]);

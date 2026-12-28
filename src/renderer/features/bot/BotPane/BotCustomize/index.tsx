@@ -1,4 +1,4 @@
-import { Globe, PenLine, Smartphone, Volume2 } from 'lucide-react';
+import { Brain, Globe, PenLine, Smartphone, Volume2 } from 'lucide-react';
 import { useAtomValue } from 'jotai';
 import { type ReactElement, useEffect, useRef } from 'react';
 import type {
@@ -172,6 +172,12 @@ export function BotCustomize({ customize, onOpenPlace, row, onRow, onSlide }: Pr
           icon={<PenLine className={ICON_CLASS} strokeWidth={1.75} aria-hidden />}
           label="Instructions"
           onClick={() => onSlide('instructions')}
+        />
+        <BotRow
+          id="memory"
+          icon={<Brain className={ICON_CLASS} strokeWidth={1.75} aria-hidden />}
+          label="Memory"
+          onClick={() => onSlide('memory')}
         />
         {customize && (
           <>

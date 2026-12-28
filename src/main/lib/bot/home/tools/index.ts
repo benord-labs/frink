@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { type McpToolResult, toolResult } from '../../../mcp/tool-result';
 import type { ToolCall } from '../../tools';
 import { answer, setApp } from './asks';
+import { forgetFact, lookBack, rememberFact } from './facts';
 import { type Input, type Name, schemas } from './schemas';
 import { changeLook, forget, remember, sleep } from './self';
 import { schedule, stop, tasks, unschedule } from './tasks';
@@ -14,6 +15,9 @@ const RUN: Runners = {
   sleep,
   remember,
   forget,
+  remember_fact: rememberFact,
+  forget_fact: forgetFact,
+  look_back: lookBack,
   schedule,
   unschedule,
   tasks,

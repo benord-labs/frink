@@ -2,6 +2,7 @@ import { observable } from '@trpc/server/observable';
 import { z } from 'zod';
 import {
   BOT_COLOURS,
+  BOT_FACT_MAX,
   BOT_HATS,
   BOT_NAME_MAX,
   BOT_BODIES,
@@ -15,12 +16,16 @@ import {
   cancelJob,
   decide,
   deleteRoutine,
+  dropFact,
+  forgetAllFacts,
   markSeen,
   readBotHome,
   readCustomize,
   readFiles,
   readSummary,
+  restoreFact,
   retryJob,
+  setFact,
   setMemory,
   setPaused,
   setProfile,
@@ -75,6 +80,14 @@ export const botRouter = router({
     .input(byId.extend({ text: z.string().trim().min(1).max(4_000) }))
     .mutation(({ input }) => answerJob(input.id, input.text)),
   deleteRoutine: publicProcedure.input(byId).mutation(({ input }) => deleteRoutine(input.id)),
+  /** The owner's own words for something the bot knows about them. */
+  setFact: publicProcedure
+    .input(byId.extend({ text: z.string().trim().min(1).max(BOT_FACT_MAX) }))
+    .mutation(({ input }) => setFact(input.id, input.text)),
+  forgetFact: publicProcedure.input(byId).mutation(({ input }) => dropFact(input.id)),
+  /** Undoes that, until Frink closes or everything is forgotten. */
+  restoreFact: publicProcedure.input(byId).mutation(({ input }) => restoreFact(input.id)),
+  forgetAllFacts: publicProcedure.mutation(() => forgetAllFacts()),
   /** `shown` is the text the edit began from; returns what is kept. */
   setMemory: publicProcedure
     .input(z.object({ memory: z.string(), shown: z.string() }))

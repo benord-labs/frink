@@ -96,6 +96,11 @@ function Pane({ chatId, profile, className, onClose }: PaneProps) {
         onOpenPlace={openPlace}
         instructions={settings.instructions}
         onInstructions={settings.changeInstructions}
+        facts={home?.facts ?? null}
+        onFact={settings.changeFact}
+        onForgetFact={settings.forgetFact}
+        onRestoreFact={settings.restoreFact}
+        onForgetAll={settings.forgetAllFacts}
         always={home?.always ?? []}
         onAskFirst={settings.askFirst}
         onProfile={settings.changeProfile}
