@@ -516,11 +516,11 @@ describe('what the chat shows', () => {
     expect((await caller.home()).live).toBeNull();
   });
 
-  it('goes by its title when there are no plain words for what it does', async () => {
+  it('still has something to say when there are no plain words for what it does', async () => {
     homeHost.doing = () => null;
     host.agent = worksForever;
     const { id } = await ask();
-    expect((await reaches(id, 'running'))?.live?.doing).toBe('Post the blue phone');
+    expect((await reaches(id, 'running'))?.live?.doing).toBe('Working on it');
     await caller.cancel({ id });
   });
 

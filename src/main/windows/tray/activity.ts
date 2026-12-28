@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import { z } from 'zod';
-import { isFrinkOwnedMcpTool, parseMcpToolFullName } from '../../../shared/lib/mcp-tool-name';
+import { frinkToolWords } from '../../../shared/lib/frink-tool-words';
+import { parseMcpToolFullName } from '../../../shared/lib/mcp-tool-name';
 import { findApp } from '../../lib/apps/installed';
 
 /** The newest part of a reply, as far as the status line reads it; anything else is "Working". */
@@ -40,46 +41,16 @@ const TOOLS = new Map<string, string>([
   ['TodoWrite', 'Planning the work'],
 ]);
 
-const READING = 'Reading the page';
-const OPENING = 'Opening the page';
-
-/** Tools of Frink's browser; `browser_act` goes by its action. */
-const BROWSER_TOOLS = new Map<string, string>([
-  ['browser_open', OPENING],
-  ['browser_navigate', OPENING],
-  ['browser_status', 'Opening the browser'],
-  ['browser_pages', 'Looking through its pages'],
-  ['browser_snapshot', READING],
-  ['browser_screenshot', 'Taking a picture'],
-  ['browser_act', 'Using the page'],
-]);
-
-const BROWSER_ACTIONS = new Map<string, string>([
-  ['click', 'Pressing a button'],
-  ['dblclick', 'Pressing a button'],
-  ['press', 'Pressing a key'],
-  ['type', 'Filling in the form'],
-  ['select', 'Filling in the form'],
-  ['upload', 'Adding the photo'],
-  ['drag', 'Moving things around'],
-  ['hover', READING],
-  ['scroll', READING],
-  ['wait_for', 'Waiting for the page'],
-]);
-
 /** The server name of an added app's tools holds the app's id. */
 const APP_SERVER = /^app_(.+)$/;
 
-/** A tool of Frink's browser or of an added app; null for any other server's. */
+/** A tool of Frink's own or of an added app; null for any other server's. */
 function describeMcpTool(tool: string, action = ''): string | null {
   const parsed = parseMcpToolFullName(tool);
   if (!parsed) return null;
   const appId = APP_SERVER.exec(parsed.serverName)?.[1];
   const app = appId && findApp(appId);
-  if (app) return `Checking ${app.name}`;
-  if (!isFrinkOwnedMcpTool(tool)) return null;
-  const isAct = parsed.toolName === 'browser_act';
-  return (isAct && BROWSER_ACTIONS.get(action)) || (BROWSER_TOOLS.get(parsed.toolName) ?? null);
+  return app ? `Checking ${app.name}` : frinkToolWords(tool, action);
 }
 
 /** What an agent is doing right now, in plain words, from the newest part of its reply; null when

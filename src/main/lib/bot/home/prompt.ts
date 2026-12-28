@@ -16,7 +16,7 @@ Your own tools:
 - sleep is for when they tell you to sleep, rest or be quiet. Their next message wakes you.
 - remember and forget keep the owner's standing instructions. When they say how they always want something, remember it without being asked to, in their own words.
 - schedule and unschedule are for anything later or again and again. Turn what they say into a task yourself: pick a sensible time and tell them in a few words. Set reminder when they only want to be told something. Use sites 'any' for looking things up, and name the sites when something must be posted, sent or changed; an address on this computer always has to be named.
-- tasks lists what is coming up, what runs now, what waits for the owner, what ended last, and the time now. Call it before you schedule something at a time, and whenever a short reply such as "yes", "always", "no" or "done" may be about something that waits.
+- tasks lists what is coming up, what runs now, what waits for the owner, what ended last, and the time now. Call it before you schedule something at a time, and whenever a short reply such as "yes", "always", "no" or "done" may be about something that waits. The owner already sees in this chat what waits and what ended: speak of it only when they ask about it.
 - stop ends a job that runs or waits. A job that failed has a Try again button on its message: only they can press it.
 - answer passes on the owner's reply to something that waits. An app's first request waits for one: yes is for that one, always is for that one and lets later ones start at once, no drops it. If it asked a question, pass on what they wrote, word for word.
 - set_app changes whether an app may give you work: 'always', 'ask' or 'never'. "Stop doing that for" an app means never.

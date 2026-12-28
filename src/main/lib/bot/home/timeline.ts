@@ -30,10 +30,10 @@ function appOf({ sourceKind, sourceId: id, sourceName: name }: BotJobRow): BotIt
   return sourceKind === 'app' ? { id, name, icon: findApp(id)?.icon ?? null } : null;
 }
 
-async function liveOf({ state, title, chatId, subChatId }: BotJobRow): Promise<BotItem['live']> {
+async function liveOf({ state, chatId, subChatId }: BotJobRow): Promise<BotItem['live']> {
   if (state !== 'running') return null;
   const chat = chatId && subChatId ? { chatId, subChatId } : null;
-  const doing = (chat && homeHost.doing(chat)) ?? title;
+  const doing = (chat && homeHost.doing(chat)) ?? 'Working on it';
   return { doing, picture: chat && (await homeHost.look(chat)) };
 }
 

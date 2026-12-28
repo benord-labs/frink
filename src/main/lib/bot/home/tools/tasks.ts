@@ -152,7 +152,7 @@ export function tasks(): string {
     runningOrNext: open
       .filter(({ state }) => !isWaiting(state))
       .map(({ id, title }) => ({ id, title })),
-    endedLast: shownJobs(db)
+    endedAndAlreadyShown: shownJobs(db)
       .filter(isOver)
       .slice(0, ENDED_TOLD)
       .map(({ title, state, summary }) => ({ title, state, said: summary?.split(PROOF)[0] })),

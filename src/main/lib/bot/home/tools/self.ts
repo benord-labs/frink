@@ -24,7 +24,7 @@ export function changeLook({ name, ...look }: Input<'change_look'>): string {
 export function sleep(): string {
   savePaused(botHost.getDatabase(), true);
   botChanged();
-  return 'You are asleep once this reply ends. What runs now goes on, and reminders are still told.';
+  return 'You are asleep once this reply ends. What runs now goes on, and reminders the owner set still come, so do not promise silence if there are any.';
 }
 
 const memoryLines = (): string[] =>

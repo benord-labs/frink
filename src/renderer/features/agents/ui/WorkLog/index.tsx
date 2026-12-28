@@ -1,5 +1,7 @@
 import { atom, useAtomValue } from 'jotai';
 import { Fragment, type ReactNode, useMemo } from 'react';
+import { z } from 'zod';
+import { connectedToolWords } from '../../../../../shared/lib/frink-tool-words';
 import { COMMAND_KINDS } from '../../../../lib/agent-chat/agents/now-line';
 import {
   type IndexedPart,
@@ -87,6 +89,12 @@ function liveStepLabel(part: MessagePart): string {
   return humanizeToolName(part.toolName ?? part.type.replace('tool-', ''));
 }
 
+/** The same in the bot's chat, where no tool goes by its own name. */
+function botStepLabel(part: MessagePart): string {
+  const action = z.string().safeParse(part.input?.action).data;
+  return connectedToolWords(part.type.replace('tool-', ''), action) ?? liveStepLabel(part);
+}
+
 /** A run's full cards, grouped exactly as the transcript groups them outside a run. */
 function WorkRunBody({
   entries,
@@ -166,7 +174,9 @@ function WorkLogRun({ running, isLive, leadIn, ...context }: WorkLogRunProps) {
   );
   const parts = entries.map(({ part }) => part);
   const named = [...leadIn, ...parts];
-  const label = isLive ? liveRunLabel(named, liveStepLabel) : finishedRunLabel(named);
+  const label = isLive
+    ? liveRunLabel(named, isBotHome ? botStepLabel : liveStepLabel)
+    : finishedRunLabel(named);
   if (isBotHome) return isLive ? <BotDoing>{label ?? summarizeWorkRun(parts)}</BotDoing> : null;
   return (
     <WorkRun
