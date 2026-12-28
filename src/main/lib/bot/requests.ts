@@ -15,6 +15,7 @@ import {
   moveJob,
   NEWS_KEY,
   type NewBotJob,
+  readPaused,
   readToldDay,
   saveToldDay,
 } from './store';
@@ -79,11 +80,11 @@ export function startOfToday(): number {
   return new Date(botHost.now()).setHours(0, 0, 0, 0);
 }
 
-/** Tells the owner something they need to hear only once a day. */
+/** Tells the owner something they need to hear only once a day. Asleep, it is left for later. */
 export function tellOnceToday(notice: DayNotice, words: string): void {
   const db = botHost.getDatabase();
   const today = startOfToday();
-  if (readToldDay(db, notice) === today) return;
+  if (readPaused(db) || readToldDay(db, notice) === today) return;
   saveToldDay(db, notice, today);
   botHost.notify(readProfile(db).name, words);
 }

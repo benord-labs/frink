@@ -81,8 +81,14 @@ function wantedTask(task: BotRoutineInput): BotRoutineInput {
       ? asksForEach(namedNews(requireApp(when.appId), when.event))
       : asksForLater();
   if (news.length === 0 && isAskedFor) return task;
-  const lacks = news.length > 0 ? `named ${news.join(', ')}` : 'asked for anything later';
-  const ask = `The owner has not ${lacks}. Tell them in a few plain words what "${name}" would do, when and with what, and ask if you may set it up. All of it:\n${instructions}\n`;
+  const wish =
+    when.kind === 'event' ? 'clearly asked for this each time' : 'asked for anything later';
+  const lacks = news.length > 0 ? `named ${news.join(', ')}` : wish;
+  const starts =
+    when.kind === 'event'
+      ? `It starts each time ${appName(when.appId)} says this, so tell them that too:\n${asData(when.words ?? '')}\n`
+      : '';
+  const ask = `The owner has not ${lacks}. Tell them in a few plain words what "${name}" would do, when and with what, and ask if you may set it up. All of it:\n${instructions}\n${starts}`;
   const key = `task:${JSON.stringify([id, when, sites, appIds, isReminder])}`;
   if (!agreedTo(key)) asked.set(key, task);
   needsYes(key, ask);
@@ -140,15 +146,18 @@ export function tasks(): string {
   const db = botHost.getDatabase();
   const open = jobsIn(db, OPEN_STATES);
   const isWaiting = (state: string) => state === 'waiting' || state === 'needs_you';
+  const next = comingUp();
   const own = {
     now: localTime(botHost.now()),
     asleep: readPaused(db),
-    comingUp: comingUp().map(({ nextAt, lastRunAt, ...task }) => ({
+    comingUp: next.map(({ nextAt, lastRunAt, whenSays, when, ...task }) => ({
       ...task,
+      when: when.kind === 'event' ? { kind: when.kind, event: when.event } : when,
       next: nextAt === null ? null : localTime(nextAt),
     })),
   };
   const theirs = {
+    startOnNews: next.flatMap(({ id, whenSays }) => (whenSays ? [{ id, whenSays }] : [])),
     waitingForTheOwner: open
       .filter(({ state }) => isWaiting(state))
       .map(({ id, sourceName, title, question, state }) => ({

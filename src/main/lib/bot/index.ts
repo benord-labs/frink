@@ -9,7 +9,7 @@ import { captureContained } from '../sentry';
 import { startHome, stopHome } from './home';
 import { readProfile } from './home/store';
 import { botHost } from './host';
-import { checkRoutines, dropUntold } from './routines';
+import { checkRoutines, dropUntold, startOnNews } from './routines';
 import { applyRule, botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
 import { type BotServer, startBotServer } from './server';
 import {
@@ -99,7 +99,9 @@ export async function startBot(): Promise<void> {
     clearTimeout(timer);
     unsubscribe();
   };
-  openRunner();
+  // Frink may have closed right after the owner turned some news off.
+  dropUntold();
+  openRunner(startOnNews);
   startHome();
   check();
   await botUrl();

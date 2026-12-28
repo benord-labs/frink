@@ -217,8 +217,9 @@ function mutedThen(bot: AppBot, isOn: boolean, event: string | undefined): AppBo
   if (event === undefined) return isOn ? undefined : 'all';
   const { muted = [], tells = {} } = bot;
   if (!isOn) return muted === 'all' ? muted : [...new Set([...muted, event])];
-  const on = tellsOf(bot);
-  return Object.keys(tells).filter((each) => each !== event && !on.has(each));
+  // One the app does not list now stays off for when it does again.
+  const off = muted === 'all' ? Object.keys(tells) : muted;
+  return off.filter((each) => each !== event);
 }
 
 /** Turns an app's news on or off for the owner, all of it or one event. */

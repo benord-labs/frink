@@ -79,11 +79,21 @@ async function setWork(app: InstalledApp, may: May): Promise<string> {
   return `Done: ${name} is set to ${may}.`;
 }
 
+function toldBy(end: PromiseSettledResult<string | undefined>): string | undefined {
+  if (end.status === 'fulfilled') return end.value;
+  return end.reason instanceof Error ? end.reason.message : String(end.reason);
+}
+
 export async function setApp(input: Input<'set_app'>): Promise<string> {
   const { app: called, may, news, event } = input;
   if (!may && !news) throw new ToolRefusal('Say what changes: may or news.');
   const app = findAppCalled(called);
-  // Work first, as that is what may be refused.
-  const said = [may && (await setWork(app, may)), news && (await setNews(app, news, event))];
-  return said.filter(Boolean).join(' ');
+  // One that is refused does not hold up the other, and both are told.
+  const ends = await Promise.allSettled([
+    may && setWork(app, may),
+    news && setNews(app, news, event),
+  ]);
+  const said = ends.map(toldBy).filter(Boolean).join(' ');
+  if (ends.some(({ status }) => status === 'rejected')) throw new ToolRefusal(said);
+  return said;
 }

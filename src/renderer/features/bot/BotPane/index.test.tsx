@@ -118,7 +118,8 @@ describe('BotPane', () => {
   it('says what a task waits for, and leaves news to the chat', () => {
     const news = { ...BOT_ITEM, isNews: true, state: 'done' as const, title: 'You sold a phone' };
     const whenSays = 'When Stockroom says: You bought a phone';
-    const when = { kind: 'event', appId: 'stockroom', event: 'bought' } as const;
+    const words = 'You bought a phone';
+    const when = { kind: 'event', appId: 'stockroom', event: 'bought', words } as const;
     const { rerender } = render(<Pane items={[news]} />);
     expect(screen.getByRole('tabpanel').textContent).toBe('Nothing yet');
     const task = { ...TASK, title: 'Look up the price', when, whenSays, nextAt: null };

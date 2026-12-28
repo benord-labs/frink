@@ -1,7 +1,5 @@
-import log from 'electron-log';
 import { z } from 'zod';
 import { findApp, tellsOf } from '../../apps/installed';
-import { captureContained } from '../../sentry';
 import { botHost } from '../host';
 import { BotRefusal, dataSchema, oneLine, requestText, startOfToday } from '../requests';
 import { startOnNews } from '../routines';
@@ -43,16 +41,6 @@ function allowedWords(appId: string, event: string) {
   return { app: app.name, words };
 }
 
-/** A task that trips takes no news with it: the news is told, and the next look starts the task. */
-function startTasks(appId: string): void {
-  try {
-    startOnNews(appId);
-  } catch (error) {
-    log.warn('[bot] news started no task', error);
-    captureContained(error, { surface: 'bot', stage: 'news' });
-  }
-}
-
 /** Puts an app's news in the chat, tells the owner, and starts what waits for it. The same key is
  * told once. It arrives done, so it takes none of the day's jobs. */
 export function tellNews(appId: string, { key: name, event, text, data }: News): BotJobRow {
@@ -84,6 +72,6 @@ export function tellNews(appId: string, { key: name, event, text, data }: News):
   // Asleep, it does not disturb the owner: the news waits in the chat.
   if (!readPaused(db)) tellOwner(news);
   botChanged();
-  startTasks(appId);
+  startOnNews();
   return news;
 }

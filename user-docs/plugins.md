@@ -134,7 +134,7 @@ An app can also tell the owner things the moment they happen. List them under `t
 }
 ```
 
-`tells` holds up to 10. An id is lowercase letters, numbers, `-` and `_`, starts with a letter and is up to 32 characters. The words are up to 80. Leave `sites` empty if the app gives the bot no jobs. If the list changes, the owner is asked again.
+`tells` holds up to 10. An id is lowercase letters, numbers, `-` and `_`, starts with a letter and is up to 32 characters. The words are up to 80. Leave `sites` empty if the app gives the bot no jobs. If the list changes, the owner is asked again. Keep the words of an event as they are: what the owner had the bot do on it stops when they change.
 
 Then send the news from the app's own process:
 

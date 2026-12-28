@@ -24,8 +24,9 @@ export type BotRoutineWhen =
   | { kind: 'once'; at: number }
   | BotNewsWhen;
 
-/** A piece of news of an app: `event` is an id from its `tells`. */
-export type BotNewsWhen = { kind: 'event'; appId: string; event: string };
+/** A piece of news of an app: `event` is an id from its `tells`, and `words` what it said there when
+ * the owner agreed. Null once the app says it otherwise or was removed: only the owner sets it anew. */
+export type BotNewsWhen = { kind: 'event'; appId: string; event: string; words: string | null };
 
 /** The sites a job may use, or 'any' to read any of them and change nothing. */
 export type BotSites = string[] | 'any';

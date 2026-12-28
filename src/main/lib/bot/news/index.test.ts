@@ -11,13 +11,19 @@ import { checkRoutines, comingUp, saveRoutine } from '../routines';
 import { BOT_TIMING } from '../runner';
 import { resetBotScopesForTests } from '../scope';
 import * as store from '../store';
-import { finishes, TestHost, worksForever } from '../test-host';
+import { finishes, SHOP, TestHost, worksForever } from '../test-host';
 import { type News, newsJson, tellNews } from '.';
 
 const caller = botRouter.createCaller({ getWindow: () => null });
 const DEFAULT_TIMING = { ...BOT_TIMING };
 const DAY_MS = 86_400_000;
 const TELLS = { bought: 'You bought a phone', sold: 'You sold a phone' };
+const BOUGHT = {
+  kind: 'event',
+  appId: 'stockroom',
+  event: 'bought',
+  words: TELLS.bought,
+} as const;
 
 let host: TestHost;
 
@@ -54,11 +60,11 @@ const tell = (news: Partial<News> = {}) =>
     ...news,
   });
 const items = async (): Promise<BotItem[]> => (await caller.home()).items;
-/** The runs of tasks so far, oldest first. */
+/** The runs of tasks so far, oldest first. That a task stopped is no run. */
 const runs = () =>
   store
     .shownJobs(host.db)
-    .filter(({ sourceKind }) => sourceKind === 'routine')
+    .filter(({ sourceKind, key }) => sourceKind === 'routine' && !key.startsWith('ended:'))
     .reverse();
 
 describe('what an app tells', () => {
@@ -104,7 +110,7 @@ describe('what an app tells', () => {
     saveRoutine({
       name: 'Look up the price',
       instructions: 'Find the price.',
-      when: { kind: 'event', appId: 'stockroom', event: 'bought' },
+      when: BOUGHT,
       sites: 'any',
       appIds: [],
       isReminder: false,
@@ -150,6 +156,15 @@ describe('what an app tells', () => {
     await setAppTells('stockroom', true);
     tell({ key: '3', event: 'sold' });
     expect(await items()).toHaveLength(3);
+  });
+
+  it('stays off when its app lists it again, though other news was turned on meanwhile', async () => {
+    for (const event of ['bought', 'sold']) await setAppTells('stockroom', false, event);
+    addApp({ bought: TELLS.bought });
+    await setAppTells('stockroom', true, 'bought');
+    addApp();
+    expect(tell().state).toBe('done');
+    expect(() => tell({ key: '2', event: 'sold' })).toThrow('turned this news off');
   });
 
   it('is still told by an app that may give no work', async () => {
@@ -200,11 +215,20 @@ describe('a task that starts on it', () => {
   const PRICE: BotRoutineInput = {
     name: 'Look up the price',
     instructions: 'Find what this phone sells for.',
-    when: { kind: 'event', appId: 'stockroom', event: 'bought' },
+    when: BOUGHT,
     sites: 'any',
     appIds: [],
     isReminder: false,
   };
+  /** Two other jobs run, so that the next one waits in line. */
+  async function fillLine(): Promise<void> {
+    const request = { title: 'Post', instructions: 'Post.', tools: [], sites: [SHOP], files: [] };
+    for (const app of ['diary', 'garden']) {
+      host.addApp('auto', app);
+      await requestJob(app, { ...request, key: '1' });
+    }
+    await vi.waitFor(() => expect(host.sent).toHaveLength(2));
+  }
   const over = (count: number) =>
     vi.waitFor(() => {
       expect(runs().map(({ state }) => state)).toEqual(Array(count).fill('done'));
@@ -277,15 +301,14 @@ describe('a task that starts on it', () => {
     expect(new Set(runs().map(({ key }) => key)).size).toBe(42);
   });
 
-  it('waits after three failures, then does what came meanwhile', async () => {
+  it('waits after three failures, also with news that came before them', async () => {
     host.agent = async () => undefined;
     saveRoutine(PRICE);
-    for (const key of ['1', '2', '3']) tell({ key });
+    for (const key of ['1', '2', '3', '4']) tell({ key });
     await vi.waitFor(() =>
       expect(runs().map(({ state }) => state)).toEqual(['failed', 'failed', 'failed']),
     );
     host.agent = finishes;
-    tell({ key: '4' });
     checkRoutines();
     expect(runs()).toHaveLength(3);
     host.now += 3_600_000;
@@ -312,17 +335,217 @@ describe('a task that starts on it', () => {
     expect(comingUp()).toMatchObject([
       { whenSays: 'When Stockroom says: You bought a phone', nextAt: null },
     ]);
+    await fillLine();
     tell({ key: '1' });
     tell({ key: '2' });
-    await vi.waitFor(() => expect(runs().map(({ state }) => state)).toEqual(['running', 'queued']));
+    expect(runs().map(({ state }) => state)).toEqual(['queued']);
     await end();
     appsChanged();
     expect(store.jobsIn(host.db, ['queued'])).toEqual([]);
     expect(() => tell({ key: '3' })).toThrow();
     checkRoutines();
-    expect(runs()).toHaveLength(2);
-    expect(host.sent).toHaveLength(1);
+    expect(runs().map(({ state }) => state)).toEqual(['cancelled']);
     expect(comingUp()).toMatchObject([{ whenSays: words }]);
+  });
+
+  it('does not start on news turned off just before Frink closed', async () => {
+    host.agent = worksForever;
+    saveRoutine(PRICE);
+    await fillLine();
+    tell();
+    expect(runs().map(({ state }) => state)).toEqual(['queued']);
+    const app = findApp('stockroom');
+    if (!app?.local?.bot) throw new Error('not added');
+    const bot = { ...app.local.bot, muted: ['bought'] };
+    saveApp({ ...app, local: { ...app.local, bot } });
+    await stopBot();
+    await startBot();
+    expect(runs().map(({ state }) => state)).toEqual(['cancelled']);
+    expect(host.sent).toHaveLength(2);
+  });
+
+  it.each([
+    ['its app says it in other words', () => addApp({ ...TELLS, bought: 'You were outbid' })],
+    [
+      'its app was removed and added again',
+      () => {
+        deleteApp('stockroom');
+        appsChanged();
+        addApp();
+      },
+    ],
+  ])('starts nothing once %s, until the owner sets it up for that', async (_what, change) => {
+    const id = saveRoutine(PRICE);
+    change();
+    // Not even when its app takes that back.
+    addApp();
+    tell();
+    checkRoutines();
+    expect(runs()).toEqual([]);
+    expect(comingUp()).toMatchObject([{ whenSays: 'Stockroom changed, so ask me for this again' }]);
+    host.now += 1_000;
+    saveRoutine({ ...PRICE, id });
+    expect(runs()).toEqual([]);
+    tell({ key: '2', text: 'Two' });
+    await over(1);
+    expect(runs()).toMatchObject([{ says: 'Two' }]);
+  });
+
+  it('runs forty a day, however many days of news came while the bot was asleep', async () => {
+    saveRoutine(PRICE);
+    await caller.setPaused({ paused: true });
+    for (let n = 0; n < 45; n++) tell({ key: `a${n}` });
+    host.now += DAY_MS;
+    for (let n = 0; n < 45; n++) tell({ key: `b${n}` });
+    host.now += DAY_MS;
+    await caller.setPaused({ paused: false });
+    await over(40);
+    expect(host.sent).toHaveLength(40);
+  });
+
+  it('takes turns with the others, so that no app uses up the day', async () => {
+    saveRoutine(PRICE);
+    const when = { ...BOUGHT, event: 'sold', words: TELLS.sold };
+    saveRoutine({ ...PRICE, name: 'Send it', when });
+    await caller.setPaused({ paused: true });
+    for (let n = 0; n < 45; n++) tell({ key: `a${n}` });
+    for (let n = 0; n < 5; n++) tell({ key: `b${n}`, event: 'sold' });
+    await caller.setPaused({ paused: false });
+    await over(40);
+    expect(runs().filter(({ title }) => title === 'Send it')).toHaveLength(5);
+  });
+
+  it('goes on with other news while one run waits for an answer', async () => {
+    host.agent = ({ call }) => call('bot_ask', { question: 'Which one?', kind: 'question' });
+    saveRoutine(PRICE);
+    for (const key of ['1', '2']) tell({ key });
+    await vi.waitFor(() =>
+      expect(runs().map(({ state }) => state)).toEqual(['needs_you', 'needs_you']),
+    );
+  });
+
+  it('counts for a task at a set time that is added later in the day', async () => {
+    saveRoutine(PRICE);
+    for (let n = 0; n < 40; n++) tell({ key: `phone-${n}` });
+    await over(40);
+    host.now += 1_000;
+    const when = { kind: 'daily', time: '13:00' } as const;
+    saveRoutine({ ...PRICE, name: 'Read the mail', instructions: 'Read it.', when });
+    host.now += DAY_MS / 24;
+    checkRoutines();
+    expect(runs()).toHaveLength(40);
+    host.now += DAY_MS;
+    checkRoutines();
+    await over(41);
+  });
+
+  it('leaves a task its turn after a one-off, whichever of the news and that came first', async () => {
+    saveRoutine(PRICE);
+    const daily = { kind: 'daily', time: '22:00' } as const;
+    saveRoutine({ ...PRICE, name: 'Read the mail', when: daily });
+    const once = (at: number) =>
+      saveRoutine({ ...PRICE, name: 'Call the shop', when: { kind: 'once', at } });
+    once(host.now + 1_000);
+    host.now += 1_000;
+    checkRoutines();
+    await over(1);
+    for (let n = 0; n < 45; n++) tell({ key: `phone-${n}` });
+    await over(39);
+    once(host.now + 1_000);
+    host.now += 1_000;
+    checkRoutines();
+    await over(40);
+    host.now = new Date(host.now).setHours(22, 0, 0, 0);
+    checkRoutines();
+    await over(41);
+    expect(runs().at(-1)?.title).toBe('Read the mail');
+  });
+
+  it('leaves a task its turn also on a day that it makes up for the one before', async () => {
+    host.now = new Date(host.now).setHours(21, 0, 0, 0);
+    saveRoutine(PRICE);
+    const when = { kind: 'daily', time: '22:00' } as const;
+    saveRoutine({ ...PRICE, name: 'Read the mail', when });
+    // Closed at 22:00, and open again at 8:00.
+    host.now += 11 * (DAY_MS / 24);
+    // Some news comes before it looks for what it missed.
+    for (let n = 0; n < 45; n++) tell({ key: `phone-${n}` });
+    await over(38);
+    checkRoutines();
+    await over(39);
+    host.now += 14 * (DAY_MS / 24);
+    checkRoutines();
+    await over(40);
+    expect(runs().filter(({ title }) => title === 'Read the mail')).toHaveLength(2);
+  });
+
+  it('leaves a task that runs every few hours what is still to come of the day', async () => {
+    saveRoutine({ ...PRICE, name: 'Read the mail', when: { kind: 'every', minutes: 180 } });
+    saveRoutine(PRICE);
+    // At 13:00, so 15:00, 18:00 and 21:00 are left.
+    host.now += DAY_MS / 24;
+    for (let n = 0; n < 45; n++) tell({ key: `phone-${n}` });
+    await over(37);
+    for (let runsSoFar = 38; runsSoFar <= 40; runsSoFar++) {
+      host.now += 3 * (DAY_MS / 24);
+      checkRoutines();
+      await over(runsSoFar);
+    }
+    expect(runs().filter(({ title }) => title === 'Read the mail')).toHaveLength(3);
+  });
+
+  it('that is added late does not take the turn of one that was there', async () => {
+    saveRoutine(PRICE);
+    const mail = { kind: 'daily', time: '22:00' } as const;
+    saveRoutine({ ...PRICE, name: 'Read the mail', when: mail });
+    for (let n = 0; n < 45; n++) tell({ key: `phone-${n}` });
+    await over(39);
+    host.now += 1_000;
+    saveRoutine({ ...PRICE, name: 'Read the news', when: { kind: 'daily', time: '13:00' } });
+    host.now = new Date(host.now).setHours(13, 0, 0, 0);
+    checkRoutines();
+    expect(runs()).toHaveLength(39);
+    host.now = new Date(host.now).setHours(22, 0, 0, 0);
+    checkRoutines();
+    await over(40);
+    expect(runs().at(-1)?.title).toBe('Read the mail');
+  });
+
+  it('says once in the chat that it stopped as its app changed, not that its app is gone', async () => {
+    const id = saveRoutine(PRICE);
+    const stopped =
+      'Stockroom changed what it tells, so I stopped “Look up the price”. Ask me again if you still want it.';
+    addApp({ ...TELLS, bought: 'You bought a phone.' });
+    appsChanged();
+    expect(host.notified).toEqual([`Pip: ${stopped}`]);
+    expect(await items()).toMatchObject([{ state: 'done', summary: stopped }]);
+    // It took no job of the day.
+    expect(store.countJobsSince(host.db, 0)).toBe(0);
+    host.now += 1_000;
+    addApp();
+    saveRoutine({ ...PRICE, id });
+    await caller.setPaused({ paused: true });
+    addApp({ sold: TELLS.sold });
+    expect(host.notified).toHaveLength(1);
+    expect(await items()).toHaveLength(2);
+    addApp();
+    saveRoutine({ ...PRICE, id });
+    deleteApp('stockroom');
+    appsChanged();
+    expect(await items()).toHaveLength(2);
+  });
+
+  it('says that all jobs of the day are done only once the bot is awake', async () => {
+    saveRoutine(PRICE);
+    const request = { title: 'Post', instructions: 'Post.', tools: [], sites: [SHOP], files: [] };
+    for (let n = 0; n < 60; n++) await requestJob('stockroom', { ...request, key: `job-${n}` });
+    await caller.setPaused({ paused: true });
+    host.notified.length = 0;
+    tell();
+    await expect(requestJob('stockroom', { ...request, key: 'more' })).rejects.toThrow('jobs');
+    expect(host.notified).toEqual([]);
+    await caller.setPaused({ paused: false });
+    expect(host.notified).toEqual([expect.stringMatching('60th job today')]);
   });
 
   it('is a plain reminder without an agent, in the owner’s words', async () => {
@@ -353,7 +576,6 @@ describe('a task that starts on it', () => {
     host.now += 1_000;
     host.agent = finishes;
     saveRoutine({ ...PRICE, id, instructions: 'Find the price and work out the profit.' });
-    expect(runs()).toHaveLength(3);
     await caller.cancel({ id: runs()[0].id });
     await vi.waitFor(() =>
       expect(runs().map(({ state, says }) => [says, state])).toEqual([
@@ -394,11 +616,13 @@ describe('a task that starts on it', () => {
     tell({ key: '3', event: 'sold' });
     await vi.waitFor(() => expect(host.sent).toHaveLength(1));
     host.now += 1_000;
-    saveRoutine({ ...PRICE, id, when: { kind: 'event', appId: 'stockroom', event: 'sold' } });
+    saveRoutine({ ...PRICE, id, when: { ...BOUGHT, event: 'sold', words: TELLS.sold } });
     checkRoutines();
-    await vi.waitFor(() =>
-      expect(runs().map(({ state }) => state)).toEqual(['cancelled', 'running']),
-    );
+    expect(runs().map(({ state }) => state)).toEqual(['running']);
+    await caller.cancel({ id: runs()[0].id });
+    await vi.waitFor(() => expect(runs()[0].state).toBe('cancelled'));
+    checkRoutines();
+    expect(runs()).toHaveLength(1);
   });
 
   it('leaves the tasks at set times their runs, and says once a day that the rest waits', async () => {

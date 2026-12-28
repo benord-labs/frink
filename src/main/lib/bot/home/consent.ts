@@ -204,18 +204,83 @@ export type NamedNews = { app: string; tells: string[] };
 
 /** Words that say nothing of what the news is about. */
 const FILLER = new Set(
-  'you your the and has have was were are got one new for with from out that this'.split(' '),
+  'you your the and has have was were are been got one new for with from out that this again says tells'.split(
+    ' ',
+  ),
 );
-const mainWords = (text: string): string[] =>
-  wordsOf(text)
-    .filter((each) => each.length > SHORT && !FILLER.has(each))
-    .map((each) => each.replace(/s$/, ''));
+/** What people say for what an app says is done: "when I buy" for "You bought". */
+const NOW = new Map([
+  ['bought', 'buy'],
+  ['sold', 'sell'],
+  ['sent', 'send'],
+  ['paid', 'pay'],
+  ['made', 'make'],
+  ['lost', 'lose'],
+  ['found', 'find'],
+  ['won', 'win'],
+  ['came', 'come'],
+]);
+const stem = (each: string): string =>
+  (NOW.get(each) ?? each)
+    .replace(/(?<=\p{L}{3})(?:ing|ed|s)$/u, '')
+    .replace(/e$/, '')
+    .replace(/(\p{L})\1$/u, '$1');
+const mainWords = (text: string): Set<string> =>
+  new Set(
+    wordsOf(text)
+      .filter((each) => each.length > SHORT && !FILLER.has(each))
+      .map(stem),
+  );
 
-/** Whether a sentence is about this news, all of it: it names the app, or shares a word with each. */
+const EACH = '(?:every|each) time|whenever|(?:when|as soon as|the moment|once) (?:i|we)';
+/** In a question these are mostly about one time: "can you see who wrote when the page opened?" */
+const ON = '(?:when|as soon as|the moment|once) (?:you|they|my|an?|the|one|some(?:one|body|thing))';
+const EACH_TIME = word(EACH);
+const ON_EVENT = word(ON);
+const TRIGGER = word(`${EACH}|${ON}`);
+
+/** What is polite before a wish, or begins it. */
+const BEFORE_WISH = [
+  'please|then|also|just|and|hey|hi|ok|okay|pip|always|from now on',
+  "(?:can|could|will|would) (?:you|u)|i(?:['’]d| would)? (?:want|like|need)(?: you)? to",
+].join('|');
+/** Words that mostly begin a wish. */
+const DO = [
+  'look|find|check|work out|figure out|tell|let|hear|see|show|read|get|give|send|write|make|create|add',
+  'save|keep|put|compare|calculate|open|remind|notify|ask|go|use|run|turn|switch|unmute',
+  'do(?! (?:i|we|you|they))|search for',
+].join('|');
+/** Words that also name a thing, as in "post takes a week": a wish only with what it is about. */
+const DO_IT =
+  'search|note|log|post|update|message|ping|text|email|draft|estimate|research|google|price|list|track';
+const IT = "(?:me|it|its|them|this|the|an?|my|what|how)(?![\\p{L}\\p{N}'’])";
+/** How a wish begins. A sentence that begins otherwise may only tell something: "it breaks", "I check
+ * the price". */
+const WISH = `(?:(?:${BEFORE_WISH}),? )*(?:(?:${DO})(?![\\p{L}\\p{N}])|(?:${DO_IT}) ${IT})`;
+const BEGINS_WISH = new RegExp(`^\\s*${WISH}`, 'iu');
+/** Where a wish begins without a comma. After "I" or "they" it is what those do. */
+const THEN_WISH = new RegExp(`(?<=\\S)(?<! (?:i|we|you|they|to))\\s+(?=${WISH})`, 'iu');
+
+/** What a sentence says is to happen, if it does, and what else it says. */
+function partsOf(sentence: string) {
+  const trigger = TRIGGER.exec(sentence);
+  if (!trigger) return { event: null, rest: sentence.split(',') };
+  const after = sentence.slice(trigger.index + trigger[0].length);
+  const [event, ...rest] = after.split(after.includes(',') ? ',' : THEN_WISH);
+  return { event, rest: [...sentence.slice(0, trigger.index).split(','), ...rest] };
+}
+
+/** Whether a sentence is about this news and no other: what is to happen is each of it, in the same
+ * words and no more. One that names no such time names the app. */
 function isAbout(sentence: string, { app, tells }: NamedNews): boolean {
-  const said = mainWords(sentence);
-  const shares = (words: string) => mainWords(words).some((each) => said.includes(each));
-  return namesApp(sentence, app) || tells.every(shares);
+  const { event } = partsOf(sentence);
+  if (event === null) return namesApp(sentence, app);
+  const name = mainWords(app);
+  const said = mainWords(event).difference(name);
+  return tells.every((words) => {
+    const news = mainWords(words).difference(name);
+    return news.size > 0 && news.symmetricDifference(said).size === 0;
+  });
 }
 
 const POLITE = word('(?:can|could|will|would) (?:you|u)|please');
@@ -229,13 +294,9 @@ const IS_OVER = word(
 /** Whether a sentence wants something done, rather than asks or tells about something. */
 const isRequest = (sentence: string): boolean =>
   (!sentence.includes('?') || POLITE.test(sentence)) &&
-  ![ASKS_ABOUT, IS_OVER, NO].some((not) => not.test(sentence));
+  ![ASKS_ABOUT, IS_OVER, NO].some((not) => not.test(sentence)) &&
+  partsOf(sentence).rest.some((part) => BEGINS_WISH.test(part));
 
-const EACH_TIME = word('(?:every|each) time|whenever|(?:when|as soon as|the moment|once) (?:i|we)');
-/** In a question these are mostly about one time: "can you see who wrote when the page opened?" */
-const ON_EVENT = word(
-  '(?:when|as soon as|the moment|once) (?:you|they|my|an?|the|one|some(?:one|body|thing))',
-);
 const wantsEach = (sentence: string): boolean =>
   isRequest(sentence) &&
   (EACH_TIME.test(sentence) || (!sentence.includes('?') && ON_EVENT.test(sentence)));
@@ -247,10 +308,26 @@ const wantsToHear = (sentence: string): boolean =>
   (TO_HEAR.test(sentence) && wantsEach(sentence)) ||
   (ON_AGAIN.test(sentence) && isRequest(sentence));
 
-const saidJustNow = (news: NamedNews, wants: (sentence: string) => boolean): boolean =>
-  saidLately(2)
-    .flatMap(sentencesOf)
-    .some((sentence) => wants(sentence) && isAbout(sentence, news));
+const NO_RUSH = /(?<!\p{L})no (?:rush|hurry|worries|problem)(?!\p{L})/giu;
+const TAKES_BACK = word(
+  'never ?mind|nvm|changed my mind|(?:leave|skip|scratch) (?:it|that|this)|on second thoughts?',
+);
+/** A message that only agrees or thanks. */
+const ONLY_THANKS =
+  /^(?:[\s,.!]*(?:thanks|thank you|thx|cheers|ok|okay|yes|great|cool|perfect|nice|please|a lot|so much|pip|👍|🙏)(?!\p{L}))+[\s,.!]*$/iu;
+
+/** Whether the owner's newest message, but for thanks after it, wants this and does not take it back.
+ * Anything else they wrote since may do so in words nobody thought of, so then they are asked. */
+function saidJustNow(news: NamedNews, wants: (sentence: string) => boolean): boolean {
+  const lately = ownerWords().slice(-2);
+  const newest = lately.map(({ text }) => text.replace(NO_RUSH, '')).filter((text) => text.trim());
+  const request = newest.findLast((text) => !ONLY_THANKS.test(text)) ?? '';
+  if (request.length > OWN_WORDS_MAX) return false;
+  const said = sentencesOf(request);
+  const at = said.findLastIndex((sentence) => wants(sentence) && isAbout(sentence, news));
+  const isTakenBack = (later: string) => [NO, DROPS, TAKES_BACK].some((not) => not.test(later));
+  return at !== -1 && !said.slice(at + 1).some(isTakenBack);
+}
 
 /** Whether the owner just asked for something to be done each time an app tells this. */
 export const asksForEach = (news: NamedNews): boolean => saidJustNow(news, wantsEach);

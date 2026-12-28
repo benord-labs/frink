@@ -59,6 +59,7 @@ const working = new Map<string, Working>();
 const listeners = new Listeners();
 let stopped = true;
 let opened = 0;
+let onRoom = (): void => undefined;
 
 /** When this Frink took up its work. */
 export const openedAt = (): number => opened;
@@ -221,6 +222,7 @@ async function work(job: BotJobRow, abort: AbortController): Promise<void> {
   if (end) settle(job, end);
   botChanged();
   startJobs();
+  onRoom();
 }
 
 function mayStart(job: BotJobRow): boolean {
@@ -290,8 +292,10 @@ export function applyRule(appId: string): void {
   botChanged();
 }
 
-/** Jobs that ran when Frink closed are over: running one again could do the same thing twice. */
-export function openRunner(): void {
+/** Jobs that ran when Frink closed are over: running one again could do the same thing twice. Each
+ * time a job ends, `startMore` may add what waited for that. */
+export function openRunner(startMore: () => void): void {
+  onRoom = startMore;
   stopped = false;
   opened = botHost.now();
   const db = botHost.getDatabase();
