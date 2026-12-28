@@ -32,7 +32,7 @@ export const SidebarNavRow = forwardRef<HTMLButtonElement, SidebarNavRowProps>(
       variant="ghost"
       size="auto"
       className={cn(
-        'w-full justify-start text-left font-normal',
+        'w-full min-w-0 justify-start text-left font-normal',
         'gap-2 px-2 py-1.5 text-muted-foreground hover:text-foreground [&_svg]:size-4',
         emphasized && 'bg-foreground/6 text-foreground hover:bg-foreground/10',
         active && SIDEBAR_ROW_ACTIVE_CLASS,

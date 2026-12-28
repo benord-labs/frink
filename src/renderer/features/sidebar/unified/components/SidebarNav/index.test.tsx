@@ -131,18 +131,18 @@ describe('SidebarNav work queue indicator', () => {
 });
 
 describe('SidebarNav actions', () => {
-  it('renders New Chat and New Folder action rows', () => {
+  it('renders New Chat, and New Folder in its plus menu', () => {
     renderNav();
     expect(screen.getByRole('button', { name: 'New Chat' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New Folder' })).toBeTruthy();
   });
 
-  it('renders the Split view row only when onAddSplitPane is provided', () => {
+  it('offers Split view only when onAddSplitPane is provided', () => {
     renderNav();
-    expect(screen.queryByRole('button', { name: 'Split view' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Split view/ })).toBeNull();
     cleanup();
     renderNav({ onAddSplitPane: vi.fn() });
-    expect(screen.getByRole('button', { name: 'Split view' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Split view/ })).toBeTruthy();
   });
 
   it.each([
@@ -177,7 +177,7 @@ describe('SidebarNav flag gating (hide, not disable)', () => {
   it('drops the flag-gated destinations but keeps Plugins, which is never gated', () => {
     launchFlags.flows = false;
     launchFlags.workQueue = false;
-    const { container } = render(
+    render(
       <SidebarNav
         onNewChat={vi.fn()}
         onOpenChat={vi.fn()}
@@ -197,9 +197,8 @@ describe('SidebarNav flag gating (hide, not disable)', () => {
     // …the gated destinations are gone…
     expect(screen.queryByRole('button', { name: 'Flows' })).toBeNull();
     expect(screen.queryByRole('button', { name: WORK_QUEUE_EMPTY_LABEL_REGEX })).toBeNull();
-    // …but Plugins stays, so the cluster divider stays with it.
+    // …but Plugins stays.
     expect(screen.getByRole('button', { name: 'Plugins' })).toBeTruthy();
-    expect(container.querySelector('hr')).not.toBeNull();
   });
 
   it('opens Settings on the plugins tab rather than claiming a destination', () => {

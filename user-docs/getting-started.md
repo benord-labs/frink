@@ -57,6 +57,12 @@ Press **Cmd+K** (**Ctrl+K** on Windows and Linux) from anywhere in Frink. If a d
 
 You can change the shortcut in **Settings → Shortcuts**.
 
+## Make the sidebar shorter
+
+Right-click **Flows**, **Work Queue** or **Plugins** and choose **Hide from sidebar**. Nothing stops or is deleted, and **Cmd+K** still finds them. Hiding **Flows** also hides the chats that Flows start. A hidden **Work Queue** comes back by itself while something in it has failed or needs you.
+
+To bring a row back, go to **Settings → Preferences → Show in sidebar**. The small **+** beside **New Chat** holds **New Folder**, **Split view** and **Add app**.
+
 ## Talk instead of typing
 
 Click the microphone beside the send button, or press **Cmd+Shift+S** (**Ctrl+Shift+S** on Windows and Linux), and talk. Your words appear in the message box as you speak, where the cursor is. Nothing is sent until you send it.

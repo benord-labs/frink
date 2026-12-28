@@ -138,8 +138,8 @@ const showChatSurfaceAtom = atom(null, (_get, set) => {
   set(leaveOverlayStackForChatSurfaceAtom);
 });
 
-/** By pane, 0 outside split view: grows as a new chat is opened there, so a form already on show
- * starts over, reads its waiting words again and takes the keyboard. */
+/** By pane, 0 outside split view: grows as words are put into a new chat there, so a form already on
+ * show starts over and reads them. That ends its terminal, so nothing else makes it grow. */
 export const newChatFormKeysAtom = atom<Record<number, number>>({});
 
 type NewChatStart = { prompt?: string; project?: LocalProjectInput; isNarrow?: boolean };
@@ -155,6 +155,7 @@ export const openNewChatAtom = atom(null, (get, set, start: NewChatStart) => {
     const key = newChatDraftKey(pane ?? 0);
     const waiting = readNewChatDraft(key)?.text;
     replaceDraftText(key, waiting?.trim() ? `${waiting}\n\n${prompt}` : prompt, true);
+    set(newChatFormKeysAtom, (keys) => ({ ...keys, [pane ?? 0]: (keys[pane ?? 0] ?? 0) + 1 }));
   }
   if (pane === null) {
     if (project) set(selectedProjectAtom, project);
@@ -163,7 +164,6 @@ export const openNewChatAtom = atom(null, (get, set, start: NewChatStart) => {
     if (project) set(newChatPaneProjectMapAtom, (prev) => ({ ...prev, [pane]: project }));
     set(splitViewAtom, (prev) => ({ ...prev, chatIds: prev.chatIds.with(pane, NEW_CHAT_PANE) }));
   }
-  set(newChatFormKeysAtom, (keys) => ({ ...keys, [pane ?? 0]: (keys[pane ?? 0] ?? 0) + 1 }));
   set(showChatSurfaceAtom);
 });
 

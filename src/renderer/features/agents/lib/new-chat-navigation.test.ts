@@ -359,6 +359,8 @@ describe('openNewChatAtom', () => {
 
     store.set(openNewChatAtom, {});
     expect(readDraft(newChatDraftKey(0))?.text).toBe('half-typed thought');
+    // A form already on show stays as it is, with the terminal that may be open in it.
+    expect(store.get(newChatFormKeysAtom)).toEqual({});
 
     store.set(openNewChatAtom, { prompt: 'Fix the till' });
     expect(readDraft(newChatDraftKey(0))?.text).toBe('half-typed thought\n\nFix the till');
@@ -366,8 +368,8 @@ describe('openNewChatAtom', () => {
     replaceDraftText(newChatDraftKey(0), '  return total;\n');
     store.set(openNewChatAtom, { prompt: 'Why?' });
     expect(readDraft(newChatDraftKey(0))?.text).toBe('  return total;\n\n\nWhy?');
-    // A form already on show starts over, so the words appear in it.
-    expect(store.get(newChatFormKeysAtom)).toEqual({ 0: 3 });
+    // It starts over for these, so the words appear in it.
+    expect(store.get(newChatFormKeysAtom)).toEqual({ 0: 2 });
   });
 
   it('takes the active pane in split view and leaves the others open', () => {

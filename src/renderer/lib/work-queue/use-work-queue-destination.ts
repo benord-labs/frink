@@ -73,7 +73,7 @@ function isUnavailableFocusTarget(element: HTMLElement): boolean {
   return element.closest('[aria-hidden="true"], [inert], [hidden]') !== null;
 }
 
-function focusMobileChatDestination(): void {
+function focusChatDestination(): void {
   const returnTarget = document.querySelector<HTMLElement>('[data-work-queue-return-target]');
   if (!returnTarget || isUnavailableFocusTarget(returnTarget)) return;
 
@@ -100,11 +100,9 @@ export function useWorkQueueDestination(input: Input): ReturnValue {
   const requestWorkQueueClose = useCallback(() => {
     latestRef.current.setActiveOverlay(null);
     requestAnimationFrame(() => {
-      if (latestRef.current.isMobile) {
-        focusMobileChatDestination();
-      } else {
-        latestRef.current.focusWorkQueueTrigger();
-      }
+      if (!latestRef.current.isMobile) latestRef.current.focusWorkQueueTrigger();
+      // No row took it: the window is narrow, or the sidebar or the row itself is hidden.
+      if (document.activeElement === document.body) focusChatDestination();
     });
   }, []);
   const navigateWorkQueueToChat = useCallback((chatId: string) => {

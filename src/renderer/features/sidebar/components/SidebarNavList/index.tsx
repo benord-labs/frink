@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils';
 type SidebarNavListProps = {
   'aria-label': string;
   scrollable?: boolean;
+  /** -1 lets it hold the keyboard after a row it had is gone. */
+  tabIndex?: number;
   className?: string;
   children: ReactNode;
 };

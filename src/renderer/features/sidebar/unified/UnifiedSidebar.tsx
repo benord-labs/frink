@@ -1691,6 +1691,7 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
           onOpenChat={wrapWorkQueueExitAction(handleChatSelect)}
           inboxTaskCount={inboxTaskCount}
           pendingReviewCount={pendingReviewCount}
+          planReadyCount={taskCounts?.planReady ?? 0}
           runningTaskCount={runningTaskCount}
           needsAttentionTaskCount={needsAttentionTaskCount}
           failedTaskCount={failedTaskCount}

@@ -88,14 +88,24 @@ export const hiddenModelsAtom = atomWithStorage<string[]>('models:hidden', [], u
   getOnInit: true,
 });
 
-/** The chat sidebar leaves out chats a Flow opened, keeping the ones the user started. */
-export const hideFlowChatsAtom = atomWithStorage<boolean>(
-  'sidebar:hide-flow-chats',
-  false,
+/** Rows the user may hide from the sidebar; Cmd+K, their shortcuts and Settings still open them. */
+export type HideableSidebarRow = 'flows' | 'workqueue' | 'plugins';
+export const hiddenSidebarRowsAtom = atomWithStorage<HideableSidebarRow[]>(
+  'sidebar:hidden-rows',
+  [],
   undefined,
-  {
-    getOnInit: true,
-  },
+  { getOnInit: true },
+);
+
+const flowChatsFilterAtom = atomWithStorage<boolean>('sidebar:hide-flow-chats', false, undefined, {
+  getOnInit: true,
+});
+
+/** The chat sidebar leaves out chats a Flow opened, keeping the ones the user started: by its own
+ * filter, or along with the Flows row. */
+export const hideFlowChatsAtom = atom(
+  (get) => get(flowChatsFilterAtom) || get(hiddenSidebarRowsAtom).includes('flows'),
+  (_get, set, hide: boolean) => set(flowChatsFilterAtom, hide),
 );
 
 // Preferences - Sound Notifications
