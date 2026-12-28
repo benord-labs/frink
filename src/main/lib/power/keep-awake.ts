@@ -8,6 +8,8 @@ export type KeepAwakeDeps = {
   blocker: { start: () => number; stop: (id: number) => void };
   isWorking: () => boolean;
   isEnabled: () => boolean;
+  /** A paired phone should find this computer awake; held for only on the charger. */
+  isPhoneWaiting: () => boolean;
   isOnBattery: () => boolean;
   readBatteryPercent: () => Promise<number | null>;
 };
@@ -26,8 +28,8 @@ export function parseBatteryPercent(pmsetOutput: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
-/** One sleep blocker while work is live; release waits RELEASE_DELAY_MS so handoffs don't flap it.
- * Battery comes from `pmset` in main (no charge API there); a low lock clears only on the charger. */
+/** One sleep blocker for live work or a phone; release waits RELEASE_DELAY_MS so handoffs don't flap
+ * it. Battery comes from `pmset` (main has no charge API); a low lock clears only on the charger. */
 export function createKeepAwake(deps: KeepAwakeDeps): KeepAwake {
   let blockerId: number | null = null;
   let releaseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -72,16 +74,18 @@ export function createKeepAwake(deps: KeepAwakeDeps): KeepAwake {
     }
   };
 
+  const holdsForPhone = () => deps.isPhoneWaiting() && !deps.isOnBattery();
+
   function recompute(): void {
     if (disposed) return;
     const allowed = deps.isEnabled() && !lowBattery;
     const working = deps.isWorking();
-    if (!allowed) release();
-    else if (working) hold();
+    if ((allowed && working) || holdsForPhone()) hold();
+    else if (!allowed) release();
     else if (blockerId !== null && !releaseTimer) {
       releaseTimer = setTimeout(() => {
         releaseTimer = null;
-        if (!deps.isWorking()) release();
+        if (!deps.isWorking() && !holdsForPhone()) release();
       }, RELEASE_DELAY_MS);
     }
     syncBatteryPoll(allowed && working);

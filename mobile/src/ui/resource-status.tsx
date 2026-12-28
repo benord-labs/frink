@@ -1,35 +1,36 @@
 import { Pressable, View } from 'react-native';
 import { CloudOff, RefreshCw } from 'lucide-react-native';
+import { lastReachedLine } from '../lib/status';
 import { Text } from './text';
 import { GUTTER, radius, space, useTheme } from './theme';
 
-// A lost connection with earlier data reads as waiting; a server error names what failed.
-function statusCopy(error: string, errorStatus: number | undefined, time: string | null) {
+// No answer can be the computer's fault or this iPhone's; a server error names what failed.
+function statusCopy(error: string, errorStatus?: number, reachedAt?: number) {
   if (errorStatus !== 0) return { title: 'Couldn’t refresh', detail: error };
-  if (!time) return { title: 'Can’t reach your computer', detail: error };
-  return { title: 'Can’t reach your computer', detail: `Showing what it sent at ${time}.` };
+  if (!reachedAt) return { title: 'Can’t reach your computer', detail: error };
+  return {
+    title: 'Can’t reach your computer',
+    detail: `It may be asleep, closed or offline, or this iPhone may be offline. Check that both are online, and that the computer is awake with Frink open. ${lastReachedLine(reachedAt)}`,
+  };
 }
 
 /** Offline / failed-refresh banner for the top of any screen. Renders nothing when healthy. */
 export function ResourceStatus({
   error,
   errorStatus,
-  updatedAt,
+  reachedAt,
   refreshing,
   refresh,
 }: {
   error?: string;
   errorStatus?: number;
-  updatedAt?: number;
+  reachedAt?: number;
   refreshing?: boolean;
   refresh: () => void;
 }) {
   const t = useTheme();
   if (!error) return null;
-  const time = updatedAt
-    ? new Date(updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-    : null;
-  const copy = statusCopy(error, errorStatus, time);
+  const copy = statusCopy(error, errorStatus, reachedAt);
   return (
     <View
       accessibilityLiveRegion="polite"

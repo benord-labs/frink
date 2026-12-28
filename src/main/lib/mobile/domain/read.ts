@@ -15,6 +15,7 @@ import { listPendingQuestionSubChatIds } from '../../claude/ask-user-question-ap
 import { getDatabase } from '../../db';
 import { listProjectsByRecentActivity } from '../../db/repos/projects';
 import { chats, projects, subChats, tasks } from '../../db/schema';
+import { getBatteryPercent } from '../../power';
 import { chatsBySubChat, readAgentCounts } from '../live-activity/counts';
 import { subChatActivity } from './chat';
 import { executionReady, mobileCallers, record, text } from './context';
@@ -26,7 +27,7 @@ export async function readMobileOverview({
   limits = {},
   confirmsSideEffects,
 }: Omit<Extract<MobileRequest, { type: 'overview' }>, 'type'> = {}): Promise<MobileOverview> {
-  const [counts, pages, agents] = await Promise.all([
+  const [counts, pages, agents, batteryPercent] = await Promise.all([
     mobileCallers.tasks.workQueueOverviewCounts(),
     Promise.all(
       sections.map((workQueueSection) =>
@@ -38,6 +39,7 @@ export async function readMobileOverview({
       ),
     ),
     readAgentCounts(),
+    getBatteryPercent(),
   ]);
   const queue = pages.flatMap((page, index) =>
     page.items.map((task): MobileQueueItem => {
@@ -90,7 +92,7 @@ export async function readMobileOverview({
       const question = parkedQuestion(task, item.chatId, item.subChatId);
       if (question) questions.push(question);
     }
-  return {
+  const overview: MobileOverview = {
     machineName: hostname(),
     executionReady: executionReady(),
     appVersion: app.getVersion(),
@@ -102,6 +104,8 @@ export async function readMobileOverview({
     permissions: mobilePermissions(),
     agents,
   };
+  if (batteryPercent !== null) overview.batteryPercent = batteryPercent;
+  return overview;
 }
 
 function containsText(column: SQLiteColumn, query: string): SQL {

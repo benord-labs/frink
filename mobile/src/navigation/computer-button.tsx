@@ -1,13 +1,16 @@
+import { BatteryLow } from 'lucide-react-native';
 import { Keyboard, Pressable } from 'react-native';
 import { useConnection } from '../lib/connection';
 import { useOverview } from '../lib/overview';
 import { computerStatus } from '../screens/Settings/settings-view';
 import { StatusDot } from '../ui/glyphs';
 import { Text } from '../ui/text';
+import { useTheme } from '../ui/theme';
 import { useRootNavigation } from './routes';
 
 /** The computer on screen and how it is doing; opens Settings as a sheet. */
 export function ComputerButton() {
+  const t = useTheme();
   const navigation = useRootNavigation();
   const overview = useOverview();
   const { connection } = useConnection();
@@ -36,6 +39,12 @@ export function ComputerButton() {
       <Text variant="secondary" numberOfLines={1} style={{ flexShrink: 1 }}>
         {name}
       </Text>
+      {status.lowBattery !== undefined && (
+        <>
+          <BatteryLow size={18} color={t.attention} />
+          <Text variant="secondary" color="attention">{`${status.lowBattery}%`}</Text>
+        </>
+      )}
     </Pressable>
   );
 }

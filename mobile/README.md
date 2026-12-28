@@ -29,7 +29,7 @@ Start the desktop app from the repository root with `bun install --frozen-lockfi
 
 One iPhone can pair with several computers. Add another from **Settings → Computers → Add a computer**, or by scanning its code; the computers already paired stay paired. Tap a computer in that list to switch to it. Only the computer on screen is refreshed. Alerts keep arriving from every paired computer, and tapping one opens that computer's chat. If iOS gives this iPhone a new push token, a computer learns it the next time you switch to it, and its alerts resume then. If a computer's mobile access was reset, scanning its new code offers to replace its old pairing. The Lock Screen card shows the computer on screen.
 
-The connection works over cellular or other Wi-Fi networks. Keep Frink open with a loaded window and the computer awake and online. Both devices connect out to Frink's relay; no account or network setup is needed. Your phone pins the desktop's encryption key from the QR. The relay forwards encrypted frames and cannot read prompts, files, credentials or responses. It sees routing identifiers, IP addresses, traffic sizes and timing; it can interrupt connectivity.
+The connection works over cellular or other Wi-Fi networks. Keep Frink open with a loaded window and the computer awake and online: on its charger, **Settings → Mobile → Stay awake for my phone** (on by default) keeps an idle computer awake while a phone is paired. On battery it sleeps as usual once agents finish, and closing a laptop's lid still puts it to sleep unless a display is attached. Both devices connect out to Frink's relay; no account or network setup is needed. Your phone pins the desktop's encryption key from the QR. The relay forwards encrypted frames and cannot read prompts, files, credentials or responses. It sees routing identifiers, IP addresses, traffic sizes and timing; it can interrupt connectivity.
 
 ## Use and recovery
 
@@ -39,6 +39,7 @@ Tap the computer button at the top of Chats, Flows or Queue to open **Settings**
 - **Flows:** open the Flows tab to inspect runs and step output, read a plan before approving it, skip supported failed steps, start a run, stop it, or enable/disable its automation. Retry failed steps on desktop.
 - **Chats:** search recent conversations or browse projects, and start a new chat from the compose button. Switching tabs and back returns to the same draft and reading position. Continue conversations, load earlier messages, stop an active response, and start a chat in an existing project using the desktop's configured provider.
 - Revoke a phone from desktop Mobile settings. Disabling mobile access revokes all phones. A revoked phone must pair again.
+- When the computer stops answering, the app says when it was last reached and what to check. While a Mac runs on battery, **Settings** shows its charge, and at 20% or less the computer button shows it too.
 - Connection errors preserve the current draft. Commands are never automatically retried. After an uncertain response, refresh and check the computer's state before sending again.
 
 The phone credential lives in the iOS Keychain on this device only. Desktop stores credential digests and its channel identity in its private app data. Sharing a pairing code grants control of this Frink instance; treat the code like an invitation to your computer.

@@ -8,22 +8,36 @@ import {
 } from './keep-awake';
 import {
   _resetWorkActivityForTests,
+  isPhonePaired,
   isWorkActive,
   onWorkChange,
   reportWork,
 } from './work-activity';
 
 /** What the fake Mac reports to keep-awake; tests flip these between steps. */
-type FakeMac = { working: boolean; enabled: boolean; onBattery: boolean; percent: number | null };
+type FakeMac = {
+  working: boolean;
+  enabled: boolean;
+  phone: boolean;
+  onBattery: boolean;
+  percent: number | null;
+};
 
 function setup(overrides: Partial<KeepAwakeDeps> = {}) {
-  const state: FakeMac = { working: false, enabled: true, onBattery: false, percent: 80 };
+  const state: FakeMac = {
+    working: false,
+    enabled: true,
+    phone: false,
+    onBattery: false,
+    percent: 80,
+  };
   const blocker = { start: vi.fn(() => 7), stop: vi.fn() };
   const readBatteryPercent = vi.fn(async () => state.percent);
   const keepAwake = createKeepAwake({
     blocker,
     isWorking: () => state.working,
     isEnabled: () => state.enabled,
+    isPhoneWaiting: () => state.phone,
     isOnBattery: () => state.onBattery,
     readBatteryPercent,
     ...overrides,
@@ -186,6 +200,55 @@ describe('keep awake', () => {
   });
 });
 
+describe('keep awake for a phone', () => {
+  it('holds an idle computer on its charger, even with the agents setting off', () => {
+    const { state, keepAwake } = setup();
+    state.enabled = false;
+    state.phone = true;
+    keepAwake.recompute();
+    expect(keepAwake.isHeld()).toBe(true);
+
+    state.phone = false;
+    keepAwake.recompute();
+    expect(keepAwake.isHeld()).toBe(false);
+  });
+
+  it('lets an idle computer sleep on battery and holds it again on the charger', () => {
+    const { state, readBatteryPercent, keepAwake } = setup();
+    state.phone = true;
+    keepAwake.recompute();
+    state.onBattery = true;
+    keepAwake.onBattery();
+    vi.advanceTimersByTime(RELEASE_DELAY_MS);
+    expect(keepAwake.isHeld()).toBe(false);
+    expect(readBatteryPercent).not.toHaveBeenCalled();
+
+    state.onBattery = false;
+    keepAwake.onAc();
+    expect(keepAwake.isHeld()).toBe(true);
+  });
+
+  it('shares one blocker with work, and keeps it when the work ends', () => {
+    const { state, blocker, keepAwake } = setup();
+    state.phone = true;
+    state.working = true;
+    keepAwake.recompute();
+    state.working = false;
+    keepAwake.recompute();
+    vi.advanceTimersByTime(RELEASE_DELAY_MS * 2);
+    expect(blocker.start).toHaveBeenCalledTimes(1);
+    expect(blocker.stop).not.toHaveBeenCalled();
+  });
+
+  it('keeps today’s low-battery cutoff for work while a phone is paired', async () => {
+    const { state, keepAwake } = setup();
+    Object.assign(state, { phone: true, working: true, onBattery: true, percent: 9 });
+    keepAwake.recompute();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(keepAwake.isHeld()).toBe(false);
+  });
+});
+
 describe('parseBatteryPercent', () => {
   it('reads the internal battery charge from pmset', () => {
     const output =
@@ -232,6 +295,14 @@ describe('work activity', () => {
     onWorkChange(after);
     expect(() => reportWork('background-waits', true)).not.toThrow();
     expect(after).toHaveBeenCalledTimes(1);
+    expect(isWorkActive()).toBe(true);
+  });
+
+  it('does not count a paired phone as work', () => {
+    reportWork('paired-phone', true);
+    expect(isPhonePaired()).toBe(true);
+    expect(isWorkActive()).toBe(false);
+    reportWork('agent-turns', true);
     expect(isWorkActive()).toBe(true);
   });
 

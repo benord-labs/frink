@@ -154,6 +154,29 @@ describe('desktop mobile access lifecycle', () => {
     expect(revoked(token)).toBe(true);
   });
 
+  it('reports a paired phone to keep-awake only while it could reach this computer', async () => {
+    const { isPhonePaired } = await import('../power/work-activity');
+    const mobile = await import('./index');
+    await mobile.enableMobileAccess();
+    expect(isPhonePaired()).toBe(false);
+    // SAFETY: the live activity is only ever started with the pairing store.
+    const [store] = mocks.liveActivity.mock.calls[0] as [MobilePairingStore];
+    const pair = async () =>
+      store.redeem((await mobile.createMobilePairing()).pairing.code, 'Phone');
+    const { deviceId } = await pair();
+    expect(isPhonePaired()).toBe(true);
+    await mobile.revokeMobileDevice(deviceId);
+    expect(isPhonePaired()).toBe(false);
+
+    await pair();
+    await mobile.stopMobileAccess();
+    expect(isPhonePaired()).toBe(false);
+    await mobile.initializeMobileAccess();
+    expect(isPhonePaired()).toBe(true);
+    await mobile.disableMobileAccess();
+    expect(isPhonePaired()).toBe(false);
+  });
+
   it('redials the relay after a sleep the relay outlasted, only while the host runs', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

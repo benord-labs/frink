@@ -32,6 +32,24 @@ describe('computerStatus', () => {
     });
   });
 
+  it('says when a computer that stopped answering was last reached', () => {
+    const status = computerStatus({ error: 'offline', errorStatus: 0, reachedAt: Date.now() });
+    expect(statusLine(status)).toMatch(/^Offline\. Last reached at \d/);
+  });
+
+  it('notes the charge quietly while the computer runs on battery', () => {
+    const status = computerStatus({ data: { executionReady: true, batteryPercent: 21 } });
+    expect(status).toEqual({ label: 'Connected', detail: 'On battery, 21%.', tone: 'live' });
+  });
+
+  it('makes a low battery stand out', () => {
+    expect(computerStatus({ data: { executionReady: true, batteryPercent: 20 } })).toMatchObject({
+      label: 'Battery low, 20%',
+      tone: 'attention',
+      lowBattery: 20,
+    });
+  });
+
   it('does not blame the network when the computer answered with an error', () => {
     const status = computerStatus({
       data: { executionReady: true },

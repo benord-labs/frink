@@ -35,7 +35,8 @@ import {
   share,
 } from './resource/cache';
 import { FIRST_PAGES } from './resource/first-pages';
-import { readSavedComputers, savingComputers } from './storage';
+import { lastReachedLog } from './resource/last-reached';
+import { appStore, readSavedComputers, savingComputers } from './storage';
 
 type Session = {
   /** Every paired computer, in the order they were paired. */
@@ -70,7 +71,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let mounted = true;
     readSavedComputers()
-      .then((saved) => {
+      .then(async (saved) => {
+        await lastReached.load(saved.computers.map((computer) => computer.deviceId));
         current.current = saved;
         saver.current = savingComputers(saved);
         if (mounted) setState(saved);
@@ -138,6 +140,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       // Only once it is really gone: a computer that stays keeps its alerts choice.
       forgetTurnedOn(deviceId);
       clearCache(deviceId);
+      lastReached.forget(deviceId);
     },
     [update],
   );
@@ -146,6 +149,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     async (host: Connection) => {
       closeMobileRelay();
       clearCache(host.deviceId);
+      lastReached.forget(host.deviceId);
       const othersRemain = current.current.computers.length > 1;
       await update((state) => removeComputer(state, host.deviceId), false).catch(() => undefined);
       if (!othersRemain) return setError(REVOKED);
@@ -166,7 +170,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     ): Promise<MobileResponses[T['type']]> => {
       if (!host) throw new ApiError('Pair your computer to continue.', 401);
       try {
-        return await requestMobile(host, input, signal);
+        const answer = await requestMobile(host, input, signal);
+        // A late answer from a computer just forgotten leaves nothing behind.
+        if (current.current.computers.includes(host)) lastReached.note(host.deviceId);
+        return answer;
       } catch (error) {
         if (isRevocation(error) && selectedComputer(current.current) === host)
           await dropRevoked(host);
@@ -198,6 +205,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   );
 }
 
+const lastReached = lastReachedLog(appStore);
 const isRevocation = (error: unknown) => error instanceof ApiError && error.status === 401;
 
 function prefetchFirstPages(host: Connection, request: Session['request']) {
@@ -394,6 +402,8 @@ export function useResource<T extends MobileRequest>(
     error: current ? state.error : undefined,
     errorStatus: current ? state.errorStatus : undefined,
     updatedAt: shown?.updatedAt,
+    /** When this computer last answered anything, on any screen or an earlier launch. */
+    reachedAt: connection ? lastReached.at(connection.deviceId) : undefined,
     refreshing: focused && current && !!state.refreshing,
     refresh,
     put,

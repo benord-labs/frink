@@ -10,6 +10,7 @@ import { trpc } from '@/lib/trpc';
 import { mobilePairingLink } from '../../../../../shared/types/remote/mobile';
 import { SettingsTabHeader } from '../SettingsTabHeader';
 import { SETTINGS_TAB_PAGE_CLASS } from '../settings-tab-surface';
+import { StayAwakeSwitch } from './StayAwakeSwitch';
 
 /** Frink's own page, so the install destination (TestFlight, later the App Store) changes without a desktop release. */
 const IPHONE_APP_URL = 'https://www.frink.dev/ios';
@@ -160,10 +161,8 @@ export function MobileSettingsTab() {
                     id="mobile-enabled-hint"
                     className="max-w-prose text-xs leading-relaxed text-muted-foreground"
                   >
-                    Keep a Frink window open. This computer stays awake while agents work (Settings
-                    → Preferences); when nothing is running it may sleep and your phone can't reach
-                    it. Turning this off disconnects every phone and removes their access. You will
-                    need to pair again.
+                    Keep a Frink window open. Turning this off disconnects every phone and removes
+                    their access. You will need to pair again.
                   </p>
                   <p className="text-xs text-muted-foreground" role="status">
                     {!status.data.running
@@ -181,6 +180,7 @@ export function MobileSettingsTab() {
                   onCheckedChange={(checked) => (checked ? enable.mutate() : disable.mutate())}
                 />
               </div>
+              {status.data.enabled && <StayAwakeSwitch />}
               {status.data.error && (
                 <div className="space-y-2 border-t border-border/60 px-4 py-3">
                   <p role="alert" className="text-sm text-destructive">

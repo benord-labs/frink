@@ -177,6 +177,8 @@ export type MobileOverview = {
   executionReady: boolean;
   /** Frink's version on the computer. */
   appVersion: string;
+  /** Charge left while it runs on battery. Absent on the charger, or when it cannot say. */
+  batteryPercent?: number;
   queue: MobileQueueItem[];
   /** Exact totals per section, independent of how many rows were sent. */
   counts: Record<MobileQueueSection, number>;
