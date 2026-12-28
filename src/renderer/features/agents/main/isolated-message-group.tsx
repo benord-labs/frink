@@ -20,8 +20,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../../../components/ui/dropdown-menu';
+import { useBotColour } from '../../../lib/bot/bot-chat';
 import { cn } from '../../../lib/utils';
 import { pendingChatRetryAtomFamily, showMessageJsonAtom } from '../atoms';
+import { BotTurnDay, BotTurnWork } from '../bot-chat/BotTimeline';
 import { splitPagePictures } from '../lib/message-parts';
 import { extractTextMentions, TextMentionBlocks } from '../mentions/render-file-mentions';
 import {
@@ -224,6 +226,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
   const onRollback = useAtomValue(rollbackHandlerAtom);
   const isRollingBack = useAtomValue(isRollingBackAtom);
   const isFlowRunIncomplete = useAtomValue(flowRunIncompleteAtomFamily(subChatId));
+  const isBotHome = useBotColour() !== null;
   const hasGitContext = useAtomValue(chatHasGitContextAtomFamily(subChatId));
 
   // Extract user message content
@@ -289,6 +292,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
           />
         )}
         {workingRow}
+        <BotTurnWork userMsgId={userMsgId} />
       </MessageGroupWrapper>
     );
   }
@@ -312,6 +316,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
   const shouldRenderPlanAcceptedCard = isPlanApprovalTriggerText(textContent);
   const showRollback =
     !!onRollback &&
+    !isBotHome &&
     !isOrphanAnchor &&
     !isTriggerOrigin &&
     !isFlowRunIncomplete &&
@@ -320,6 +325,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
 
   return (
     <MessageGroupWrapper isLastGroup={isLastGroup}>
+      <BotTurnDay userMsgId={userMsgId} />
       {/* Attachments - NOT sticky (only when there's also text) */}
       {imageParts.length > 0 && !isImageOnlyMessage && (
         <div className="mb-2 pointer-events-auto">
@@ -342,7 +348,11 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
       {/* User message text - sticky (or attachment-only summary bubble) */}
       <div
         data-user-message-id={userMsgId}
-        className={cn('[&>div]:mb-4! pointer-events-auto sticky z-10', stickyTopClass)}
+        className={cn(
+          '[&>div]:mb-4! pointer-events-auto sticky z-10',
+          stickyTopClass,
+          isBotHome && 'static',
+        )}
       >
         <div className="relative">
           {isAttachmentOnlyMessage && !isImageOnlyMessage ? (
@@ -484,6 +494,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
       )}
 
       {workingRow}
+      <BotTurnWork userMsgId={userMsgId} />
     </MessageGroupWrapper>
   );
 }, areGroupPropsEqual);

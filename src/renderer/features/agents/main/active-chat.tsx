@@ -50,7 +50,7 @@ import {
   generateMergePrMessage,
 } from '../../../lib/utils/pr-message';
 import { type DiffHandoffs, DiffPanel } from '../../diff-panel';
-import { trpc, trpcClient } from '../../../lib/trpc';
+import { trpc } from '../../../lib/trpc';
 import { getDisplayFolderName } from '../../../lib/utils/path';
 import { isDesktopApp } from '../../../lib/utils/platform';
 import { runChatShortcutAction } from '../../../lib/work-queue/chat-owns-keyboard-shortcuts';
@@ -106,6 +106,7 @@ import {
   toQueuedImage,
   toQueuedPastedText,
 } from '../lib/queue-utils';
+import { stopTurn } from './active-chat/utils/stop-turn';
 import { requestClaudePrewarm } from '../lib/websocket-chat-transport';
 import { type AgentsMentionsEditorHandle } from '../mentions';
 import { RunStatusRows } from '../RunStatusRows';
@@ -549,24 +550,10 @@ const ChatViewInner = memo(function ChatViewInner({
   }, [isResolvedExecutionAccountReady, unauthAccount, setPendingAccountAuth]);
 
   // Handler to stop streaming - memoized to prevent ChatInputArea re-renders
-  const handleStop = useCallback(async () => {
-    // Mark as manually aborted to prevent completion sound
-    agentChatStore.setManuallyAborted(subChatId, true);
-    const transportOwned = hasActiveTransport(subChatId);
-    await stopRef.current();
-    // A recovered run has no useChat AbortSignal: only the observer lane asks main to stop.
-    if (!transportOwned) {
-      const result = await trpcClient.socket.sendStop
-        .mutate({ chatId: parentChatId, subChatId })
-        .catch((error: unknown) => ({
-          success: false as const,
-          reason: error instanceof Error ? error.message : 'Main process did not respond',
-        }));
-      if (!result.success) {
-        toast.error('Could not stop the recovered run', { description: result.reason });
-      }
-    }
-  }, [parentChatId, subChatId]);
+  const handleStop = useCallback(
+    () => stopTurn({ chatId: parentChatId, subChatId, stop: () => stopRef.current() }),
+    [parentChatId, subChatId],
+  );
 
   // Sync loading status to atom for UI indicators
   // When streaming starts, set loading. When it stops, clear loading.

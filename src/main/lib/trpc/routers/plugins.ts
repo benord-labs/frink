@@ -6,17 +6,12 @@ import {
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import {
-  type PluginInstallationSnapshot,
-  resolvePlugins,
-} from '../../../../shared/integrations/plugins';
-import {
   isInstallablePluginId,
   isWebhookPluginId,
   isMcpPluginId,
 } from '../../../../shared/integrations/installable-plugins';
 import { getDatabase } from '../../db';
-import { listInstallations as listPluginInstallations } from '../../db/repos/plugin-installations';
-import { listLocalIntegrations } from '../../db/repos/webhook-ingress';
+import { readPlugins, toInstallationSnapshot } from '../../integrations/plugin-list';
 import { localEndpointIo } from '../../webhooks';
 import {
   unwindUnconnectedInstall,
@@ -35,23 +30,6 @@ import { publicProcedure, publicProcedureRaw, router } from '../index';
 /** Any plugin the lifecycle accepts; each mutation dispatches on its kind. */
 const installablePluginId = z.string().refine(isInstallablePluginId, 'Unknown plugin');
 
-function toInstallationSnapshot(
-  row: Awaited<ReturnType<typeof listPluginInstallations>>[number],
-): PluginInstallationSnapshot {
-  if (row.sourceKind !== 'frink_builtin' && row.sourceKind !== 'agent_plugins_v1') {
-    throw new Error(`Unsupported plugin installation source kind: ${row.sourceKind}`);
-  }
-  return {
-    id: row.id,
-    pluginId: row.pluginId,
-    sourceKind: row.sourceKind,
-    sourceLocator: row.sourceLocator,
-    installedVersion: row.installedVersion,
-    isInstalled: row.isInstalled,
-    isEnabled: row.isEnabled,
-  };
-}
-
 export const pluginsRouter = router({
   /**
    * Raw on purpose. Nothing here is snake_case — every key is hand-built by
@@ -61,21 +39,7 @@ export const pluginsRouter = router({
    * `claude-code` arrived as `claudeCode`. The declared type still said
    * `claude-code`, so it type-checked and threw on first read in the renderer.
    */
-  list: publicProcedureRaw.query(async () => {
-    const installations = await listPluginInstallations(getDatabase());
-    const accounts = await listLocalIntegrations(getDatabase());
-
-    return {
-      plugins: resolvePlugins({
-        installations: installations.map(toInstallationSnapshot),
-        connections: accounts.map((row) => ({
-          id: row.id,
-          providerId: row.provider,
-          isActive: row.isActive,
-        })),
-      }),
-    };
-  }),
+  list: publicProcedureRaw.query(async () => ({ plugins: await readPlugins(getDatabase()) })),
 
   install: publicProcedure
     .input(z.object({ pluginId: installablePluginId }))

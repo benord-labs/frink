@@ -6,6 +6,7 @@ import {
   type BrowserGrantVia,
 } from '../../../../shared/types/browser';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
+import { type BotScope, botScope, judgeBotSite } from '../../bot/scope';
 import { isLoopbackOrigin } from '../../permissions/v2/browser-grant';
 import type { validateToolPermission } from '../../socket/streaming/pending-permission/validate-tool-permission';
 
@@ -141,6 +142,13 @@ async function checkRules(
   return site.allowed === false ? site : ruled;
 }
 
+/** The bot is held to its job's sites, and nobody is asked. */
+function botGrant(bot: BotScope, kind: BrowserGrantKind, origin: string): BrowserGrantDecision {
+  if (kind === 'script') return refuse('The bot does not run scripts in pages.');
+  const verdict = judgeBotSite(bot, origin);
+  return verdict.allowed ? { allowed: true, via: 'rule' } : verdict;
+}
+
 /** May this turn's agent reach `origin`? Loopback is free; others need a rule, Claude's Auto review,
  * or the person's answer on the card, which a Flow run and `rulesOnly` never open. */
 export async function gateBrowserGrant(
@@ -155,6 +163,8 @@ export async function gateBrowserGrant(
   const canonical = toOrigin(origin);
   if (!canonical)
     return refuse('The browser can only use web pages (addresses starting http or https).');
+  const bot = botScope(ctx.subChatId);
+  if (bot) return botGrant(bot, kind, canonical);
   if (isLoopbackOrigin(canonical)) return { allowed: true, via: 'loopback' };
   const host = new URL(canonical).host;
   const { projectPath } = ctx;

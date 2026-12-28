@@ -505,6 +505,13 @@
       "when": 1791900000000,
       "tag": "0121_restart_carry_on",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "6",
+      "when": 1792000000000,
+      "tag": "0122_bot_jobs",
+      "breakpoints": true
     }
   ]
 }

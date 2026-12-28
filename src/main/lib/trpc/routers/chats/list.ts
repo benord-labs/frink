@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { readHome } from '../../../bot/home/store';
 import { getDatabase } from '../../../db';
 import {
   countChatsByProject,
@@ -70,7 +71,10 @@ export const listRouter = router({
     .input(z.object({ ids: z.array(z.string()).max(100) }))
     .query(async ({ input }) => {
       const found = await Promise.all(input.ids.map((id) => getChatById(getDatabase(), id)));
-      const live = found.flatMap((chat) => (chat && !chat.archivedAt ? [chat] : []));
+      const home = readHome(getDatabase());
+      const live = found.flatMap((chat) =>
+        chat && !chat.archivedAt && chat.id !== home?.chatId ? [chat] : [],
+      );
       return withBatchIds(live.map(mapLocalChatResponse));
     }),
 

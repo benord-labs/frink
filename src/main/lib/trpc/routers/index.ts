@@ -5,6 +5,7 @@ import { agentAccountsRouter } from './agent-accounts';
 import { agentsRouter } from './agents';
 import { analyticsRouter } from './analytics';
 import { appsRouter } from './apps';
+import { botRouter } from './bot';
 import { briefRouter } from './brief';
 import { browserRouter } from './browser';
 import { chatsRouter } from './chats';
@@ -55,6 +56,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     claudeCode: claudeCodeRouter,
     claudeSettings: claudeSettingsRouter,
     terminal: terminalRouter,
+    bot: botRouter,
     brief: briefRouter,
     browser: browserRouter,
     explain: explainRouter,

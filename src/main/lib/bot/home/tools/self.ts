@@ -1,0 +1,72 @@
+import { BOT_MEMORY_MAX } from '../../../../../shared/types/bot';
+import { botHost } from '../../host';
+import { botChanged } from '../../runner';
+import { readMemory, saveMemory, savePaused } from '../../store';
+import { dropsLine, isTheirs, saidLately } from '../consent';
+import { readProfile, saveProfile } from '../store';
+import { needsYes, ToolRefusal } from './refusal';
+import type { Input } from './schemas';
+
+export function changeLook({ name, ...look }: Input<'change_look'>): string {
+  const change = name ? { ...look, name: name.replace(/\s+/g, ' ') } : look;
+  if (Object.values(change).every((value) => value === undefined)) {
+    throw new ToolRefusal('Say what changes: name, body, colour or hat.');
+  }
+  const db = botHost.getDatabase();
+  const known = Object.fromEntries(Object.entries(change).filter(([, value]) => value));
+  saveProfile(db, known);
+  botChanged();
+  const { name: called, body, colour, hat } = readProfile(db);
+  return `Done. You are ${called}: body ${body}, colour ${colour}, hat ${hat}.`;
+}
+
+/** What wakes it is the owner's next message, so a sleep asked for in this one holds. */
+export function sleep(): string {
+  savePaused(botHost.getDatabase(), true);
+  botChanged();
+  return 'You are asleep once this reply ends. What runs now goes on, and reminders the owner set still come, so do not promise silence if there are any. Other tasks wait until the owner writes to you: say so if there are any.';
+}
+
+const memoryLines = (): string[] =>
+  readMemory(botHost.getDatabase())
+    .split('\n')
+    .filter((each) => each.trim());
+
+function keep(lines: string[]): void {
+  const text = lines.join('\n');
+  if (text.length > BOT_MEMORY_MAX) {
+    throw new ToolRefusal(
+      `The instructions are full (${BOT_MEMORY_MAX} characters). Drop one with forget first:\n${memoryLines().join('\n')}`,
+    );
+  }
+  saveMemory(botHost.getDatabase(), text);
+  botChanged();
+}
+
+export function remember({ text }: Input<'remember'>): string {
+  const added = text.replace(/\s+/g, ' ');
+  const lines = memoryLines();
+  if (lines.includes(added)) return 'Remembered.';
+  if (!isTheirs(added)) {
+    const said = saidLately(1).join('') || 'nothing short enough to go by';
+    const ask = `That is not what the owner wrote. Keep to their own words (they last wrote: "${said}"), or read this line to them and ask if you should remember it.`;
+    needsYes(`remember:${added}`, ask);
+  }
+  keep([...lines, added]);
+  return 'Remembered.';
+}
+
+export function forget({ text }: Input<'forget'>): string {
+  const lines = memoryLines();
+  const wanted = text.toLowerCase();
+  const found = lines.filter((each) => each.toLowerCase().includes(wanted));
+  if (found.length !== 1) {
+    const all = lines.join('\n') || 'There are none.';
+    throw new ToolRefusal(`${found.length} lines have those words. The instructions are:\n${all}`);
+  }
+  if (!dropsLine(found[0])) {
+    needsYes(`forget:${found[0]}`, `Ask the owner if you should forget "${found[0]}".`);
+  }
+  keep(lines.filter((each) => each !== found[0]));
+  return `Forgotten: ${found[0]}`;
+}

@@ -207,7 +207,7 @@ describe('adding an app from its folder', { timeout: 60_000 }, () => {
     const folder = makeAppFolder();
     const commands = { setup: null, start: 'something else' };
     await expect(caller.addFolder({ folder, commands })).rejects.toThrow(
-      "This app's commands just changed. Check them again.",
+      'What this app asks for just changed. Check it again.',
     );
     await expect(caller.addFolder({ folder: '/no/such', commands })).rejects.toThrow(
       "Frink can't run the app in that folder. Its frink-app.json is missing or has a mistake in it.",
@@ -490,7 +490,7 @@ it('runs commands that changed in the file only after a yes to exactly those', a
   await gone(pid);
   const others = { ...run, setup: null };
   await expect(caller.approve({ id: 'stockroom', commands: others })).rejects.toThrow(
-    "This app's commands just changed. Check them again.",
+    'What this app asks for just changed. Check it again.',
   );
   expect(await reaches('changed')).toEqual({ phase: 'changed', commands: run });
   expect([pidOf(folder), setupsIn(folder)]).toEqual([pid, 0]);

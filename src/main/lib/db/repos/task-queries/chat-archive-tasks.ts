@@ -3,6 +3,7 @@ import { and, eq, isNotNull, inArray, isNull, or } from 'drizzle-orm';
 import type { getDatabase } from '../../index';
 import { type Chat, chats, type Task, tasks } from '../../schema';
 import { cancelTaskDetailed } from '../tasks';
+import { isBotHome } from '../../../bot/home/store';
 import { chatLinkId } from './linked-flow-runs';
 
 type Db = ReturnType<typeof getDatabase>;
@@ -22,6 +23,7 @@ export type ArchiveChatResult = {
  * `archived_at` in one transaction. Flow tasks are left to their run's chat-scoped cancel.
  */
 export function archiveChatCancellingLinkedTasks(db: Db, chatId: string): ArchiveChatResult {
+  if (isBotHome(db, chatId)) throw new Error("The bot's own chat can't be archived.");
   return db.transaction(() => {
     const anchorTaskId = db
       .select({ taskId: chats.taskId })

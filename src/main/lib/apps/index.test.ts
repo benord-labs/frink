@@ -19,6 +19,7 @@ import { appsRouter } from '../trpc/routers/apps';
 import { appHost } from './host';
 import { appStorage } from './installed';
 import { STOCKROOM_FILE, startTestApp, type TestApp, type TestAppOptions } from './test-app';
+import { readOnlyTools } from './tools';
 import {
   hasToolFiles,
   readToolFile,
@@ -175,6 +176,15 @@ describe('adding an app', () => {
 });
 
 describe("an app's tools", () => {
+  it('are told apart by whether they say they only read', async () => {
+    const app = await start();
+    await caller.add({ address: app.origin, token: TOKEN });
+    expect(await readOnlyTools('stockroom')).toEqual(['list_phones']);
+    await app.close();
+    expect(await readOnlyTools('stockroom')).toEqual([]);
+    expect(await readOnlyTools('unknown')).toEqual([]);
+  });
+
   it('turn back on after Settings turned them off, with the stored token', async () => {
     const app = await start();
     await caller.add({ address: app.origin, token: TOKEN });

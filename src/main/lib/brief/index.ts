@@ -14,6 +14,7 @@ import {
   showBrief,
 } from '../../windows/brief';
 import { showFrinkAt } from '../../windows/tray';
+import { dismissBotRow } from '../bot';
 import { getDatabase } from '../db';
 import { createAwayWatch, type PowerState } from '../power/away';
 import { broadcastToRenderer } from '../socket/client';
@@ -140,7 +141,7 @@ export function createBriefService({ isVisible, changed, notify, power }: BriefH
     },
     /** "Not needed": hides the row until its chat says something new, or its unfinished work changes. */
     dismissRow({ rowKey, reply }: RowReply): void {
-      if (looseEnds.dismiss(rowKey)) return;
+      if (dismissBotRow(rowKey) || looseEnds.dismiss(rowKey)) return;
       const subChatId = shown.get(rowKey)?.row.subChatId;
       if (subChatId && reply) storeRows([{ subChatId, textHash: reply.textHash, dismissed: true }]);
     },

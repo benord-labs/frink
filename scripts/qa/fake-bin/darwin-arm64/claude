@@ -228,6 +228,8 @@ SCENARIOS.askTests = {
   title: 'Slow tests',
   answer: 'The quick tests pass. Should I run the slow ones too?',
 };
+// A job Frink's bot was asked to do: post a listing with a photo on the job's own test site.
+SCENARIOS.botJob = { request: 'Job from Stockroom:', title: 'Bot job', drive: postListing };
 const STEP_MS = 1500;
 const MODEL = 'claude-sonnet-4-6';
 
@@ -340,6 +342,23 @@ async function runSteps(steps) {
     await new Promise((resolve) => setTimeout(resolve, step.ms ?? STEP_MS));
     toolResult(toolUseId, step.result, {});
   }
+}
+
+/** Fills in a "Sell something" form as the bot's agent would, then says how it went. */
+async function postListing(job) {
+  const site = job.match(/Sites you may use:\n- (\S+)/)?.[1];
+  const photo = job.match(/Files you may attach:\n- (.+)/)?.[1];
+  await useFrinkTool('browser_open', { url: `${site}/sell` });
+  const form = await useFrinkTool('browser_snapshot', {});
+  const ref = (name) => form.match(new RegExp(`"${name}[^"]*"[^\\n]*\\[ref=(e\\d+)\\]`))?.[1];
+  await useFrinkTool('browser_act', { action: 'type', ref: ref('Title'), text: job.match(/Post the (.+)/)?.[1] });
+  await useFrinkTool('browser_act', { action: 'type', ref: ref('Price'), text: '120' });
+  await useFrinkTool('browser_act', { action: 'upload', ref: ref('Photo'), paths: [photo] });
+  await useFrinkTool('browser_screenshot', {});
+  const after = await useFrinkTool('browser_act', { action: 'click', ref: ref('Post listing') });
+  const ok = after.includes('Your listing is live');
+  const summary = ok ? 'Posted the listing with its photo.' : 'The site did not take the listing.';
+  await useFrinkTool('bot_finish', { ok, summary, proof: after.match(/Navigated to (\S+)/)?.[1] });
 }
 
 /** Calls a tool on Frink's own MCP server as the real CLI does, and answers with its text the way
@@ -580,6 +599,12 @@ function hitLimit(resetsInSeconds) {
   });
 }
 
+/** What the real CLI answers, for the requests whose answer Frink reads. */
+const ANSWERS = {
+  initialize: { commands: [], models: [], account: {}, output_style: 'default', available_output_styles: ['default'] },
+  mcp_status: { mcpServers: [] },
+};
+
 function onControlRequest({ request_id: requestId, request: body }) {
   if (body?.subtype === 'initialize') {
     hooksByEvent = body.hooks ?? {};
@@ -593,7 +618,7 @@ function onControlRequest({ request_id: requestId, request: body }) {
     liveTasks.delete(body.task_id);
     send({ type: 'system', subtype: 'task_notification', task_id: body.task_id, status: 'stopped', output_file: join(tasksDir, `${body.task_id}.output`), summary: 'Stopped', ...base() });
   }
-  respond(requestId, body?.subtype === 'initialize' ? { commands: [], models: [], account: {}, output_style: 'default', available_output_styles: ['default'] } : {});
+  respond(requestId, ANSWERS[body?.subtype] ?? {});
 }
 
 const messageText = (message) =>

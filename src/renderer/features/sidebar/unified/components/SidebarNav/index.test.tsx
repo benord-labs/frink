@@ -68,6 +68,7 @@ function renderNav(overrides?: Partial<ComponentProps<typeof SidebarNav>>) {
   render(
     <SidebarNav
       onNewChat={vi.fn()}
+      onOpenChat={vi.fn()}
       onViewChats={vi.fn(() => true)}
       onNewFolder={vi.fn()}
       onFlows={vi.fn()}
@@ -179,6 +180,7 @@ describe('SidebarNav flag gating (hide, not disable)', () => {
     const { container } = render(
       <SidebarNav
         onNewChat={vi.fn()}
+        onOpenChat={vi.fn()}
         onViewChats={vi.fn(() => true)}
         onNewFolder={vi.fn()}
         onFlows={vi.fn()}

@@ -18,6 +18,8 @@ import type { TriggerSummary } from '../../../../shared/lib/trigger-summary';
 import { ChatMarkdownRenderer } from '../../../components/chat-markdown-renderer';
 import { useChatMarkdownToggle } from '../../../hooks/use-chat-markdown-toggle';
 import { useOverflowDetection } from '../../../hooks/use-overflow-detection';
+import { useBotColour } from '../../../lib/bot/bot-chat';
+import { BOT_ACCENT_CLASS, BOT_BUBBLE_CLASS, botAccentStyle } from '../../../lib/bot/bot-colours';
 import { cn } from '../../../lib/utils';
 import { parseSlashCommandDisplayParts } from '../commands/parse-slash-command-display';
 import { dataImageSrc, splitPagePictures } from '../lib/message-parts';
@@ -167,7 +169,10 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
 
   // When expanded, we need to re-check overflow after the content changes
   const isOverflowing = showGradient && !isExpanded;
-  const shell = flat ? FLAT_SHELL : agentsChatUserBubbleShellClass();
+  const botColour = useBotColour();
+  const isBotHome = botColour !== null;
+  const plainShell = flat ? FLAT_SHELL : agentsChatUserBubbleShellClass();
+  const shell = isBotHome ? cn(BOT_BUBBLE_CLASS, BOT_ACCENT_CLASS) : plainShell;
 
   // After all hooks: hidden wake prompts render nothing.
   if (isHiddenWake) return null;
@@ -192,7 +197,10 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
 
   return (
     <div className="flex justify-start" data-user-bubble>
-      <div className="space-y-2 w-full">
+      <div
+        className={cn('w-full', isBotHome ? 'flex flex-col items-end gap-2 px-2' : 'space-y-2')}
+        style={botColour ? botAccentStyle(botColour) : undefined}
+      >
         {/* Show attached images from stored message */}
         {imageParts.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
@@ -286,7 +294,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
               </div>
               {/* Card footer: expand/collapse left, markdown render/raw toggle right (shown only
                   when markdown is detected). Inside the card, so a stuck bubble never bleeds. */}
-              {(isOverflowing || isExpanded || showToggle) && (
+              {(isOverflowing || isExpanded || (showToggle && !isBotHome)) && (
                 <div className="mt-1 flex items-center justify-between gap-2">
                   {isOverflowing || isExpanded ? (
                     <Button
@@ -310,7 +318,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
                   ) : (
                     <span />
                   )}
-                  {showToggle && (
+                  {showToggle && !isBotHome && (
                     <MarkdownToggleButton rendered={renderMarkdown} onToggle={toggle} />
                   )}
                 </div>

@@ -19,7 +19,11 @@ const {
   listSidebarBatchGroupsMock: vi.fn(),
 }));
 
-vi.mock('../../../db', () => ({ getDatabase: () => ({}) }));
+vi.mock('../../../db', async () => {
+  const { freshDb } = await import('../../../db/test-utils/fresh-db');
+  const db = freshDb();
+  return { getDatabase: () => db };
+});
 vi.mock('../../../db/repos/chats', () => ({
   pageChatsForProjects: pageChatsForProjectsMock,
   getChatById: getChatByIdMock,

@@ -212,17 +212,32 @@ describe('useFocusInputOnEnter', () => {
     it('does not prevent Enter or focus retained chat while Work Queue is visible', () => {
       const store = createStore();
       const { ref, focus } = makeFocusSpy();
-      const workQueueButton = document.createElement('button');
-      workQueueButton.dataset.agentsDestination = 'workqueue';
-      document.body.append(workQueueButton);
+      const workQueue = document.createElement('div');
+      workQueue.dataset.agentsDestination = 'workqueue';
+      document.body.append(workQueue);
 
       renderHook(() => useFocusInputOnEnter(ref), {
         wrapper: storeWrapper(store),
       });
 
-      const event = fireEnter(workQueueButton);
+      const event = fireEnter(workQueue);
 
       expect(event.defaultPrevented).toBe(false);
+      expect(focus).not.toHaveBeenCalled();
+    });
+
+    it('leaves Enter to the button or link that has the keyboard', () => {
+      const { ref, focus } = makeFocusSpy();
+      const button = document.createElement('button');
+      const link = document.createElement('a');
+      link.href = '#';
+      document.body.append(button, link);
+
+      renderHook(() => useFocusInputOnEnter(ref), { wrapper: storeWrapper(createStore()) });
+
+      expect([fireEnter(button), fireEnter(link)].some((event) => event.defaultPrevented)).toBe(
+        false,
+      );
       expect(focus).not.toHaveBeenCalled();
     });
 

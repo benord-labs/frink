@@ -1,6 +1,8 @@
 import type { ReactElement, ReactNode } from 'react';
 import { useLayoutEffect, useRef } from 'react';
+import { useBotLook } from '../../../../../../lib/bot/bot-chat';
 import { useSplitPaneBranchBarSync } from '../../../../ui/split-view-container/SplitPaneBranchBarHeightSync';
+import { BotPerch } from '../../../../bot-chat/BotPerch';
 import { ChatInputContextBar } from '../ChatInputContextBar';
 import { ScrollToBottomButton } from '../ScrollToBottomButton';
 
@@ -61,7 +63,9 @@ export function ChatDock({
   const { measureRef, outerStyle } = useSplitPaneBranchBarSync(splitPaneIndex, shouldSyncFloor);
 
   // Same shell as the stack members (`px-2` + `max-w-2xl`), so the row tracks the composer's edges.
-  const workspaceRow = (
+  // The bot's chat has no folder or branch to show.
+  const bot = useBotLook(chatId);
+  const workspaceRow = bot ? null : (
     <div className="mx-auto flex w-full min-w-0 max-w-2xl px-2">
       <ChatInputContextBar
         worktreePath={worktreePath}
@@ -85,6 +89,7 @@ export function ChatDock({
           data-chat-dock
           className="pointer-events-none absolute inset-x-0 -bottom-2 z-10 [&>*>*]:pointer-events-auto"
         >
+          <BotPerch chatId={chatId} profile={bot} />
           {children}
           <ScrollToBottomButton hasLeftBottom={hasLeftBottom} onScrollToBottom={onScrollToBottom} />
         </div>

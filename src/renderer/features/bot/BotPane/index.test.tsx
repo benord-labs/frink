@@ -1,0 +1,202 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Provider } from 'jotai';
+import { type ComponentProps, useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BOT_PANE_START, botPaneViewAtom } from '@/lib/bot/bot-chat';
+import { appStore } from '@/lib/jotai-store';
+import { BOT_ITEM } from '@/lib/test-utils/bot-home';
+import { BOT_PROFILE, type BotConnection, type BotTask } from '../../../../shared/types/bot';
+import { BotPane } from './index';
+
+const main = await vi.hoisted(async () => {
+  const { installFakeMain } = await import('../../../lib/test-utils/fake-main');
+  return installFakeMain();
+});
+main.answer = async () => null;
+
+beforeEach(() => appStore.set(botPaneViewAtom, BOT_PANE_START));
+afterEach(cleanup);
+
+type PaneProps = ComponentProps<typeof BotPane>;
+
+const TASK: BotTask = {
+  id: 'task-1',
+  title: 'Morning news',
+  instructions: 'Tell me the news',
+  when: { kind: 'daily', time: '08:00' },
+  sites: [],
+  appIds: [],
+  isReminder: false,
+  nextAt: 1000,
+  lastRunAt: null,
+};
+
+function Pane(props: Partial<PaneProps>) {
+  const [profile, setProfile] = useState(BOT_PROFILE);
+  return (
+    <Provider store={appStore}>
+      <BotPane
+        profile={profile}
+        mood="idle"
+        items={[]}
+        tasks={[]}
+        now={0}
+        files={[]}
+        customize={null}
+        instructions=""
+        onOpenItem={() => {}}
+        onStopTask={() => {}}
+        onOpenFile={() => {}}
+        onOpenPlace={() => {}}
+        onInstructions={() => {}}
+        always={[]}
+        onAskFirst={() => {}}
+        onProfile={setProfile}
+        onClose={() => {}}
+        {...props}
+      />
+    </Provider>
+  );
+}
+const NOTION: BotConnection = {
+  id: 'notion',
+  kind: 'connector',
+  name: 'Notion',
+  icon: null,
+  connected: false,
+};
+const NOTHING_YET = {
+  signedInSites: null,
+  connections: [],
+  more: [],
+  phonePaired: false,
+  voiceReady: true,
+};
+const customizing = () => appStore.set(botPaneViewAtom, { ...BOT_PANE_START, tab: 'customize' });
+const row = (name: string): HTMLElement => screen.getByRole('button', { name });
+
+describe('BotPane', () => {
+  it('shows one short line and no rows while there is nothing', () => {
+    render(<Pane />);
+    expect(screen.getByRole('tabpanel').textContent).toBe('Nothing yet');
+  });
+
+  it('stops something that is coming up from its row', () => {
+    const onStopTask = vi.fn();
+    render(<Pane tasks={[TASK]} onStopTask={onStopTask} />);
+    fireEvent.click(row('Stop: Morning news'));
+    expect(onStopTask).toHaveBeenCalledExactlyOnceWith(TASK);
+  });
+
+  it('renames on Enter, and Escape or an empty name keeps the old one', () => {
+    render(<Pane />);
+    const type = (value: string, key: string): void => {
+      const box = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+      box.focus();
+      fireEvent.change(box, { target: { value } });
+      fireEvent.keyDown(box, { key });
+    };
+    const name = (): string =>
+      screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value;
+    type('  Momo ', 'Enter');
+    expect(name()).toBe('Momo');
+    type('Other', 'Escape');
+    expect(name()).toBe('Momo');
+    type('   ', 'Enter');
+    expect(name()).toBe('Momo');
+    expect(row('Say hi to Momo')).toBeTruthy();
+  });
+
+  it('shows what a task will do, word for word', () => {
+    render(<Pane tasks={[TASK]} />);
+    expect(screen.getByText('Tell me the news').hidden).toBe(true);
+    fireEvent.click(row('Morning news'));
+    expect(screen.getByText('Tell me the news').hidden).toBe(false);
+  });
+
+  it('keeps what failed or was dropped apart from what is done', () => {
+    render(
+      <Pane
+        items={[
+          { ...BOT_ITEM, id: 'a', title: 'Went well', state: 'done' },
+          { ...BOT_ITEM, id: 'b', title: 'Went wrong', state: 'failed' },
+          { ...BOT_ITEM, id: 'c', title: 'Said no', state: 'cancelled', said: 'no' },
+        ]}
+      />,
+    );
+    const group = (name: string) => screen.getByRole('region', { name }).textContent;
+    expect(group('Done')).toContain('Went well');
+    expect(group('Done')).not.toContain('Went wrong');
+    expect(group('Not done')).toContain('Went wrong');
+    expect(group('Not done')).toContain('Said no');
+  });
+
+  it('offers something to connect while nothing is connected, and the rest a press away', () => {
+    customizing();
+    const { rerender } = render(<Pane />);
+    const rows = (): (string | null)[] =>
+      Array.from(screen.getByRole('tabpanel').querySelectorAll('button'), (b) => b.textContent);
+    expect(rows()).toEqual(['Character', 'Instructions']);
+    rerender(<Pane customize={NOTHING_YET} />);
+    expect(rows()).toContain('Connect an app');
+    const onOpenPlace = vi.fn();
+    const canva = { ...NOTION, id: 'canva', name: 'Canva' };
+    rerender(
+      <Pane
+        customize={{ ...NOTHING_YET, connections: [NOTION], more: [canva] }}
+        onOpenPlace={onOpenPlace}
+      />,
+    );
+    expect(rows()).toEqual([
+      'Browser',
+      'NotionConnect',
+      'Show more',
+      'Character',
+      'Instructions',
+      'Voice',
+      'PhoneConnect',
+    ]);
+    fireEvent.click(row('Show more'));
+    fireEvent.click(row('Canva Connect'));
+    expect(onOpenPlace).toHaveBeenCalledExactlyOnceWith({ kind: 'connection', connection: canva });
+    fireEvent.keyDown(row('Back'), { key: 'Escape' });
+    expect(document.activeElement).toBe(row('Show more'));
+  });
+
+  it('slides to the character, wears a pick at once, and Escape goes back to the row', () => {
+    customizing();
+    const { container } = render(<Pane />);
+    fireEvent.click(row('Character'));
+    expect(document.activeElement).toBe(row('Back'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Crown' }));
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Crown' }).checked).toBe(true);
+    expect(container.querySelector('[data-mood="done"]')).not.toBeNull();
+    fireEvent.keyDown(row('Back'), { key: 'Escape' });
+    expect(document.activeElement).toBe(row('Character'));
+  });
+
+  it('comes back to the row it left, on the same tab, after a page took its place', () => {
+    customizing();
+    const { unmount } = render(<Pane customize={NOTHING_YET} />);
+    fireEvent.click(row('Browser'));
+    unmount();
+    render(<Pane customize={NOTHING_YET} />);
+    expect(document.activeElement).toBe(row('Browser'));
+  });
+
+  it('says in Instructions what needs no yes, and takes it back', () => {
+    const onAskFirst = vi.fn();
+    const app = {
+      appId: 'stockroom',
+      name: 'Stockroom',
+      sites: ['https://shop.example'],
+      why: 'List what you add',
+    };
+    appStore.set(botPaneViewAtom, { tab: 'customize', slide: 'instructions', row: null });
+    render(<Pane always={[app]} onAskFirst={onAskFirst} />);
+    expect(screen.getByText('Always do what Stockroom asks on shop.example.')).toBeTruthy();
+    fireEvent.click(row('Ask me first for Stockroom'));
+    expect(onAskFirst).toHaveBeenCalledExactlyOnceWith(app);
+  });
+});

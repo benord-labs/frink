@@ -234,7 +234,7 @@ describe('BrowserEmptyState', () => {
   it('explains what to do when no dev server runs', () => {
     wrap(<BrowserEmptyState chatId="c1" devServers={[]} recentUrls={[]} onOpen={vi.fn()} />);
     expect(
-      screen.getByText('Start your dev server, or ask the agent to open a page.'),
+      screen.getByText('Type an address, or ask in the chat to open a page.'),
     ).toBeInTheDocument();
   });
 

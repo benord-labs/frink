@@ -69,7 +69,7 @@ export function BrowserEmptyState({
         </section>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Start your dev server, or ask the agent to open a page.
+          Type an address, or ask in the chat to open a page.
         </p>
       )}
     </div>

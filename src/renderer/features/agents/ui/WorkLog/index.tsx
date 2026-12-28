@@ -1,5 +1,7 @@
 import { atom, useAtomValue } from 'jotai';
 import { Fragment, type ReactNode, useMemo } from 'react';
+import { z } from 'zod';
+import { connectedToolWords } from '../../../../../shared/lib/frink-tool-words';
 import { COMMAND_KINDS } from '../../../../lib/agent-chat/agents/now-line';
 import {
   type IndexedPart,
@@ -16,6 +18,8 @@ import {
 } from '../../../../lib/agent-chat/work-log/run-label';
 import { summarizeWorkRun } from '../../../../lib/agent-chat/work-log/summarize-work-run';
 import { agentActivityAtomFamily } from '../../../../lib/stores/active-transport-registry';
+import { useBotColour } from '../../../../lib/bot/bot-chat';
+import { BotDoing } from '../../bot-chat/BotReply';
 import {
   groupExploringTools,
   groupTaskTools,
@@ -83,6 +87,12 @@ function liveStepLabel(part: MessagePart): string {
   const mcp = parseMcpToolType(part.type);
   if (mcp) return `${mcp.serverName} · ${mcp.displayName}`;
   return humanizeToolName(part.toolName ?? part.type.replace('tool-', ''));
+}
+
+/** The same in the bot's chat, where no tool goes by its own name. */
+function botStepLabel(part: MessagePart): string {
+  const action = z.string().safeParse(part.input?.action).data;
+  return connectedToolWords(part.type.replace('tool-', ''), action) ?? liveStepLabel(part);
 }
 
 /** A run's full cards, grouped exactly as the transcript groups them outside a run. */
@@ -157,13 +167,17 @@ function WorkLogRun({ running, isLive, leadIn, ...context }: WorkLogRunProps) {
   const renderBody = () => <WorkRunBody {...context} isActive={running !== undefined} />;
   const { entries } = context;
   const failedCount = useFailedCount(context);
+  const isBotHome = useBotColour() !== null;
   const toolCallIds = useMemo(
     () => entries.flatMap(({ part }) => part.toolCallId ?? []),
     [entries],
   );
   const parts = entries.map(({ part }) => part);
   const named = [...leadIn, ...parts];
-  const label = isLive ? liveRunLabel(named, liveStepLabel) : finishedRunLabel(named);
+  const label = isLive
+    ? liveRunLabel(named, isBotHome ? botStepLabel : liveStepLabel)
+    : finishedRunLabel(named);
+  if (isBotHome) return isLive ? <BotDoing>{label ?? 'Thinking'}</BotDoing> : null;
   return (
     <WorkRun
       label={label ?? summarizeWorkRun(parts)}

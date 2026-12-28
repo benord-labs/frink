@@ -1,16 +1,10 @@
 import { Button } from '@benord-labs/frink-primitives';
-import {
-  type KeyboardEvent,
-  type ReactElement,
-  useEffect,
-  useId,
-  useRef,
-  useSyncExternalStore,
-} from 'react';
+import { type KeyboardEvent, type ReactElement, useEffect, useId, useRef } from 'react';
 import { Kbd } from '@/components/ui/kbd';
 import { type Talk, useTalk } from '@/lib/brief/talk/use-talk';
 import type { VoiceLineMode } from '@/lib/brief/talk/voice-line';
 import { useBriefHeight } from '@/lib/brief/use-brief-window';
+import { useIsWindowInFront } from '@/lib/hooks/window-focus';
 import { keysToAriaLabel, keysToDisplayPlatform } from '@/lib/hotkeys';
 import { acceleratorKeys } from '@/lib/hotkeys/accelerator';
 import { overlayGlass } from '@/lib/overlay-styles';
@@ -270,18 +264,9 @@ function statusOf({ phase, doing }: TalkState): string {
 
 /** The key that ends Talk from where the person is: Esc reaches the panel only while it is in front. */
 function useEndKeys(shortcut: string | null): string[] {
-  const isInFront = useSyncExternalStore(onWindowFocus, () => document.hasFocus());
+  const isInFront = useIsWindowInFront();
   if (isInFront) return ['Esc'];
   return shortcut ? acceleratorKeys(shortcut) : [];
-}
-
-function onWindowFocus(listener: () => void): () => void {
-  window.addEventListener('focus', listener);
-  window.addEventListener('blur', listener);
-  return () => {
-    window.removeEventListener('focus', listener);
-    window.removeEventListener('blur', listener);
-  };
 }
 
 type FooterProps = { state: TalkState | null; shortcut: string | null };

@@ -9,6 +9,7 @@ import log from 'electron-log';
 import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
 import { UNSAFE_REDIRECT } from '../../../shared/lib/browser/load-error';
 import { appForBrowserKey } from '../apps/installed';
+import { installBotNavigation } from '../bot/scope';
 import { getDatabase } from '../db';
 import { getChatById } from '../db/repos/chats';
 import { installAppNavigation } from './app-navigation';
@@ -96,10 +97,14 @@ function installPage(wc: WebContents, ctx: BrowserGuestContext): void {
     livePage(wc, ctx.chatId)?.update({ loadError });
   };
   const app = appForBrowserKey(ctx.chatId);
+  const bot = installBotNavigation(wc, ctx.chatId);
   BROWSER_SAFETY.installGuestPolicy(wc, {
     openPage: app
       ? installAppNavigation(wc, app.origin, { link: onExternalLink, nothingToShow })
-      : ctx.openPage,
+      : (url) => {
+          if (bot.mayOpen(url)) ctx.openPage(url);
+        },
+    mayOpenWindow: bot.mayOpenWindow,
     onExternalLink,
     host: ctx.host,
   });

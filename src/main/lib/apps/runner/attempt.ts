@@ -8,9 +8,9 @@ import {
 } from '../../../../shared/types/apps';
 import { buildSafeEnv } from '../../terminal/env';
 import { describeApp } from '../description';
-import { appHost } from '../host';
+import { appHost, appsBot } from '../host';
 import { appChanges, findApp, installedApps, isLocal, type LocalApp, saveApp } from '../installed';
-import { readPluginFolder, sameCommands } from '../plugin-folder';
+import { readPluginFolder, sameAsk } from '../plugin-folder';
 import { markToolsDown, markToolsUp, readToken, setUpTools } from '../tools';
 import { type AppCommand, type AppOutput, missingProgram, startCommand } from './command';
 import { endLeftovers, forgetRunning, noteRunning } from './leftovers';
@@ -53,11 +53,11 @@ export function needsSetup({ local }: LocalApp): boolean {
   return local.commands.setup !== null && local.setupDue;
 }
 
-/** The app as its folder describes it now, if Frink may run it: same app, same commands. */
+/** The app as its folder describes it now, if Frink may run it: same app, same commands and sites. */
 async function readAllowedApp(id: string): Promise<LocalApp> {
   const app = findApp(id);
   if (!app || !isLocal(app)) throw new Error('The app is gone');
-  const { folder, commands: allowed } = app.local;
+  const { folder } = app.local;
   const plugin = await readPluginFolder(folder);
   if (!plugin) {
     const there = await stat(folder).then(
@@ -67,8 +67,10 @@ async function readAllowedApp(id: string): Promise<LocalApp> {
     throw stopped(there ? STOPPED.badFile(app.name) : STOPPED.folderGone(app.name, folder));
   }
   if (plugin.id !== id) throw stopped(STOPPED.otherApp(app.name));
-  const { name, description, page, mcp, commands } = plugin;
-  if (!sameCommands(commands, allowed)) throw new Halt({ phase: 'changed', commands });
+  const { name, description, page, mcp, commands, bot } = plugin;
+  if (!sameAsk(plugin, app.local)) {
+    throw new Halt({ phase: 'changed', commands, ...(bot && { bot }) });
+  }
   return { ...app, name, description, page, mcp };
 }
 
@@ -149,9 +151,12 @@ async function saveIfCurrent(
 ): Promise<LocalApp> {
   const changed = await change();
   signal.throwIfAborted();
-  if (!findApp(app.id)) throw new Error('The app is gone');
-  saveApp(changed);
-  return changed;
+  const now = findApp(app.id);
+  if (!now?.local) throw new Error('The app is gone');
+  // The owner may have changed what the app may ask of the bot while it was starting.
+  const saved = { ...changed, local: { ...changed.local, bot: now.local.bot } };
+  saveApp(saved);
+  return saved;
 }
 
 /** The app with a port it can have: the one it keeps, or another while it has never run. */
@@ -247,7 +252,13 @@ export async function runOnce(run: AppRun, hooks: AttemptHooks): Promise<void> {
   report({ phase: 'starting' });
   const app = await claimPort(allowed, signal);
   const { folder, commands } = app.local;
-  const startEnv = { ...env, PORT: String(portOf(app.origin)), FRINK_APP_TOKEN: token };
+  const botUrl = await appsBot()?.url();
+  const startEnv = {
+    ...env,
+    PORT: String(portOf(app.origin)),
+    FRINK_APP_TOKEN: token,
+    ...(botUrl && { FRINK_BOT_URL: botUrl }),
+  };
   await withCommand(
     run,
     commands.start,

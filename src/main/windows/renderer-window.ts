@@ -4,6 +4,9 @@ import log from 'electron-log';
 import { shellOpenExternalGuarded } from '../lib/open-external-guarded';
 import { attachMainWindowNavigationGuard, resolveRendererEntryUrl } from './navigation-guard';
 
+/** The session Frink's own pages run in, which keeps its cookies. Addresses they load are handled here. */
+export const RENDERER_PARTITION = 'persist:main';
+
 /** What every window running Frink's own pages is created with. */
 export const RENDERER_WEB_PREFERENCES: WebPreferences = {
   preload: join(__dirname, '../preload/index.js'),
@@ -11,7 +14,7 @@ export const RENDERER_WEB_PREFERENCES: WebPreferences = {
   contextIsolation: true,
   sandbox: false, // Required for electron-trpc
   webSecurity: true,
-  partition: 'persist:main', // Use persistent session for cookies
+  partition: RENDERER_PARTITION,
   plugins: true, // Required for Chromium PDF viewer in iframe
   backgroundThrottling: !process.env.FRINK_CDP_PORT, // QA instances are driven unfocused
 };

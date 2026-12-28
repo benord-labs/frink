@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { getDefaultStore } from 'jotai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginConnection } from '../../../../shared/integrations/plugins';
 import { resolvePlugins } from '../../../../shared/integrations/plugins';
+import { agentsSettingsDialogOpenAtom, settingsPluginAtom } from '../../../lib/atoms';
 import { PluginsPanel } from './index';
 
 // Only trpc is doubled. The directory and the plugin page render for real —
@@ -114,6 +116,18 @@ describe('PluginsPanel', () => {
 
     goBack();
     expect(onDetailChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('opens on the plugin it was sent to, and leaves Settings on the way back', () => {
+    const store = getDefaultStore();
+    store.set(settingsPluginAtom, 'shortcut');
+    store.set(agentsSettingsDialogOpenAtom, true);
+    renderPanel();
+    expect(screen.getByRole('heading', { level: 1, name: 'Shortcut' })).toBeInTheDocument();
+    goBack();
+    expect(store.get(agentsSettingsDialogOpenAtom)).toBe(false);
+    cleanup();
+    expect(store.get(settingsPluginAtom)).toBeNull();
   });
 
   it('keeps the search and filter a round trip costs nothing to lose', () => {

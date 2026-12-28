@@ -5,6 +5,7 @@ import * as Sentry from '@sentry/electron/renderer';
 import { useAtomValue } from 'jotai';
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { usePageToRevealedCard } from '../../../lib/agent-chat/agents/reveal-card';
+import { BotTimeline } from '../bot-chat/BotTimeline';
 import { FileLinkBadgeProvider } from '../mentions/FileLinkBadge';
 import { userMessageIdsForSubChatAtomFamily } from '../stores/message-store';
 import type { IsolatedChatSharedProps } from './active-chat/types';
@@ -254,29 +255,31 @@ export const IsolatedMessagesSection = memo(function IsolatedMessagesSection({
           )}
         </div>
       )}
-      {userMsgIds.map((userMsgId) => (
-        <IsolatedMessageGroup
-          key={userMsgId}
-          userMsgId={userMsgId}
-          subChatId={subChatId}
-          chatId={chatId}
-          taskId={taskId}
-          isMobile={isMobile}
-          sandboxSetupStatus={sandboxSetupStatus}
-          stickyTopClass={stickyTopClass}
-          sandboxSetupError={sandboxSetupError}
-          onRetrySetup={onRetrySetup}
-          UserBubbleComponent={UserBubbleComponent}
-          ToolCallComponent={ToolCallComponent}
-          MessageGroupWrapper={MessageGroupWrapper}
-          toolRegistry={toolRegistry}
-          showChatRetryControl={showChatRetryControl}
-          retryInFlight={retryInFlight}
-          onRetryChat={onRetryChat}
-          onCarryOnChat={onCarryOnChat}
-          chatRetryTooltipText={chatRetryTooltipText}
-        />
-      ))}
+      <BotTimeline chatId={chatId} subChatId={subChatId} hasOlder={hasOlderMessages}>
+        {userMsgIds.map((userMsgId) => (
+          <IsolatedMessageGroup
+            key={userMsgId}
+            userMsgId={userMsgId}
+            subChatId={subChatId}
+            chatId={chatId}
+            taskId={taskId}
+            isMobile={isMobile}
+            sandboxSetupStatus={sandboxSetupStatus}
+            stickyTopClass={stickyTopClass}
+            sandboxSetupError={sandboxSetupError}
+            onRetrySetup={onRetrySetup}
+            UserBubbleComponent={UserBubbleComponent}
+            ToolCallComponent={ToolCallComponent}
+            MessageGroupWrapper={MessageGroupWrapper}
+            toolRegistry={toolRegistry}
+            showChatRetryControl={showChatRetryControl}
+            retryInFlight={retryInFlight}
+            onRetryChat={onRetryChat}
+            onCarryOnChat={onCarryOnChat}
+            chatRetryTooltipText={chatRetryTooltipText}
+          />
+        ))}
+      </BotTimeline>
     </FileLinkBadgeProvider>
   );
 }, areSectionPropsEqual);

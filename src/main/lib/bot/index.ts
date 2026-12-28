@@ -1,0 +1,177 @@
+import { TRPCError } from '@trpc/server';
+import log from 'electron-log';
+import { BOT_MEMORY_MAX } from '../../../shared/types/bot';
+import type { BriefRow } from '../../../shared/types/brief';
+import { setAppsBot } from '../apps/host';
+import { findApp } from '../apps/installed';
+import { onAppsChanged } from '../apps/runner';
+import { captureContained } from '../sentry';
+import { startHome, stopHome } from './home';
+import { readProfile } from './home/store';
+import { botHost } from './host';
+import { checkRoutines } from './routines';
+import { applyRule, botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
+import { type BotServer, startBotServer } from './server';
+import {
+  type BotJobRow,
+  dismissJob,
+  jobsForBrief,
+  jobsIn,
+  OPEN_STATES,
+  readMemory,
+  readPaused,
+  saveMemory,
+  savePaused,
+} from './store';
+
+export { deleteRoutine } from './routines';
+export { retryJob } from './requests';
+export { answerJob, cancelJob } from './runner';
+export { decide } from './home/answers';
+export { readCustomize } from './home/customize';
+export { readFiles } from './home/files';
+export { markSeen, readBotHome, readSummary, setProfile } from './home';
+export { watchBot } from './home/watch';
+
+const CHECK_MS = 60_000;
+const DAY_MS = 86_400_000;
+const BRIEF_KEY = 'bot:';
+
+let server: Promise<BotServer> | null = null;
+let stopWaking: (() => void) | null = null;
+
+/** The address given to the apps Frink runs; null when it could not be opened, or while Frink quits. */
+async function botUrl(): Promise<string | null> {
+  if (!stopWaking) return null;
+  server ??= startBotServer();
+  try {
+    return (await server).url;
+  } catch (error) {
+    log.warn('[bot] no address for apps', error);
+    captureContained(error, { surface: 'bot', stage: 'address' });
+    server = null;
+    return null;
+  }
+}
+
+/** An app that was removed asks for nothing anymore, and one that came up may have jobs waiting. */
+function onApps(): void {
+  for (const job of jobsIn(botHost.getDatabase(), OPEN_STATES)) {
+    if (job.sourceKind === 'app' && !findApp(job.sourceId)) cancelJob(job.id);
+  }
+  startJobs();
+  botChanged();
+}
+
+function check(): void {
+  try {
+    checkRoutines();
+  } catch (error) {
+    log.warn('[bot] routines were not checked', error);
+    captureContained(error, { surface: 'bot', stage: 'routines' });
+  }
+}
+
+/** Starts the bot with Frink: its address, what was left waiting, and the check for routines. */
+export async function startBot(): Promise<void> {
+  if (stopWaking) return;
+  const unsubscribe = onAppsChanged(onApps);
+  let checkedAt = botHost.now();
+  let timer: NodeJS.Timeout;
+  // Times are set to the minute, so it looks as each minute begins.
+  const checkNextMinute = (): void => {
+    timer = setTimeout(
+      () => {
+        const slept = botHost.now() - checkedAt > 2 * CHECK_MS;
+        checkedAt = botHost.now();
+        // Right after the computer wakes its network may be missing, so what is due waits a minute.
+        if (!slept) check();
+        checkNextMinute();
+      },
+      CHECK_MS - (botHost.now() % CHECK_MS),
+    );
+    timer.unref();
+  };
+  checkNextMinute();
+  stopWaking = () => {
+    clearTimeout(timer);
+    unsubscribe();
+  };
+  openRunner();
+  startHome();
+  check();
+  await botUrl();
+}
+
+/** Frink is quitting: takes no more jobs and ends the running ones. */
+export async function stopBot(): Promise<void> {
+  stopWaking?.();
+  stopWaking = null;
+  stopHome();
+  const open = server;
+  server = null;
+  (await open?.catch(() => null))?.close();
+  await closeRunner();
+}
+
+setAppsBot({ start: startBot, stop: stopBot, url: botUrl, applyRule });
+
+/** Asleep, it starts nothing new and only tells what it was asked to; a job that runs goes on. */
+export function setPaused(paused: boolean): void {
+  const db = botHost.getDatabase();
+  if (readPaused(db) === paused) return;
+  savePaused(db, paused);
+  botChanged();
+  startJobs();
+  check();
+}
+
+/** Saves the owner's edit of the instructions they were shown. Lines the bot added or dropped
+ * meanwhile stay so; returns what is kept. */
+export function setMemory(edited: string, shown: string): string {
+  const db = botHost.getDatabase();
+  const stored = readMemory(db);
+  const [now, before, next] = [stored, shown, edited].map((text) => text.split('\n'));
+  const dropped = new Set(before.filter((line) => !now.includes(line)));
+  const added = now.filter((line) => line && !before.includes(line) && !next.includes(line));
+  const merged = [...next.filter((line) => !line || !dropped.has(line)), ...added].join('\n');
+  const text = stored === shown ? edited : merged;
+  if (text.length > BOT_MEMORY_MAX) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'Keep it under 4,000 characters.' });
+  }
+  saveMemory(db, text);
+  botChanged();
+  return text;
+}
+
+function briefText({ state, title, question, summary }: BotJobRow, name: string) {
+  if (state === 'waiting') return { title: `Asks ${name} to: ${title}`, why: null };
+  if (state === 'needs_you') return { title: question ?? `${name} needs you`, why: title };
+  return { title: `${name} couldn’t finish: ${title}`, why: summary };
+}
+
+/** Jobs that need the owner, or failed in the last day, as the brief lists them. */
+export function botBriefRows(): BriefRow[] {
+  const db = botHost.getDatabase();
+  const { name } = readProfile(db);
+  return jobsForBrief(db, botHost.now() - DAY_MS).map((job) => ({
+    key: BRIEF_KEY + job.id,
+    kind: 'review',
+    chatId: null,
+    subChatId: null,
+    chat: job.sourceName,
+    project: null,
+    ...briefText(job, name),
+    options: [],
+    since: job.endedAt ?? job.startedAt ?? job.createdAt,
+    reply: null,
+    target: { view: 'bot' },
+  }));
+}
+
+/** "Not needed" on one of those rows; false for a row that is not the bot's. */
+export function dismissBotRow(rowKey: string): boolean {
+  if (!rowKey.startsWith(BRIEF_KEY)) return false;
+  dismissJob(botHost.getDatabase(), rowKey.slice(BRIEF_KEY.length));
+  return true;
+}

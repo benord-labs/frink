@@ -2,8 +2,9 @@ import { constants, open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { AppCommands, AppDescription, FolderApp } from '../../../shared/types/apps';
+import type { AppBotRequest } from '../../../shared/types/bot';
 import { listRealProjects } from '../db/repos/projects';
-import { appCommandsSchema, appFields, appStorage, installedApps } from './installed';
+import { appBotSchema, appCommandsSchema, appFields, appStorage, installedApps } from './installed';
 
 const FILE_NAME = 'frink-app.json';
 const MAX_BYTES = 64 * 1024;
@@ -12,6 +13,7 @@ const folderFileSchema = z.object({
   ...appFields,
   version: z.literal(1),
   run: appCommandsSchema,
+  bot: appBotSchema.nullish(),
 });
 
 /** What an app folder's own file says. The icon is an address on the running app, so it is not here. */
@@ -37,19 +39,30 @@ export async function readPluginFolder(path: string): Promise<PluginFolder | nul
   try {
     const folder = await realpath(path);
     const text = await readSmallFile(join(folder, FILE_NAME));
-    const { version: _version, run: commands, ...app } = folderFileSchema.parse(JSON.parse(text));
-    return { ...app, folder, commands };
+    const file = folderFileSchema.parse(JSON.parse(text));
+    const { version: _version, run: commands, bot, ...app } = file;
+    return { ...app, folder, commands, ...(bot && { bot }) };
   } catch {
     return null;
   }
 }
 
-export function toFolderApp({ folder, id, name, description, commands }: PluginFolder): FolderApp {
-  return { folder, id, name, description, commands };
+export function toFolderApp(plugin: PluginFolder): FolderApp {
+  const { folder, id, name, description, commands, bot } = plugin;
+  return { folder, id, name, description, commands, ...(bot && { bot }) };
 }
 
-export function sameCommands(a: AppCommands, b: AppCommands): boolean {
-  return a.setup === b.setup && a.start === b.start;
+/** What the owner says yes to before an app runs. */
+export type AppAsk = { commands: AppCommands; bot?: AppBotRequest };
+
+export function sameBot(a: AppBotRequest | undefined, b: AppBotRequest | undefined): boolean {
+  return a?.why === b?.why && a?.sites.join() === b?.sites.join();
+}
+
+export function sameAsk(a: AppAsk, b: AppAsk): boolean {
+  const sameCommands =
+    a.commands.setup === b.commands.setup && a.commands.start === b.commands.start;
+  return sameCommands && sameBot(a.bot, b.bot);
 }
 
 /** Apps at the root of the owner's projects that are not added yet. */

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { z } from 'zod';
+import { isBotChat } from '../../../bot/store';
 import { getDatabase } from '../../../db';
 import { listLinkedProjects } from '../../../db/repos/chat-linked-projects';
 import { getChatById as getChatByIdLocal } from '../../../db/repos/chats';
@@ -7,6 +8,7 @@ import { getProjectById } from '../../../db/repos/projects';
 import { listSubChatsByChat as listSubChatsByChatLocal } from '../../../db/repos/sub-chats';
 import { publicProcedure, router } from '../../index';
 import { mapChatProject, mapLocalChatResponse } from './map-chat-response';
+import { mapSubChatShell } from './sub-chats/map-sub-chat-response';
 
 /**
  * Phase 1 local-first migration: read a single chat (with sub-chats, project and linked
@@ -36,20 +38,9 @@ export const getRouter = router({
 
     return {
       ...mapLocalChatResponse(chat),
-      subChats: subChats.map((sc) => ({
-        id: sc.id,
-        name: sc.name,
-        chatId: sc.chatId,
-        sessionId: sc.sessionId,
-        streamId: sc.streamId,
-        mode: sc.mode,
-        messages: '[]',
-        createdAt: sc.createdAt,
-        updatedAt: sc.updatedAt,
-        additions: sc.additions ?? 0,
-        deletions: sc.deletions ?? 0,
-        fileCount: sc.fileCount ?? 0,
-      })),
+      // Its chats are archived from the start.
+      isBot: chat.archivedAt !== null && isBotChat(db, chat.id),
+      subChats: subChats.map(mapSubChatShell),
       project,
       linkedProjects,
     };

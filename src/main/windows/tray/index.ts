@@ -1,4 +1,5 @@
 import { app, type BrowserWindow, Menu, nativeImage, Tray } from 'electron';
+import { isBotHome } from '../../lib/bot/home/store';
 import { getDatabase } from '../../lib/db';
 import { getPreference, setPreference } from '../../lib/db/repos/composer-settings';
 import { subscribeFlowEvents } from '../../lib/flows/events';
@@ -46,7 +47,9 @@ function showFrink(search?: URLSearchParams): BrowserWindow | undefined {
 
 /** Opens Frink at a chat, the Work Queue or its voice settings, from outside its window. */
 export function showFrinkAt(target: TrayTarget): void {
-  showFrink(searchFor(target))?.webContents.send('tray:open', target);
+  const isBot = 'chatId' in target && isBotHome(getDatabase(), target.chatId);
+  const place: TrayTarget = isBot ? { view: 'bot' } : target;
+  showFrink(searchFor(place))?.webContents.send('tray:open', place);
 }
 
 /** The address a reopened window reads its target from. */

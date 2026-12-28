@@ -18,7 +18,7 @@ type Props = {
   onCloseOverlay: () => void;
   onCloseSettings: () => void;
   onRequestWorkQueueClose: () => void;
-  /** Work Queue and Flows both use this to leave their page and show a chat. */
+  /** Work Queue and Flows use this to leave their page and show a chat. */
   onNavigateWorkQueueToChat: (chatId: string) => void;
   /**
    * Sidebar-reopen affordance state. `canToggle` must come from the layout view policy rather than

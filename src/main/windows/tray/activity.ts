@@ -1,11 +1,19 @@
 import { basename } from 'node:path';
 import { z } from 'zod';
+import { frinkToolWords } from '../../../shared/lib/frink-tool-words';
+import { parseMcpToolFullName } from '../../../shared/lib/mcp-tool-name';
+import { findApp } from '../../lib/apps/installed';
 
 /** The newest part of a reply, as far as the status line reads it; anything else is "Working". */
 export const streamPartSchema = z.object({
   type: z.string(),
   input: z
-    .object({ file_path: z.string(), notebook_path: z.string(), path: z.string() })
+    .object({
+      file_path: z.string(),
+      notebook_path: z.string(),
+      path: z.string(),
+      action: z.string(),
+    })
     .partial()
     .optional()
     .catch(undefined),
@@ -33,17 +41,35 @@ const TOOLS = new Map<string, string>([
   ['TodoWrite', 'Planning the work'],
 ]);
 
-/** What an agent is doing right now, in plain words, from the newest part of its reply. */
-export function describeActivity(part: StreamPart | undefined): string {
+/** The server name of an added app's tools holds the app's id. */
+const APP_SERVER = /^app_(.+)$/;
+
+/** A tool of Frink's own or of an added app; null for any other server's. */
+function describeMcpTool(tool: string, action = ''): string | null {
+  const parsed = parseMcpToolFullName(tool);
+  if (!parsed) return null;
+  const appId = APP_SERVER.exec(parsed.serverName)?.[1];
+  const app = appId && findApp(appId);
+  return app ? `Checking ${app.name}` : frinkToolWords(tool, action);
+}
+
+/** What an agent is doing right now, in plain words, from the newest part of its reply; null when
+ * the part has no plain words for it. */
+export function knownActivity(part: StreamPart | undefined): string | null {
   if (part?.type === 'reasoning') return 'Thinking';
   if (part?.type === 'text') return 'Writing a reply';
-  if (!part?.type.startsWith('tool-')) return 'Working';
+  if (!part?.type.startsWith('tool-')) return null;
   const tool = part.type.slice('tool-'.length);
   const fileTool = FILE_TOOLS.get(tool);
   if (fileTool) {
     const path = part.input?.file_path ?? part.input?.notebook_path ?? part.input?.path;
     return path ? `${fileTool[0]} ${basename(path)}` : fileTool[1];
   }
-  if (tool.startsWith('mcp__')) return 'Using a connected tool';
-  return TOOLS.get(tool) ?? 'Working';
+  return describeMcpTool(tool, part.input?.action) ?? TOOLS.get(tool) ?? null;
+}
+
+/** The same, with something to say for any part. */
+export function describeActivity(part: StreamPart | undefined): string {
+  const isOther = part?.type.startsWith('tool-mcp__');
+  return knownActivity(part) ?? (isOther ? 'Using a connected tool' : 'Working');
 }

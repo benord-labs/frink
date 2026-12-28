@@ -1,0 +1,198 @@
+import { eq } from 'drizzle-orm';
+import type {
+  BotAlways,
+  BotHome,
+  BotLive,
+  BotProfile,
+  BotStatus,
+  BotSummary,
+} from '../../../../shared/types/bot';
+import { installedApps } from '../../apps/installed';
+import { clip, openingLine } from '../../brief/asks';
+import { isPast, noteSeen, pointOf, readPoints } from '../../brief/read-points';
+import { type NewestReply, newestReplies } from '../../db/repos/sub-chat-messages';
+import { subChats } from '../../db/schema';
+import { botHost } from '../host';
+import { comingUp } from '../routines';
+import { botChanged, onBotChanged, startJobs } from '../runner';
+import {
+  type BotChat,
+  type BotJobRow,
+  jobsIn,
+  readMemory,
+  readPaused,
+  savePaused,
+  shownJobs,
+} from '../store';
+import { PROOF } from '../tools';
+import { askKey, requestOf, rulesFor } from './answers';
+import { isFromOwner, noteShown, wasShown } from './consent';
+import { homeHost } from './host';
+import { homeInstructions } from './prompt';
+import { setHomeTools } from './registry';
+import {
+  openHome,
+  readAskedAt,
+  readHome,
+  readProfile,
+  readSeenAt,
+  saveAskedAt,
+  saveProfile,
+  saveSeenAt,
+} from './store';
+import { readItems } from './timeline';
+import { callHomeTool, HOME_TOOLS } from './tools';
+
+const LINE_MAX = 140;
+
+let stopNoting: (() => void) | null = null;
+
+const jobsAsking = (): BotJobRow[] => jobsIn(botHost.getDatabase(), ['waiting', 'needs_you']);
+
+/** Notes what is put to the owner as it appears, so a reply after it can be told from one before. */
+function noteAsks(): boolean {
+  const news = jobsAsking().filter((job) => !wasShown(askKey(job)));
+  for (const job of news) {
+    noteShown(askKey(job));
+    const request = requestOf(job);
+    if (request) noteShown(rulesFor(job.sourceId, request).key);
+  }
+  return news.length > 0;
+}
+
+/** Anything the owner writes wakes it, before the reply, so a sleep asked for in it still holds. */
+function wake(): void {
+  const db = botHost.getDatabase();
+  if (!readPaused(db)) return;
+  savePaused(db, false);
+  botChanged();
+  startJobs();
+}
+
+function giveTools({ subChatId }: BotChat): void {
+  setHomeTools({
+    subChatId,
+    heard: (message) => {
+      if (isFromOwner(message)) wake();
+    },
+    prompt: () => {
+      const db = botHost.getDatabase();
+      return homeInstructions(readProfile(db).name, readMemory(db));
+    },
+    tools: HOME_TOOLS,
+    call: callHomeTool,
+  });
+}
+
+/** With Frink: the chat gets its tools back, and new asks are noted from here on. */
+export function startHome(): void {
+  const home = readHome(botHost.getDatabase());
+  if (home) giveTools(home);
+  noteAsks();
+  stopNoting ??= onBotChanged(() => {
+    if (noteAsks()) saveAskedAt(botHost.getDatabase(), botHost.now());
+  });
+}
+
+export function stopHome(): void {
+  stopNoting?.();
+  stopNoting = null;
+}
+
+type Reply = NewestReply & { at: number };
+
+function newestReply(home: BotChat | null): Reply | null {
+  if (!home) return null;
+  const db = botHost.getDatabase();
+  const reply = newestReplies(db, [home.subChatId]).get(home.subChatId);
+  const row = db.select().from(subChats).where(eq(subChats.id, home.subChatId)).get();
+  return reply ? { ...reply, at: row?.updatedAt?.getTime() ?? 0 } : null;
+}
+
+const askLine = ({ state, sourceName, title, question }: BotJobRow): string =>
+  state === 'waiting' ? `${sourceName} asks: ${title}` : (question ?? title);
+
+const replyLine = ({ role, text }: Reply): string =>
+  role === 'user' ? `You: ${openingLine(text)}` : openingLine(text);
+
+/** What it does now, else the newest thing said or done. */
+function lineOf(home: BotChat | null, reply: Reply | null, ended?: BotJobRow): string | null {
+  const [running] = jobsIn(botHost.getDatabase(), ['running']);
+  if (running) return running.title;
+  if (home && botHost.isTurnRunning(home.subChatId)) return homeHost.doing(home) ?? 'Thinking';
+  if (ended && (ended.endedAt ?? 0) > (reply?.at ?? 0)) {
+    return openingLine(ended.summary?.split(PROOF)[0] ?? ended.title);
+  }
+  return reply && replyLine(reply);
+}
+
+function statusOf(home: BotChat | null, isAsked: boolean): BotStatus {
+  const db = botHost.getDatabase();
+  if (isAsked || (home && homeHost.isAsking(home.subChatId))) return 'needs_you';
+  const isTalking = home !== null && botHost.isTurnRunning(home.subChatId);
+  if (isTalking || jobsIn(db, ['running']).length > 0) return 'working';
+  return readPaused(db) ? 'asleep' : 'idle';
+}
+
+/** Whether something ended, needs the owner or was said since they last looked. */
+function hasNews(home: BotChat | null, reply: Reply | null, ended?: BotJobRow): boolean {
+  const db = botHost.getDatabase();
+  if (Math.max(readAskedAt(db), ended?.endedAt ?? 0) > readSeenAt(db)) return true;
+  if (!home || reply?.role !== 'assistant' || botHost.isTurnRunning(home.subChatId)) return false;
+  return isPast(readPoints()[home.subChatId], pointOf(home.subChatId, reply));
+}
+
+/** The bot's row in the sidebar. Reading it makes nothing: the chat is made once it is opened. */
+export async function readSummary(): Promise<BotSummary> {
+  const db = botHost.getDatabase();
+  const home = readHome(db);
+  const reply = newestReply(home);
+  const asking = jobsAsking().at(0);
+  const ended = shownJobs(db)
+    .filter(({ state }) => state === 'done' || state === 'failed')
+    .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+    .at(0);
+  const line = asking ? askLine(asking) : lineOf(home, reply, ended);
+  return {
+    profile: readProfile(db),
+    status: statusOf(home, asking !== undefined),
+    lastLine: line === null ? null : clip(line, LINE_MAX),
+    unread: hasNews(home, reply, ended),
+  };
+}
+
+/** What it does on a page for the reply it is writing; null while it uses none. */
+async function liveReply(home: BotChat): Promise<BotLive | null> {
+  if (!botHost.isTurnRunning(home.subChatId) || !homeHost.isBrowsing(home)) return null;
+  const doing = homeHost.doing(home) ?? 'Thinking';
+  return { doing, picture: await homeHost.look(home) };
+}
+
+const alwaysAllowed = (): BotAlways[] =>
+  installedApps().flatMap(({ id: appId, name, local }) =>
+    local?.bot?.mode === 'auto' ? [{ appId, name, ...rulesFor(appId, local.bot).shown }] : [],
+  );
+
+/** The bot's chat, made on first open, with its background work to weave in. */
+export async function readBotHome(): Promise<BotHome> {
+  const { needsLogin, ...home } = openHome(botHost.getDatabase());
+  giveTools(home);
+  const [summary, items, live] = await Promise.all([readSummary(), readItems(), liveReply(home)]);
+  const instructions = readMemory(botHost.getDatabase());
+  const own = { ...home, needsLogin, live, instructions, always: alwaysAllowed() };
+  return { ...summary, ...own, items, tasks: comingUp() };
+}
+
+/** The owner has the bot's chat in front of them. */
+export function markSeen(): void {
+  const db = botHost.getDatabase();
+  saveSeenAt(db, botHost.now());
+  const home = readHome(db);
+  if (home) noteSeen(home.subChatId);
+  botChanged();
+}
+
+export function setProfile(change: Partial<BotProfile>): void {
+  saveProfile(botHost.getDatabase(), change);
+  botChanged();
+}

@@ -1,0 +1,166 @@
+import type { ReactElement } from 'react';
+import type { BotDecision, BotItem } from '../../../../../shared/types/bot';
+import { cn } from '@/lib/utils';
+import { BotAppLine } from '../BotAppLine';
+import { BotBubble } from '../BotBubble';
+import { BotChip } from '../BotChip';
+import { BotLiveLine } from '../BotLiveLine';
+import { BotPageAsk } from '../BotPageAsk';
+import { BotPermission } from '../BotPermission';
+import { BotPreview } from '../BotPreview';
+import { BotResultCard } from '../BotResultCard';
+import { BOT_ARRIVE_CLASS } from '../constants';
+
+type BotWorkActions = {
+  onDecide: (decision: BotDecision) => void;
+  /** The person dealt with what the job waits for on its page. */
+  onDone: (id: string) => void;
+  onStop: (id: string) => void;
+  onRetry: (id: string) => void;
+  /** Shows the page the job is on, to sign in or look. */
+  onOpenPage: (item: BotItem) => void;
+  onOpenPicture: (item: BotItem) => void;
+  /** Shows `item.proofLink`. */
+  onOpenProof: (item: BotItem) => void;
+};
+
+type StateProps = BotWorkActions & {
+  item: BotItem;
+  /** Its last answer is on its way. */
+  isBusy?: boolean;
+  /** Another question is asked first: a message can only answer one. */
+  isLater?: boolean;
+};
+
+type Props = StateProps & {
+  /** It came in just now, so it moves in. */
+  isNew?: boolean;
+};
+
+/** An app that wants a yes. */
+function Permission({ item, isBusy, onDecide, onOpenPicture }: StateProps): ReactElement {
+  const { id, title, preview, always, picture } = item;
+  return (
+    <>
+      <BotBubble>{`${title}. Shall I?`}</BotBubble>
+      <BotPreview text={preview} picture={picture} onOpenPicture={() => onOpenPicture(item)} />
+      <BotPermission
+        always={always}
+        isBusy={isBusy}
+        onYes={() => onDecide({ id, say: 'yes' })}
+        onAlways={(shown) => onDecide({ id, say: 'always', shown })}
+        onNo={() => onDecide({ id, say: 'no' })}
+      />
+    </>
+  );
+}
+
+/** A job that can't go on alone. A question is answered in the message box, as any other. */
+function NeedsYou(props: StateProps): ReactElement {
+  const { item, isBusy, isLater, onDecide, onDone, onOpenPage } = props;
+  const { id, title, ask, question } = item;
+  const onNo = (): void => onDecide({ id, say: 'no' });
+  if (isLater) return <BotBubble>{`I’ll ask about “${title}” next.`}</BotBubble>;
+  return (
+    <>
+      <BotBubble>{question ?? `I need you for “${title}”.`}</BotBubble>
+      {ask === null || ask === 'permission' || ask === 'question' ? (
+        <div className="py-1.5">
+          <BotChip disabled={isBusy} onClick={onNo}>
+            Not now
+          </BotChip>
+        </div>
+      ) : (
+        <BotPageAsk
+          kind={ask}
+          isBusy={isBusy}
+          onOpen={() => onOpenPage(item)}
+          onDone={() => onDone(id)}
+          onNo={onNo}
+        />
+      )}
+    </>
+  );
+}
+
+/** One sentence, and a card only when there is something to see. */
+function Done({ item, onOpenPicture, onOpenProof }: StateProps): ReactElement {
+  const { title, summary, proofLink, picture } = item;
+  return (
+    <>
+      <BotBubble>{summary ?? `Done: ${title}.`}</BotBubble>
+      {(proofLink ?? picture) && (
+        <BotResultCard
+          title={title}
+          picture={picture}
+          onOpenPicture={() => onOpenPicture(item)}
+          link={proofLink ? { label: 'See it', onOpen: () => onOpenProof(item) } : null}
+        />
+      )}
+    </>
+  );
+}
+
+function Failed({ item: { id, title, summary }, isBusy, onRetry }: StateProps): ReactElement {
+  return (
+    <>
+      <BotBubble>{`I couldn’t finish “${title}”. ${summary ?? ''}`.trim()}</BotBubble>
+      <div className="py-1.5">
+        <BotChip disabled={isBusy} onClick={() => onRetry(id)}>
+          Try again
+        </BotChip>
+      </div>
+    </>
+  );
+}
+
+function ItemState(props: StateProps): ReactElement {
+  const { item, onStop } = props;
+  switch (item.state) {
+    case 'waiting':
+      return <Permission {...props} />;
+    case 'needs_you':
+      return <NeedsYou {...props} />;
+    case 'queued':
+      return <BotLiveLine doing="Up next" picture={null} onStop={() => onStop(item.id)} />;
+    case 'running':
+      return (
+        <BotLiveLine
+          doing={item.live?.doing ?? 'Getting started'}
+          picture={item.live?.picture ?? null}
+          onStop={() => onStop(item.id)}
+        />
+      );
+    case 'done':
+      return <Done {...props} />;
+    case 'failed':
+      return <Failed {...props} />;
+    case 'cancelled':
+      return (
+        <BotBubble>
+          {item.said === 'no' ? `OK, skipped: ${item.title}.` : `Stopped: ${item.title}.`}
+        </BotBubble>
+      );
+  }
+}
+
+/** One piece of background work in the chat, as it stands: asked, working, stuck, done or failed. */
+export function BotWork({ isNew = false, ...props }: Props): ReactElement {
+  const { app, title, says, said, state } = props.item;
+  const isUnderWay = state === 'queued' || state === 'running';
+  const news = isUnderWay ? `asked: ${title}` : 'asked for this';
+  return (
+    <div
+      key={state}
+      className={cn('flex w-full flex-col items-start gap-1.5', isNew && BOT_ARRIVE_CLASS)}
+    >
+      {app && (
+        <BotAppLine app={app}>
+          {says ? `says ${says}` : state === 'waiting' ? 'has a job for me' : news}
+        </BotAppLine>
+      )}
+      {said === 'always' && <BotBubble>Will do, every time.</BotBubble>}
+      <ItemState {...props} />
+    </div>
+  );
+}

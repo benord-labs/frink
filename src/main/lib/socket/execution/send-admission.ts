@@ -3,6 +3,14 @@ import { getActiveExecution } from '../streaming/execution-registry';
 
 const admissions = new Map<string, Mutex>();
 
+export type SendOptions = {
+  rejectIfBusy: boolean;
+  /** A last check once the message is admitted and nothing is saved; it throws to refuse. */
+  beforeSend?: () => Promise<void>;
+  /** Only Frink's bot sets it: its chats refuse every other message. */
+  fromBot?: boolean;
+};
+
 export class ChatBusyError extends Error {
   constructor() {
     super('This chat is already running. Wait for it to finish or stop it first.');

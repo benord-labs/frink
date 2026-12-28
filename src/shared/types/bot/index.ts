@@ -1,0 +1,46 @@
+/** Frink's bot: jobs that added apps and routines wake, run out of sight, with their result told to the owner. */
+
+export type BotMode = 'off' | 'ask' | 'auto';
+
+/** `waiting`: the app's mode is 'ask' and the owner has not said yes. */
+export type BotJobState =
+  | 'waiting'
+  | 'queued'
+  | 'running'
+  | 'needs_you'
+  | 'done'
+  | 'failed'
+  | 'cancelled';
+
+/** Why the bot stopped to ask. All but a question are settled on the page itself. */
+export const BOT_ASK_KINDS = ['question', 'sign_in', 'human_check', 'warning'] as const;
+export type BotAskKind = (typeof BOT_ASK_KINDS)[number];
+
+/** `time` is local, 'HH:MM'; `weekdays` is Monday to Friday; `at` is epoch ms. */
+export type BotRoutineWhen =
+  | { kind: 'daily' | 'weekdays'; time: string }
+  | { kind: 'every'; minutes: number }
+  | { kind: 'once'; at: number };
+
+/** The sites a job may use, or 'any' to read any of them and change nothing. */
+export type BotSites = string[] | 'any';
+
+/** What sets up a task; no `id` makes a new one. */
+export type BotRoutineInput = {
+  id?: string;
+  name: string;
+  /** What to do; for a reminder, the words the owner is told. */
+  instructions: string;
+  when: BotRoutineWhen;
+  sites: BotSites;
+  appIds: string[];
+  /** A plain reminder: the owner is told the words, and nothing is looked up or done. */
+  isReminder: boolean;
+};
+
+/** What an app's file asks of the bot. */
+export type AppBotRequest = { sites: string[]; why: string };
+
+export const BOT_MEMORY_MAX = 4_000;
+
+export * from './home';

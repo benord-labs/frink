@@ -1,9 +1,17 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 import type { MobileChatHeader } from '../../../ui/mobile-chat-header';
 import { ChatHeader } from './ChatHeader';
+
+// `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.
+vi.hoisted(() => {
+  Object.assign(globalThis, {
+    electronTRPC: { onMessage: () => () => undefined, sendMessage: () => undefined },
+  });
+});
 
 vi.mock('@benord-labs/frink-primitives', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@benord-labs/frink-primitives')>()),
@@ -85,6 +93,10 @@ afterEach(() => {
   cleanup();
 });
 
+/** `isBot`: what `chats.get` says of the chat. */
+const render = (ui: React.ReactElement, isBot = false) =>
+  renderWithTrpc(ui, async () => ({ isBot }));
+
 function parsePaneUtilityProps(container: HTMLElement) {
   const el = container.querySelector('[data-testid="pane-utility-buttons"]');
   if (!el) return null;
@@ -149,7 +161,16 @@ describe('ChatHeader', () => {
       canOpenTerminal: true,
       isArchived: true,
       onRestore: props.handleRestoreWorkspace,
+      hasModes: true,
     });
+  });
+
+  it("offers to restore an archived chat, but not the bot's", async () => {
+    const own = render(<ChatHeader {...baseProps()} isArchived />);
+    expect(own.getByRole('button', { name: 'Restore workspace' })).toBeInTheDocument();
+    own.unmount();
+    const bot = render(<ChatHeader {...baseProps()} isArchived />, true);
+    await waitFor(() => expect(bot.queryByRole('button', { name: /Restore/ })).toBeNull());
   });
 
   it('passes showFileTree true in split view and false in single pane when workspace is set', () => {

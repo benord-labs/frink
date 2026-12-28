@@ -7,7 +7,9 @@ import {
   useStableStreaming,
   useStreamingStretch,
 } from '../../../../lib/agent-chat/work-log/use-stable-streaming';
+import { useBotColour } from '../../../../lib/bot/bot-chat';
 import { compactingForSubChatAtomFamily, pendingUserQuestionsAtom } from '../../atoms';
+import { BotTyping } from '../../bot-chat/BotTyping';
 import { messageAtomFamily } from '../../stores/message-store';
 
 type WorkingRowProps = {
@@ -64,7 +66,9 @@ export const WorkingRow = memo(function WorkingRow({
 }: WorkingRowProps) {
   const isShown = useStableStreaming(isStreaming);
   const stretch = useStreamingStretch(isStreaming);
+  const isBotHome = useBotColour() !== null;
   if (!isShown) return null;
+  if (isBotHome) return <BotTyping messageId={messageId} />;
   return (
     <div data-working-row className="px-2 text-sm leading-6 text-muted-foreground tabular-nums">
       <WorkingLine key={stretch} subChatId={subChatId} messageId={messageId} />

@@ -16,7 +16,7 @@ On some Linux desktops (Wayland) your system may ask you to allow the shortcut, 
 
 ## What it shows
 
-- **Needs you:** questions, plans to approve, and chats whose last reply asks you something. Watched pull requests that are ready to merge show here too, and so do chats stopped at a usage limit, or cut off when Frink closed, that will not carry on by themselves, with the reason. Questions older than a week are behind **Show older questions**.
+- **Needs you:** questions, plans to approve, and chats whose last reply asks you something. Watched pull requests that are ready to merge show here too, and so do chats stopped at a usage limit, or cut off when Frink closed, that will not carry on by themselves, with the reason. Jobs of [Frink's bot](bot.md) show here when they need you or when one failed in the last day. Questions older than a week are behind **Show older questions**.
 - **Finished:** chats that finished since you last closed the brief. Click one to open its chat at that reply.
 - **Not finished:** work that chats built and never landed, three at most. See below.
 - **Nothing new:** scheduled chats that ran and need nothing.

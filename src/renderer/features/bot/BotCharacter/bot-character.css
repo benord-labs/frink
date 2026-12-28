@@ -1,0 +1,235 @@
+/* The body moves as an HTML box, which the compositor can do alone; only the eyes move inside the
+   drawing. Distances are in % of the box: 1 unit of the 32-unit drawing is 3.125%. */
+.bot-character {
+  position: relative;
+  display: block;
+  flex: none;
+}
+
+.bot-body {
+  display: block;
+  height: 100%;
+  transform-origin: 50% 87.5%;
+}
+
+.bot-character svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+html:not(.dark) :is(.bot-character[data-pale] .bot-body svg, .bot-hat-tile) {
+  filter: drop-shadow(0 0 0.6px rgb(0 0 0 / 0.55));
+}
+
+.bot-pixels {
+  shape-rendering: crispEdges;
+}
+
+.bot-eyes {
+  transform: translate(var(--ex, 0px), var(--ey, 0px));
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bot-open {
+  transition: transform 0.09s;
+}
+
+.bot-line {
+  fill: none;
+  stroke: #1c1a22;
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  opacity: 0;
+}
+
+.bot-specs {
+  fill: rgb(214 239 255 / 0.3);
+  stroke: #2b2b45;
+  stroke-width: 1.05;
+  opacity: 0;
+  transform: translateY(-5px);
+  transition:
+    opacity 0.2s,
+    transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bot-lenses {
+  fill: #ffe08a;
+  stroke: none;
+  transform: none;
+}
+
+.bot-character[data-blink] .bot-open {
+  transform: scaleY(0.08);
+}
+
+/* Eyes a person can still see at 16px. */
+.bot-character[data-small] :is(.bot-open, .bot-line) {
+  transform: scale(1.25);
+}
+
+.bot-character[data-small][data-blink] .bot-open {
+  transform: scale(1.25, 0.1);
+}
+
+/* Working: glasses on, reading. */
+.bot-character[data-mood='working'] .bot-specs {
+  opacity: 1;
+  transform: none;
+}
+
+.bot-character[data-mood='working'] .bot-body {
+  animation: bot-bob 1.15s infinite ease-in-out;
+}
+
+.bot-character[data-mood='working'] .bot-eyes {
+  transform: translate(0, 0.8px);
+  animation: bot-read 2.3s infinite ease-in-out;
+}
+
+/* Needs you: leans over and hops. */
+.bot-character[data-mood='needs_you'] .bot-body {
+  transform: rotate(5deg);
+  animation: bot-ask 3.4s infinite;
+}
+
+.bot-character[data-mood='needs_you']:not([data-blink], [data-small]) .bot-open {
+  transform: scale(1.14);
+}
+
+/* Done: two hops and a smile. */
+.bot-character[data-mood='done'] .bot-body {
+  animation: bot-hop 0.62s 2 cubic-bezier(0.3, 0, 0.4, 1);
+}
+
+.bot-character:is([data-mood='done'], [data-mood='asleep']) .bot-open {
+  opacity: 0;
+}
+
+.bot-character[data-mood='done'] .bot-smile,
+.bot-character[data-mood='asleep'] .bot-shut {
+  opacity: 1;
+}
+
+/* Asleep can last for days, so it settles after a few breaths. */
+.bot-character[data-mood='asleep'] .bot-body {
+  transform: rotate(4deg) scale(1.03, 0.94);
+  animation: bot-snooze 4.6s 3 ease-in-out;
+}
+
+.bot-character[data-mood='asleep'] .bot-eyes {
+  transform: none;
+}
+
+.bot-zz {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: var(--color-muted-foreground);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bot-zz path {
+  animation: bot-zed 3.4s 4;
+}
+
+.bot-zz path + path {
+  animation-delay: 0.7s;
+}
+
+.bot-character[data-away] :is(.bot-body, .bot-eyes, .bot-zz path) {
+  animation: none;
+}
+
+@keyframes bot-bob {
+  0%,
+  100% {
+    transform: rotate(-2.2deg);
+  }
+  50% {
+    transform: rotate(2.2deg) translateY(-3.4%);
+  }
+}
+
+@keyframes bot-read {
+  0%,
+  100% {
+    transform: translate(-1.1px, 0.7px);
+  }
+  45% {
+    transform: translate(1.1px, 0.7px);
+  }
+  55% {
+    transform: translate(-1.1px, 1px);
+  }
+}
+
+@keyframes bot-ask {
+  0%,
+  62%,
+  100% {
+    transform: rotate(5deg);
+  }
+  70% {
+    transform: rotate(5deg) scale(1.05, 0.93);
+  }
+  78% {
+    transform: rotate(-3deg) translateY(-10.6%);
+  }
+  86% {
+    transform: rotate(5deg) scale(1.04, 0.95);
+  }
+}
+
+@keyframes bot-hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  16% {
+    transform: scale(1.09, 0.88);
+  }
+  48% {
+    transform: translateY(-16.9%) scale(0.95, 1.06);
+  }
+  80% {
+    transform: scale(1.07, 0.91);
+  }
+}
+
+@keyframes bot-snooze {
+  0%,
+  100% {
+    transform: rotate(4deg) scale(1.03, 0.94);
+  }
+  50% {
+    transform: rotate(4deg) scale(1.01, 0.985);
+  }
+}
+
+@keyframes bot-zed {
+  0% {
+    opacity: 0;
+    transform: translate(-3px, 4px);
+  }
+  40%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(2px, -3px);
+  }
+}
+
+/* Above every mood. The face still changes. */
+@media (prefers-reduced-motion: reduce) {
+  .bot-character :is(.bot-body, .bot-eyes, .bot-open, .bot-specs, .bot-zz path) {
+    animation: none !important;
+    transition: none !important;
+  }
+}

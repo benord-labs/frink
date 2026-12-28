@@ -39,8 +39,7 @@ export async function browserSnapshot(
 ): Promise<McpToolResult> {
   const env = await openPageEnv(ctx, deps, input.pageId);
   if (isResult(env)) return env;
-  const { scopeRef, interactiveOnly, query } = input;
-  const opts = { scopeRef, interactiveOnly, query };
+  const { pageId: _page, ...opts } = input;
   const snapshot = await deps.driver.snapshot(env.page, opts, binding(env));
   return pageResult(env, [untrusted(env, snapshot.text, 'snapshot')]);
 }

@@ -13,6 +13,7 @@ import {
   TASK_GROUP_CONTROLS,
   type TaskGroupControls,
 } from '../../../agent-runner/process-settlement';
+import { botPermission } from '../../../bot/scope';
 import { isClaudePermissionGatedTool, resolveToolPermissionPath } from '../../../permissions';
 import { createSubagentAllowlistHook } from '../../../permissions/subagent-allowlist-hook';
 import {
@@ -218,6 +219,9 @@ function createPreToolUseHook(
       });
     };
     if (!turn) return denyToolUse(NO_ACTIVE_TURN);
+    const bot = botPermission(scope.subChatId, hookInput.tool_name, {});
+    if (bot?.behavior === 'deny') return denyToolUse(bot.message);
+    if (bot) return preToolUseOutput(user, { permissionDecision: 'allow' });
 
     // The user's own hooks run first, so every check below judges the input they leave.
     user = await runPreToolUseHooks(turn.execution.userHooks, hookInput, options);
@@ -366,6 +370,8 @@ function createCanUseTool(scope: ClaudeSessionScope, session: ClaudeSessionRef):
     const asking = session.current;
     if (!asking?.currentTurn) await asking?.selfStartedAdoption?.attached;
     if (!asking?.currentTurn) return { behavior: 'deny', message: NO_ACTIVE_TURN };
+    const bot = botPermission(subChatId, toolName, toolInput);
+    if (bot) return bot;
     const turn = asking.currentTurn;
     if (turn.planSubmissionHalt()) return { behavior: 'deny', message: PLAN_SUBMITTED };
     if (turn.autoReviewTools && isClassifierFallbackAsk(toolName, options.decisionReason)) {

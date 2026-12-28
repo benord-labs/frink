@@ -4,7 +4,7 @@ import type { AppDescription, AppListItem, FolderApp } from '../../../../shared/
 import {
   addApp,
   addFolderApp,
-  approveCommands,
+  approveChange,
   chooseFolder,
   connectAppTools,
   describeApp,
@@ -14,11 +14,13 @@ import {
   openApp,
   removeApp,
 } from '../../apps';
-import { appCommandsSchema } from '../../apps/installed';
+import { appBotSchema, appCommandsSchema } from '../../apps/installed';
 import { appOutput, cancelApp, onAppsChanged, startApp } from '../../apps/runner';
 import { publicProcedure, router } from '../index';
 
 const appInput = z.object({ id: z.string().min(1).max(32) });
+/** What the user was shown and allowed. */
+const ask = z.object({ commands: appCommandsSchema, bot: appBotSchema.optional() });
 const address = z.string().min(1).max(2048);
 // Checked in main, not here, so a bad token gets a plain message.
 const token = z.string().max(4096).optional();
@@ -38,16 +40,16 @@ export const appsRouter = router({
   chooseFolder: publicProcedure.mutation(({ ctx }): Promise<FolderApp | null> =>
     chooseFolder(ctx.getWindow?.() ?? null),
   ),
-  /** `commands` is what the user was shown and allowed. Returns while the app still starts. */
+  /** Returns while the app still starts. */
   addFolder: publicProcedure
-    .input(z.object({ folder: z.string().min(1).max(4096), commands: appCommandsSchema }))
-    .mutation(({ input }): Promise<AppListItem> => addFolderApp(input.folder, input.commands)),
+    .input(ask.extend({ folder: z.string().min(1).max(4096) }))
+    .mutation(({ input }): Promise<AppListItem> => addFolderApp(input.folder, input)),
   /** Also restarts an app that is running. Problems show in the app's state. */
   start: publicProcedure.input(appInput).mutation(({ input }) => startApp(input.id)),
   cancel: publicProcedure.input(appInput).mutation(({ input }) => cancelApp(input.id)),
   approve: publicProcedure
-    .input(appInput.extend({ commands: appCommandsSchema }))
-    .mutation(({ input }) => approveCommands(input.id, input.commands)),
+    .input(ask.extend(appInput.shape))
+    .mutation(({ input }) => approveChange(input.id, input)),
   output: publicProcedure.input(appInput).query(({ input }): string => appOutput(input.id)),
   /** Fires at once, then whenever the list should be read again. */
   changed: publicProcedure.subscription(() =>

@@ -1,6 +1,6 @@
 /**
  * SidebarNav - the sidebar's top navigation: a vertical list of borderless, labeled rows.
- * One list, two clusters — Actions (New Chat, New Folder, Split view) then flag-gated
+ * One list, two clusters — Actions (New Chat, the bot, New Folder, Split view) then flag-gated
  * Destinations (Flows, Work Queue) — separated by a divider only when destinations are present.
  * Split-view *tuning* controls (cycle layout / reset sizes / reset zoom) live in SplitViewControls
  * and render contextually beneath this nav, so the default view stays clean.
@@ -35,6 +35,7 @@ import { SidebarNavList } from '../../../components/SidebarNavList';
 import { SidebarNavRow } from '../../../components/SidebarNavRow';
 import { STRINGS, TIMING } from '../../constants';
 import { AppNavRows } from '../AppNavRows';
+import { BotNavRow } from '../BotNavRow';
 import { getPaneReplaceMenuItemKey } from '../QuickActions/get-pane-replace-menu-item-key';
 import { SplitViewNavRow } from './SplitViewNavRow';
 
@@ -272,7 +273,11 @@ type SidebarNavProps = {
   isWorkQueueActive?: boolean;
   /** The Flows dashboard is showing. The flow editor is a takeover and never sets this. */
   isFlowsActive?: boolean;
+  /** An added app is showing; it marks its own row. */
   isAppActive?: boolean;
+  /** The chat in front, so the bot's row can mark its own. */
+  openChatId?: string | null;
+  onOpenChat: (chatId: string) => void;
   inboxTaskCount: number;
   pendingReviewCount: number;
   runningTaskCount: number;
@@ -395,6 +400,8 @@ function SidebarNavComponent({
   isWorkQueueActive = false,
   isFlowsActive = false,
   isAppActive = false,
+  openChatId = null,
+  onOpenChat,
   inboxTaskCount,
   pendingReviewCount,
   runningTaskCount,
@@ -432,6 +439,8 @@ function SidebarNavComponent({
         canAddSplitPane={canAddSplitPane}
         hasEmptyPane={hasEmptyPane}
       />
+
+      {LAUNCH_FLAGS.inAppBrowser && <BotNavRow openChatId={openChatId} onOpenChat={onOpenChat} />}
 
       <SidebarNavRow icon={<FolderPlus />} label={STRINGS.NEW_FOLDER} onClick={onNewFolder} />
 

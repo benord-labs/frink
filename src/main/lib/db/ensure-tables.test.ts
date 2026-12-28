@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  ensureBotJobsTable,
   ensureChatLinkedProjectsTable,
   ensureLimitWaitsTable,
   ensureOpenTurnsTable,
 } from './index';
 import type { NodeSqliteDatabase } from './node-sqlite-driver';
+import { botJobs } from './schema/bot-jobs';
 import { freshDb } from './test-utils/fresh-db';
 
 vi.mock('electron', () => ({ app: {} }));
@@ -19,11 +21,13 @@ function tableDefinition(sqlite: NodeSqliteDatabase, table: string) {
 }
 
 describe('ensured tables', () => {
+  // The last number is its key's own index, and one more for each other way the table is read.
   it.each([
-    ['chat_linked_projects', ensureChatLinkedProjectsTable],
-    ['limit_waits', ensureLimitWaitsTable],
-    ['open_turns', ensureOpenTurnsTable],
-  ])('recreates a missing %s as migrated, and is safe to run twice', (table, ensure) => {
+    ['chat_linked_projects', ensureChatLinkedProjectsTable, 2],
+    ['limit_waits', ensureLimitWaitsTable, 2],
+    ['open_turns', ensureOpenTurnsTable, 1],
+    ['bot_jobs', ensureBotJobsTable, 3],
+  ])('recreates a missing %s as migrated, and is safe to run twice', (table, ensure, indexes) => {
     const sqlite = freshDb().$client;
     const migrated = tableDefinition(sqlite, table);
     sqlite.exec(`DROP TABLE ${table}`);
@@ -32,8 +36,25 @@ describe('ensured tables', () => {
     ensure(sqlite);
 
     expect(tableDefinition(sqlite, table)).toEqual(migrated);
-    // Its key's own index, and one more where the table is read another way too.
-    expect(migrated[2]).toHaveLength(table === 'open_turns' ? 1 : 2);
+    expect(migrated[2]).toHaveLength(indexes);
+  });
+
+  it('adds what a bot_jobs table made by an earlier build lacks, and keeps its rows', () => {
+    const db = freshDb();
+    const sqlite = db.$client;
+    const added = ['says', 'preview', 'said'];
+    for (const column of added) sqlite.exec(`ALTER TABLE bot_jobs DROP COLUMN ${column}`);
+    sqlite.exec(`
+      INSERT INTO bot_jobs (id, source_kind, source_id, source_name, key, title, instructions,
+        apps, sites, files, state, created_at)
+      VALUES ('old', 'app', 'stockroom', 'Stockroom', 'phone-1', 'Post it', 'Post it.',
+        '[]', '[]', '[]', 'done', 1)`);
+
+    ensureBotJobsTable(sqlite);
+
+    expect(db.select().from(botJobs).all()).toMatchObject([
+      { id: 'old', title: 'Post it', says: null, preview: null, said: null },
+    ]);
   });
 
   it('adds the restart column to a limit_waits table made before it', () => {

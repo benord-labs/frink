@@ -12,7 +12,7 @@ type Props = { app: FolderApp; onBack: () => void; onAdded: (id: string) => void
 /** The one yes before Frink runs anything. The app's own text is untrusted and shown as plain text. */
 export function FolderAppConfirm({ app, onBack, onAdded }: Props) {
   const add = trpc.apps.addFolder.useMutation({ onSettled: useRefreshApps() });
-  const { name, description, folder, commands } = app;
+  const { name, description, folder, commands, bot } = app;
   return (
     <>
       <DialogHeader>
@@ -23,7 +23,7 @@ export function FolderAppConfirm({ app, onBack, onAdded }: Props) {
         <Folder className="size-5 shrink-0 text-muted-foreground" aria-hidden />
         <p className="min-w-0 text-xs text-muted-foreground wrap-anywhere">{folder}</p>
       </div>
-      <AppConsent name={name} commands={commands} />
+      <AppConsent name={name} commands={commands} bot={bot} />
       <ErrorText message={add.error?.message} />
       <DialogFooter>
         <Button
@@ -38,7 +38,9 @@ export function FolderAppConfirm({ app, onBack, onAdded }: Props) {
         <Button
           size="sm"
           loading={add.isPending}
-          onClick={() => add.mutate({ folder, commands }, { onSuccess: ({ id }) => onAdded(id) })}
+          onClick={() =>
+            add.mutate({ folder, commands, bot }, { onSuccess: ({ id }) => onAdded(id) })
+          }
         >
           Add app
         </Button>

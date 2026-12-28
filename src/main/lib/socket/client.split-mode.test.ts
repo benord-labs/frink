@@ -52,6 +52,7 @@ vi.mock('../credentials', () => ({
 }));
 
 import { registerPendingDispatchMode } from '../task-executor/dispatch-registry';
+import * as botStore from '../bot/store';
 import * as transcripts from '../db/repos/sub-chat-messages';
 import { onExecuteRequest, sendMessage } from './client';
 
@@ -108,6 +109,24 @@ describe('socket client chat dispatch', () => {
         expect(listener.mock.calls[0][0]).toMatchObject({ mode: 'plan' });
       } finally {
         off();
+      }
+    });
+
+    it("the bot's own message → the bot's gate in place of the one for people", async () => {
+      resolveSendModeMock.mockClear();
+      const gate = vi.spyOn(botStore, 'botSendMode').mockReturnValue('agent');
+      const listener = vi.fn((payload: { onExecutionStarted?: () => void }) =>
+        payload.onExecutionStarted?.(),
+      );
+      const off = onExecuteRequest(listener);
+      try {
+        await sendMessage(basePayload(), { rejectIfBusy: false, fromBot: true });
+        expect(gate).toHaveBeenCalledWith(expect.anything(), 's1', undefined);
+        expect(resolveSendModeMock).not.toHaveBeenCalled();
+        expect(listener.mock.calls[0][0]).toMatchObject({ mode: 'agent' });
+      } finally {
+        off();
+        gate.mockRestore();
       }
     });
 

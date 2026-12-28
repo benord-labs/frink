@@ -21,6 +21,8 @@ export const RENDERER_LIB_DOMAINS = [
   'apps',
   'atoms',
   'audio',
+  // Frink's bot as its page and sidebar row read it, and the routine being written.
+  'bot',
   // The brief panel: which rows show, the answer being written, and its keyboard.
   'brief',
   // The in-app browser panel: page state, the native view slot, picker handoff to the composer.
@@ -75,6 +77,8 @@ export const MAIN_LIB_DOMAINS = [
   'analytics',
   // Web apps the user runs and added to Frink: their description, page and tool server.
   'apps',
+  // Frink's bot: jobs apps and routines ask for, what a job may use, and the address apps call.
+  'bot',
   // What needs the person across every chat, and sending back their answers.
   'brief',
   // The in-app browser: one native page view per tab, its CDP driver, tiers and safety policy.

@@ -18,6 +18,8 @@ type MobileChatHeaderProps = {
   canOpenTerminal?: boolean;
   isArchived?: boolean;
   onRestore?: () => void;
+  /** False where a chat has no Plan and Agent modes to tell apart. */
+  hasModes?: boolean;
 };
 
 export function MobileChatHeader({
@@ -29,6 +31,7 @@ export function MobileChatHeader({
   canOpenTerminal = false,
   isArchived = false,
   onRestore,
+  hasModes = true,
 }: MobileChatHeaderProps) {
   const activeSubChatId = useAgentSubChatStore((state) => state.activeSubChatId);
   const subChatsById = useAgentSubChatStore((state) => state.subChatsById);
@@ -83,15 +86,17 @@ export function MobileChatHeader({
           WebkitAppRegion: 'no-drag',
         }}
       >
-        <div className="shrink-0 w-3.5 h-3.5 flex items-center justify-center">
-          {isLoading ? (
-            <Spinner className="w-3.5 h-3.5 text-muted-foreground" />
-          ) : mode === 'plan' ? (
-            <MapIcon className="w-3.5 h-3.5 text-muted-foreground" />
-          ) : (
-            <Hammer className="w-3.5 h-3.5 text-muted-foreground" />
-          )}
-        </div>
+        {hasModes && (
+          <div className="shrink-0 w-3.5 h-3.5 flex items-center justify-center">
+            {isLoading ? (
+              <Spinner className="w-3.5 h-3.5 text-muted-foreground" />
+            ) : mode === 'plan' ? (
+              <MapIcon className="w-3.5 h-3.5 text-muted-foreground" />
+            ) : (
+              <Hammer className="w-3.5 h-3.5 text-muted-foreground" />
+            )}
+          </div>
+        )}
         <span className="truncate text-left">{activeSubChat?.name || 'New Chat'}</span>
       </div>
 

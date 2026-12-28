@@ -1687,6 +1687,8 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
           isWorkQueueActive={activeOverlay === 'workqueue'}
           isFlowsActive={isFlowsActive}
           isAppActive={activeOverlay === 'app'}
+          openChatId={activeOverlay === null ? effectiveSelectedChatId : null}
+          onOpenChat={wrapWorkQueueExitAction(handleChatSelect)}
           inboxTaskCount={inboxTaskCount}
           pendingReviewCount={pendingReviewCount}
           runningTaskCount={runningTaskCount}

@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
+import { useBotColour } from '../../../../../lib/bot/bot-chat';
 
 type Props = {
   children: ReactNode;
@@ -9,6 +10,7 @@ type Props = {
 export const MessageGroup = ({ children, isLastGroup }: Props): ReactElement => {
   const groupRef = useRef<HTMLDivElement>(null);
   const userMessageRef = useRef<HTMLDivElement | null>(null);
+  const isBotHome = useBotColour() !== null;
 
   useEffect(() => {
     const groupEl = groupRef.current;
@@ -46,9 +48,9 @@ export const MessageGroup = ({ children, isLastGroup }: Props): ReactElement => 
       // trailing children of the scroll column — never render a sibling after them.
       className="relative [content-visibility:auto] [contain-intrinsic-size:auto_200px] [&:nth-last-child(-n+2)]:[content-visibility:visible]"
       // The viewport less the transcript's bottom reserve (MessagesScrollContainer), so a new turn
-      // starts at the top of the viewport.
+      // starts at the top of the viewport. The bot's chat keeps what came before in view instead.
       style={
-        isLastGroup
+        isLastGroup && !isBotHome
           ? { minHeight: 'calc(var(--chat-container-height) - var(--chat-dock-height) - 1.5rem)' }
           : undefined
       }

@@ -1,0 +1,165 @@
+import { normalizeAgentUrl, toOrigin } from '../../../../../shared/lib/browser/origin';
+import type {
+  BotMode,
+  BotRoutineInput,
+  BotRoutineWhen,
+  BotSites,
+} from '../../../../../shared/types/bot';
+import { installedApps } from '../../../apps/installed';
+import { botHost } from '../../host';
+import { assertFits, comingUp, deleteRoutine, saveRoutine } from '../../routines';
+import { cancelJob } from '../../runner';
+import { isPublicSite } from '../../scope';
+import {
+  type BotJobRow,
+  getJob,
+  jobsIn,
+  OPEN_STATES,
+  readMemory,
+  readPaused,
+  shownJobs,
+} from '../../store';
+import { PROOF } from '../../tools';
+import { namesApp, namesSite, rulesOut } from '../avoid';
+import { agreedTo, asksForLater, saidLately } from '../consent';
+import { appName, asData, findAppCalled, needsYes, ToolRefusal } from './refusal';
+import type { Input } from './schemas';
+
+const ENDED_TOLD = 5;
+
+const localTime = (at: number): string =>
+  new Date(at).toLocaleString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+const ADDRESS = /https?:\/\/[^\s"'<>)]+|\blocalhost(?::\d+)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/gi;
+
+/** An address in the instructions that is on this computer or its network, which 'any' leaves out. */
+function localAddress(instructions: string): string | undefined {
+  return instructions.match(ADDRESS)?.find((address) => {
+    const origin = toOrigin(/^https?:/i.test(address) ? address : `http://${address}`);
+    return origin !== null && !isPublicSite(origin);
+  });
+}
+
+/** Sites a job may act on. The owner's instructions can rule one out for good. */
+function sitesFor({ sites, instructions }: Input<'schedule'>): BotSites {
+  if (sites === 'any') {
+    const local = localAddress(instructions);
+    if (!local) return sites;
+    throw new ToolRefusal(`'any' is only for sites on the internet. Name ${local} in sites.`);
+  }
+  const origins = [...new Set(sites.map((site) => normalizeAgentUrl(site).origin))];
+  const memory = readMemory(botHost.getDatabase());
+  const banned = origins.find((origin) => rulesOut(memory, origin));
+  if (banned) throw new ToolRefusal(`The owner's instructions rule out ${banned}.`);
+  return origins;
+}
+
+/** Tasks put to the owner for a yes, as they were then. */
+const asked = new Map<string, BotRoutineInput>();
+
+/** The task to save: one the owner asked for, on sites and with apps they wrote about, or the one
+ * they said yes to, in the words it had when they were asked. */
+function wantedTask(task: BotRoutineInput): BotRoutineInput {
+  const { id, name, instructions, when, sites, appIds, isReminder } = task;
+  const said = saidLately().join('\n');
+  const known = `${said}\n${readMemory(botHost.getDatabase())}`;
+  const news = [
+    ...(sites === 'any' ? [] : sites.filter((origin) => !namesSite(known, origin))),
+    ...appIds.map(appName).filter((app) => !namesApp(said, app)),
+  ];
+  if (news.length === 0 && asksForLater()) return task;
+  const lacks = news.length > 0 ? `named ${news.join(', ')}` : 'asked for anything later';
+  const ask = `The owner has not ${lacks}. Tell them in a few plain words what "${name}" would do, when and with what, and ask if you may set it up. All of it:\n${instructions}\n`;
+  const key = `task:${JSON.stringify([id, when, sites, appIds, isReminder])}`;
+  if (!agreedTo(key)) asked.set(key, task);
+  needsYes(key, ask);
+  return asked.get(key) ?? task;
+}
+
+function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
+  if (when.kind !== 'once') return when;
+  const at = new Date(when.at).getTime();
+  const now = botHost.now();
+  if (at > now) return { kind: 'once', at };
+  throw new ToolRefusal(`That time has passed. It is ${localTime(now)} now.`);
+}
+
+export function schedule(input: Input<'schedule'>): string {
+  const { id, title: name, instructions, reminder: isReminder, apps } = input;
+  if (id !== undefined && !comingUp().some((task) => task.id === id)) throw noTask(id);
+  const when = whenFor(input.when);
+  const uses = isReminder
+    ? { sites: [], appIds: [] }
+    : { sites: sitesFor(input), appIds: apps.map((app) => findAppCalled(app).id) };
+  const task = { id, name, instructions, when, isReminder, ...uses };
+  // Before the owner is asked for a yes, which is for one time.
+  assertFits(task);
+  const saved = saveRoutine(wantedTask(task));
+  const nextAt = comingUp().find((each) => each.id === saved)?.nextAt ?? null;
+  const next = nextAt === null ? 'It starts once you are woken up.' : `Next: ${localTime(nextAt)}.`;
+  return `Set up as ${saved}. ${next}`;
+}
+
+const noTask = (id: string) => new ToolRefusal(`There is no task ${id}. Call tasks to see them.`);
+
+export function unschedule({ id }: Input<'unschedule'>): string {
+  if (!comingUp().some((task) => task.id === id)) throw noTask(id);
+  deleteRoutine(id);
+  return 'Dropped.';
+}
+
+const isOver = (job: BotJobRow | undefined): boolean => !job || !OPEN_STATES.includes(job.state);
+
+/** Only ever ends work, so it needs no yes. */
+export function stop({ id }: Input<'stop'>): string {
+  if (isOver(getJob(botHost.getDatabase(), id))) {
+    throw new ToolRefusal('That is over, or never was. Call tasks to see what is open.');
+  }
+  cancelJob(id);
+  return 'Stopped.';
+}
+
+const MAY: Record<BotMode, Input<'set_app'>['may']> = { auto: 'always', ask: 'ask', off: 'never' };
+
+export function tasks(): string {
+  const db = botHost.getDatabase();
+  const open = jobsIn(db, OPEN_STATES);
+  const isWaiting = (state: string) => state === 'waiting' || state === 'needs_you';
+  const own = {
+    now: localTime(botHost.now()),
+    asleep: readPaused(db),
+    comingUp: comingUp().map(({ nextAt, lastRunAt, ...task }) => ({
+      ...task,
+      next: nextAt === null ? null : localTime(nextAt),
+    })),
+  };
+  const theirs = {
+    waitingForTheOwner: open
+      .filter(({ state }) => isWaiting(state))
+      .map(({ id, sourceName, title, question, state }) => ({
+        id,
+        from: sourceName,
+        title,
+        asks: state === 'waiting' ? 'May I? (yes, always or no)' : question,
+      })),
+    runningOrNext: open
+      .filter(({ state }) => !isWaiting(state))
+      .map(({ id, title }) => ({ id, title })),
+    endedAndAlreadyShown: shownJobs(db)
+      .filter(isOver)
+      .slice(0, ENDED_TOLD)
+      .map(({ title, state, summary }) => ({ title, state, said: summary?.split(PROOF)[0] })),
+    apps: installedApps().map(({ name, local }) => ({
+      name,
+      mayGiveYouWork: local?.bot ? MAY[local.bot.mode] : 'does not ask for any',
+    })),
+  };
+  return `${JSON.stringify(own)}\n${asData(JSON.stringify(theirs))}`;
+}

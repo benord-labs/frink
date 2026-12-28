@@ -1,0 +1,152 @@
+import { randomUUID } from 'node:crypto';
+import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
+import { appStorage, saveApp } from '../apps/installed';
+import { claudeCodeCredentials } from '../db/schema';
+import { appendUserMessage } from '../db/repos/sub-chats';
+import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
+import {
+  callDynamicChatToolByName,
+  clearCurrentExecutionChat,
+  setCurrentExecutionChat,
+} from '../mcp/dynamic-chat-server';
+import type { McpToolResult } from '../mcp/tool-result';
+import type { BotMode } from '../../../shared/types/bot';
+import { forgetShown } from './home/consent';
+import { homeHost } from './home/host';
+import { readHome } from './home/store';
+import { botHost } from './host';
+
+export const SHOP = 'https://shop.example';
+
+/** What the pretend agent may do in its turn. */
+export type AgentTurn = {
+  chatId: string;
+  subChatId: string;
+  /** What it was sent. */
+  text: string;
+  signal: AbortSignal;
+  /** Calls a tool of Frink's own server, the way its process would. */
+  call: (name: string, args?: CallToolRequest['params']['arguments']) => Promise<McpToolResult>;
+};
+type Agent = (turn: AgentTurn) => Promise<McpToolResult | void>;
+
+export const finishes: Agent = ({ call }) =>
+  call('bot_finish', { ok: true, summary: 'Posted it.', proof: 'shop.example/1' });
+
+/** Frink around the bot: a real database and tool server, and an agent the test writes. */
+export class TestHost {
+  db: TestDb;
+  now = new Date(2026, 5, 10, 12, 0).getTime();
+  agent: Agent = finishes;
+  /** Where screenshots are kept. */
+  shots = '/nowhere';
+  readonly notified: string[] = [];
+  readonly closed: string[] = [];
+  readonly turns = new Map<string, AbortController>();
+  /** Everything each turn was sent, in order. */
+  readonly sent: AgentTurn[] = [];
+
+  constructor() {
+    this.db = freshDb();
+    this.db
+      .insert(claudeCodeCredentials)
+      .values({ id: 'login', type: 'claude-code', isDefault: true, accountLabel: 'Work' })
+      .run();
+    appStorage.getDatabase = () => this.db;
+    Object.assign(botHost, {
+      getDatabase: () => this.db,
+      isAppRunning: () => true,
+      readOnlyTools: async () => ['get_phone'],
+      now: () => this.now,
+      send: async (chat: { chatId: string; subChatId: string }, text: string) =>
+        this.run(chat, text),
+      isTurnRunning: (subChatId: string) => this.turns.has(subChatId),
+      stopTurn: async (subChatId: string) => {
+        this.turns.get(subChatId)?.abort();
+        this.turns.delete(subChatId);
+      },
+      turnError: () => null,
+      closeBrowser: (chatId: string) => this.closed.push(chatId),
+      notify: (title: string, body: string) => this.notified.push(`${title}: ${body}`),
+      briefChanged: () => undefined,
+    } satisfies Partial<typeof botHost>);
+    forgetShown();
+    Object.assign(homeHost, {
+      artifactsRoot: () => this.shots,
+      doing: () => 'Reading a page',
+      isBrowsing: () => false,
+      look: async () => 'data:image/jpeg;base64,AA==',
+      page: () => null,
+      isAsking: () => false,
+      connectorTools: async () => ({ connected: [], awaitingAuth: [] }),
+      cookies: async () => [],
+      isPhonePaired: async () => false,
+      isVoiceReady: () => false,
+    } satisfies Partial<typeof homeHost>);
+  }
+
+  addApp(mode: BotMode = 'auto', id = 'stockroom', folder = '/apps/stockroom'): void {
+    saveApp({
+      id,
+      name: id === 'stockroom' ? 'Stockroom' : id,
+      description: '',
+      origin: 'http://127.0.0.1:4321',
+      page: '/',
+      icon: null,
+      mcp: { url: '/mcp', auth: 'bearer' },
+      local: {
+        folder,
+        commands: { setup: null, start: 'node server.mjs' },
+        hasRun: true,
+        setupDue: false,
+        bot: { sites: [SHOP], why: 'Post your listings', mode },
+      },
+    });
+  }
+
+  /** The owner writes in the bot's chat. */
+  async say(text: string): Promise<void> {
+    const parts = [{ type: 'text', text }];
+    await appendUserMessage(this.db, this.home().subChatId, {
+      id: randomUUID(),
+      role: 'user',
+      parts,
+    });
+  }
+
+  /** The bot calls one of Frink's tools in its chat with the owner. */
+  async use(name: string, args?: CallToolRequest['params']['arguments']): Promise<McpToolResult> {
+    const { chatId, subChatId } = this.home();
+    const executionId = setCurrentExecutionChat(chatId, subChatId, '/home');
+    const result = await callDynamicChatToolByName(name, args, executionId);
+    clearCurrentExecutionChat(executionId);
+    return result;
+  }
+
+  private home(): { chatId: string; subChatId: string } {
+    const home = readHome(this.db);
+    if (!home) throw new Error('Open the bot first.');
+    return home;
+  }
+
+  private run(chat: { chatId: string; subChatId: string }, text: string): void {
+    const abort = new AbortController();
+    this.turns.set(chat.subChatId, abort);
+    const executionId = setCurrentExecutionChat(chat.chatId, chat.subChatId, '/home');
+    const turn: AgentTurn = {
+      ...chat,
+      text,
+      signal: abort.signal,
+      call: (name, args) => callDynamicChatToolByName(name, args, executionId),
+    };
+    this.sent.push(turn);
+    void this.agent(turn).finally(() => {
+      clearCurrentExecutionChat(executionId);
+      if (this.turns.get(chat.subChatId) === abort) this.turns.delete(chat.subChatId);
+    });
+  }
+}
+
+/** An agent that works until it is stopped. */
+export const worksForever: Agent = ({ signal }) =>
+  new Promise((resolve) => signal.addEventListener('abort', () => resolve()));

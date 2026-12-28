@@ -16,6 +16,8 @@ import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
 import type { AgentRuntime } from '../../../shared/lib/ai-providers';
 import { FRINK_MCP_KEY } from '../../../shared/lib/mcp-tool-name';
 import type { ChatMode } from '../../../shared/types/chat-mode';
+import { botScope } from '../bot/scope';
+import { botToolList, callBotTool } from '../bot/tools';
 import { isLocalMcpCaller } from '../browser/safety/local-caller';
 import { endChatArtifacts } from '../chat-artifacts';
 import { getDatabase } from '../db';
@@ -345,12 +347,13 @@ function sendSseStream(
   });
 }
 
-async function handleToolsList(toolset?: string) {
+async function handleToolsList({ toolset, channel }: ExecutionIdentity) {
   // From the URL's toolset: a session lists its tools at spawn, before a turn binds its channel.
   // The same list in every mode (plan mode refuses flow tools per call); LAUNCH_FLAGS.flows is the kill switch.
   const flowsTools = LAUNCH_FLAGS.flows ? FLOWS_TOOLS : [];
   const tools = [...toolCatalog.getRuntimeBaseTools(toolset !== 'nosignal'), ...flowsTools];
-  return { tools: LAUNCH_FLAGS.inAppBrowser ? [...tools, ...browser.BROWSER_TOOLS] : tools };
+  const all = LAUNCH_FLAGS.inAppBrowser ? [...tools, ...browser.BROWSER_TOOLS] : tools;
+  return { tools: botToolList(channelOwner(channel)?.subChatId, all) };
 }
 
 /** Zod schemas for MCP tools/call argument validation (per API security SKILL). */
@@ -400,6 +403,8 @@ async function handleToolsCall(
   params: unknown,
   executionId?: string,
   channelAddressed?: boolean,
+  /** The sub-chat whose process asks, known between turns too. */
+  channelSubChatId?: string,
 ): Promise<McpToolResult> {
   const {
     name,
@@ -413,6 +418,10 @@ async function handleToolsCall(
   const a = args ?? {};
 
   const ctx = getExecutionContext(executionId);
+  const browserCtx = ctx && executionId ? { ...ctx, executionId } : null;
+  const browse = () => browser.dispatchBrowserToolCall(name, a, browserCtx);
+  const botResult = callBotTool(channelSubChatId ?? ctx?.subChatId, { name, arguments: a }, browse);
+  if (botResult) return botResult;
 
   if (name === toolCatalog.CODEX_TASK_STOP_GUARD_TOOL_NAME) {
     if (!channelAddressed || !ctx || ctx.runtime !== 'codex') {
@@ -820,8 +829,7 @@ async function handleToolsCall(
     return handler(ctx, a);
   }
 
-  const browserCtx = ctx && executionId ? { ...ctx, executionId } : null;
-  const browserResult = browser.dispatchBrowserToolCall(name, a, browserCtx);
+  const browserResult = browse();
   if (browserResult) return browserResult;
   const flowResult = dispatchFlowToolCall({
     name,
@@ -857,6 +865,7 @@ async function processMethod(
   executionId?: string,
   identity: ExecutionIdentity = {},
 ): Promise<unknown> {
+  const subChatId = channelOwner(identity.channel)?.subChatId;
   switch (method) {
     case 'initialize': {
       // Echo the client's requested protocol version so the handshake always succeeds.
@@ -866,15 +875,15 @@ async function processMethod(
         protocolVersion: clientVersion,
         capabilities: { tools: {} },
         serverInfo: { name: FRINK_MCP_KEY, version: '1.0.0' },
-        instructions: browser.SERVER_INSTRUCTIONS,
+        instructions: botScope(subChatId ?? '') ? undefined : browser.SERVER_INSTRUCTIONS,
       };
     }
     case 'initialized':
       return undefined;
     case 'tools/list':
-      return handleToolsList(identity.toolset);
+      return handleToolsList(identity);
     case 'tools/call':
-      return handleToolsCall(params, executionId, Boolean(identity.channel));
+      return handleToolsCall(params, executionId, Boolean(identity.channel), subChatId);
     case 'ping':
       return {};
     default:

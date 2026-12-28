@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { openBotScope, resetBotScopesForTests } from '../../bot/scope';
 import {
   type BrowserGrantContext,
   type BrowserToolClass,
@@ -280,5 +281,28 @@ describe('refuseInPlanMode', () => {
     expect(classes.filter((toolClass) => refuseInPlanMode({ mode: 'agent' }, toolClass))).toEqual(
       [],
     );
+  });
+});
+
+describe("the bot's turn", () => {
+  it("uses its job's sites without asking, and no others, not even local ones", async () => {
+    const d = deps({ allowed: true });
+    openBotScope({
+      chatId: 'chat-1',
+      subChatId: 'sub-1',
+      systemPrompt: '',
+      apps: [],
+      sites: new Set(['https://shop.example']),
+      files: new Set(),
+    });
+    const site = (url: string) => gateBrowserGrant(ctx, 'site', url, d);
+    expect(await site('https://shop.example/sell?id=1')).toEqual({ allowed: true, via: 'rule' });
+    for (const url of ['https://m.shop.example', 'https://github.com', 'http://localhost:3000'])
+      expect(await site(url)).toMatchObject({ allowed: false });
+    expect(await mayReadOrigin(ctx, 'https://github.com', d)).toBe(false);
+    const script = await gateBrowserGrant(ctx, 'script', 'https://shop.example', d);
+    expect(script).toMatchObject({ allowed: false });
+    expect(d.validate).not.toHaveBeenCalled();
+    resetBotScopesForTests();
   });
 });

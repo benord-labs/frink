@@ -94,6 +94,7 @@ describe('adding an app from a folder', () => {
     expect(screen.getByText('bun install')).toBeInTheDocument();
     expect(screen.getByText(FOUND.commands.start)).toBeInTheDocument();
     expect(screen.getByText(/runs on this computer with the same access you have/)).toBeVisible();
+    expect(screen.queryByText(/will work for it/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add app' })).not.toHaveFocus();
     expect(inputsOf('apps.addFolder')).toEqual([]);
 
@@ -103,6 +104,21 @@ describe('adding an app from a folder', () => {
     expect(inputsOf('apps.addFolder')).toEqual([{ folder, commands }]);
     expect(store.get(activeOverlayAtom)).toBe('app');
     expect(store.get(activeAppIdAtom)).toBe('stockroom');
+  });
+
+  it('shows every site the bot would act on, and why, and sends back what it showed', async () => {
+    const bot = {
+      sites: ['https://www.example.com', 'https://shop.example.org'],
+      why: 'Post your <b>listings</b>',
+    };
+    const { inputsOf } = renderDialog({ found: [{ ...FOUND, bot }] });
+    fireEvent.click(await screen.findByRole('button', { name: /Stockroom/ }));
+    expect(screen.getByRole('heading', { name: 'Pip will work for it' })).toBeVisible();
+    for (const text of [...bot.sites, bot.why]) expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getByText('Pip asks you before each job.')).toBeInTheDocument();
+    click('Add app');
+    const { folder, commands } = FOUND;
+    await waitFor(() => expect(inputsOf('apps.addFolder')).toEqual([{ folder, commands, bot }]));
   });
 
   it('leaves out the setup line for an app that has none', async () => {

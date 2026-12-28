@@ -75,6 +75,7 @@ import {
   resolveLiveStreamEpoch,
 } from './streaming/live-stream';
 import * as liveStreams from './streaming/live-stream/registry';
+import { openBotScope, resetBotScopesForTests } from '../bot/scope';
 import { createExecutionSenders } from './streaming/live-stream/execution-senders';
 
 /** Registers the fence the executor records before every stream; a fence-less checkpoint
@@ -1002,6 +1003,23 @@ describe('telling the window how a turn it did not stream ended', () => {
     releaseLiveStreamOwnershipForWebContents(1);
     await senders.complete(ending);
     expect(endings()).toEqual([told]);
+  });
+
+  it("says nothing about the bot's turns, here or on the phone: it tells of its own jobs", async () => {
+    const limits = {
+      systemPrompt: '',
+      apps: [],
+      sites: new Set<string>(),
+      files: new Set<string>(),
+    };
+    openBotScope({ chatId: 'c1', subChatId: 'ended', ...limits });
+    const arm = vi.spyOn(liveStreams, 'armLiveStreamNotification');
+    await startRun().senders.complete(ending);
+    await startRun().senders.error({ ...turn, error: 'provider failed' }, ending);
+    expect(endings()).toEqual([]);
+    expect(arm.mock.calls.map(([, signal]) => signal)).toEqual([undefined]);
+    arm.mockRestore();
+    resetBotScopesForTests();
   });
 
   it('says nothing about a turn the person stopped', async () => {

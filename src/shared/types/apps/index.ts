@@ -1,3 +1,5 @@
+import type { AppBotRequest, BotMode } from '../bot';
+
 /** An app the user added to Frink, from a folder Frink runs or an address, as its file describes it. */
 
 /** `url` is a path on the app's own origin, such as "/mcp". */
@@ -33,13 +35,16 @@ export type FolderApp = {
   name: string;
   description: string;
   commands: AppCommands;
+  /** What it asks of Frink's bot, shown with the commands; send it back with them. */
+  bot?: AppBotRequest;
 };
 
 export type AppRunState =
   | { phase: 'setting_up' | 'starting' | 'running' }
   | { phase: 'stopped'; message: string }
-  /** The commands in the app's file are not the ones the owner allowed. */
-  | { phase: 'changed'; commands: AppCommands };
+  /** The commands or the bot sites in the app's file are not the ones the owner allowed. `botMode` is
+   * the rule the app has for the bot after a yes to them. */
+  | { phase: 'changed'; commands: AppCommands; bot?: AppBotRequest; botMode?: BotMode };
 
 export type AppListItem = AppDescription & {
   tools: AppToolsState;

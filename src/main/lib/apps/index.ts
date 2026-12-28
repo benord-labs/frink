@@ -2,13 +2,14 @@ import { TRPCError } from '@trpc/server';
 import type { BrowserWindow } from 'electron';
 import log from 'electron-log';
 import {
-  type AppCommands,
   type AppListItem,
+  type AppRunState,
   appBrowserKey,
   type FolderApp,
 } from '../../../shared/types/apps';
+import type { AppBotRequest, BotMode } from '../../../shared/types/bot';
 import { describeApp } from './description';
-import { appHost } from './host';
+import { appHost, appsBot } from './host';
 import {
   appChanges,
   appUrl,
@@ -17,10 +18,11 @@ import {
   type InstalledApp,
   installedApps,
   isLocal,
+  type LocalApp,
   requireApp,
   saveApp,
 } from './installed';
-import { readPluginFolder, sameCommands, toFolderApp } from './plugin-folder';
+import { type AppAsk, readPluginFolder, sameAsk, sameBot, toFolderApp } from './plugin-folder';
 import { appsChanged, isAppRunning, runningToken, runStateOf, startApp, stopApp } from './runner';
 import { endLeftovers } from './runner/leftovers';
 import { STOPPED } from './runner/messages';
@@ -40,7 +42,7 @@ export { findFolderApps } from './plugin-folder';
 
 const BAD_FOLDER =
   "Frink can't run the app in that folder. Its frink-app.json is missing or has a mistake in it.";
-const COMMANDS_CHANGED = "This app's commands just changed. Check them again.";
+const COMMANDS_CHANGED = 'What this app asks for just changed. Check it again.';
 const NO_WINDOWS = "Frink can't run apps on Windows yet. Start it yourself, then use its address.";
 
 const badRequest = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message });
@@ -48,12 +50,23 @@ const conflict = (message: string) => new TRPCError({ code: 'CONFLICT', message 
 const alreadyHave = (name: string) =>
   conflict(`You already have ${name}. Remove it first, then add it again.`);
 
+/** A yes to other sites was no yes to these, so the app asks before each job again. */
+function modeAfterYes(bot: AppBotRequest, allowed: LocalApp['local']['bot']): BotMode {
+  return allowed && sameBot(bot, allowed) ? allowed.mode : 'ask';
+}
+
+function stateOf(app: LocalApp): AppRunState {
+  const state = runStateOf(app);
+  if (state.phase !== 'changed' || !state.bot) return state;
+  return { ...state, botMode: modeAfterYes(state.bot, app.local.bot) };
+}
+
 async function toItems(apps: InstalledApp[]): Promise<AppListItem[]> {
   const tools = await toolsStates(apps);
   return apps.map(({ local, ...app }, index) => ({
     ...app,
     tools: tools[index],
-    local: local && { folder: local.folder, state: runStateOf({ ...app, local }) },
+    local: local && { folder: local.folder, state: stateOf({ ...app, local }) },
   }));
 }
 
@@ -107,12 +120,12 @@ export async function chooseFolder(window: BrowserWindow | null): Promise<Folder
 }
 
 /** Adds the app in a folder and starts it. `shown` is what the user read and said yes to. */
-export async function addFolderApp(folder: string, shown: AppCommands): Promise<AppListItem> {
+export async function addFolderApp(folder: string, shown: AppAsk): Promise<AppListItem> {
   if (process.platform === 'win32') throw badRequest(NO_WINDOWS);
   const plugin = await readPluginFolder(folder);
   if (!plugin) throw badRequest(BAD_FOLDER);
-  if (!sameCommands(plugin.commands, shown)) throw conflict(COMMANDS_CHANGED);
-  const { folder: realFolder, commands, ...described } = plugin;
+  if (!sameAsk(plugin, shown)) throw conflict(COMMANDS_CHANGED);
+  const { folder: realFolder, commands, bot, ...described } = plugin;
   return appChanges.runExclusive(async () => {
     const existing = findApp(plugin.id);
     if (existing) throw alreadyHave(existing.name);
@@ -120,7 +133,13 @@ export async function addFolderApp(folder: string, shown: AppCommands): Promise<
       ...described,
       origin: originAt(await choosePort(installedApps())),
       icon: null,
-      local: { folder: realFolder, commands, hasRun: false, setupDue: true },
+      local: {
+        folder: realFolder,
+        commands,
+        hasRun: false,
+        setupDue: true,
+        ...(bot && { bot: { ...bot, mode: 'ask' } }),
+      },
     };
     await assertServerNameFree(app);
     await makeToken(app.id).catch(() => {
@@ -136,11 +155,12 @@ export async function addFolderApp(folder: string, shown: AppCommands): Promise<
   });
 }
 
-/** Allows the commands now in the app's file, if they are the ones the user was shown, and starts it. */
-export async function approveCommands(id: string, shown: AppCommands): Promise<void> {
+/** Allows the commands and bot sites now in the app's file, if they are the ones the user was shown,
+ * and starts it. */
+export async function approveChange(id: string, shown: AppAsk): Promise<void> {
   const folder = requireApp(id).local?.folder;
   const plugin = folder === undefined ? null : await readPluginFolder(folder);
-  if (!plugin || plugin.id !== id || !sameCommands(plugin.commands, shown)) {
+  if (!plugin || plugin.id !== id || !sameAsk(plugin, shown)) {
     // Reads the file again, so the tab shows what is in it now. Nothing new runs without a yes.
     startApp(id);
     throw conflict(COMMANDS_CHANGED);
@@ -148,9 +168,31 @@ export async function approveCommands(id: string, shown: AppCommands): Promise<v
   await appChanges.runExclusive(async () => {
     const app = requireApp(id);
     if (!isLocal(app)) throw conflict(COMMANDS_CHANGED);
-    saveApp({ ...app, local: { ...app.local, commands: plugin.commands, setupDue: true } });
+    const { commands, bot } = plugin;
+    const isSame = sameBot(bot, app.local.bot);
+    const allowed = bot && { ...bot, mode: modeAfterYes(bot, app.local.bot) };
+    saveApp({ ...app, local: { ...app.local, commands, setupDue: true, bot: allowed } });
+    if (!isSame) appsBot()?.applyRule(id);
   });
   startApp(id);
+}
+
+/** Whether the app's jobs for the bot start at once, wait for a yes each time, or are refused.
+ * Automatic is only for the sites and reason in `shown`, which the owner read. */
+export async function setAppBotMode(
+  id: string,
+  mode: BotMode,
+  shown?: AppBotRequest,
+): Promise<void> {
+  await appChanges.runExclusive(async () => {
+    const app = requireApp(id);
+    const bot = app.local?.bot;
+    if (!app.local || !bot) throw badRequest("This app doesn't use the bot.");
+    if (mode === 'auto' && !sameBot(bot, shown)) throw conflict(COMMANDS_CHANGED);
+    saveApp({ ...app, local: { ...app.local, bot: { ...bot, mode } } });
+    if (mode !== bot.mode) appsBot()?.applyRule(id);
+  });
+  appsChanged();
 }
 
 function noTools(): TRPCError {

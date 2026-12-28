@@ -13,6 +13,7 @@ import type { HookRegistration } from '../../../../../shared/types/hook-inventor
 import type { SecretRequest } from '../../../../../shared/types/task-signal';
 import * as persist from '../../../trpc/routers/frink-task-signal-persist';
 import { REQUIRED_TOOLS } from '../../../../../shared/types/permissions';
+import { openBotScope, resetBotScopesForTests } from '../../../bot/scope';
 import type { ClaudeSession } from '../../claude-session-registry';
 import { createClaudeTurnContext } from '../../claude-turn-context';
 import type { validateToolPermission } from '../../streaming/pending-permission/validate-tool-permission';
@@ -94,6 +95,32 @@ function gate(hooks: HookRegistration[] | undefined, rules: () => Verdict, proje
 const bash = toolCall('Bash', { command: 'ls' });
 const allowRule = (): Verdict => ({ allowed: true });
 const allowed = pre({ permissionDecision: 'allow', updatedInput: { command: 'ls' } });
+
+describe("the bot's tool calls", () => {
+  it('are settled by its job alone: no rule, prompt or hook of the user has a say', async () => {
+    openBotScope({
+      chatId: 'chat',
+      subChatId: 'sub',
+      systemPrompt: '',
+      apps: [{ appId: 'stockroom', tools: ['get_phone'] }],
+      sites: new Set(),
+      files: new Set(),
+    });
+    const { run, canUseTool, validate, turn } = gate([hook('exit 2')], allowRule);
+    turn.autoReviewTools = true;
+    const verdict = async (tool: string) => {
+      const { hookSpecificOutput } = await run(toolCall(tool, {}));
+      const options = { signal, toolUseID: 'tool-1', requestId: 'request-1' };
+      return [hookSpecificOutput, (await canUseTool(tool, {}, options))?.behavior];
+    };
+    for (const tool of ['mcp__app_stockroom__get_phone', 'mcp__frink__browser_open'])
+      expect(await verdict(tool)).toMatchObject([{ permissionDecision: 'allow' }, 'allow']);
+    for (const tool of ['Bash', 'Task', 'TodoWrite', 'AskUserQuestion', 'mcp__other__get_phone'])
+      expect(await verdict(tool)).toMatchObject([{ permissionDecision: 'deny' }, 'deny']);
+    expect(validate).not.toHaveBeenCalled();
+    resetBotScopesForTests();
+  });
+});
 
 describe("the user's PreToolUse hooks inside Frink's gate", () => {
   it('with no hooks bound or matched, answers exactly as before and judges once', async () => {

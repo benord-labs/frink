@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { trackWorkspaceDeleted } from '../../../analytics';
 import { disposeChatBrowser } from '../../../browser';
 import { removeSubChatArtifacts } from '../../../chat-artifacts';
+import { isBotHome } from '../../../bot/home/store';
 import { getDatabase } from '../../../db';
 import { getChatById as getChatByIdLocal } from '../../../db/repos/chats';
 import { listSubChatsByChat as listSubChatsByChatLocal } from '../../../db/repos/sub-chats';
@@ -42,6 +43,9 @@ export const deleteRouter = router({
       clearCodexSession(input.id);
       return null;
     }
+
+    // The phone offers it too, and nothing would bring the one chat back.
+    if (isBotHome(db, chat.id)) throw new Error("The bot's own chat can't be deleted.");
 
     // Phase 1 ship-blocker fix (commit 6056c8): abort any active executions BEFORE we
     // flip the local row + remove the worktree. Without this, the SDK keeps streaming

@@ -19,6 +19,8 @@ import type {
 } from '../../../shared/types/permissions';
 import type { ApprovedPlanContext } from '../../../shared/types/plan';
 import type { WakeHoldChangedPayload } from '../../../shared/types/wake-hold';
+import { tellBot } from '../bot/home/registry';
+import { botSendMode } from '../bot/store';
 import { getDatabase } from '../db';
 import { assertChatLogin } from '../db/repos/project-ai-accounts';
 import { transcriptHasMessage } from '../db/repos/sub-chat-messages';
@@ -37,7 +39,7 @@ import { abortIfTaskNoLongerRunning } from '../tasks/dispatch-cancel-fence';
 import { runSendSideNaming } from './naming';
 import { describeDelivery, type MessageDelivery } from './execution/message-provenance/origin';
 import { historyForSend } from './execution/prompt-prefix/stored-history';
-import { withMessageAdmission } from './execution/send-admission';
+import { type SendOptions, withMessageAdmission } from './execution/send-admission';
 import { emitLiveChatEvent } from './streaming/live-stream/events';
 import { createLiveStreamTransport } from './streaming/live-stream/transport';
 
@@ -62,8 +64,6 @@ type Message = {
     limitCarryOn?: { at: number; cause?: 'restart' };
   };
 };
-
-// ============ Types ============
 
 export type MessageSendPayload = {
   chatId: string;
@@ -224,7 +224,7 @@ function notifyListeners<P>(listeners: Set<(payload: P) => void>, payload: P): v
  */
 export async function sendMessage(
   payload: MessageSendPayload,
-  options?: { rejectIfBusy: boolean; beforeSend?: () => Promise<void> },
+  options?: SendOptions,
 ): Promise<void> {
   if (options?.rejectIfBusy && executeRequestListeners.size === 0) {
     throw new Error('Chat execution is not ready.');
@@ -235,7 +235,7 @@ export async function sendMessage(
     async (started) => {
       try {
         await options?.beforeSend?.();
-        await persistAndDispatchMessage(payload, started, options?.rejectIfBusy);
+        await persistAndDispatchMessage(payload, started, options);
       } catch (error) {
         started(error instanceof Error ? error : new Error('Could not start chat.'));
         throw error;
@@ -262,7 +262,7 @@ function persistedUserMetadata(
 async function persistAndDispatchMessage(
   payload: MessageSendPayload,
   onExecutionStarted: (error?: Error) => void,
-  requirePersistence = false,
+  { rejectIfBusy: requirePersistence, fromBot }: Partial<SendOptions> = {},
 ): Promise<void> {
   const { chatId, subChatId, dispatchTaskId } = payload;
   const messageText = payload.userMessage.parts?.find((p) => p.type === 'text')?.text ?? '';
@@ -274,7 +274,8 @@ async function persistAndDispatchMessage(
   // mirror) announces its own landed write in order. Intents clear only via their correlated
   // acks, never echoes; the dispatch record settles only after the row write lands (fail→retry).
   const mode = await withSubChatLock(subChatId, async () => {
-    const resolved = await resolveSendModeLocal(getDatabase(), subChatId, sendMode);
+    const resolve = fromBot ? botSendMode : resolveSendModeLocal;
+    const resolved = await resolve(getDatabase(), subChatId, sendMode);
     if (dispatchTaskId) consumeDispatchMode(subChatId, dispatchTaskId);
     if (sendMode) sendSubChatModeChange({ chatId, subChatId, mode: sendMode });
     return resolved;
@@ -295,6 +296,7 @@ async function persistAndDispatchMessage(
       // A phone send has no desktop bubble: announce it before dispatch so it precedes the reply.
       // The sending window already holds this id and skips it.
       broadcastToRenderer('socket:message-saved', { chatId, subChatId, message: userMessage });
+      tellBot(subChatId, userMessage);
     } catch (err) {
       log.error('[Socket] Failed to persist user message locally:', err);
       if (requirePersistence) throw err;
@@ -417,8 +419,6 @@ export function sendPermissionResponse(payload: PermissionResponsePayload): void
 export function sendPermissionDismiss(payload: PermissionDismissPayload): void {
   broadcastToRenderer('socket:permission-dismiss', payload);
 }
-
-// ============ Callback Registration ============
 
 export function onExecuteRequest(callback: ExecuteRequestCallback): SocketEventUnsubscribe {
   executeRequestListeners.add(callback);

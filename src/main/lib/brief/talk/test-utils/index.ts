@@ -23,6 +23,7 @@ function tab(id: string, chat: string, project = 'shop'): OpenTab {
     worktreeHistory: null,
     baseBranch: null,
     prUrl: null,
+    isBotHome: false,
   };
 }
 

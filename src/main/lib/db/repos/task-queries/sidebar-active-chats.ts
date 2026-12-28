@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { getDatabase } from '../../index';
 import { chats, flowRuns, type Task, tasks } from '../../schema';
+import { inChatLists } from '../../schema/bot-jobs';
 import { getBatchIdByChatId, listChatIdsWithActiveFlowRun } from '../flow-runs';
 import { effectiveStatusExpr } from './flow-collapse';
 
@@ -66,7 +67,7 @@ export async function listSidebarActiveChats(db: Db): Promise<SidebarActivity> {
     db
       .select({ chatId: chats.id, projectId: chats.projectId, taskId: chats.taskId })
       .from(chats)
-      .where(and(inArray(chats.id, [...candidateIds]), isNull(chats.archivedAt))),
+      .where(and(inArray(chats.id, [...candidateIds]), inChatLists)),
     getBatchIdByChatId(db),
   ]);
   return {

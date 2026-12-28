@@ -1,0 +1,141 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AppBotRequest, BotItem } from '../../../../../shared/types/bot';
+import { BOT_ITEM } from '@/lib/test-utils/bot-home';
+import { BotWork } from './index';
+
+afterEach(cleanup);
+
+const ALWAYS: AppBotRequest = {
+  sites: ['https://shop.example', 'http://old.example'],
+  why: 'List what you add',
+};
+
+function show(item: Partial<BotItem>, isLater = false) {
+  const actions = {
+    onDecide: vi.fn(),
+    onDone: vi.fn(),
+    onStop: vi.fn(),
+    onRetry: vi.fn(),
+    onOpenPage: vi.fn(),
+    onOpenPicture: vi.fn(),
+    onOpenProof: vi.fn(),
+  };
+  render(<BotWork item={{ ...BOT_ITEM, ...item }} isLater={isLater} {...actions} />);
+  return actions;
+}
+const press = (name: string): void => {
+  fireEvent.click(screen.getByRole('button', { name }));
+};
+
+describe('BotWork', () => {
+  it('shows what "always" covers beside it, and sends back exactly that', () => {
+    const { onDecide } = show({ always: ALWAYS });
+    const button = screen.getByRole('button', { name: 'Yes, always' });
+    const note = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+    expect(note?.textContent).toBe('shop.example, http://old.example: List what you add');
+    press('Yes, always');
+    expect(onDecide).toHaveBeenCalledExactlyOnceWith({ id: 'job-1', say: 'always', shown: ALWAYS });
+  });
+
+  it('never offers "always" without saying what it covers', () => {
+    const { onDecide } = show({ always: null });
+    expect(screen.queryByRole('button', { name: 'Yes, always' })).toBeNull();
+    press('Not now');
+    expect(onDecide).toHaveBeenCalledExactlyOnceWith({ id: 'job-1', say: 'no' });
+  });
+
+  it('says why the app asks, and shows the exact words a yes would send', () => {
+    show({ says: 'you bought a blue phone', preview: 'Blue phone, £90\nCollect today' });
+    expect(screen.getByText(/says you bought a blue phone/)).toBeTruthy();
+    expect(screen.getByRole('blockquote').textContent).toBe('Blue phone, £90\nCollect today');
+  });
+
+  it('shows the picture a yes would send, full size when pressed', () => {
+    const { onOpenPicture } = show({ picture: 'frink-attachment://bot/job/job-1/0.png' });
+    press('Open the picture');
+    expect(onOpenPicture).toHaveBeenCalledOnce();
+  });
+
+  it('names a job that began without a question, while it can still be stopped', () => {
+    show({ state: 'running', said: 'always' });
+    expect(screen.getByText(/asked: List the blue phone/)).toBeTruthy();
+    cleanup();
+    show({ state: 'done', said: 'always', summary: 'Posted.' });
+    expect(screen.queryByText(/List the blue phone/)).toBeNull();
+  });
+
+  it('stops while it works', () => {
+    const { onStop } = show({ state: 'running', live: { doing: 'Adding photos', picture: null } });
+    expect(screen.getByText('Adding photos')).toBeTruthy();
+    press('Stop');
+    expect(onStop).toHaveBeenCalledExactlyOnceWith('job-1');
+  });
+
+  it('asks one question at a time, answered in the message box', () => {
+    const question = {
+      state: 'needs_you',
+      ask: 'question',
+      question: 'Which size?',
+      title: 'Buy socks',
+    } as const;
+    const { onDecide } = show(question);
+    expect(screen.getByText('Which size?')).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    press('Not now');
+    expect(onDecide).toHaveBeenCalledExactlyOnceWith({ id: 'job-1', say: 'no' });
+    cleanup();
+    show(question, true);
+    expect(screen.queryByText('Which size?')).toBeNull();
+    expect(screen.queryAllByRole('button')).toEqual([]);
+  });
+
+  it('opens the page to sign in, then carries on', () => {
+    const { onOpenPage, onDone } = show({
+      state: 'needs_you',
+      ask: 'sign_in',
+      question: 'Sign in to Shop first.',
+    });
+    press('Sign in');
+    expect(onOpenPage).toHaveBeenCalledOnce();
+    press('I’m done');
+    expect(onDone).toHaveBeenCalledExactlyOnceWith('job-1');
+  });
+
+  it('shows a card only when there is something to see', () => {
+    const { onOpenProof } = show({
+      state: 'done',
+      summary: 'It is listed.',
+      proofLink: 'https://shop.example/1',
+    });
+    press('See it');
+    expect(onOpenProof).toHaveBeenCalledOnce();
+    cleanup();
+    show({ state: 'done', summary: 'Nothing new.' });
+    expect(screen.getByText('Nothing new.')).toBeTruthy();
+    expect(screen.queryByText(BOT_ITEM.title)).toBeNull();
+  });
+
+  it('says which job went wrong and why, and tries it again', () => {
+    const { onRetry } = show({ state: 'failed', summary: 'The shop was closed.' });
+    expect(
+      screen.getByText('I couldn’t finish “List the blue phone”. The shop was closed.'),
+    ).toBeTruthy();
+    press('Try again');
+    expect(onRetry).toHaveBeenCalledExactlyOnceWith('job-1');
+  });
+
+  it.each([
+    ['no' as const, 'OK, skipped: List the blue phone.'],
+    [null, 'Stopped: List the blue phone.'],
+  ])('tells a no (%s) from a stop', (said, words) => {
+    show({ state: 'cancelled', said });
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+
+  it('says it understood "always"', () => {
+    show({ state: 'queued', said: 'always' });
+    expect(screen.getByText('Will do, every time.')).toBeTruthy();
+  });
+});

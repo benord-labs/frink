@@ -41,17 +41,11 @@ class MockIntersectionObserver implements IntersectionObserver {
   private readonly callback: IntersectionObserverCallback;
 }
 
-vi.mock('jotai', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('jotai')>();
-  return {
-    ...actual,
-    useAtomValue: () => [],
-  };
+vi.mock('../stores/message-store', async () => {
+  const { atom } = await import('jotai');
+  const noMessages = atom<string[]>([]);
+  return { userMessageIdsForSubChatAtomFamily: () => noMessages };
 });
-
-vi.mock('../stores/message-store', () => ({
-  userMessageIdsForSubChatAtomFamily: () => 'mock-atom',
-}));
 
 const captureExceptionMock = vi.hoisted(() => vi.fn());
 vi.mock('@sentry/electron/renderer', () => ({ captureException: captureExceptionMock }));

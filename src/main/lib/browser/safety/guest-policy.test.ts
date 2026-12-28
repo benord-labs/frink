@@ -128,6 +128,20 @@ describe('installGuestPolicy', () => {
     expect(openPage).toHaveBeenCalledWith('https://example.com/next');
   });
 
+  it('opens a popup as a page while windows are not allowed, and drops a blank one', () => {
+    const page = guest();
+    const openPage = vi.fn<(url: string) => void>();
+    let mayOpenWindow = false;
+    const options = { openPage, mayOpenWindow: () => mayOpenWindow, host: () => HOST };
+    installGuestPolicy(page.wc, options);
+    const popup = { url: 'https://accounts.example/oauth', disposition: 'new-window' as const };
+    expect(page.open(popup)).toEqual({ action: 'deny' });
+    expect(page.open({ ...popup, url: 'about:blank' })).toEqual({ action: 'deny' });
+    expect(openPage.mock.calls).toEqual([['https://accounts.example/oauth']]);
+    mayOpenWindow = true;
+    expect(page.open(popup)).toMatchObject({ action: 'allow' });
+  });
+
   it('refuses popups to anything but the web', () => {
     const { open, openPage } = harness();
     for (const url of [
