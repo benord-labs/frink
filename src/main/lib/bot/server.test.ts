@@ -198,7 +198,12 @@ it('asks the owner again when the sites in the file change, and asks for a yes a
   await apps.start({ id: 'stockroom' });
   await vi.waitFor(async () => {
     const [item] = await apps.list();
-    expect(item.local?.state).toEqual({ phase: 'changed', commands: COMMANDS, bot: wider });
+    expect(item.local?.state).toEqual({
+      phase: 'changed',
+      commands: COMMANDS,
+      bot: wider,
+      botMode: 'ask',
+    });
   }, WAIT);
   const approve = (shown?: AppBotRequest) =>
     apps.approve({ id: 'stockroom', commands: COMMANDS, bot: shown });
@@ -210,6 +215,20 @@ it('asks the owner again when the sites in the file change, and asks for a yes a
   // The job on the site that is gone ends, and the one that has not started waits for a new yes.
   await vi.waitFor(async () => expect(await stateOf(running)).toBe('failed'), WAIT);
   expect(await stateOf(queued)).toBe('waiting');
+}, 60_000);
+
+it('keeps an always when only the commands change, and says so before the yes', async () => {
+  const folder = await addApp();
+  await setAppBotMode('stockroom', 'auto', BOT);
+  const commands = { ...COMMANDS, start: `${COMMANDS.start} --again` };
+  writeAppFile(folder, { file: { ...STOCKROOM_FILE, bot: BOT }, run: commands });
+  await apps.start({ id: 'stockroom' });
+  await vi.waitFor(async () => {
+    const [item] = await apps.list();
+    expect(item.local?.state).toEqual({ phase: 'changed', commands, bot: BOT, botMode: 'auto' });
+  }, WAIT);
+  await apps.approve({ id: 'stockroom', commands, bot: BOT });
+  expect(findApp('stockroom')?.local?.bot).toEqual({ ...BOT, mode: 'auto' });
 }, 60_000);
 
 it('needs the owner to have seen the sites before the app is added', async () => {

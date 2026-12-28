@@ -1,7 +1,7 @@
 import type { AppCommands } from '../../../../shared/types/apps';
 import { useAtomValue } from 'jotai';
 import { botChatAtom } from '@/lib/bot/bot-chat';
-import { type AppBotRequest, BOT_PROFILE } from '../../../../shared/types/bot';
+import { type AppBotRequest, BOT_PROFILE, type BotMode } from '../../../../shared/types/bot';
 
 function CommandLine({ label, command }: { label: string; command: string }) {
   return (
@@ -14,8 +14,16 @@ function CommandLine({ label, command }: { label: string; command: string }) {
   );
 }
 
+type BotRequestProps = { name: string; bot: AppBotRequest; mode: BotMode };
+
+const RULES: Record<BotMode, (bot: string, app: string) => string> = {
+  ask: (bot) => `${bot} asks you before each job.`,
+  auto: (bot) => `You said “Yes, always”, so ${bot} starts each job without asking.`,
+  off: (bot, app) => `You told ${bot} to do nothing for ${app}, and that stays so.`,
+};
+
 /** Every site in full: on each one the bot acts as the owner. The reason is the app's own words. */
-function BotRequest({ name, bot: { sites, why } }: { name: string; bot: AppBotRequest }) {
+function BotRequest({ name, bot: { sites, why }, mode }: BotRequestProps) {
   const { name: botName } = useAtomValue(botChatAtom)?.profile ?? BOT_PROFILE;
   return (
     <>
@@ -36,15 +44,21 @@ function BotRequest({ name, bot: { sites, why } }: { name: string; bot: AppBotRe
           ))}
         </div>
       </dl>
-      <p className="text-sm text-muted-foreground">{botName} asks you before each job.</p>
+      <p className="text-sm text-muted-foreground">{RULES[mode](botName, name)}</p>
     </>
   );
 }
 
-type Props = { name: string; commands: AppCommands; bot?: AppBotRequest };
+type Props = {
+  name: string;
+  commands: AppCommands;
+  bot?: AppBotRequest;
+  /** The rule the app has for the bot after a yes. A new app starts with a question each time. */
+  botMode?: BotMode;
+};
 
 /** What the user says yes to: every command and site in full, as plain text, never cut short. */
-export function AppConsent({ name, commands, bot }: Props) {
+export function AppConsent({ name, commands, bot, botMode = 'ask' }: Props) {
   return (
     <section className="space-y-3 text-left">
       <h3 className="text-sm font-medium text-foreground">Frink will run</h3>
@@ -55,7 +69,7 @@ export function AppConsent({ name, commands, bot }: Props) {
       <p className="text-sm text-muted-foreground">
         {name} runs on this computer with the same access you have, so only add apps you trust.
       </p>
-      {bot && <BotRequest name={name} bot={bot} />}
+      {bot && <BotRequest name={name} bot={bot} mode={botMode} />}
     </section>
   );
 }

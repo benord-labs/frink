@@ -1,7 +1,12 @@
 import { TRPCError } from '@trpc/server';
 import type { BrowserWindow } from 'electron';
 import log from 'electron-log';
-import { type AppListItem, appBrowserKey, type FolderApp } from '../../../shared/types/apps';
+import {
+  type AppListItem,
+  type AppRunState,
+  appBrowserKey,
+  type FolderApp,
+} from '../../../shared/types/apps';
 import type { AppBotRequest, BotMode } from '../../../shared/types/bot';
 import { describeApp } from './description';
 import { appHost, appsBot } from './host';
@@ -45,12 +50,23 @@ const conflict = (message: string) => new TRPCError({ code: 'CONFLICT', message 
 const alreadyHave = (name: string) =>
   conflict(`You already have ${name}. Remove it first, then add it again.`);
 
+/** A yes to other sites was no yes to these, so the app asks before each job again. */
+function modeAfterYes(bot: AppBotRequest, allowed: LocalApp['local']['bot']): BotMode {
+  return allowed && sameBot(bot, allowed) ? allowed.mode : 'ask';
+}
+
+function stateOf(app: LocalApp): AppRunState {
+  const state = runStateOf(app);
+  if (state.phase !== 'changed' || !state.bot) return state;
+  return { ...state, botMode: modeAfterYes(state.bot, app.local.bot) };
+}
+
 async function toItems(apps: InstalledApp[]): Promise<AppListItem[]> {
   const tools = await toolsStates(apps);
   return apps.map(({ local, ...app }, index) => ({
     ...app,
     tools: tools[index],
-    local: local && { folder: local.folder, state: runStateOf({ ...app, local }) },
+    local: local && { folder: local.folder, state: stateOf({ ...app, local }) },
   }));
 }
 
@@ -153,10 +169,8 @@ export async function approveChange(id: string, shown: AppAsk): Promise<void> {
     const app = requireApp(id);
     if (!isLocal(app)) throw conflict(COMMANDS_CHANGED);
     const { commands, bot } = plugin;
-    // A yes to the old sites was no yes to these, so the app asks before each job again.
-    const asks: LocalApp['local']['bot'] = bot && { ...bot, mode: 'ask' };
     const isSame = sameBot(bot, app.local.bot);
-    const allowed = isSame ? app.local.bot : asks;
+    const allowed = bot && { ...bot, mode: modeAfterYes(bot, app.local.bot) };
     saveApp({ ...app, local: { ...app.local, commands, setupDue: true, bot: allowed } });
     if (!isSame) appsBot()?.applyRule(id);
   });

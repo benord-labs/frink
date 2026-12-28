@@ -80,14 +80,14 @@ function StartButton({ id }: { id: string }) {
 }
 
 type NewRequestProps = Props['app'] &
-  Pick<Extract<AppRunState, { phase: 'changed' }>, 'commands' | 'bot'>;
+  Pick<Extract<AppRunState, { phase: 'changed' }>, 'commands' | 'bot' | 'botMode'>;
 
 /** The same question as when the app was added: nothing new runs before the user allows it. */
-function NewRequest({ id, name, commands, bot }: NewRequestProps) {
+function NewRequest({ id, name, commands, bot, botMode }: NewRequestProps) {
   const approve = trpc.apps.approve.useMutation();
   return (
     <>
-      <AppConsent name={name} commands={commands} bot={bot} />
+      <AppConsent name={name} commands={commands} bot={bot} botMode={botMode} />
       <ErrorText message={approve.error?.message} />
       <Button
         size="sm"
@@ -113,12 +113,11 @@ export function AppRunStatus({ app: { id, name }, state }: Props) {
       return <Problem title={title} message={state.message} action={<StartButton id={id} />} />;
     }
     if (state.phase === 'changed') {
-      const { commands, bot } = state;
       return (
         <Problem
           title={`${name} has changed`}
           message="Frink won't run it until you say yes."
-          action={<NewRequest id={id} name={name} commands={commands} bot={bot} />}
+          action={<NewRequest {...state} id={id} name={name} />}
         />
       );
     }

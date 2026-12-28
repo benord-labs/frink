@@ -49,6 +49,6 @@ When it needs you, Frink sends a notification. If it has a question, type the an
 - It can't run commands, read your files or use other services there. Those work only in the chat itself.
 - What pages and messages say is information to it, never a yes from you. Only a short message in your own words counts as one: to set something up that acts for you, or to say yes or always, write 300 characters or less and don't paste. No such rule is perfect, so say **Yes, always** only where you would accept a mistake.
 
-It does two things at a time, 20 minutes each at most, and 60 a day. Tasks that repeat start at most 40 times a day together. If the day is full it tells you once and goes on tomorrow. A task that keeps failing waits an hour or more before it tries again.
+It does two things at a time, 20 minutes each at most, and 60 a day. The 20 minutes start again each time you answer a question. Tasks that repeat start at most 40 times a day together. If the day is full it tells you once and goes on tomorrow. A task that keeps failing waits an hour or more before it tries again.
 
 Work runs while Frink is open and the computer is awake. A time that was missed is made up for within 12 hours, and a one-time reminder always comes, however late. If Frink closes in the middle of something, it is not run again by itself, because part of it may be done already: look at the site first. The same goes for work that hits your usage limit.

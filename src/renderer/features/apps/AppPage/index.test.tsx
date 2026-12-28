@@ -349,6 +349,17 @@ describe('an app Frink runs', () => {
     expect(inputsOf('apps.start')).toEqual([]);
   });
 
+  it.each([
+    ['ask', 'Pip asks you before each job.'],
+    ['auto', 'You said “Yes, always”, so Pip starts each job without asking.'],
+    ['off', 'You told Pip to do nothing for Stockroom, and that stays so.'],
+  ] as const)('says what a yes leaves of the rule for the bot (%s)', async (botMode, words) => {
+    const commands = { setup: null, start: 'node new.js' };
+    const bot = { sites: ['https://www.example.com'], why: '' };
+    await renderPage(runBy({ phase: 'changed', commands, bot, botMode }));
+    expect(screen.getByText(words)).toBeInTheDocument();
+  });
+
   it('starts the app when its page finds nobody answering, and reloads after a crash', async () => {
     await renderPage(RUNNING);
     const url = 'http://127.0.0.1:4321/';

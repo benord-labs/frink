@@ -2,7 +2,9 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { Provider } from 'jotai';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { activeOverlayAtom } from '@/lib/atoms/agent-navigation-atoms';
 import { botPageAtom, botShownItemAtom, noteBotHomeAtom } from '@/lib/bot/bot-chat';
 import { appStore } from '@/lib/jotai-store';
 import { BOT_HOME, BOT_ITEM } from '@/lib/test-utils/bot-home';
@@ -21,6 +23,8 @@ const ALWAYS = { sites: ['https://shop.example'], why: 'List what you add' };
 const NINE = new Date(2030, 0, 2, 9).getTime();
 const HOUR = 3_600_000;
 const asked = vi.fn();
+const JOB_CHAT = { id: 'job-sub', chat: { id: 'job-chat' } };
+const readSubChat = vi.fn(async () => JOB_CHAT);
 
 function renderChat(items: Partial<BotItem>[], chatId = 'bot-chat', hasOlder = false) {
   appStore.set(noteBotHomeAtom, {
@@ -42,7 +46,7 @@ function renderChat(items: Partial<BotItem>[], chatId = 'bot-chat', hasOlder = f
       </BotTimeline>
     </Provider>,
     async ({ path, input }) => {
-      if (path === 'chats.getSubChat') return { id: 'job-sub', chat: { id: 'job-chat' } };
+      if (path === 'chats.getSubChat') return readSubChat();
       asked(path, input);
       return null;
     },
@@ -66,6 +70,8 @@ const press = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 
 beforeEach(() => {
   asked.mockClear();
+  readSubChat.mockClear();
+  appStore.set(activeOverlayAtom, null);
   appStore.set(botPageAtom, null);
   appStore.set(botShownItemAtom, null);
   appStore.set(syncMessagesWithStatusAtom, { messages: [], status: 'ready', subChatId: 'bot-sub' });
@@ -113,6 +119,23 @@ it('opens the page to sign in on, then lets the job carry on', async () => {
   await vi.waitFor(() =>
     expect(asked).toHaveBeenCalledWith('bot.answer', { id: 'job-1', text: 'I’m done' }),
   );
+});
+
+it.each([
+  ['answer', async () => JOB_CHAT],
+  ['failure', () => Promise.reject(new Error('gone'))],
+])('opens and says nothing when a late %s comes while Settings is open', async (_what, late) => {
+  const said = vi.spyOn(toast, 'error');
+  let settle = (): void => undefined;
+  readSubChat.mockImplementationOnce(() => new Promise<void>((go) => (settle = go)).then(late));
+  renderChat([{ state: 'needs_you', ask: 'sign_in', question: 'Sign in?', subChatId: 'job-sub' }]);
+  press('Sign in');
+  await vi.waitFor(() => expect(readSubChat).toHaveBeenCalled());
+  appStore.set(activeOverlayAtom, 'settings');
+  settle();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(appStore.get(botPageAtom)).toBeNull();
+  expect(said).not.toHaveBeenCalled();
 });
 
 it('always shows what waits for the person, and what they ask to see, before older messages load', () => {
