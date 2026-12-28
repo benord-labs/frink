@@ -52,6 +52,8 @@ export type ChatArtifact = { v: 1; id: string; createdAt: number } & (
       durationMs: number;
       chapters: Array<{ atMs: number; label: string }>;
     }
+  /** Made by a helper on another provider, so it shows no page. */
+  | { kind: 'picture'; madeBy: string; view: ArtifactFile }
 );
 
 export type ChatArtifactPart = {
@@ -65,14 +67,17 @@ const CHAT_ARTIFACT_KIND_LABELS: Record<ChatArtifact['kind'], string> = {
   proof: 'Before and after',
   'contact-sheet': 'Screen sizes',
   recording: 'Recording',
+  picture: 'Picture',
 };
 
-const artifactEnvelope = z.object({
-  v: z.literal(1),
-  id: z.string(),
-  kind: z.string().refine((kind) => Object.hasOwn(CHAT_ARTIFACT_KIND_LABELS, kind)),
-  page: z.object({ url: z.string() }),
-});
+const artifactEnvelope = z
+  .object({
+    v: z.literal(1),
+    id: z.string(),
+    kind: z.string().refine((kind) => Object.hasOwn(CHAT_ARTIFACT_KIND_LABELS, kind)),
+    page: z.object({ url: z.string() }).optional(),
+  })
+  .refine(({ kind, page }) => page || kind === 'picture');
 
 /** A saved message part carrying a chat artifact; checks the envelope, which main alone writes. */
 export function isChatArtifactPart(part: {
@@ -96,9 +101,9 @@ export function pageHost(url: string): string {
   }
 }
 
-/** Short name for an artifact, e.g. "Screenshot · localhost:3000". */
+/** Short name for an artifact, e.g. "Screenshot · localhost:3000" or "Picture · Codex". */
 export function chatArtifactLabel(artifact: ChatArtifact): string {
   const label = CHAT_ARTIFACT_KIND_LABELS[artifact.kind];
-  const host = pageHost(artifact.page.url);
-  return host ? `${label} · ${host}` : label;
+  const from = artifact.kind === 'picture' ? artifact.madeBy : pageHost(artifact.page.url);
+  return from ? `${label} · ${from}` : label;
 }

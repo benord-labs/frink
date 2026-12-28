@@ -389,6 +389,26 @@ describe('runCodexAgent', () => {
     expect((await taggedTurnOn(fake, 'th1', 'd-2'))?.frink_message_rule).toBeUndefined();
   });
 
+  it('gives a helper its pictures and no shell or files', async () => {
+    const helper = { pictures: ['/shop/phone.jpg'] };
+    const sent = await sentForTurn(startedFakeClient(), { helper, sessionKey: 'helper-1' });
+    expect(sent.find((s) => s.method === 'thread/start')?.params).toMatchObject({
+      ephemeral: true,
+      sandbox: 'read-only',
+      environments: [],
+    });
+    expect(sent.find((s) => s.method === 'turn/start')?.params).toMatchObject({
+      input: [
+        { type: 'text', text: 'do it' },
+        { type: 'localImage', path: '/shop/phone.jpg', detail: 'original' },
+      ],
+    });
+    const ordinary = await sentForTurn(startedFakeClient(), {});
+    expect(ordinary.find((s) => s.method === 'thread/start')?.params).not.toHaveProperty(
+      'environments',
+    );
+  });
+
   it('sends the rule with the first record when the configured instructions cannot be read', async () => {
     const fake = startedFakeClient({
       'config/read': () => {

@@ -1,3 +1,5 @@
+import type { AgentRuntime } from '../../../shared/lib/ai-providers';
+import { ASK_AGENT, ASK_AGENT_TOOL, hasHelper } from './ask-agent/definition';
 import { REQUEST_SECRET_TOOL } from './secret-request';
 import { TASK_SIGNAL_TOOL } from '../trpc/routers/frink-task-signal';
 
@@ -23,6 +25,7 @@ const BASE_TOOLS = [
   },
   TASK_SIGNAL_TOOL,
   REQUEST_SECRET_TOOL,
+  ASK_AGENT_TOOL,
   {
     name: 'requestSwitchProject',
     description:
@@ -51,8 +54,10 @@ const BASE_TOOLS = [
   },
 ];
 
-export function getRuntimeBaseTools(taskSignalEnabled?: boolean) {
-  return taskSignalEnabled === false
-    ? BASE_TOOLS.filter((tool) => tool.name !== 'frink_task_signal')
-    : BASE_TOOLS;
+export function getRuntimeBaseTools(taskSignalEnabled?: boolean, runtime?: AgentRuntime) {
+  return BASE_TOOLS.filter(
+    (tool) =>
+      (taskSignalEnabled !== false || tool.name !== 'frink_task_signal') &&
+      (hasHelper(runtime) || tool.name !== ASK_AGENT),
+  );
 }

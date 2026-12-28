@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import log from 'electron-log';
+import { subChatArtifactsDir } from '../../chat-artifacts/store';
 import type { MessagePart } from '../client';
 
 export type ExtractedImagePart = {
@@ -72,4 +74,43 @@ export function writeImagePartsToTempFiles(imageParts: ExtractedImagePart[]): st
     paths.push(filePath);
   }
   return paths;
+}
+
+const SAVED_TYPES = new Map([
+  ['image/png', 'png'],
+  ['image/jpeg', 'jpg'],
+  ['image/jpg', 'jpg'],
+]);
+
+/** Named by its bytes, so a turn that is tried again finds the copy it already made. */
+function savePicture(dir: string, { mediaType, base64Data }: ExtractedImagePart): string | null {
+  const extension = SAVED_TYPES.get(mediaType);
+  if (!extension) return null;
+  const bytes = Buffer.from(base64Data, 'base64');
+  const id = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 32);
+  const file = path.join(dir, `${id}.attached.${extension}`);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, bytes);
+  return file;
+}
+
+/** `prompt`, and where this message's pictures are saved: Claude sees a picture sent inline, but
+ * can only hand on or upload one that has a path. */
+export function withSavedPictures(
+  subChatId: string,
+  prompt: string,
+  imageParts: ExtractedImagePart[] = [],
+  folderOf: (subChatId: string) => string = subChatArtifactsDir,
+): string {
+  if (imageParts.length === 0) return prompt;
+  try {
+    const dir = folderOf(subChatId);
+    fs.mkdirSync(dir, { recursive: true });
+    const files = imageParts.flatMap((part) => savePicture(dir, part) ?? []);
+    if (files.length === 0) return prompt;
+    const note = `The pictures in this message are also saved here, for tools that need a path:\n${files.join('\n')}`;
+    return [prompt, note].filter((part) => part.trim()).join('\n\n');
+  } catch (error) {
+    log.warn('[Socket] could not save the pictures of a message', error);
+    return prompt;
+  }
 }

@@ -1,16 +1,23 @@
 import { Globe } from 'lucide-react';
 import type { ReactElement } from 'react';
-import { type ChatArtifact, chatArtifactLabel } from '../../../../shared/types/chat-artifacts';
+import {
+  type ChatArtifact,
+  chatArtifactLabel,
+  type PageRef,
+} from '../../../../shared/types/chat-artifacts';
 import { pageCaption } from '../../../lib/chat-artifacts/page-caption';
 import type { ReadImageFile } from '../../../lib/code-editor/files/use-read-image-file';
 import { ArtifactIssues } from './ArtifactIssues';
 import { ContactSheetArtifact } from './ContactSheetArtifact';
+import { PictureArtifact } from './PictureArtifact';
 import { ProofArtifact } from './ProofArtifact';
 import { ScreenshotArtifact } from './ScreenshotArtifact';
 
 type Props = { artifact: ChatArtifact; useReadImage: ReadImageFile };
+type PageArtifact = Extract<ChatArtifact, { page: PageRef }>;
+type BodyProps = { artifact: PageArtifact; caption: string; useReadImage: ReadImageFile };
 
-function ArtifactBody({ artifact, caption, useReadImage }: Props & { caption: string }) {
+function ArtifactBody({ artifact, caption, useReadImage }: BodyProps) {
   switch (artifact.kind) {
     case 'screenshot':
       return (
@@ -25,9 +32,12 @@ function ArtifactBody({ artifact, caption, useReadImage }: Props & { caption: st
   }
 }
 
-/** A picture a Frink tool took for this chat: the image, the page it shows, and any page trouble. */
+/** A picture for this chat: one a Frink tool took of a page, with any page trouble, or one a helper made. */
 export function ChatArtifactCard({ artifact, useReadImage }: Props): ReactElement | null {
   if (artifact.kind === 'recording') return null;
+  if (artifact.kind === 'picture') {
+    return <PictureArtifact artifact={artifact} useReadImage={useReadImage} />;
+  }
   const caption = pageCaption(artifact.page.url);
   return (
     <figure className="my-2 w-full max-w-90" aria-label={chatArtifactLabel(artifact)}>

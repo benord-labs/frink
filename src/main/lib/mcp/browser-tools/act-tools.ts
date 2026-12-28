@@ -58,7 +58,8 @@ async function realOrResolved(folder: string): Promise<string> {
   return realpath(folder).catch(() => path.resolve(folder));
 }
 
-const ASK_USER = 'Ask the user to attach it in the page themselves.';
+/** How a refusal ends: what the agent may not do with the file, and what to ask the user for. */
+const ATTACH_WORDS = { use: 'attach it', ask: 'attach it in the page themselves' };
 
 /** The user's own document folders, which a chat with no project may attach files from. */
 function personalFolders(): string[] {
@@ -71,11 +72,15 @@ function isHomeFolder(folder: string | undefined): boolean {
 }
 
 /** In a chat without a project: no hidden files or folders, and only from `folders`. */
-export function generalUploadRefusal(file: string, folders: readonly string[]): string | null {
+export function generalUploadRefusal(
+  file: string,
+  folders: readonly string[],
+  words = ATTACH_WORDS,
+): string | null {
   const name = path.basename(file);
   const root = folders.find((folder) => isInside(file, folder));
   if (!root) {
-    return `${name} is not in the Documents, Desktop or Downloads folder, so the agent cannot attach it in a chat without a project. Move it there first, or ${ASK_USER.toLowerCase()}`;
+    return `${name} is not in the Documents, Desktop or Downloads folder, so the agent cannot ${words.use} in a chat without a project. Move it there first, or ask the user to ${words.ask}.`;
   }
   if (
     path
@@ -83,12 +88,14 @@ export function generalUploadRefusal(file: string, folders: readonly string[]): 
       .split(path.sep)
       .some((part) => part.startsWith('.'))
   ) {
-    return `${name} is a hidden file or sits in a hidden folder, so the agent cannot attach it. ${ASK_USER}`;
+    return `${name} is a hidden file or sits in a hidden folder, so the agent cannot ${words.use}. Ask the user to ${words.ask}.`;
   }
   return null;
 }
 
 type UploadFolders = { general: boolean; artifacts: string; project: string[]; personal: string[] };
+
+type UploadDeps = Pick<BrowserToolDeps, 'artifactsDir' | 'checkFileRead'>;
 
 type Checked = { refused: string } | { real: string };
 
@@ -97,7 +104,8 @@ async function checkFile(
   file: string,
   folders: UploadFolders,
   ctx: BrowserToolContext,
-  deps: BrowserToolDeps,
+  deps: UploadDeps,
+  words: typeof ATTACH_WORDS,
 ): Promise<Checked> {
   const name = path.basename(file);
   if (!path.isAbsolute(file))
@@ -109,8 +117,8 @@ async function checkFile(
   const own =
     isInside(real, folders.artifacts) || folders.project.some((root) => isInside(real, root));
   const outside = folders.general
-    ? generalUploadRefusal(real, folders.personal)
-    : `${name} is outside this chat's project folder, so the agent cannot attach it. ${ASK_USER}`;
+    ? generalUploadRefusal(real, folders.personal, words)
+    : `${name} is outside this chat's project folder, so the agent cannot ${words.use}. Ask the user to ${words.ask}.`;
   if (!own && outside) return { refused: outside };
   const refused = await deps.checkFileRead(ctx, real);
   return refused ? { refused } : { real };
@@ -118,10 +126,11 @@ async function checkFile(
 
 /** Project (or document) folders and this chat's screenshots, each through the Read check; the
  * checked real paths go to the page, so a link swapped afterwards cannot send another file. */
-async function checkUpload(
+export async function checkUpload(
   ctx: BrowserToolContext,
-  deps: BrowserToolDeps,
+  deps: UploadDeps,
   paths: readonly string[],
+  words = ATTACH_WORDS,
 ): Promise<{ refused: string } | { paths: string[] }> {
   const general = isHomeFolder(ctx.projectPath);
   const folders: UploadFolders = {
@@ -132,7 +141,7 @@ async function checkUpload(
   };
   const real: string[] = [];
   for (const file of paths) {
-    const checked = await checkFile(file, folders, ctx, deps);
+    const checked = await checkFile(file, folders, ctx, deps, words);
     if ('refused' in checked) return checked;
     real.push(checked.real);
   }

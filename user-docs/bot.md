@@ -8,6 +8,7 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 
 - "Find me a cheap desk lamp." It does it now.
 - "Check the price every weekday at 9." It does that by itself from then on, and tells you what it finds.
+- "Put this photo on a clean background." It asks Codex, if you are [signed in to ChatGPT](ai-accounts.md#pictures-and-second-opinions-from-codex), as Claude can't make pictures.
 - "Remind me on Friday at 3." It does that once. Reminders come even while it is asleep.
 - "Stop checking the price." It stops.
 - "Never go below the asking price." It remembers that for everything it does.

@@ -389,7 +389,7 @@ describe('resolveFrinkMcpServers', () => {
 
     expect(result).toEqual({
       servers: {
-        frink: { type: 'http', url: 'http://127.0.0.1:4312/mcp' },
+        frink: { type: 'http', url: 'http://127.0.0.1:4312/mcp', timeout: 600_000 },
       },
       envByServer: {},
     });
@@ -416,6 +416,7 @@ describe('resolveFrinkMcpServers', () => {
     expect(result.servers?.frink).toEqual({
       type: 'http',
       url: 'http://127.0.0.1:4312/mcp?channel=trusted',
+      timeout: 600_000,
     });
   });
 });

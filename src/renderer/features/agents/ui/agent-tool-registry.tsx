@@ -38,6 +38,7 @@ import { formatMcpToolName, parseMcpToolFullName } from '../../../../shared/lib/
 import { TERMINAL_TOOL_PART_STATES } from '../../../../shared/types/assistant-message';
 import { hasActiveTransport } from '../../../lib/stores/active-transport-registry';
 import type { MessagePart } from '../stores/message-store';
+import { ASK_AGENT_TOOL_ENTRY } from './ask-agent-tool';
 import { SECRET_REQUEST_TOOL_ENTRY } from './secret-request-tool';
 import { STEER_TOOL_ENTRY } from './steer-card';
 import { FLOWS_TOOL_ENTRIES } from './tool-registry-flows';
@@ -753,6 +754,7 @@ export const AgentToolRegistry = Object.fromEntries(
     BROWSER_TOOL_ENTRIES,
     STEER_TOOL_ENTRY,
     SECRET_REQUEST_TOOL_ENTRY,
+    ASK_AGENT_TOOL_ENTRY,
   ].flatMap((table) => Object.entries<ToolMeta>(table)),
 );
 

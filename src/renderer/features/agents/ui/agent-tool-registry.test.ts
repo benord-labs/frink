@@ -98,6 +98,16 @@ describe('routing precedence', () => {
     expect(entry?.subtitle?.({ type: partType, input })).toBe('.env');
   });
 
+  it('says who an ask_agent call asks, and for what', () => {
+    const partType = 'tool-mcp__frink__ask_agent';
+    const entry = AgentToolRegistry[resolveRegistryKey(partType)];
+    const input = { agent: 'codex', task: 'Put it on a clean desk.' };
+
+    expect(entry?.title({ type: partType, state: 'input-available', input })).toBe('Asking Codex');
+    expect(entry?.title({ type: partType, state: 'output-available', input })).toBe('Asked Codex');
+    expect(entry?.subtitle?.({ type: partType, input })).toBe('Put it on a clean desk.');
+  });
+
   it('unregistered MCP tools fall through to parseMcpToolType (MCP card wins)', () => {
     const partType = 'tool-mcp__codebase__searchCode';
     const resolved = resolveRegistryKey(partType);

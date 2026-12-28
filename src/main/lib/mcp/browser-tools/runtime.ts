@@ -114,7 +114,11 @@ function uploadReviewedInAuto(ctx: BrowserToolContext, filePath: string): boolea
 }
 
 // Lazy: the permission prompt pulls in the executor and the database.
-async function checkFileRead(ctx: BrowserToolContext, filePath: string): Promise<string | null> {
+export async function checkFileRead(
+  ctx: BrowserToolContext,
+  filePath: string,
+  reason = 'Browser: attach this file to a page',
+): Promise<string | null> {
   const { validateToolPermission } =
     await import('../../socket/streaming/pending-permission/validate-tool-permission');
   const reviewed = uploadReviewedInAuto(ctx, filePath);
@@ -124,7 +128,7 @@ async function checkFileRead(ctx: BrowserToolContext, filePath: string): Promise
     ctx.projectPath,
     ctx.chatId,
     ctx.subChatId,
-    'Browser: attach this file to a page',
+    reason,
     undefined,
     ctx.isFlowDrivenTurn,
     reviewed,
@@ -144,7 +148,7 @@ export const DEFAULT_BROWSER_TOOL_DEPS: BrowserToolDeps = {
   driver: REAL_DRIVER,
   saveScreenshot: saveScreenshotArtifact,
   publish: publishChatArtifact,
-  checkFileRead,
+  checkFileRead: (ctx, filePath) => checkFileRead(ctx, filePath),
   artifactsDir: (subChatId) => subChatArtifactsDir(subChatId),
 };
 

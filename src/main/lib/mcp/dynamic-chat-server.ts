@@ -38,6 +38,7 @@ import {
 } from '../socket/streaming/pending-permission/move-chat';
 import * as taskSignal from '../trpc/routers/frink-task-signal';
 import { handleRequestSecretToolCall as handleRequestSecret } from './secret-request';
+import * as askAgent from './ask-agent';
 import * as browser from './browser-tools';
 import * as toolCatalog from './dynamic-chat-tool-catalog';
 import {
@@ -347,13 +348,20 @@ function sendSseStream(
   });
 }
 
+function serverInstructions(runtime?: AgentRuntime): string | undefined {
+  const parts = [browser.SERVER_INSTRUCTIONS, askAgent.hasHelper(runtime) && askAgent.ASK_AGENT_HINT];
+  return parts.filter(Boolean).join('\n') || undefined;
+}
+
 async function handleToolsList({ toolset, channel }: ExecutionIdentity) {
   // From the URL's toolset: a session lists its tools at spawn, before a turn binds its channel.
   // The same list in every mode (plan mode refuses flow tools per call); LAUNCH_FLAGS.flows is the kill switch.
   const flowsTools = LAUNCH_FLAGS.flows ? FLOWS_TOOLS : [];
-  const tools = [...toolCatalog.getRuntimeBaseTools(toolset !== 'nosignal'), ...flowsTools];
+  const owner = channelOwner(channel);
+  const base = toolCatalog.getRuntimeBaseTools(toolset !== 'nosignal', owner?.runtime);
+  const tools = [...base, ...flowsTools];
   const all = LAUNCH_FLAGS.inAppBrowser ? [...tools, ...browser.BROWSER_TOOLS] : tools;
-  return { tools: botToolList(channelOwner(channel)?.subChatId, all) };
+  return { tools: botToolList(owner?.subChatId, all) };
 }
 
 /** Zod schemas for MCP tools/call argument validation (per API security SKILL). */
@@ -829,6 +837,7 @@ async function handleToolsCall(
     return handler(ctx, a);
   }
 
+  if (name === askAgent.ASK_AGENT) return askAgent.askAgent(a, browserCtx);
   const browserResult = browse();
   if (browserResult) return browserResult;
   const flowResult = dispatchFlowToolCall({
@@ -865,7 +874,8 @@ async function processMethod(
   executionId?: string,
   identity: ExecutionIdentity = {},
 ): Promise<unknown> {
-  const subChatId = channelOwner(identity.channel)?.subChatId;
+  const owner = channelOwner(identity.channel);
+  const subChatId = owner?.subChatId;
   switch (method) {
     case 'initialize': {
       // Echo the client's requested protocol version so the handshake always succeeds.
@@ -875,7 +885,7 @@ async function processMethod(
         protocolVersion: clientVersion,
         capabilities: { tools: {} },
         serverInfo: { name: FRINK_MCP_KEY, version: '1.0.0' },
-        instructions: botScope(subChatId ?? '') ? undefined : browser.SERVER_INSTRUCTIONS,
+        instructions: botScope(subChatId ?? '') ? undefined : serverInstructions(owner?.runtime),
       };
     }
     case 'initialized':

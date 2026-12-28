@@ -28,6 +28,14 @@ describe('generalUploadRefusal', () => {
     }
   });
 
+  it('tells the agent to have the user attach it in the page', () => {
+    for (const file of ['id_rsa', path.join('Desktop', '.npmrc')]) {
+      expect(generalUploadRefusal(path.join(home, file), folders)).toMatch(
+        /ask the user to attach it in the page themselves\.$/i,
+      );
+    }
+  });
+
   it('refuses the rest of the home folder, such as SSH keys', () => {
     expect(generalUploadRefusal(path.join(home, '.ssh', 'id_rsa'), folders)).toMatch(
       /id_rsa is not in the Documents, Desktop or Downloads folder/,

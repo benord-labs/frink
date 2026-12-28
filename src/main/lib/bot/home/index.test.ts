@@ -12,6 +12,7 @@ import { archiveChat, countChatsByProject, listAllChats } from '../../db/repos/c
 import { appendUserMessage, readSubChatRow } from '../../db/repos/sub-chats';
 import { chats, claudeCodeCredentials } from '../../db/schema';
 import { listOpenTabs, rowOf } from '../../brief/gather';
+import { getRuntimeBaseTools } from '../../mcp/dynamic-chat-tool-catalog';
 import { readMobileChats } from '../../mobile/domain/read';
 import { botRouter } from '../../trpc/routers/bot';
 import { deleteRouter } from '../../trpc/routers/chats/delete';
@@ -130,10 +131,10 @@ describe('its one chat', () => {
     const { subChatId } = await caller.home();
     await caller.setProfile({ name: 'Bo' });
     await setRules('Keep prices round.');
-    const all = [{ name: 'browser_open' }, { name: 'requestSwitchProject' }];
+    const all = [{ name: 'browser_open' }, ...getRuntimeBaseTools(true, 'claude')];
     const names = botToolList(subChatId, all).map(({ name }) => name);
     expect(names).toEqual(
-      expect.arrayContaining(['browser_open', 'remember', 'schedule', 'set_app']),
+      expect.arrayContaining(['browser_open', 'ask_agent', 'remember', 'schedule', 'set_app']),
     );
     expect(names).not.toContain('requestSwitchProject');
     expect(await refused('requestSwitchProject')).toMatch('stays where it is');

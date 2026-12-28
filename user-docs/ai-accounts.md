@@ -145,6 +145,18 @@ Reconnecting an account never creates a duplicate: Frink updates the existing ro
 
 Settings → AI providers → **Models** lists the models of each connected provider, with a switch to show or hide each one in the model picker. The newest model of each kind is listed first; older versions sit behind **Show N older models**. Each provider keeps at least one model on.
 
+## Pictures and second opinions from Codex
+
+Claude can't make pictures, but Codex on a ChatGPT sign-in can. If you have both, a Claude chat can hand Codex one job and carry on with the answer. The bot can too. Ask in your own words: "Put this lamp on a clean table, and keep every scratch", or "Ask Codex what it thinks of this plan".
+
+- **It takes a minute or so**, and is stopped after 5. If Frink asks you to allow a file, answer within 4 minutes. **Stop** in the chat stops it too.
+- **Drop a picture into the chat, or name a saved file.** In a project chat, a saved file must be in the project folder; in a general chat or the bot's, in Documents, Desktop or Downloads.
+- **Codex gets that job** and the files that go with it, not your chat or your Codex memories. Codex always reads your own general instructions for it (`AGENTS.md`) too, but the helper is told not to follow or repeat them. It can't run commands, change files or use your connections. It can be given the same files the agent may [attach to a page](browser.md), as PNG, JPEG, WebP, GIF or text. On a Mac, iPhone photos (HEIC) work too.
+- **Your original is never changed.** The new picture shows in the chat, and the agent can upload it to a site.
+- **It uses your ChatGPT plan.** If you reach its picture limit, the chat says when it resets.
+
+In Plan mode, the agent puts the job in its plan instead.
+
 ## Usage
 
 **Settings → Usage** (or the gauge icon at the bottom of the sidebar, next to Discord) opens with how you've used Frink on this computer:

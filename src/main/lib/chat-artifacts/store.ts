@@ -44,6 +44,8 @@ export function chatArtifactFiles(artifact: ChatArtifact): ArtifactFile[] {
       return artifact.cells.map((cell) => cell.view);
     case 'recording':
       return [artifact.file];
+    case 'picture':
+      return [artifact.view];
   }
 }
 
