@@ -73,10 +73,10 @@ const GLOBAL_HOTKEYS = new Set([
   'open-shortcuts',
   'toggle-sidebar',
   'open-settings',
+  'go-to-anything',
   'open-flows',
   'open-work-queue',
   'toggle-chat-search',
-  'undo-archive',
   'collapse-all-sidebar',
   'toggle-archived',
   'close-all-editor-files',
@@ -84,7 +84,6 @@ const GLOBAL_HOTKEYS = new Set([
   'focus-sidebar',
   'new-agent-split',
   'close-split',
-  'archive-workspace',
   'archive-agent',
   'toggle-files',
   'file-search',
@@ -119,9 +118,9 @@ const GLOBAL_HOTKEYS = new Set([
   'reorder-pane-right',
 ]);
 
-// Destructive actions run once per key press: auto-repeat while the chord is held must not archive
-// whichever chat takes focus next.
-const NON_REPEATING_HOTKEYS = new Set(['archive-agent']);
+// Actions that run once per key press: auto-repeat while the chord is held must not archive
+// whichever chat takes focus next, or flash the Go to box open and shut.
+const NON_REPEATING_HOTKEYS = new Set(['archive-agent', 'go-to-anything']);
 
 // Early-capture hotkeys (handled before general loop so they work from code editor / inputs)
 const EARLY_HOTKEY_BINDINGS: Array<{ shortcutId: ShortcutActionId; actionId: string }> = [

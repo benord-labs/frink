@@ -2,32 +2,18 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-// import { useSearchParams, useRouter } from "next/navigation" // Desktop doesn't use next/navigation
-// Desktop: mock Next.js navigation hooks
-const useSearchParams = () => ({
-  get: getUrlParam,
-});
-const useRouter = () => ({
-  push: (url: string) => {
-    window.history.pushState({}, '', url);
-  },
-  replace: (url: string) => {
-    window.history.replaceState({}, '', url);
-  },
-});
-
 import { atom } from 'jotai';
 
 // Local team atom (teams feature not used in Frink, kept for upstream compatibility)
 const selectedTeamIdAtom = atom<string | null>(null);
 
+import { useChatAddress } from '../../../lib/agent-chat/chat-address/use-chat-address';
 import { focusChatInput } from '../../../lib/focus-chat-input';
 import { terminalOpenAtomFamily } from '../../../lib/atoms/side-panel-dock';
 import { useIsMobile } from '../../../lib/hooks/use-mobile';
 import { api } from '../../../lib/mock-api';
 import { trpc } from '../../../lib/trpc';
 import { cn } from '../../../lib/utils';
-import { getUrlParam } from '../../../lib/utils/url-params';
 import { DiffPanel } from '../../diff-panel';
 import { InsetGlassSidebarShell } from '../../sidebar';
 import { UnifiedSidebar } from '../../sidebar/unified';
@@ -77,6 +63,7 @@ import {
 } from '../atoms';
 import { HtmlArtifactChatView } from '../HtmlArtifactChatView';
 import { useSplitViewActions } from '../hooks/use-split-view';
+import { newChatFormKeysAtom } from '../lib/new-chat-navigation';
 import { NewChatForm } from '../main/new-chat-form';
 import { resolveChatProjectSync } from './chat-project-sync';
 import { EmptyPanePlaceholder } from './EmptyPanePlaceholder';
@@ -232,11 +219,8 @@ export function AgentsContent() {
     setCodeEditorActiveChatId,
   ]);
 
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const isInitialized = useRef(false);
-  const isFirstRenderRef = useRef(true); // Skip URL sync on first render to avoid race condition
   const newChatFormKeyRef = useRef(0);
+  const newChatFormKeys = useAtomValue(newChatFormKeysAtom);
   const isMobile = useIsMobile();
   const [isHydrated, setIsHydrated] = useState(false);
 
@@ -377,7 +361,12 @@ export function AgentsContent() {
         );
       } else if (isNewChat) {
         // biome-ignore lint/suspicious/noArrayIndexKey: pane index is stable identity for new-chat panes
-        content = <NewChatForm key={`new-chat-pane-${idx}`} splitPaneIndex={idx} />;
+        content = (
+          <NewChatForm
+            key={`new-chat-pane-${idx}-${newChatFormKeys[idx] ?? 0}`}
+            splitPaneIndex={idx}
+          />
+        );
       } else {
         // null = unfilled empty placeholder. Show the pending message during chat creation.
         const firstNullIdx = chatIds.indexOf(null);
@@ -407,6 +396,7 @@ export function AgentsContent() {
       };
     });
   }, [
+    newChatFormKeys,
     isSplitActive,
     chatIds,
     paneProjectInfo,
@@ -635,42 +625,10 @@ export function AgentsContent() {
     setIsHydrated(true);
   }, []);
 
-  // On mount: read URL → set atom
-  useEffect(() => {
-    if (isInitialized.current) return;
-    isInitialized.current = true;
-
-    const chatIdFromUrl = searchParams.get('chat');
-    if (chatIdFromUrl) {
-      setSelectedChatId(chatIdFromUrl);
-    } else if (searchParams.get('newChat')) {
-      setSelectedChatId(null);
-    }
-  }, [searchParams, setSelectedChatId]);
-
-  // When atom changes: update URL and increment NewChatForm key when returning to new chat view
-  useEffect(() => {
-    // Skip the first render - let the URL read effect set the initial value first
-    // This prevents a race condition where this effect would clear the chat param
-    // before the atom has been updated from the URL
-    if (isFirstRenderRef.current) {
-      isFirstRenderRef.current = false;
-      return;
-    }
-
-    const currentChatId = searchParams.get('chat');
-    if (selectedChatId !== currentChatId) {
-      const url = new URL(window.location.href);
-      if (selectedChatId) {
-        url.searchParams.set('chat', selectedChatId);
-      } else {
-        url.searchParams.delete('chat');
-        // Increment key to force NewChatForm remount and trigger focus
-        newChatFormKeyRef.current += 1;
-      }
-      router.replace(url.pathname + url.search);
-    }
-  }, [selectedChatId, searchParams, router]);
+  // A new key remounts the new-chat form, which takes the keyboard as it mounts.
+  useChatAddress(selectedChatId, setSelectedChatId, () => {
+    newChatFormKeyRef.current += 1;
+  });
 
   // Auto-close sidebars on mobile devices
   useEffect(() => {
@@ -799,6 +757,7 @@ export function AgentsContent() {
               // NewChatForm for creating new agent
               <div className="h-full flex flex-col relative overflow-hidden">
                 <NewChatForm
+                  key={newChatFormKeys[0]}
                   isMobileFullscreen={true}
                   onBackToChats={() => setMobileViewMode('chats')}
                 />
@@ -859,7 +818,9 @@ export function AgentsContent() {
               className={cn('flex flex-col overflow-hidden min-h-0', !isTopLayout && 'h-full')}
               style={chatContainerStyle}
             >
-              <NewChatForm key={`new-chat-${newChatFormKeyRef.current}`} />
+              <NewChatForm
+                key={`new-chat-${newChatFormKeyRef.current}-${newChatFormKeys[0] ?? 0}`}
+              />
             </div>
           )}
         </div>

@@ -46,6 +46,17 @@ The picker under the message box decides where files live:
 - **Some things always stay visible:** questions, plans, images, Flow changes and runs, HTML previews, and subagents that are still running.
 - **Pictures from the web wait for a click:** an image from a website, or a diagram that could load one, shows as a line of text until you click it. Loading it tells that website, so nothing is sent until you choose.
 
+## Go to anything
+
+Press **Cmd+K** (**Ctrl+K** on Windows and Linux) from anywhere in Frink. If a dialog, a menu or a full-screen picture is open, close it first. One box opens with what needs you, then your last few chats. Type a few letters to find a chat, a project, one of your apps, a page or a setting, and press **Enter** to go there. Type the name of [your bot](bot.md), or just "bot", to open its chat. **Esc** closes the box and puts the cursor back where it was.
+
+- It looks at names, not inside messages.
+- If nothing matches, **Start a chat with this** opens a new chat with your words typed in. Nothing is sent until you send it.
+- It does a few things too: try "new chat", "split view", "new folder" or "add app".
+- In the terminal on a Mac, **Cmd+K** still clears the screen. On Windows and Linux the terminal keeps **Ctrl+K** too.
+
+You can change the shortcut in **Settings → Shortcuts**.
+
 ## Talk instead of typing
 
 Click the microphone beside the send button, or press **Cmd+Shift+S** (**Ctrl+Shift+S** on Windows and Linux), and talk. Your words appear in the message box as you speak, where the cursor is. Nothing is sent until you send it.

@@ -1,6 +1,6 @@
 # The bot
 
-Frink's bot is one chat that never ends. It is called Pip until you rename it. Click it under **New Chat** and tell it what you need, the way you would text a friend.
+Frink's bot is one chat that never ends. It is called Pip until you rename it. Click it under **New Chat**, or press **Cmd+K** (**Ctrl+K** on Windows and Linux) and type its name. Then tell it what you need, the way you would text a friend.
 
 It works with nothing connected: it has the web, Frink's own browser and your files. It can also use the services and [apps](plugins.md) you connect. It needs a Claude login.
 

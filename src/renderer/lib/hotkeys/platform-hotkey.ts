@@ -11,14 +11,15 @@ export function toPlatformHotkey(hotkey: string, isMac: boolean): string {
   return parts.filter((part, i) => part !== 'ctrl' || parts.indexOf('ctrl') === i).join('+');
 }
 
-/** Off Mac the focused field owns some Ctrl chords: plain ones are shell keys in the terminal, and
- * Ctrl+Shift+V is plain-text paste there and in any text field. */
+/** The focused field owns some chords: Cmd+K clears the terminal on Mac; off Mac plain Ctrl chords
+ * are shell keys there, and Ctrl+Shift+V is plain-text paste there and in any text field. */
 export function isFieldReservedChord(
   platformHotkey: string,
   target: EventTarget | null,
   isMac: boolean,
 ): boolean {
-  if (isMac || !(target instanceof HTMLElement)) return false;
+  if (!(target instanceof HTMLElement)) return false;
+  if (isMac) return platformHotkey.toLowerCase() === 'cmd+k' && target.closest('.xterm') !== null;
   const parts = platformHotkey.toLowerCase().split('+');
   const modifiers = parts.slice(0, -1).sort().join('+');
   const isPlainPaste = modifiers === 'ctrl+shift' && parts[parts.length - 1] === 'v';

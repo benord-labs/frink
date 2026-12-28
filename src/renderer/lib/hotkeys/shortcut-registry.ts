@@ -62,12 +62,6 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
     defaultKeys: ['cmd', 'B'],
   },
   {
-    id: 'undo-archive',
-    label: 'Undo archive',
-    category: 'general',
-    defaultKeys: ['cmd', 'Z'],
-  },
-  {
     id: 'collapse-all-sidebar',
     label: 'Collapse all sidebar folders',
     category: 'general',
@@ -85,6 +79,12 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
     category: 'general',
     defaultKeys: ['cmd', 'shift', 'A'],
   },
+  {
+    id: 'go-to-anything',
+    label: 'Go to anything',
+    category: 'general',
+    defaultKeys: ['cmd', 'K'],
+  },
   { id: 'open-flows', label: 'Flows', category: 'general', defaultKeys: ['cmd', '1'] },
   { id: 'open-work-queue', label: 'Work Queue', category: 'general', defaultKeys: ['cmd', '2'] },
 
@@ -94,18 +94,6 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
     label: 'New workspace',
     category: 'workspaces',
     defaultKeys: ['cmd', 'N'],
-  },
-  {
-    id: 'search-workspaces',
-    label: 'Search workspaces',
-    category: 'workspaces',
-    defaultKeys: ['cmd', 'K'],
-  },
-  {
-    id: 'archive-workspace',
-    label: 'Archive current workspace',
-    category: 'workspaces',
-    defaultKeys: ['cmd', 'E'],
   },
 
   // ===== AGENTS =====

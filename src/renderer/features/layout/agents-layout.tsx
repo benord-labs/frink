@@ -33,6 +33,7 @@ import {
   getActiveOverlayViewPolicy,
   resolveLayoutDestination,
 } from '../../lib/atoms/active-overlay-view-policy';
+import { chatOnScreen } from '../../lib/go-to/chat-on-screen';
 import { useIsMobile } from '../../lib/hooks/use-mobile';
 import { useUpdateChecker } from '../../lib/hooks/use-update-checker';
 import { useWindowEvent } from '../../lib/hooks/use-window-event';
@@ -40,7 +41,7 @@ import { appStore } from '../../lib/jotai-store';
 import { trpc, trpcClient } from '../../lib/trpc';
 import { focusedChatOwnsShortcuts } from '../../lib/work-queue/chat-owns-keyboard-shortcuts';
 import { useWorkQueueDestination } from '../../lib/work-queue/use-work-queue-destination';
-import { readLoadedChatTexts, useAgentRequestMoveChat } from '../agents';
+import { openNewChatAtom, readLoadedChatTexts, useAgentRequestMoveChat } from '../agents';
 import {
   fileSearchDialogOpenAtom,
   isFillablePane,
@@ -74,6 +75,7 @@ import {
   resolveScopedChatWorktreePath,
 } from '../files-sidebar/utils/resolve-effective-project-path';
 import { SIDEPANE_MAX_WIDTH, SIDEPANE_MIN_WIDTH } from '../sidebar/constants';
+import { GoToDialog } from '../go-to';
 import { UnifiedSidebar, type UnifiedSidebarHandle } from '../sidebar/unified';
 import { AgentsDestinationPane } from './AgentsDestinationPane';
 import { openActiveFileInEditor } from './open-active-file-in-editor';
@@ -131,6 +133,7 @@ export function AgentsLayout() {
     worktreePath: selectedChatWorktreePath,
     selectedProjectPath: validatedProject?.path,
   });
+  const startChat = useSetAtom(openNewChatAtom);
   const setShowNewChatForm = useSetAtom(showNewChatFormAtom);
   const [recentlyOpenedFiles, setRecentlyOpenedFiles] = useAtom(recentlyOpenedFilesAtom);
 
@@ -241,6 +244,7 @@ export function AgentsLayout() {
   const exitWorkQueueForNavigation = useSetAtom(exitTransientDestinationForNavigationAtom);
 
   const {
+    openTarget,
     closeOverlay: handleCloseOverlay,
     requestWorkQueueClose: handleWorkQueueRequestClose,
     navigateWorkQueueToChat: handleWorkQueueNavigateToChat,
@@ -330,7 +334,7 @@ export function AgentsLayout() {
   const editorYield = useThemeEditorYield(viewPolicy.isUnifiedSidebarOpen, filesSidebarWidthAtom);
 
   // Initialize hotkeys manager
-  useAgentsHotkeys({
+  const { executeAction } = useAgentsHotkeys({
     onBeforeAction: prepareForAgentsHotkey,
     setSelectedChatId,
     setShowNewChatForm,
@@ -460,6 +464,24 @@ export function AgentsLayout() {
         </SidebarMainPaneLayout>
 
         <UpdateBanner />
+        <GoToDialog
+          currentChatId={chatOnScreen({
+            activeOverlay,
+            isSplitShown: isSplitActive && !isMobile,
+            paneChatId: activePaneChatId,
+            selectedChatId,
+          })}
+          hasFiles={fileSearchRoots.length > 0}
+          openTarget={openTarget}
+          startChat={({ prompt, projectId }) =>
+            startChat({
+              prompt,
+              project: projects?.find(({ id }) => id === projectId),
+              isNarrow: isMobile,
+            })
+          }
+          runAction={(id) => void executeAction(id)}
+        />
         {/* Mounted even with nothing to search, so the dialog can drop an open it can't show. */}
         {viewPolicy.showFileSearch && (
           <FileSearchDialog

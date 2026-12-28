@@ -12,6 +12,7 @@ import {
   readBrief,
   readBriefSettings,
   readLeftOut,
+  readNeeds,
   routeAnswer,
   saveBriefSettings,
   setLeftOut,
@@ -46,6 +47,7 @@ export const briefRouter = router({
   get: publicProcedure
     .input(z.object({ includeOlder: z.boolean() }))
     .query(({ input }) => readBrief(input.includeOlder)),
+  needs: publicProcedure.query(() => readNeeds()),
   answer: publicProcedure
     .input(rowReply.extend({ text: z.string().trim().min(1) }))
     .mutation(({ input }) => answerRow(input)),

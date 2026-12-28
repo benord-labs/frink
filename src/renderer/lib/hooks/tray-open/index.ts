@@ -1,5 +1,5 @@
 import { useSetAtom } from 'jotai';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { TrayTarget } from '../../../../shared/types/tray';
 import { useSettingsNavigation } from '../../../hooks/useSettingsNavigation';
 import { useOpenBot } from '../../bot/use-open-bot';
@@ -62,8 +62,9 @@ function takeUrlParams(...names: string[]): (string | null)[] {
   return values;
 }
 
-/** Follows clicks on the menu bar (system tray) rows sent from the main process. */
-export function useTrayOpen(route: Route) {
+/** Follows clicks on the menu bar (system tray) rows sent from the main process. Returns what opens
+ * such a target, for rows inside the window that lead to the same places. */
+export function useTrayOpen(route: Route): (target: TrayTarget) => void {
   const leaveOverlays = useSetAtom(leaveOverlayStackForChatSurfaceAtom);
   const openDestination = useSetAtom(openDestinationAtom);
   const reveal = useSetAtom(revealedCardAtom);
@@ -88,17 +89,17 @@ export function useTrayOpen(route: Route) {
     const [messageId, subChatId] = takeUrlParams('message', 'tab');
     if (messageId && subChatId) reveal(messageReveal(messageId, subChatId));
   }, [openDestination, openBot, openSettingsTab, reveal]);
-  useEffect(
-    () =>
-      window.desktopApi?.onTrayOpen?.((target) =>
-        routeTrayTarget(target, routeRef.current, {
-          leaveOverlays,
-          openWorkQueue: () => openDestination('workqueue'),
-          openBot,
-          openSettings: openSettingsTab,
-          revealMessage: (messageId, subChatId) => reveal(messageReveal(messageId, subChatId)),
-        }),
-      ),
+  const openTarget = useCallback(
+    (target: TrayTarget) =>
+      routeTrayTarget(target, routeRef.current, {
+        leaveOverlays,
+        openWorkQueue: () => openDestination('workqueue'),
+        openBot,
+        openSettings: openSettingsTab,
+        revealMessage: (messageId, subChatId) => reveal(messageReveal(messageId, subChatId)),
+      }),
     [leaveOverlays, openDestination, openBot, openSettingsTab, reveal],
   );
+  useEffect(() => window.desktopApi?.onTrayOpen?.(openTarget), [openTarget]);
+  return openTarget;
 }

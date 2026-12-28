@@ -15,10 +15,16 @@ describe('isFieldReservedChord', () => {
     expect(isFieldReservedChord('ctrl+alt+arrowright', input, false)).toBe(false);
   });
 
-  it('reserves only Ctrl+Shift+V paste in other text fields, and nothing on Mac', () => {
+  it('reserves only Ctrl+Shift+V paste in other text fields', () => {
     expect(isFieldReservedChord('ctrl+b', outside, false)).toBe(false);
     expect(isFieldReservedChord('ctrl+shift+v', outside, false)).toBe(true);
     expect(isFieldReservedChord('ctrl+shift+v', document.createElement('div'), false)).toBe(false);
+  });
+
+  it('reserves only Cmd+K on Mac, where it clears the terminal', () => {
+    expect(isFieldReservedChord('cmd+k', input, true)).toBe(true);
+    expect(isFieldReservedChord('cmd+k', outside, true)).toBe(false);
+    expect(isFieldReservedChord('cmd+shift+k', input, true)).toBe(false);
     expect(isFieldReservedChord('ctrl+b', input, true)).toBe(false);
   });
 });

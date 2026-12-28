@@ -12,6 +12,8 @@ import {
 type RenameDialogProps = {
   isOpen: boolean;
   onClose: () => void;
+  /** Runs once it has closed; without it the keyboard is left nowhere. */
+  onCloseAutoFocus?: (event: Event) => void;
   onSave: (name: string) => Promise<void>;
   currentName: string;
   isLoading?: boolean;
@@ -22,6 +24,7 @@ type RenameDialogProps = {
 export function RenameDialog({
   isOpen,
   onClose,
+  onCloseAutoFocus,
   onSave,
   currentName,
   isLoading = false,
@@ -62,7 +65,7 @@ export function RenameDialog({
         if (!open && !isSaving) onClose();
       }}
     >
-      <CanvasDialogContent className="sm:max-w-[400px]">
+      <CanvasDialogContent className="sm:max-w-[400px]" onCloseAutoFocus={onCloseAutoFocus}>
         <CanvasDialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </CanvasDialogHeader>
@@ -72,7 +75,8 @@ export function RenameDialog({
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              // Enter also picks a word in the keyboard's own list (such as Japanese).
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 handleSave();
               }

@@ -17,11 +17,13 @@ type Props = {
   onClose: () => void;
   /** Runs when it closes without adding an app; after one was added, its tab takes the keyboard. */
   onCancelAutoFocus: (event: Event) => void;
+  /** Opens the app just added, for a caller with something to settle first. */
+  openAdded?: (id: string) => void;
 };
 
 /** Adds an app from a folder Frink then runs, or by address, and opens its tab. Mounted only while
  * open, so a typed token goes with it. */
-export function AddAppDialog({ onClose, onCancelAutoFocus }: Props) {
+export function AddAppDialog({ onClose, onCancelAutoFocus, openAdded }: Props) {
   // Frink can't run apps on Windows yet, so an address is the only way there.
   const [step, setStep] = useState<Step>(isWindows() ? 'address' : 'find');
   const openApp = useSetAtom(openAppAtom);
@@ -33,7 +35,7 @@ export function AddAppDialog({ onClose, onCancelAutoFocus }: Props) {
   const onAdded = (id: string): void => {
     wasAdded.current = true;
     onClose();
-    openApp(id);
+    (openAdded ?? openApp)(id);
   };
 
   const renderStep = (): ReactElement => {

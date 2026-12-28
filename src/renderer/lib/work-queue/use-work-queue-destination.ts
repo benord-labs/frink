@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import type { TrayTarget } from '../../../shared/types/tray';
 import { useTrayOpen } from '../hooks/tray-open';
 import { navigateFromWorkQueue } from './work-queue-navigation';
 
@@ -55,6 +56,8 @@ type Input = {
 };
 
 type ReturnValue = {
+  /** Opens a chat (in the active pane when split) or a page from anywhere in the window. */
+  openTarget: (target: TrayTarget) => void;
   closeOverlay: () => void;
   requestWorkQueueClose: () => void;
   navigateWorkQueueToChat: (chatId: string) => void;
@@ -91,7 +94,7 @@ export function useWorkQueueDestination(input: Input): ReturnValue {
   const destinationSettleRef = useRef<DestinationSettle | null>(null);
   latestRef.current = input;
   // The menu bar's rows lead into a chat or the Work Queue from outside the window, routed alike.
-  useTrayOpen(input);
+  const openTarget = useTrayOpen(input);
 
   const closeOverlay = useCallback(() => latestRef.current.setActiveOverlay(null), []);
   const requestWorkQueueClose = useCallback(() => {
@@ -141,6 +144,7 @@ export function useWorkQueueDestination(input: Input): ReturnValue {
   }, []);
 
   return {
+    openTarget,
     closeOverlay,
     requestWorkQueueClose,
     navigateWorkQueueToChat,
