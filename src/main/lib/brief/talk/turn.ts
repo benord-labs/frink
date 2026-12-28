@@ -1,6 +1,9 @@
-import type { TalkAsk, TalkCaption, TalkPhase } from '../../../../shared/types/talk';
-import { type Asking, mayAnswer, type Sound, type Sounding, soundOf, TAIL_MS } from './sound';
+import type { TalkPhase } from '../../../../shared/types/talk';
+import type { Turn, TurnEffect, TurnEvent } from './line/turn-state';
+import { mayAnswer, type Sound, soundOf, TAIL_MS } from './sound';
 import { isEnd, isHush, isNo, isUndo, isYes } from './words';
+
+export { startTurn, type TurnEffect, type TurnEvent } from './line/turn-state';
 
 /** Asks for the words so far, so an interruption is known for what it is sooner. */
 const HURRY_MS = 350;
@@ -18,96 +21,8 @@ const MAX_ECHOES = 2;
 
 export const TOO_LONG = 'That took too long. Say it again.';
 
-/** What the conversation is doing. `asked` is what the brain is answering now. */
-export type Turn = {
-  phase: TalkPhase;
-  since: number;
-  /** When the person last spoke, or there was last news. */
-  activeAt: number;
-  quietAt: number;
-  /** Someone is making a sound. `over`: it began while Frink was speaking, or just after. */
-  person: Sounding | null;
-  caption: TalkCaption | null;
-  /** `muted`: it finishes what it is doing, but says no more. */
-  brain: 'idle' | 'running' | 'muted';
-  asked: string;
-  askedAt: number;
-  outputAt: number;
-  /** The brain has said or done something about `asked`. */
-  answered: boolean;
-  /** Said while the brain was still busy, to be answered next. */
-  next: string;
-  /** What is being answered may have been Frink's own voice, so nothing may be sent on it alone. */
-  unsure: boolean;
-  /** What Frink says and has just said, for telling its own voice from the person's. */
-  recent: string[];
-  saidAt: number;
-  ask: Asking | null;
-  /** Something can still be taken back. */
-  held: boolean;
-  tookBack: boolean;
-  news: boolean;
-  echoes: number;
-  deaf: boolean;
-  /** The tool in use, in words such as "Reading payments". */
-  tool: string | null;
-  slow: boolean;
-};
-
-export type TurnEvent =
-  | { kind: 'opened' | 'speech' | 'replied' | 'said' | 'news' | 'press' | 'tick' }
-  /** The person's words so far. */
-  | { kind: 'live'; text: string }
-  /** A whole thought; empty when the sound had no words in it. `isOption`: a waiting chat offers
-   * exactly this answer. */
-  | { kind: 'heard'; text: string; isOption?: boolean }
-  /** A sentence of the brain's reply. */
-  | { kind: 'sentence'; text: string }
-  | { kind: 'tool'; doing: string | null; acted: boolean }
-  /** This sentence is being heard now. */
-  | { kind: 'saying'; text: string }
-  /** A line written by Frink itself. */
-  | { kind: 'line'; text: string }
-  | { kind: 'ask'; ask: TalkAsk['kind']; question: string }
-  /** An ask was answered on the panel. */
-  | { kind: 'settled' }
-  | { kind: 'held'; held: boolean };
-
-export type TurnEffect =
-  | { kind: 'hurry' | 'drop' | 'hush' | 'takeBack' | 'tellNews' | 'deaf' | 'end' }
-  | { kind: 'think'; text: string; unsure: boolean }
-  | { kind: 'say'; text: string }
-  /** Null when the ask was passed over; `lapsed` when nobody answered it. */
-  | { kind: 'answer'; yes: boolean | null; lapsed: boolean };
-
 /** One step being worked out: the turn so far and what has to happen. */
 type Step = { turn: Turn; effects: TurnEffect[]; now: number };
-
-export const startTurn = (now: number): Turn => ({
-  phase: 'starting',
-  since: now,
-  activeAt: now,
-  quietAt: now,
-  person: null,
-  caption: null,
-  brain: 'idle',
-  asked: '',
-  askedAt: now,
-  outputAt: now,
-  answered: false,
-  next: '',
-  unsure: false,
-  recent: [],
-  saidAt: 0,
-  ask: null,
-  held: false,
-  tookBack: false,
-  news: false,
-  echoes: 0,
-  deaf: false,
-  tool: null,
-  slow: false,
-});
 
 function enter({ turn, now }: Step, phase: TalkPhase): void {
   turn.phase = phase;
