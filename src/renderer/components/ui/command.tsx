@@ -60,6 +60,8 @@ const Command = React.forwardRef<HTMLDivElement, CommandProps>(
 
     const handleKeyDown = React.useCallback(
       (e: React.KeyboardEvent) => {
+        // Enter and the arrow keys belong to the keyboard's own word picker (such as Japanese).
+        if (e.nativeEvent.isComposing) return;
         const keys = keysInDomOrder(itemsRef.current);
         const currentIndex = selectedValue ? keys.indexOf(selectedValue) : -1;
 
@@ -240,7 +242,7 @@ type CommandItemProps = React.HTMLAttributes<HTMLDivElement> & {
 };
 
 const CommandItem = React.forwardRef<HTMLDivElement, CommandItemProps>(
-  ({ className, onSelect, value, onMouseEnter, ...props }, _ref) => {
+  ({ className, onSelect, value, onMouseMove, ...props }, _ref) => {
     const context = React.useContext(CommandContext);
     const itemRef = React.useRef<HTMLDivElement>(null);
 
@@ -259,9 +261,10 @@ const CommandItem = React.forwardRef<HTMLDivElement, CommandItemProps>(
 
     const isSelected = context?.selectedValue === itemValue;
 
-    const handleMouseEnter = (e: React.MouseEvent<HTMLDivElement>) => {
+    // A move, not an enter: a list that opens under a resting mouse must keep its first row chosen.
+    const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
       context?.setSelectedValue(itemValue);
-      onMouseEnter?.(e);
+      onMouseMove?.(e);
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -290,7 +293,7 @@ const CommandItem = React.forwardRef<HTMLDivElement, CommandItemProps>(
           className,
         )}
         onClick={onSelect}
-        onMouseEnter={handleMouseEnter}
+        onMouseMove={handleMouseMove}
         onKeyDown={handleKeyDown}
         {...props}
       />

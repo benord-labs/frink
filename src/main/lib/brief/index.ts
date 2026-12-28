@@ -5,6 +5,7 @@ import {
   type BriefAnswer,
   type BriefReplyKey,
   type BriefRoute,
+  type BriefRow,
   type BriefSettings,
 } from '../../../shared/types/brief';
 import {
@@ -128,6 +129,9 @@ export function createBriefService({ isVisible, changed, notify, power }: BriefH
         writing: writer.isWriting(),
       };
     },
+    /** What waits for the person, newest first. Unlike opening the brief, it never starts a model. */
+    readNeeds: async (): Promise<BriefRow[]> =>
+      (await gatherBrief(false)).needs.map(({ row }) => row),
     answerRow: (input: RowReply & { text: string }): Promise<BriefAnswer> =>
       answers.answer(shown.get(input.rowKey), input),
     undoAnswer: answers.undo,
@@ -166,6 +170,7 @@ export const {
   noteRecapSeen,
   noteSeenHere,
   readBrief,
+  readNeeds,
   routeAnswer,
   startCatchUps,
   startLooseEnds,

@@ -1,6 +1,6 @@
 /**
  * Shared confirmation dialog for dirty-flow-editor navigation.
- * Used by BatchRunRowItem and BatchPlanCanvasInner via useDirtyNavGuard.
+ * Used by BatchRunRowItem and BatchPlanCanvasInner via useDirtyNavGuard, and by the Go to box.
  */
 
 import type { ReactElement } from 'react';
@@ -17,12 +17,15 @@ import {
 
 type DirtyNavAlertDialogProps = {
   showDialog: boolean;
+  /** What the confirm button says, when it does not lead to a chat. */
+  confirmLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 };
 
 export function DirtyNavAlertDialog({
   showDialog,
+  confirmLabel = 'Open chat',
   onConfirm,
   onCancel,
 }: DirtyNavAlertDialogProps): ReactElement | null {
@@ -33,13 +36,13 @@ export function DirtyNavAlertDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Leave the flow editor?</AlertDialogTitle>
           <AlertDialogDescription>
-            Opening this chat closes the editor. Your unsaved edits are kept as a local draft and
-            restored when you reopen this flow.
+            Your unsaved edits are kept as a draft on this computer, and come back when you open
+            this flow again.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>Open chat</AlertDialogAction>
+          <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

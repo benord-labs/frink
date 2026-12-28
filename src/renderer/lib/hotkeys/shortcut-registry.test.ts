@@ -195,14 +195,14 @@ describe('shortcut-registry', () => {
     it('treats a Ctrl binding as the same key as a Cmd default off Mac only', () => {
       const config: CustomHotkeysConfig = { version: 1, bindings: { 'file-search': 'ctrl+k' } };
       expect(detectConflicts(config, false).get('file-search')?.conflictingActionIds).toEqual([
-        'search-workspaces',
+        'go-to-anything',
       ]);
       expect(detectConflicts(config, true).has('file-search')).toBe(false);
     });
 
     it('treats a Cmd+Ctrl recording as plain Ctrl off Mac', () => {
       const config: CustomHotkeysConfig = { version: 1, bindings: { 'file-search': 'cmd+ctrl+k' } };
-      expect(detectConflicts(config, false).has('search-workspaces')).toBe(true);
+      expect(detectConflicts(config, false).has('go-to-anything')).toBe(true);
     });
   });
 

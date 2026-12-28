@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BRIEF_UNDO_MS } from '../../../shared/types/brief';
 import * as briefWindow from '../../windows/brief';
+import * as oneShot from '../claude/one-shot';
 import * as database from '../db';
 import { chats, claudeCodeCredentials, subChatMessages, subChats } from '../db/schema';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
@@ -23,7 +24,7 @@ const service = createBriefService({
   // A system that cannot say how long it has been idle.
   power: { idleSeconds: () => 0, state: () => 'unknown' },
 });
-const { answerRow, dismissRow, listAnswers, readBrief, routeAnswer } = service;
+const { answerRow, dismissRow, listAnswers, readBrief, readNeeds, routeAnswer } = service;
 
 let db: TestDb;
 
@@ -64,6 +65,15 @@ async function answerAndWait(rowKey: string) {
   await answerRow({ rowKey, reply: row?.reply ?? null, text: 'Yes' });
   await vi.advanceTimersByTimeAsync(BRIEF_UNDO_MS);
 }
+
+it('lists what waits without starting a model, which opening the brief does', async () => {
+  savePlainWords(true);
+  const ask = vi.spyOn(oneShot, 'askClaudeOnce').mockResolvedValue(null);
+  expect((await readNeeds()).map(({ chat }) => chat).sort()).toEqual(['Chat a', 'Chat b']);
+  expect(ask).not.toHaveBeenCalled();
+  await readBrief(false);
+  await vi.waitFor(() => expect(ask).toHaveBeenCalled());
+});
 
 it('sends an answer to the chat whose row was answered, and to no other', async () => {
   const send = vi.spyOn(mobileChat, 'sendMobileMessage').mockResolvedValue({ ok: true });

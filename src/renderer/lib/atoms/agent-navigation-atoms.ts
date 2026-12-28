@@ -1,4 +1,5 @@
 import { atom } from 'jotai';
+import { hasOpenModal } from '../has-open-dialog-layer';
 import { atomWithWindowStorage } from '../window-storage';
 
 // Selected agent chat ID - null means "new chat" view (persisted to restore on reload).
@@ -126,6 +127,20 @@ export const leaveOverlayStackForChatSurfaceAtom = atom(null, (get, set): boolea
 /** Open a full-page destination from anywhere, unless a flow editor would be dismissed. */
 export const openDestinationAtom = atom(null, (_get, set, destination: 'flows' | 'workqueue') => {
   if (set(leaveOverlayStackForChatSurfaceAtom)) set(activeOverlayAtom, destination);
+});
+
+/** Close the flow being edited, whose unsaved edits stay as a draft. Ask first while it is dirty. */
+export const leaveFlowEditorAtom = atom(null, (_get, set) => {
+  set(flowEditorDirtyAtom, false);
+  set(flowsSelectedFlowIdAtom, null);
+});
+
+/** The Go to box, which finds a chat, a project, an app, a page or a setting. */
+export const goToOpenAtom = atom(false);
+
+/** Opens or closes the Go to box. It never opens over a dialog or a menu that waits for an answer. */
+export const toggleGoToAtom = atom(null, (get, set) => {
+  set(goToOpenAtom, !get(goToOpenAtom) && !hasOpenModal());
 });
 
 /** The added app the 'app' destination shows. */

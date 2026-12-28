@@ -19,14 +19,14 @@ type ProjectGitFields = {
   gitRepo?: string | null;
 };
 
-type LocalProjectInput = { id: string; name: string; path: string } & ProjectGitFields;
+export type LocalProjectInput = { id: string; name: string; path: string } & ProjectGitFields;
 
 export type ChatProjectSyncDecision =
   | { kind: 'clear' }
   | { kind: 'defer' }
   | { kind: 'set'; project: NonNullable<SelectedProject> };
 
-function toSelected(p: LocalProjectInput): NonNullable<SelectedProject> {
+export function toSelectedProject(p: LocalProjectInput): NonNullable<SelectedProject> {
   return {
     id: p.id,
     name: p.name,
@@ -50,7 +50,7 @@ export function resolveChatProjectSync(params: {
   const { projectId, projectsLoaded, resolvedProject, chatProject } = params;
 
   if (!projectId) return { kind: 'clear' };
-  if (resolvedProject) return { kind: 'set', project: toSelected(resolvedProject) };
+  if (resolvedProject) return { kind: 'set', project: toSelectedProject(resolvedProject) };
 
   // Miss. While the list is still loading this is a timing miss — defer so the effect re-runs
   // (and resolves via projectsMap) once the list arrives. Committing here would strand the icon.
@@ -58,6 +58,6 @@ export function resolveChatProjectSync(params: {
 
   // Loaded but the project is not in the local list (deleted / stale id): reflect the chat's own
   // project so the UI updates; downstream validation clears it if it is genuinely gone.
-  if (chatProject) return { kind: 'set', project: toSelected(chatProject) };
+  if (chatProject) return { kind: 'set', project: toSelectedProject(chatProject) };
   return { kind: 'clear' };
 }

@@ -1,5 +1,3 @@
-import mcpLogo from '@iconify-icons/simple-icons/modelcontextprotocol';
-import { iconifyComponent } from '@/lib/utils/iconify-component';
 /* eslint-disable max-lines, max-lines-per-function */
 /**
  * SettingsPage Component
@@ -8,23 +6,7 @@ import { iconifyComponent } from '@/lib/utils/iconify-component';
 
 import { Button } from '@benord-labs/frink-primitives';
 import { useAtom, useAtomValue } from 'jotai';
-import {
-  Box,
-  Folder,
-  Gauge,
-  GitBranch,
-  PlugZap,
-  Shield,
-  X,
-  Brain,
-  Bug,
-  Eye,
-  Keyboard,
-  Settings,
-  Smartphone,
-  ToolCase,
-  Volume2,
-} from 'lucide-react';
+import { Box, Bug, Folder, GitBranch, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { isBuildProjectPath } from '@/lib/build-project';
 import { ChatAtmosphereSurface } from '../../../components/ChatAtmosphereSurface';
@@ -36,10 +18,7 @@ import { MobileSettingsTab } from '../../../components/dialogs/settings-tabs/Mob
 import { AgentsPermissionsTab } from '../../../components/dialogs/settings-tabs/AgentsPermissionsTab';
 import { AgentsSkillsTab } from '../../../components/dialogs/settings-tabs/AgentsSkillsTab';
 import { AgentsUsageTab } from '../../../components/dialogs/settings-tabs/AgentsUsageTab';
-import {
-  type SettingsSubview,
-  SettingsSubviewPage,
-} from '../../../components/dialogs/settings-tabs/SettingsSubviewPage';
+import { SettingsSubviewPage } from '../../../components/dialogs/settings-tabs/SettingsSubviewPage';
 // Import all tab components
 import { AgentsAppearanceTab } from '../../../components/dialogs/settings-tabs/agents-appearance-tab';
 import { AgentsDebugTab } from '../../../components/dialogs/settings-tabs/agents-debug-tab';
@@ -59,6 +38,10 @@ import {
 } from '../../../lib/atoms';
 import { hasOpenDialogLayer } from '../../../lib/has-open-dialog-layer';
 import { isEditableKeyboardTarget } from '../../../lib/is-editable-keyboard-target';
+import {
+  SETTINGS_NAV_SECTIONS,
+  type SettingsPageDefinition,
+} from '../../../lib/settings/settings-pages';
 import { trpc } from '../../../lib/trpc';
 import { Integrations } from '../../integrations';
 import { SidebarNavList } from '../../sidebar/components/SidebarNavList';
@@ -67,8 +50,6 @@ import { SidebarSectionLabel } from '../../sidebar/components/SidebarSectionLabe
 import { SIDEPANE_MAX_WIDTH, SIDEPANE_MIN_WIDTH } from '../../sidebar/constants';
 import { InsetGlassSidebarShell } from '../../sidebar/inset-glass-sidebar-shell';
 
-const OriginalMCPIcon = iconifyComponent(mcpLogo);
-
 // Check if we're in development mode
 const isDevelopment = import.meta.env.DEV;
 
@@ -76,68 +57,8 @@ type Props = {
   onClose: () => void;
 };
 
-type StaticSettingsTab = Exclude<SettingsTab, `project-${string}`>;
-type SettingsTabDefinition = {
-  id: StaticSettingsTab;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  /** A consolidated page's one sentence, fixed across its sub-views. */
-  description?: string;
-  /** A consolidated page's sub-views; the item is active on any of their tab ids. */
-  views?: readonly [SettingsSubview, ...SettingsSubview[]];
-};
-type SettingsNavSection = {
-  label: string;
-  tabs: readonly SettingsTabDefinition[];
-};
-
-const SETTINGS_NAV_SECTIONS: readonly SettingsNavSection[] = [
-  {
-    label: 'General',
-    tabs: [
-      { id: 'preferences', label: 'Preferences', icon: Settings },
-      { id: 'usage', label: 'Usage', icon: Gauge },
-      { id: 'appearance', label: 'Appearance', icon: Eye },
-      { id: 'keyboard', label: 'Shortcuts', icon: Keyboard },
-      { id: 'voice', label: 'Voice', icon: Volume2 },
-      { id: 'mobile', label: 'Mobile', icon: Smartphone },
-    ],
-  },
-  {
-    label: 'Agent setup',
-    tabs: [
-      { id: 'models', label: 'AI providers', icon: Brain },
-      {
-        id: 'integrations',
-        label: 'Plugins',
-        description: 'Connect the apps your agents work with, like GitHub, Linear and Slack.',
-        icon: PlugZap,
-        views: [
-          { id: 'integrations', label: 'Directory' },
-          { id: 'mcp', label: 'MCP servers' },
-        ],
-      },
-      {
-        id: 'skills',
-        label: 'Skills & agents',
-        description: 'Reusable skills and specialist agents your AI can call on.',
-        icon: ToolCase,
-        views: [
-          { id: 'skills', label: 'Skills' },
-          { id: 'agents', label: 'Custom agents' },
-          { id: 'hooks', label: 'Hooks' },
-        ],
-      },
-    ],
-  },
-  {
-    label: 'Security',
-    tabs: [{ id: 'permissions', label: 'Permissions', icon: Shield }],
-  },
-];
-
 // Dev-only tabs
-const DEV_TABS: readonly SettingsTabDefinition[] = [
+const DEV_TABS: readonly SettingsPageDefinition[] = [
   {
     id: 'debug',
     label: 'Debug',
@@ -167,7 +88,7 @@ const SUBVIEW_PAGES = SETTINGS_NAV_SECTIONS.flatMap((section) => section.tabs).f
   (tab) => tab.views,
 );
 
-function isNavItemActive(tab: SettingsTabDefinition, activeTab: SettingsTab): boolean {
+function isNavItemActive(tab: SettingsPageDefinition, activeTab: SettingsTab): boolean {
   return tab.views ? tab.views.some((view) => view.id === activeTab) : tab.id === activeTab;
 }
 
@@ -189,7 +110,7 @@ function renderSubview(id: SettingsTab, onDetailChange: (open: boolean) => void)
 }
 
 type SettingsNavItemProps = {
-  tab: SettingsTabDefinition;
+  tab: SettingsPageDefinition;
   isActive: boolean;
   onSelect: (tab: SettingsTab) => void;
 };

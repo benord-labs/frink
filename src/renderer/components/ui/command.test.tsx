@@ -34,12 +34,36 @@ describe('Command keyboard navigation', () => {
     expect(selected()).toBe('c');
   });
 
+  it('keeps the first item chosen when the list opens under a resting mouse, until it moves', () => {
+    render(<List order={['a', 'b']} />);
+    const under = screen.getByRole('menuitem', { name: 'b' });
+
+    fireEvent.mouseEnter(under);
+    expect(selected()).toBe('a');
+    fireEvent.mouseMove(under);
+
+    expect(selected()).toBe('b');
+  });
+
   it('selects the first on-screen item when the selected one disappears', () => {
     const { rerender } = render(<List order={['a', 'b']} />);
 
     rerender(<List order={['c', 'b']} />);
 
     expect(selected()).toBe('c');
+  });
+
+  it('leaves Enter to a word still being composed, as in Japanese', () => {
+    const onOpen = vi.fn();
+    render(
+      <Command>
+        <CommandItem onSelect={onOpen}>Open</CommandItem>
+      </Command>,
+    );
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Enter', isComposing: true });
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Enter' });
+    expect(onOpen).toHaveBeenCalledOnce();
   });
 
   it('selects a focused item once on Enter', () => {

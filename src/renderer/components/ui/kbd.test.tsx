@@ -113,9 +113,9 @@ describe('Kbd', () => {
       const { container } = renderWithStore(
         <>
           <Kbd shortcutId="toggle-sidebar" />
-          <Kbd shortcutId="search-workspaces" />
+          <Kbd shortcutId="go-to-anything" />
         </>,
-        { 'search-workspaces': 'ctrl+opt+K' },
+        { 'go-to-anything': 'ctrl+opt+K' },
       );
       const [sidebar, search] = kbdElements(container);
       expect(sidebar.getAttribute('aria-label')).toBe('Command+B');

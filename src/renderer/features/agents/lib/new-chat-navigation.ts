@@ -10,22 +10,25 @@ import {
   chatModeAtomFamily,
   justCreatedIdsAtom,
   lastSelectedModelIdAtomFamily,
+  NEW_CHAT_PANE,
   newChatPaneChatModeMapAtom,
   newChatPaneModelMapAtom,
   newChatPaneProjectMapAtom,
   newChatPaneWorkModeMapAtom,
   type SplitViewState,
   selectedAgentChatIdAtom,
+  selectedProjectAtom,
   splitViewAtom,
 } from '../atoms';
 import { getEffectiveModelIdForPane } from '../hooks/use-effective-model-for-pane';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
 import { getEffectiveChatModeForPane } from '../hooks/use-effective-plan-mode-for-pane';
 import { fillNewChatInSplitState, resolveFillPaneIndex } from '../main/new-chat-form.split-routing';
+import { type LocalProjectInput, toSelectedProject } from '../ui/chat-project-sync';
 import { useAgentSubChatStore } from '../stores/sub-chat-store';
 import { codexSpeedAtomFamily } from '../../../lib/atoms/codex-speed';
 import { getUrlParam } from '../../../lib/utils/url-params';
-import { newChatDraftKey, replaceDraftText } from './drafts';
+import { newChatDraftKey, readNewChatDraft, replaceDraftText } from './drafts';
 
 type SeedOptions = {
   /** The resolved execution account's provider (coerces the seeded model id). */
@@ -116,6 +119,54 @@ export function seedNewChatNavigation(
   set(justCreatedIdsAtom, (prev: Set<string>) => new Set([...prev, ...ids]));
 }
 
+/** Shows the chat surface, on its new-chat form when no chat is selected. */
+const showChatSurfaceAtom = atom(null, (_get, set) => {
+  // The address may still name the chat shown before, in its query or its hash (see getUrlParam);
+  // a chat surface that mounts now would open that chat over the composer.
+  if (getUrlParam('chat') !== null) {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('chat');
+    const hashParams = new URLSearchParams(url.hash.slice(1));
+    hashParams.delete('chat');
+    url.hash = hashParams.toString();
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+  }
+
+  // The narrow layout's default view is the chat list, where the composer is invisible — mirror
+  // the sidebar's New Chat and land on the chat view.
+  set(agentsMobileViewModeAtom, 'chat');
+  set(leaveOverlayStackForChatSurfaceAtom);
+});
+
+/** By pane, 0 outside split view: grows as a new chat is opened there, so a form already on show
+ * starts over, reads its waiting words again and takes the keyboard. */
+export const newChatFormKeysAtom = atom<Record<number, number>>({});
+
+type NewChatStart = { prompt?: string; project?: LocalProjectInput; isNarrow?: boolean };
+
+/** Open a new chat where Cmd+N does: the active pane while split, unless the window is too narrow
+ * to show one. The words are typed in, never sent, below any already waiting there. */
+export const openNewChatAtom = atom(null, (get, set, start: NewChatStart) => {
+  const { prompt } = start;
+  const project = start.project && toSelectedProject(start.project);
+  const { chatIds, activePaneIndex } = get(splitViewAtom);
+  const pane = chatIds.length >= 2 && !start.isNarrow ? activePaneIndex : null;
+  if (prompt) {
+    const key = newChatDraftKey(pane ?? 0);
+    const waiting = readNewChatDraft(key)?.text?.trim();
+    replaceDraftText(key, waiting ? `${waiting}\n\n${prompt}` : prompt, true);
+  }
+  if (pane === null) {
+    if (project) set(selectedProjectAtom, project);
+    set(selectedAgentChatIdAtom, null);
+  } else {
+    if (project) set(newChatPaneProjectMapAtom, (prev) => ({ ...prev, [pane]: project }));
+    set(splitViewAtom, (prev) => ({ ...prev, chatIds: prev.chatIds.with(pane, NEW_CHAT_PANE) }));
+  }
+  set(newChatFormKeysAtom, (keys) => ({ ...keys, [pane ?? 0]: (keys[pane ?? 0] ?? 0) + 1 }));
+  set(showChatSurfaceAtom);
+});
+
 /**
  * Prefill, not send: the send stays the user's explicit act. One destination,
  * always — the SINGLE-PANE new-chat home, because a seed into a split pane or
@@ -143,21 +194,5 @@ export const seedNewChatPromptAtom = atom(null, (get, set, prompt: string) => {
   }
   set(selectedAgentChatIdAtom, null);
 
-  // AgentsContent re-selects the chat param (query in dev, hash in packaged
-  // file:// loads — see getUrlParam) on every mount, and it outlives the
-  // unmounted chat surface — without clearing both carriers, the remount would
-  // immediately re-open that chat and bury the seeded composer.
-  if (getUrlParam('chat') !== null) {
-    const url = new URL(window.location.href);
-    url.searchParams.delete('chat');
-    const hashParams = new URLSearchParams(url.hash.slice(1));
-    hashParams.delete('chat');
-    url.hash = hashParams.toString();
-    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
-  }
-
-  // The narrow layout's default view is the chat list, where the composer is invisible — mirror
-  // the sidebar's New Chat and land on the chat view.
-  set(agentsMobileViewModeAtom, 'chat');
-  set(leaveOverlayStackForChatSurfaceAtom);
+  set(showChatSurfaceAtom);
 });

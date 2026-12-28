@@ -4,8 +4,10 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activeOverlayAtom } from '@/lib/atoms';
+import { goToOpenAtom } from '@/lib/atoms/agent-navigation-atoms';
 import { getEditorTabCycleDirection } from '@/lib/code-editor/tabs';
 import type { CustomHotkeysConfig } from '@/lib/hotkeys';
+import { appStore } from '@/lib/jotai-store';
 import { matchesHotkey, useAgentsHotkeys } from './agents-hotkeys-manager';
 
 function HotkeysHarness(props: Parameters<typeof useAgentsHotkeys>[0]) {
@@ -85,6 +87,77 @@ describe('useAgentsHotkeys', () => {
       new KeyboardEvent('keydown', { key: '2', code: 'Digit2', metaKey: true, bubbles: true }),
     );
     await waitFor(() => expect(store.get(activeOverlayAtom)).toBe('workqueue'));
+  });
+
+  describe('Cmd+K', () => {
+    const press = (target: Element, init: KeyboardEventInit = {}) => {
+      const chord = { key: 'k', code: 'KeyK', metaKey: true, bubbles: true, cancelable: true };
+      const event = new KeyboardEvent('keydown', { ...chord, ...init });
+      target.dispatchEvent(event);
+      return event;
+    };
+    const isOpen = () => appStore.get(goToOpenAtom);
+    beforeEach(() => appStore.set(goToOpenAtom, false));
+
+    it('opens the Go to box from a message box and the code editor, and closes it again', () => {
+      render(
+        <>
+          <HotkeysHarness />
+          <div contentEditable suppressContentEditableWarning data-testid="message" />
+          <div data-code-editor-panel="true">
+            <textarea data-testid="code" />
+          </div>
+        </>,
+      );
+      for (const id of ['message', 'code']) {
+        press(screen.getByTestId(id));
+        expect(isOpen(), id).toBe(true);
+        // Holding the keys down must not flash it open and shut.
+        press(screen.getByTestId(id), { repeat: true });
+        expect(isOpen(), id).toBe(true);
+        press(screen.getByTestId(id));
+        expect(isOpen(), id).toBe(false);
+      }
+    });
+
+    it('leaves the keys to a terminal, which clears its screen', () => {
+      render(
+        <>
+          <HotkeysHarness />
+          <div className="xterm">
+            <textarea data-testid="shell" />
+          </div>
+        </>,
+      );
+      expect(press(screen.getByTestId('shell')).defaultPrevented).toBe(false);
+      expect(isOpen()).toBe(false);
+    });
+
+    it('waits for an open dialog or menu, but not for a popover', () => {
+      render(<HotkeysHarness />);
+      const layer = document.body.appendChild(document.createElement('div'));
+      layer.dataset.state = 'open';
+      for (const role of ['menu', 'listbox', 'dialog']) {
+        layer.setAttribute('role', role);
+        press(document.body);
+        expect(isOpen(), role).toBe(false);
+      }
+      layer.dataset.popover = 'true';
+      press(document.body);
+      expect(isOpen()).toBe(true);
+      layer.remove();
+    });
+
+    it('stays shut behind the welcome screen or a full-screen picture', () => {
+      render(
+        <>
+          <HotkeysHarness />
+          <div role="dialog" aria-modal="true" />
+        </>,
+      );
+      press(document.body);
+      expect(isOpen()).toBe(false);
+    });
   });
 
   it('still triggers find-in-files while typing in an input', () => {

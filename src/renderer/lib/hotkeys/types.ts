@@ -9,16 +9,14 @@ export type ShortcutActionId =
   | 'close-flows'
   | 'flow-editor-back-to-list'
   | 'toggle-sidebar'
-  | 'undo-archive'
   | 'collapse-all-sidebar'
   | 'focus-sidebar'
   | 'toggle-archived'
+  | 'go-to-anything'
   | 'open-flows'
   | 'open-work-queue'
   // Workspaces
   | 'new-workspace'
-  | 'search-workspaces'
-  | 'archive-workspace'
   // Agents
   | 'new-agent'
   | 'new-agent-split'

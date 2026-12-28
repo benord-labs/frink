@@ -36,6 +36,8 @@ export const RENDERER_LIB_DOMAINS = [
   'file-links',
   'flow-rehearsal',
   'flows',
+  // The Cmd+K box: what it lists for what is typed, and where each row leads.
+  'go-to',
   'hooks',
   'hotkeys',
   'mascot',
@@ -46,6 +48,8 @@ export const RENDERER_LIB_DOMAINS = [
   'plugins',
   'query-keys',
   'sentry',
+  // The pages of Settings, as its own sidebar and the Cmd+K box list them.
+  'settings',
   'stores',
   'tasks',
   // Reading a terminal pane's output, which the chat composer takes as an attachment.

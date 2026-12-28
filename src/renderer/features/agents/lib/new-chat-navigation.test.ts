@@ -21,11 +21,14 @@ import {
   newChatPaneProjectMapAtom,
   type SplitViewState,
   selectedAgentChatIdAtom,
+  selectedProjectAtom,
   splitViewAtom,
 } from '../atoms';
-import { newChatDraftKey, readDraft, writeDraft } from './drafts';
+import { newChatDraftKey, readDraft, replaceDraftText, writeDraft } from './drafts';
 import {
   createNewChatStaging,
+  newChatFormKeysAtom,
+  openNewChatAtom,
   seedNewChatNavigation,
   seedNewChatPromptAtom,
 } from './new-chat-navigation';
@@ -326,5 +329,68 @@ describe('seedNewChatPromptAtom', () => {
     expect(window.location.hash).not.toContain('chat=chat-open');
     // Sibling hash params survive the surgical delete.
     expect(window.location.hash).toContain('window=w1');
+  });
+});
+
+describe('openNewChatAtom', () => {
+  const project = { id: 'p', name: 'Shop', path: '/shop' };
+  beforeEach(() => {
+    localStorage.clear();
+    window.history.replaceState({}, '', '/?chat=chat-open');
+  });
+
+  it('opens the new-chat form with the words typed in and the project chosen', () => {
+    const store = freshStore();
+    store.set(selectedAgentChatIdAtom, 'chat-open');
+    store.set(activeOverlayAtom, 'app');
+
+    store.set(openNewChatAtom, { prompt: 'Fix the till', project });
+
+    expect(readDraft(newChatDraftKey(0))?.text).toBe('Fix the till');
+    expect(store.get(selectedProjectAtom)).toMatchObject(project);
+    expect(store.get(selectedAgentChatIdAtom)).toBeNull();
+    expect(store.get(activeOverlayAtom)).toBeNull();
+    expect(new URL(window.location.href).searchParams.get('chat')).toBeNull();
+  });
+
+  it('keeps words already waiting to be sent, and adds nothing without a prompt', () => {
+    const store = freshStore();
+    replaceDraftText(newChatDraftKey(0), 'half-typed thought');
+
+    store.set(openNewChatAtom, {});
+    expect(readDraft(newChatDraftKey(0))?.text).toBe('half-typed thought');
+
+    store.set(openNewChatAtom, { prompt: 'Fix the till' });
+    expect(readDraft(newChatDraftKey(0))?.text).toBe('half-typed thought\n\nFix the till');
+    // A form already on show starts over, so the words appear in it.
+    expect(store.get(newChatFormKeysAtom)).toEqual({ 0: 2 });
+  });
+
+  it('takes the active pane in split view and leaves the others open', () => {
+    const store = freshStore();
+    store.set(splitViewAtom, (prev: SplitViewState) => ({
+      ...prev,
+      chatIds: ['chat-a', 'chat-b'],
+      activePaneIndex: 1,
+    }));
+
+    store.set(openNewChatAtom, { prompt: 'Fix the till', project });
+
+    expect(store.get(splitViewAtom).chatIds).toEqual(['chat-a', NEW_CHAT_PANE]);
+    expect(store.get(newChatPaneProjectMapAtom)[1]).toMatchObject(project);
+    expect(readDraft(newChatDraftKey(1))?.text).toBe('Fix the till');
+  });
+
+  it('shows the form in a narrow window, which hides the split it leaves as it was', () => {
+    const store = freshStore();
+    const chatIds = ['chat-a', 'chat-b'];
+    store.set(splitViewAtom, (prev: SplitViewState) => ({ ...prev, chatIds, activePaneIndex: 1 }));
+    store.set(selectedAgentChatIdAtom, 'chat-open');
+
+    store.set(openNewChatAtom, { prompt: 'Fix the till', isNarrow: true });
+
+    expect(store.get(selectedAgentChatIdAtom)).toBeNull();
+    expect(readDraft(newChatDraftKey(0))?.text).toBe('Fix the till');
+    expect(store.get(splitViewAtom).chatIds).toEqual(chatIds);
   });
 });
