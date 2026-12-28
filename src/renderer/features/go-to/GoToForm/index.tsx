@@ -1,4 +1,5 @@
 import { lazy, type ReactElement, Suspense } from 'react';
+import { toast } from 'sonner';
 import { RenameDialog } from '@/components/rename-dialog';
 import type { GoToFormKind } from '@/lib/go-to/use-go-to-rows';
 import { trpc } from '@/lib/trpc';
@@ -18,7 +19,9 @@ type Props = {
 /** The sidebar's own forms, opened from the box: they work in a window that shows no sidebar too. */
 export function GoToForm({ form, onClose, goBack, openApp }: Props): ReactElement {
   const utils = trpc.useUtils();
-  const createFolder = trpc.projects.createFolder.useMutation();
+  const createFolder = trpc.projects.createFolder.useMutation({
+    onError: ({ message }) => toast.error('Could not make the folder', { description: message }),
+  });
   const onCloseAutoFocus = (event: Event) => {
     event.preventDefault();
     goBack();

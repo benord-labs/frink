@@ -23,7 +23,13 @@ import type { BotProfile, BotStatus } from '../../../shared/types/bot';
 import type { BriefRow } from '../../../shared/types/brief';
 import type { TrayTarget } from '../../../shared/types/tray';
 import { useApps } from '../apps/use-apps';
-import { hideFlowChatsAtom, openAppAtom, openDestinationAtom, type SettingsTab } from '../atoms';
+import {
+  hideFlowChatsAtom,
+  leaveOverlayStackForChatSurfaceAtom,
+  openAppAtom,
+  openDestinationAtom,
+  type SettingsTab,
+} from '../atoms';
 import { useBotSummary } from '../bot/use-bot-summary';
 import { isBuildProjectPath } from '../build-project';
 import type { ShortcutActionId } from '../hotkeys';
@@ -151,12 +157,13 @@ export function useGoToRows(
   const { currentChatId, hasFiles, openTarget, startChat, runAction } = routes;
   const { data: needs = [] } = trpc.brief.needs.useQuery();
   const { data: chats = [], isFetched: hasChats } = trpc.chats.list.useQuery({});
-  const { data: projects = [] } = trpc.projects.list.useQuery();
+  const { data: projects = [], isFetched: hasProjects } = trpc.projects.list.useQuery();
   const { data: apps = [], isFetched: hasApps } = useApps();
   const { summary: bot, profile } = useBotSummary();
   const hideFlowChats = useAtomValue(hideFlowChatsAtom);
   const openDestination = useSetAtom(openDestinationAtom);
   const openApp = useSetAtom(openAppAtom);
+  const showChat = useSetAtom(leaveOverlayStackForChatSurfaceAtom);
   const { openSettingsTab } = useSettingsNavigation();
 
   if (!query.trim()) {
@@ -253,7 +260,11 @@ export function useGoToRows(
               label,
               icon: <Icon />,
               shortcutId: id,
-              go: () => runAction(id),
+              go: () => {
+                // A page in front of the chat would hide what it opens.
+                showChat();
+                runAction(id);
+              },
             }),
           ),
           {
@@ -281,7 +292,7 @@ export function useGoToRows(
     ],
     query,
   );
-  if (found.length > 0 || !hasChats || !hasApps) return found;
+  if (found.length > 0 || !hasChats || !hasApps || !hasProjects) return found;
   const prompt = query.trim();
   return [
     {

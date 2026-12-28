@@ -153,8 +153,8 @@ export const openNewChatAtom = atom(null, (get, set, start: NewChatStart) => {
   const pane = chatIds.length >= 2 && !start.isNarrow ? activePaneIndex : null;
   if (prompt) {
     const key = newChatDraftKey(pane ?? 0);
-    const waiting = readNewChatDraft(key)?.text?.trim();
-    replaceDraftText(key, waiting ? `${waiting}\n\n${prompt}` : prompt, true);
+    const waiting = readNewChatDraft(key)?.text;
+    replaceDraftText(key, waiting?.trim() ? `${waiting}\n\n${prompt}` : prompt, true);
   }
   if (pane === null) {
     if (project) set(selectedProjectAtom, project);

@@ -48,7 +48,7 @@ The picker under the message box decides where files live:
 
 ## Go to anything
 
-Press **Cmd+K** (**Ctrl+K** on Windows and Linux) from anywhere in Frink. One box opens with what needs you, then your last few chats. Type a few letters to find a chat, a project, one of your apps, a page or a setting, and press **Enter** to go there. Type the name of [your bot](bot.md), or just "bot", to open its chat. **Esc** closes the box and puts the cursor back where it was.
+Press **Cmd+K** (**Ctrl+K** on Windows and Linux) from anywhere in Frink. If a dialog, a menu or a full-screen picture is open, close it first. One box opens with what needs you, then your last few chats. Type a few letters to find a chat, a project, one of your apps, a page or a setting, and press **Enter** to go there. Type the name of [your bot](bot.md), or just "bot", to open its chat. **Esc** closes the box and puts the cursor back where it was.
 
 - It looks at names, not inside messages.
 - If nothing matches, **Start a chat with this** opens a new chat with your words typed in. Nothing is sent until you send it.

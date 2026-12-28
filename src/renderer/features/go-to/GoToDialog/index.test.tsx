@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Operation } from '@trpc/client';
 import { createStore, Provider } from 'jotai';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppListItem, AppRunState, FolderApp } from '../../../../shared/types/apps';
 import {
@@ -108,6 +109,7 @@ const made = vi.fn();
 
 /** Holds back what needs the person, which can take main a moment. */
 let needsReady: Promise<void> = Promise.resolve();
+let projectsReady: Promise<void> = Promise.resolve();
 
 async function answer({ path, input }: Operation) {
   asked.add(path);
@@ -116,6 +118,7 @@ async function answer({ path, input }: Operation) {
     return { ...BOT_HOME, profile: { ...BOT_HOME.profile, name: botName } };
   }
   if (path === 'brief.needs') await needsReady;
+  if (path === 'projects.list') await projectsReady;
   return Object.entries(answers).find(([name]) => name === path)?.[1] ?? null;
 }
 
@@ -240,6 +243,25 @@ describe('typing', () => {
     await waitFor(() => expect(store.get(activeOverlayAtom)).toBe('workqueue'));
   });
 
+  it('leaves the page in front of the chat for what an action opens there', async () => {
+    const { store, user } = await openBox((s) => s.set(activeOverlayAtom, 'settings'));
+    await user.keyboard('search files{Enter}');
+    await waitFor(() => expect(routes.runAction).toHaveBeenCalledWith('file-search'));
+    expect(store.get(activeOverlayAtom)).toBeNull();
+  });
+
+  it('says nothing matches only once the projects are there to look through', async () => {
+    let ready = () => {};
+    projectsReady = new Promise((resolve) => {
+      ready = resolve;
+    });
+    const { user } = await openBox();
+    await user.keyboard('bottle');
+    expect(await screen.findByText('Looking…')).toBeVisible();
+    act(() => ready());
+    await waitFor(() => expect(listed()).toEqual([['Projects', 'Bottle shop']]));
+  });
+
   it('offers to start a chat with words that match nothing, and sends nothing', async () => {
     const { user } = await openBox();
     await user.keyboard('zebra crossing ');
@@ -297,6 +319,26 @@ describe('adding something', () => {
     await waitFor(() => expect(made).toHaveBeenCalledExactlyOnceWith({ name: 'Repairs' }));
     await isClosed();
     await waitFor(() => expect(message).toHaveFocus());
+  });
+
+  it('takes an Enter that picks a word as part of the name, and says when it fails', async () => {
+    const failed = vi.spyOn(toast, 'error');
+    made.mockImplementationOnce(() => {
+      throw new Error('The disk is full.');
+    });
+    const { user } = await openBox();
+    await user.keyboard('new folder{Enter}');
+    const name = await screen.findByPlaceholderText('Folder name');
+    await user.type(name, '修理');
+    fireEvent.keyDown(name, { key: 'Enter', isComposing: true });
+    expect(made).not.toHaveBeenCalled();
+    await user.type(name, '{Enter}');
+    await waitFor(() =>
+      expect(failed).toHaveBeenCalledWith('Could not make the folder', {
+        description: 'The disk is full.',
+      }),
+    );
+    expect(name).toHaveValue('修理');
   });
 
   it('makes nothing when it is cancelled, and leaves an edited flow open behind it', async () => {
