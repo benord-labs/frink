@@ -80,6 +80,8 @@ const SAVED_TYPES = new Map([
   ['image/png', 'png'],
   ['image/jpeg', 'jpg'],
   ['image/jpg', 'jpg'],
+  ['image/webp', 'webp'],
+  ['image/gif', 'gif'],
 ]);
 
 /** Named by its bytes, so a turn that is tried again finds the copy it already made. */

@@ -153,7 +153,7 @@ Claude can't make pictures, but Codex on a ChatGPT sign-in can. If you have both
 - **Drop a picture into the chat, or name a saved file.** In a project chat, a saved file must be in the project folder; in a general chat or the bot's, in Documents, Desktop or Downloads.
 - **Codex gets that job** and the files that go with it, not your chat or your Codex memories. Codex always reads your own general instructions for it (`AGENTS.md`) too, but the helper is told not to follow or repeat them. It can't run commands, change files or use your connections. It can be given the same files the agent may [attach to a page](browser.md), as PNG, JPEG, WebP, GIF or text. On a Mac, iPhone photos (HEIC) work too.
 - **Your original is never changed.** The new picture shows in the chat, and the agent can upload it to a site.
-- **It uses your ChatGPT plan.** If you reach its picture limit, the chat says when it resets.
+- **It uses Codex's own sign-in**: your ChatGPT plan, or an API key if that is what Codex has, which OpenAI bills for. If you reach your plan's picture limit, the chat says when it resets.
 
 In Plan mode, the agent puts the job in its plan instead.
 

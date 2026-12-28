@@ -109,9 +109,10 @@ async function runHelper(
   const copies = await mkdtemp(path.join(os.tmpdir(), 'frink-helper-files-'));
   let answer: HelperAnswer;
   try {
-    const files = await readHelperFiles(checked.paths, copies);
+    const signal = withStop(ctx, limit);
+    const files = await readHelperFiles(checked.paths, copies, signal);
     if ('refused' in files) return toolResult(files.refused, true);
-    answer = await helper.run({ ...files, task: input.task, signal: withStop(ctx, limit) });
+    answer = await helper.run({ ...files, task: input.task, signal });
   } finally {
     await rm(copies, { recursive: true, force: true });
   }

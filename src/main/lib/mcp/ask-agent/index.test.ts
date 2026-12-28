@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,6 +40,12 @@ const deps = (over: Partial<AskAgentDeps> = {}): AskAgentDeps => ({
 });
 const ask = (args: Record<string, unknown> = {}, over: Partial<AskAgentDeps> = {}) =>
   askAgent({ agent: 'codex', task: 'Put it on a clean desk.', ...args }, ctx, deps(over));
+/** Settles once `signal` stops, also when it already has. */
+const stopped = (signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) resolve();
+    signal?.addEventListener('abort', () => resolve());
+  });
 const words = (result: McpToolResult) => result.content[0]?.text ?? '';
 const payload = (result: McpToolResult) => JSON.parse(words(result));
 
@@ -101,14 +107,19 @@ describe('ask_agent', () => {
     const photo = await file('phone.jpg');
     const notes = await file('notes.txt', 'Crack in the top left corner.');
     const made = await codexPicture();
-    run.mockResolvedValue({ text: 'The phone is on a desk.', pictures: [made] });
+    let sent = '';
+    run.mockImplementation(async ({ pictures: [picture] }) => {
+      sent = await readFile(picture, 'utf8');
+      return { text: 'The phone is on a desk.', pictures: [made] };
+    });
     const result = await ask({ files: [photo, notes] });
 
     expect(run.mock.calls[0][0]).toMatchObject({
       task: 'Put it on a clean desk.',
-      pictures: [photo],
+      pictures: [expect.stringMatching(/1\.jpg$/)],
       texts: [{ name: 'notes.txt', text: 'Crack in the top left corner.' }],
     });
+    expect(sent).toBe('data');
     expect(result.isError).toBe(false);
     const { answer, pictures } = payload(result);
     expect(answer).toBe('The phone is on a desk.');
@@ -161,11 +172,21 @@ describe('ask_agent', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it('sends nothing that was put in the place of a file it may send', async () => {
+    const photo = await file('phone.jpg');
+    const other = await codexPicture('private.jpg');
+    checkFileRead.mockImplementation(async () => {
+      await rm(photo);
+      await symlink(other, photo);
+      return null;
+    });
+    expect((await ask({ files: [photo] })).isError).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('starts no helper when the files are allowed too late', async () => {
-    let signal: AbortSignal | undefined;
     checkFileRead.mockImplementation(async (asked) => {
-      signal = asked.abortSignal;
-      await new Promise((resolve) => signal?.addEventListener('abort', resolve));
+      await stopped(asked.abortSignal);
       return null;
     });
     const result = await ask({ files: [await file('phone.jpg')] }, { filesMs: 5 });
@@ -201,11 +222,8 @@ describe('ask_agent', () => {
   it('stops the helper with the chat', async () => {
     const stop = new AbortController();
     ctx.abortSignal = stop.signal;
-    run.mockImplementation(
-      ({ signal }) =>
-        new Promise((resolve) =>
-          signal.addEventListener('abort', () => resolve({ text: '', pictures: [] })),
-        ),
+    run.mockImplementation(({ signal }) =>
+      stopped(signal).then(() => ({ text: '', pictures: [] })),
     );
     const asked = ask();
     await vi.waitFor(() => expect(run).toHaveBeenCalled());
@@ -216,12 +234,7 @@ describe('ask_agent', () => {
   it('gives up at the time limit, and keeps a picture made by then', async () => {
     const made = await codexPicture();
     const until = (pictures: string[]) => {
-      run.mockImplementation(
-        ({ signal }) =>
-          new Promise((resolve) =>
-            signal.addEventListener('abort', () => resolve({ text: '', pictures })),
-          ),
-      );
+      run.mockImplementation(({ signal }) => stopped(signal).then(() => ({ text: '', pictures })));
     };
     until([]);
     expect(await ask({}, { limitMs: 5 })).toMatchObject({

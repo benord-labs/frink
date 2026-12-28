@@ -106,6 +106,7 @@ describe('routing precedence', () => {
     expect(entry?.title({ type: partType, state: 'input-available', input })).toBe('Asking Codex');
     expect(entry?.title({ type: partType, state: 'output-available', input })).toBe('Asked Codex');
     expect(entry?.subtitle?.({ type: partType, input })).toBe('Put it on a clean desk.');
+    expect(resolveRegistryKey('tool-mcp__other__ask_agent') in AgentToolRegistry).toBe(false);
   });
 
   it('unregistered MCP tools fall through to parseMcpToolType (MCP card wins)', () => {

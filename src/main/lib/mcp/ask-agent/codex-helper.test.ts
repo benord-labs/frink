@@ -147,6 +147,37 @@ describe('runCodexHelper', () => {
     await vi.waitFor(() => expect(run).toBeDefined());
     stop.abort();
     expect(await answer).toEqual({ text: '', pictures: [] });
-    expect(mocks.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('waits for the very process it stopped, whatever lets go of it first', async () => {
+    const stop = new AbortController();
+    const order: string[] = [];
+    let closed = () => {};
+    mocks.dispose.mockImplementationOnce(() => {
+      order.push('close');
+      return new Promise((resolve) => (closed = () => resolve(undefined)));
+    });
+    let folder = '';
+    mocks.run.mockImplementation(async function* ({ cwd, abortController }) {
+      folder = cwd;
+      await new Promise((resolve) => abortController.signal.addEventListener('abort', resolve));
+      order.push('let go');
+    });
+    const answer = runCodexHelper(job({ signal: stop.signal }));
+    await vi.waitFor(() => expect(folder).not.toBe(''));
+    stop.abort();
+    await vi.waitFor(() => expect(order).toEqual(['close', 'let go']));
+    expect(existsSync(folder)).toBe(true);
+    closed();
+    await answer;
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  it('starts nothing once it was stopped', async () => {
+    expect(await runCodexHelper(job({ signal: AbortSignal.abort() }))).toEqual({
+      text: '',
+      pictures: [],
+    });
+    expect(mocks.run).not.toHaveBeenCalled();
   });
 });

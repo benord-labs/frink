@@ -96,10 +96,17 @@ export async function runCodexHelper(job: HelperJob): Promise<HelperAnswer> {
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'frink-helper-'));
   const sessionKey = `helper-${crypto.randomUUID()}`;
   const abortController = new AbortController();
-  const stop = () => abortController.abort();
+  // Taken before the runner lets go of its server, so the wait below is for that very process, also
+  // when it was still starting.
+  const close = () => disposeCodexAppServerSessionAndWait(cwd, CREDENTIAL_ID, sessionKey);
+  let closing: Promise<void> | undefined;
+  const stop = () => {
+    closing = close();
+    abortController.abort();
+  };
   job.signal.addEventListener('abort', stop, { once: true });
-  if (job.signal.aborted) stop();
   try {
+    if (job.signal.aborted) return { text: '', pictures: [] };
     return await collectAnswer(
       runCodexAgent({
         prompt: helperPrompt(job),
@@ -122,7 +129,7 @@ export async function runCodexHelper(job: HelperJob): Promise<HelperAnswer> {
     );
   } finally {
     job.signal.removeEventListener('abort', stop);
-    await disposeCodexAppServerSessionAndWait(cwd, CREDENTIAL_ID, sessionKey);
+    await Promise.all([closing, close()]);
     await rm(cwd, { recursive: true, force: true });
   }
 }

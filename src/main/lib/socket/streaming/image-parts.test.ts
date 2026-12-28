@@ -20,7 +20,7 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 it('tells the agent where each picture of a message is saved, in the folder of its chat', () => {
-  const said = say('List this.', [picture('one'), picture('two', 'image/png')]);
+  const said = say('List this.', [picture('one'), picture('two', 'image/webp')]);
   const [words, , , ...files] = said.split('\n');
   expect(words).toBe('List this.');
   expect(files.map((file) => readFileSync(file, 'utf8'))).toEqual(['one', 'two']);
@@ -36,7 +36,7 @@ it('keeps one copy when a turn is tried again', () => {
 it('leaves the message as it is without a picture it can save', () => {
   expect(say('Hello')).toBe('Hello');
   expect(say('Hello', [])).toBe('Hello');
-  expect(say('Hello', [picture('x', 'image/gif')])).toBe('Hello');
+  expect(say('Hello', [picture('x', 'image/bmp')])).toBe('Hello');
   rmSync(folder(), { recursive: true });
   writeFileSync(folder(), 'in the way');
   expect(say('Hello', [picture('one')])).toBe('Hello');

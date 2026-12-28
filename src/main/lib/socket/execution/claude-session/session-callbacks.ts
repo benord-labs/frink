@@ -262,22 +262,19 @@ async function judgeToolCall(
   sessionCwd?: string,
 ): Promise<ToolVerdict> {
   if (toolName === REGISTER_NODE_TOOL) return { allowed: true };
-  // Claude's own reviewer judges a call that reaches a site or a helper; their gates trust it.
-  if (turn.autoReviewTools && reviewedInAuto(toolName)) return { allowed: null };
   if (!isClaudePermissionGatedTool(toolName) && !toolName.startsWith('mcp__')) {
     return { allowed: null };
   }
-  const { permissionProjectPath } = scope;
   const permissionPathOverride = resolveToolPermissionPath(
     toolName,
     toolInput,
     scope.projectPath,
-    permissionProjectPath,
+    scope.permissionProjectPath,
   );
-  return scope.validateToolPermission(
+  const verdict = await scope.validateToolPermission(
     toolName,
     toolInput,
-    permissionProjectPath,
+    scope.permissionProjectPath,
     scope.chatId,
     scope.subChatId,
     `Tool: ${toolName}`,
@@ -291,6 +288,9 @@ async function judgeToolCall(
     scope.projectPath,
     sessionCwd,
   );
+  // Claude's own reviewer judges a call that reaches a site or a helper; their gates trust it.
+  const left = verdict.allowed && turn.autoReviewTools && reviewedInAuto(toolName);
+  return left ? { allowed: null } : verdict;
 }
 
 /** Stop hook judged on the active turn: a turn owing frink_task_signal continues (≤2 retries), a

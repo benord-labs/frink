@@ -40,11 +40,16 @@ async function listFiles(dir: string): Promise<StoredFile[]> {
   return files;
 }
 
+/** Copies of what the user sent go first: their message still holds the picture. */
+const isSpare = (file: StoredFile) => path.basename(file.path).includes('.attached.');
+
 /** Deletes the oldest files until the total fits under `capBytes`; returns how many went. */
 async function enforceCap(files: StoredFile[], capBytes: number): Promise<number> {
   let total = files.reduce((sum, file) => sum + file.size, 0);
   let removed = 0;
-  for (const file of [...files].sort((a, b) => a.mtimeMs - b.mtimeMs)) {
+  const order = (a: StoredFile, b: StoredFile) =>
+    Number(isSpare(b)) - Number(isSpare(a)) || a.mtimeMs - b.mtimeMs;
+  for (const file of [...files].sort(order)) {
     if (total <= capBytes) break;
     await rm(file.path, { force: true });
     total -= file.size;

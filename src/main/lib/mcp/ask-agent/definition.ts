@@ -31,7 +31,7 @@ export const ASK_AGENT_TOOL = {
     'Hand one job to a helper on another AI provider and wait for its answer, usually 1 to 4 minutes. Use it to make or edit a picture when you cannot do that yourself, or for a second opinion.',
     'The helper starts with no history. Of this chat it sees only `task` and `files`, so say everything it needs. It cannot run commands, change files or use your tools. The files you pass are never changed: an edited picture is a new file.',
     'A picture edited from a real item must keep its real condition: say in the task to keep every mark, crack and colour as it is, unless the owner asked for something else that is not misleading. Look at the result before you use it.',
-    "Returns the helper's `answer` and the full paths of its `pictures`, which browser_act can upload. The user already sees each picture in the chat.",
+    "Returns the helper's `answer` and the full paths of its `pictures`, which browser_act can upload. Each picture is also shown in the chat, unless the result says it could not be.",
   ].join('\n'),
   inputSchema: z.toJSONSchema(askAgentSchema, { io: 'input' }),
 };
