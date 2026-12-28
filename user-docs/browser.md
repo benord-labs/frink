@@ -120,7 +120,7 @@ In Plan mode the agent can open pages, read them and take screenshots, but it ca
 - **Only web pages.** The browser opens `http` and `https` addresses only, never files on your computer or other apps.
 - **Links to other apps** (email, phone and similar) don't open by themselves, whether the page opens them in place or in a new tab or window. A notice asks "This link opens another app. Open it?" first. Links Frink can't hand to another app get a notice saying so, and never open.
 - **Downloads** go to a folder of their own in Frink's data folder (`browser-downloads`), never to your Downloads folder. A row under the page shows each finished download, with **Show in folder**.
-- **Uploads**: the agent can only upload files from the chat's folder, and each file goes through your normal file-reading rules. In a general chat, only from your Documents, Desktop and Downloads folders, and never hidden files.
+- **Uploads**: the agent can only upload files from the chat's folder, and each file goes through your normal file-reading rules. In a general chat, only from your Documents, Desktop and Downloads folders, and never hidden files. With Auto on, the Claude or Codex reviewer decides instead of a card. A file whose name starts with a dot always asks you, unless one of your rules already covers it.
 
 ## What works where today
 

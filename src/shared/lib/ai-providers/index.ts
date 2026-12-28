@@ -184,6 +184,12 @@ export function reviewsBrowserSitesInAuto(runtime: AgentRuntime | undefined): bo
   return runtime === 'claude';
 }
 
+/** Whether the runtime's own Auto reviewer judges each `browser_act` call. Codex's skips tools marked
+ * read-only, such as opening a page, so it answers for actions but not for sites. */
+export function reviewsBrowserActionsInAuto(runtime: AgentRuntime | undefined): boolean {
+  return runtime === 'claude' || runtime === 'codex';
+}
+
 /** Why a turn can't run in this mode on this provider, or null when it can. */
 export function unsupportedModeMessage(
   type: string | null | undefined,

@@ -14,6 +14,7 @@ import {
   type TaskGroupControls,
 } from '../../../agent-runner/process-settlement';
 import { botPermission } from '../../../bot/scope';
+import { noteAutoReviewGaveUp } from '../../../browser/safety/grant-gate';
 import { isClaudePermissionGatedTool, resolveToolPermissionPath } from '../../../permissions';
 import { createSubagentAllowlistHook } from '../../../permissions/subagent-allowlist-hook';
 import {
@@ -474,6 +475,7 @@ async function refuseUnlessPersonApproves(
   toolInput: Parameters<CanUseTool>[1],
   signal: AbortSignal,
 ): Promise<PermissionResult | null> {
+  noteAutoReviewGaveUp(turn.execution.executionContextId);
   if (turn.execution.isFlowTurn) return { behavior: 'deny', message: AUTO_REVIEW_GAVE_UP_IN_FLOW };
   if (isPlanAutoDenyFloorActive(turn)) {
     return { behavior: 'deny', message: AUTO_REVIEW_GAVE_UP_WHILE_PLANNING };

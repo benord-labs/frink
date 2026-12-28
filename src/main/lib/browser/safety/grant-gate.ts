@@ -77,6 +77,24 @@ function rememberOnce(ctx: BrowserGrantContext, kind: BrowserGrantKind, origin: 
   allowedThisTurn.set(ctx.executionId, allowed.add(onceKey(kind, origin)));
 }
 
+/** Executions whose Auto reviewer blocked several calls in a row and handed the next ones back. */
+const reviewGaveUp = new Set<string>();
+
+/** From here to the end of the turn a person decides, also on sites the reviewer had let through.
+ * Only the first time, so an answer given on a card since then is kept. */
+export function noteAutoReviewGaveUp(executionId: string | undefined): void {
+  if (!executionId || reviewGaveUp.has(executionId)) return;
+  reviewGaveUp.add(executionId);
+  allowedThisTurn.delete(executionId);
+}
+
+/** Whether this turn's own Auto reviewer still judges its calls. */
+export function isAutoReviewing(
+  ctx: Pick<BrowserGrantContext, 'autoReviewTools' | 'executionId'>,
+): boolean {
+  return ctx.autoReviewTools === true && !reviewGaveUp.has(ctx.executionId ?? '');
+}
+
 /** An execution ended: its "Allow this time" answers end with it, and its unanswered cards close.
  * With no id, every one ended. */
 export function forgetTurnGrants(executionId?: string): void {
@@ -85,8 +103,11 @@ export function forgetTurnGrants(executionId?: string): void {
     turnCards.get(id)?.abort();
     turnCards.delete(id);
     allowedThisTurn.delete(id);
+    reviewGaveUp.delete(id);
   }
-  if (executionId === undefined) allowedThisTurn.clear();
+  if (executionId !== undefined) return;
+  allowedThisTurn.clear();
+  reviewGaveUp.clear();
 }
 
 function askOnce(key: string, ask: () => Promise<BrowserGrantDecision>) {
@@ -200,7 +221,7 @@ export async function gateBrowserGrant(
     );
   }
   // The runtime's Auto reviewer judged this call (the address, or the script), so it is allowed.
-  if (ctx.autoReviewTools && reviewsBrowserSitesInAuto(ctx.runtime)) {
+  if (isAutoReviewing(ctx) && reviewsBrowserSitesInAuto(ctx.runtime)) {
     rememberOnce(ctx, kind, canonical);
     return { allowed: true, via: 'auto' };
   }

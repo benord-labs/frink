@@ -7,6 +7,7 @@ import {
   gateBrowserGrant,
   type GrantGateDeps,
   mayReadOrigin,
+  noteAutoReviewGaveUp,
   refuseInPlanMode,
 } from './grant-gate';
 
@@ -250,6 +251,21 @@ describe('a Claude Auto turn', () => {
       allowed: true,
       via: 'auto',
     });
+    forgetTurnGrants('exec-auto');
+  });
+
+  it('asks a person once the reviewer gave up, keeps that answer, and starts afresh next turn', async () => {
+    const d = deps(noRule, { allowed: true });
+    const visit = () => gateBrowserGrant(auto, 'site', 'https://www.youtube.com', d);
+    expect(await visit()).toEqual({ allowed: true, via: 'auto' });
+    noteAutoReviewGaveUp('exec-auto');
+    expect(await visit()).toEqual({ allowed: true, via: 'user' });
+    const cards = () => d.validate.mock.calls.filter((call) => call[8] === false).length;
+    noteAutoReviewGaveUp('exec-auto');
+    await visit();
+    expect(cards()).toBe(1);
+    forgetTurnGrants('exec-auto');
+    expect(await visit()).toEqual({ allowed: true, via: 'auto' });
     forgetTurnGrants('exec-auto');
   });
 

@@ -1,4 +1,5 @@
-import type { AgentRuntime } from '../../../../shared/lib/ai-providers';
+import path from 'node:path';
+import { type AgentRuntime, reviewsBrowserActionsInAuto } from '../../../../shared/lib/ai-providers';
 import { OPAQUE_ORIGIN, topDocumentOrigin } from '../../../../shared/lib/browser/origin';
 import type { BrowserGrantKind, DevServerTarget } from '../../../../shared/types/browser';
 import type { ChatArtifact } from '../../../../shared/types/chat-artifacts';
@@ -28,6 +29,7 @@ import {
   type BrowserGrantDecision,
   type BrowserToolClass,
   gateBrowserGrant,
+  isAutoReviewing,
   mayReadOrigin,
   refuseInPlanMode,
   wrapPageText,
@@ -104,10 +106,18 @@ export type BrowserToolDeps = {
   artifactsDir: (subChatId: string) => string;
 };
 
+/** In Auto, the runtime's reviewer has judged the upload call, file paths included. A Flow run and a
+ * dotfile, which often holds secrets, still go to the person. */
+function uploadReviewedInAuto(ctx: BrowserToolContext, filePath: string): boolean {
+  if (!isAutoReviewing(ctx) || ctx.isFlowDrivenTurn) return false;
+  return reviewsBrowserActionsInAuto(ctx.runtime) && !path.basename(filePath).startsWith('.');
+}
+
 // Lazy: the permission prompt pulls in the executor and the database.
 async function checkFileRead(ctx: BrowserToolContext, filePath: string): Promise<string | null> {
   const { validateToolPermission } =
     await import('../../socket/streaming/pending-permission/validate-tool-permission');
+  const reviewed = uploadReviewedInAuto(ctx, filePath);
   const answer = await validateToolPermission(
     'Read',
     { file_path: filePath },
@@ -117,10 +127,11 @@ async function checkFileRead(ctx: BrowserToolContext, filePath: string): Promise
     'Browser: attach this file to a page',
     undefined,
     ctx.isFlowDrivenTurn,
-    false,
+    reviewed,
     ctx.abortSignal,
   );
-  if (answer.allowed === true) return null;
+  // Null: no rule decides, and the reviewer's yes stands in for the card.
+  if (answer.allowed === true || (reviewed && answer.allowed === null)) return null;
   return answer.allowed === false ? answer.message : 'The user did not allow reading this file.';
 }
 

@@ -6,7 +6,9 @@ export {
   type BrowserToolClass,
   forgetTurnGrants,
   gateBrowserGrant,
+  isAutoReviewing,
   mayReadOrigin,
+  noteAutoReviewGaveUp,
   refuseInPlanMode,
 } from './grant-gate';
 export { installBrowserCertificatePolicy } from './guest-policy';
