@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetTurnGrants, noteAutoReviewGaveUp } from '../../browser/safety';
 import { generalUploadRefusal } from './act-tools';
 import { type BrowserToolContext, DEFAULT_BROWSER_TOOL_DEPS } from './runtime';
 
@@ -73,6 +74,13 @@ describe('reading a file to attach it', () => {
     ['for a dotfile', auto, path.join(home, 'shop', '.npmrc')],
   ])('asks the person %s', async (_when, ctx, file) => {
     expect(await read(ctx, file)).toBe('User denied permission');
+  });
+
+  it('asks the person once the reviewer gave up on the turn', async () => {
+    noteAutoReviewGaveUp('e1');
+    expect(await read(auto)).toBe('User denied permission');
+    forgetTurnGrants('e1');
+    expect(await read(auto)).toBeNull();
   });
 
   it('keeps a rule against reading the file in Auto', async () => {

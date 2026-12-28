@@ -29,6 +29,7 @@ import {
   type BrowserGrantDecision,
   type BrowserToolClass,
   gateBrowserGrant,
+  isAutoReviewing,
   mayReadOrigin,
   refuseInPlanMode,
   wrapPageText,
@@ -108,7 +109,7 @@ export type BrowserToolDeps = {
 /** In Auto, the runtime's reviewer has judged the upload call, file paths included. A Flow run and a
  * dotfile, which often holds secrets, still go to the person. */
 function uploadReviewedInAuto(ctx: BrowserToolContext, filePath: string): boolean {
-  if (!ctx.autoReviewTools || ctx.isFlowDrivenTurn) return false;
+  if (!isAutoReviewing(ctx) || ctx.isFlowDrivenTurn) return false;
   return reviewsBrowserActionsInAuto(ctx.runtime) && !path.basename(filePath).startsWith('.');
 }
 

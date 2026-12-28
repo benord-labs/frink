@@ -14,6 +14,7 @@ import type { SecretRequest } from '../../../../../shared/types/task-signal';
 import * as persist from '../../../trpc/routers/frink-task-signal-persist';
 import { REQUIRED_TOOLS } from '../../../../../shared/types/permissions';
 import { openBotScope, resetBotScopesForTests } from '../../../bot/scope';
+import { forgetTurnGrants, isAutoReviewing } from '../../../browser/safety/grant-gate';
 import type { ClaudeSession } from '../../claude-session-registry';
 import { createClaudeTurnContext } from '../../claude-turn-context';
 import type { validateToolPermission } from '../../streaming/pending-permission/validate-tool-permission';
@@ -359,6 +360,17 @@ describe('a call Claude Auto review gave up on', () => {
       behavior: 'allow',
       updatedInput: { command: 'ls' },
     });
+  });
+
+  it('ends the trust the browser puts in Auto review for that turn', async () => {
+    const { canUseTool, turn } = autoGate({ rules: allowRule });
+    turn.execution.executionContextId = 'exec-gave-up';
+    const auto = { autoReviewTools: true, executionId: 'exec-gave-up' };
+    expect(isAutoReviewing(auto)).toBe(true);
+    const upload = { action: 'upload', ref: 'e1', paths: ['/work/photo.jpg'] };
+    await canUseTool('mcp__frink__browser_act', upload, asked(GAVE_UP_IN_A_ROW));
+    expect(isAutoReviewing(auto)).toBe(false);
+    forgetTurnGrants('exec-gave-up');
   });
 
   it('is refused on a flow turn, saying how to park, without opening a card', async () => {
