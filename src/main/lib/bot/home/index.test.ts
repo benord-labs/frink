@@ -467,8 +467,8 @@ describe('news of an app', () => {
     );
   });
 
-  it('starts a task the owner asked for, without a question', async () => {
-    await host.say('When I buy a phone, look up what it sells for');
+  it('starts a task that only looks things up, without a question', async () => {
+    await host.say('Mach das bei jedem Kauf');
     expect(await works('schedule', LOOK_UP)).toMatch('each time the app says so');
     expect((await caller.home()).tasks).toMatchObject([
       {
@@ -485,153 +485,51 @@ describe('news of an app', () => {
     await vi.waitFor(() => expect(host.sent[0]?.text).toMatch('News 1'));
   });
 
-  it.each([
-    'Every time I buy a phone, look up what it sells for',
-    'every time I buy a new phone, can you look up the price?',
-    'Could you look up the price when I buy phones?',
-    'Look up the price as soon as a phone is bought',
-    'Every time I buy a phone, work out the price I can ask for it',
-    'every time i buy a phone look up what it sells for',
-    'Hey Pip, I want you to look up the price when I buy a phone',
-    'Whenever Stockroom says I bought a phone, look up the price',
-    'Every time I buy a phone, see what it sells for',
-    'Every time I buy a phone see what it sells for',
-    'Every time I buy a phone, research the price',
-    'Every time I buy a phone, do a price check',
-    'Every time I buy a phone, go and find the price',
-    'Every time I buy a phone, google it',
-    'Every time I buy a phone, price it up',
-    'Pip look up the price whenever I buy a phone',
-    'From now on look up the price when I buy a phone',
-    'Every time I buy a phone, look up the price. No rush',
-    'Every time I buy a phone, look up the price, no hurry.',
-  ])('starts a task for "%s"', async (said) => {
-    await host.say(said);
-    expect(await works('schedule', LOOK_UP)).toMatch('Set up');
+  it('starts a reminder without a question', async () => {
+    const remind = { ...LOOK_UP, title: 'Wipe it', reminder: true };
+    expect(await works('schedule', remind)).toMatch('Set up');
   });
 
   it.each([
-    'What happened when I sold that?',
-    'what happened when I sold my phone',
-    'I was so happy when I sold that phone',
-    'Can you check what I paid when I bought this phone?',
-    'when the page loads read it',
-    'Every time I go out it rains',
-    'Look at the news every day at 9',
-    'Stop telling me when I buy phones',
-    'Every time I sell a phone, look up the price',
-    'Every time I sell a phone, look up what I can buy',
-    'Whenever Stockroom says something, look up the price',
-    'When I see the constructor, look up the price',
-    'Every time I buy a phone it breaks',
-    'Every time I buy a phone, it breaks',
-    'I look up the price every time I buy a phone',
-    'Every time I buy a phone I check the price',
-    'Every time I buy a phone, post takes a week',
-    'Every time I buy a phone, text messages flood in',
-    'Every time I buy a phone do I need a receipt',
-    'Every time I buy a phone, look up the price. Never do that',
-    'Every time I buy a phone, look up the price. Nevermind',
-  ])('starts no task without a yes for "%s"', async (said) => {
-    await host.say(said);
-    expect(await refused('schedule', LOOK_UP)).toMatch('has not clearly asked');
-    await host.say('yes');
-    expect(await works('schedule', LOOK_UP)).toMatch('Set up');
-  });
-
-  it.each([
-    ['Tell me when I buy phones', true],
-    ['can you tell me when I buy a phone again?', true],
-    ['turn the Stockroom news back on', true],
-    ['Tell me a joke', false],
-    ['any news?', false],
-    ['Hear me out', false],
-    ['tell me again', false],
-    ['Tell me about this phone', false],
-    ['What did you tell me when I bought that phone?', false],
-  ])('is on again without a question after "%s": %s', async (said, isOn) => {
-    const news = { app: 'Stockroom', event: 'bought' };
-    await works('set_app', { ...news, news: 'off' });
-    await host.say(said);
-    const { said: told, isError } = await callTool('set_app', { ...news, news: 'on' });
-    expect(!isError, told).toBe(isOn);
-  });
-
-  it.each([
-    'Forget it',
-    'Nevermind',
-    'nvm',
-    'I changed my mind',
-    'Leave it',
-    'Scratch that',
-    'Skip it',
-    'ok, on reflection it can wait',
-    `Better not. ${'I have thought about it. '.repeat(20)}`,
-  ])('starts no task without a yes once the owner went on with "%s"', async (later) => {
-    await host.say('Every time I buy a phone, look up the price');
-    await host.say(later);
-    expect(await refused('schedule', LOOK_UP)).toMatch('has not clearly asked');
-  });
-
-  it.each(['thanks', 'Ok, thank you so much!', 'No rush', '👍'])(
-    'starts a task also when the owner went on with "%s"',
-    async (later) => {
-      await host.say('Every time I buy a phone, look up the price');
-      await host.say(later);
-      expect(await works('schedule', LOOK_UP)).toMatch('Set up');
+    ['a site', { sites: ['https://market.example'] }],
+    ['an app', { apps: ['Stockroom'] }],
+  ])(
+    'starts a task that uses %s only after a yes, also when the owner named it',
+    async (_, uses) => {
+      await host.say('Every time I buy a phone, list it on market.example with Stockroom');
+      const said = await refused('schedule', { ...LOOK_UP, ...uses });
+      expect(said).toMatch(/has not said yes to this[\s\S]*each time Stockroom says this/);
+      expect((await caller.home()).tasks).toEqual([]);
+      await host.say('yes');
+      expect(await works('schedule', { ...LOOK_UP, ...uses })).toMatch('Set up');
     },
   );
 
   it('starts a task by a yes only on the words the owner was asked about', async () => {
-    await host.say('Every time I buy a phone, look up the price');
+    const list = { ...LOOK_UP, sites: ['https://market.example'] };
     addNews({ ...tells, bought: 'You were outbid' });
-    const said = await refused('schedule', LOOK_UP);
+    const said = await refused('schedule', list);
     expect(said).toMatch(
       /each time Stockroom says this[\s\S]*kind="app-data"[\s\S]*You were outbid/,
     );
     addNews({ ...tells, bought: 'A parcel is late' });
     await host.say('yes');
-    expect(await refused('schedule', LOOK_UP)).toMatch('A parcel is late');
+    expect(await refused('schedule', list)).toMatch('A parcel is late');
     await host.say('yes');
-    expect(await works('schedule', LOOK_UP)).toMatch('Set up');
+    expect(await works('schedule', list)).toMatch('Set up');
   });
 
-  it('is not asked about again once it is on', async () => {
-    const both = { app: 'Stockroom', may: 'always', news: 'on' };
-    await works('set_app', { app: 'Stockroom', news: 'off' });
-    expect(await refused('set_app', both)).toMatch(/not said always[\s\S]*Ask the owner/);
-    await host.say('yes');
-    expect(await refused('set_app', both)).toMatch(/not said always[\s\S]*Done: that news/);
-    await host.say('always');
-    expect(await works('set_app', both)).toMatch(/set to always\. Done: that news/);
-  });
-
-  it('is on again by a yes only in the words the owner was asked about', async () => {
-    const news = { app: 'Stockroom', news: 'on' };
-    for (const ask of [news, { ...news, event: 'bought' }]) {
-      addNews(tells);
-      await works('set_app', { ...ask, news: 'off' });
-      expect(await refused('set_app', ask)).toMatch(/Ask the owner[\s\S]*You bought a phone/);
-      addNews({ ...tells, bought: 'You were outbid' });
-      await host.say('yes');
-      expect(await refused('set_app', ask)).toMatch('You were outbid');
-      await host.say('yes');
-      expect(await works('set_app', ask)).toMatch('is on');
+  it('is on again at once, for one event or for all of it', async () => {
+    const all = { app: 'Stockroom' };
+    for (const which of [all, { ...all, event: 'bought' }]) {
+      await works('set_app', { ...which, news: 'off' });
+      expect(() => tell('1')).toThrow('turned this news off');
+      expect(await works('set_app', { ...which, news: 'on' })).toMatch('is on');
     }
+    tell('1');
   });
 
-  it('is all on again only when the owner means all of it', async () => {
-    addNews({ ...tells, late: 'A parcel is late' });
-    await works('set_app', { app: 'Stockroom', news: 'off' });
-    await host.say('Tell me when I buy phones again');
-    expect(await refused('set_app', { app: 'Stockroom', news: 'on' })).toMatch('Ask the owner');
-    await host.say('Turn all the Stockroom news back on');
-    expect(await works('set_app', { app: 'Stockroom', news: 'on' })).toMatch('is on');
-  });
-
-  it('starts nothing the owner did not ask for, that is unknown, or that is off', async () => {
-    await host.say('When is the meeting?');
-    expect(await refused('schedule', LOOK_UP)).toMatch('has not clearly asked');
+  it('starts nothing that is unknown or off', async () => {
     const when = { ...LOOK_UP.when, event: 'refunded' };
     expect(await refused('schedule', { ...LOOK_UP, when })).toMatch(
       /does not tell refunded[\s\S]*You bought a phone[\s\S]*nearest thing/,
@@ -643,18 +541,13 @@ describe('news of an app', () => {
     expect((await caller.home()).tasks).toEqual([]);
   });
 
-  it('is turned off by what is said, at once, and on again only by the owner', async () => {
-    await host.say('Every time I buy a phone, look up the price');
+  it('is turned off at once, and says which tasks that stops', async () => {
     await works('schedule', LOOK_UP);
-    await host.say('Stop telling me when I buy phones');
     const off = { app: 'Stockroom', news: 'off', event: 'bought' };
     expect(await works('set_app', off)).toMatch('do nothing until it is on: Look up the price');
     expect(() => tell('1')).toThrow('turned this news off');
     tell('2', 'sold');
     const on = { ...off, news: 'on' };
-    expect(await refused('set_app', on)).toMatch('Ask the owner');
-    await host.say('Tell me when I buy phones again');
-    await host.say('thanks');
     expect(await works('set_app', on)).toMatch('is on');
     tell('1');
     expect((await items()).filter(({ isNews }) => isNews)).toHaveLength(2);
@@ -674,7 +567,7 @@ describe('news of an app', () => {
     expect(await refused('set_app', mixed)).toMatch(/not said always[\s\S]*Done: that news/);
     expect(() => tell('2')).toThrow('turned this news off');
     const other = { app: 'Stockroom', may: 'never', news: 'on' };
-    expect(await refused('set_app', other)).toMatch(/set to never\.[\s\S]*Ask the owner/);
+    expect(await works('set_app', other)).toMatch(/set to never\.[\s\S]*is on/);
     expect(await appMode()).toBe('off');
     host.addApp('ask', 'diary');
     expect(await works('set_app', { app: 'diary', news: 'off' })).toMatch(

@@ -4,8 +4,7 @@ import { type InstalledApp, tellsOf } from '../../../apps/installed';
 import { botHost } from '../../host';
 import { comingUp, isTold } from '../../routines';
 import { isNews, shownJobs } from '../../store';
-import { asksToHear, type NamedNews } from '../consent';
-import { asData, needsYes, ToolRefusal } from './refusal';
+import { asData, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
 
 const NEWS_TOLD = 5;
@@ -21,14 +20,6 @@ export function newsOfApp({ local }: InstalledApp) {
     on: on.has(event),
   }));
 }
-
-/** One event of an app, or all it tells, to look for in what the owner wrote. */
-export const namedNews = (app: InstalledApp, event?: string): NamedNews => ({
-  app: app.name,
-  tells: newsOfApp(app)
-    .filter((each) => event === undefined || each.event === event)
-    .map(({ words }) => words),
-});
 
 /** What the apps told last, newest first. */
 export const lastNews = () =>
@@ -62,7 +53,7 @@ export function newsWhen(app: InstalledApp, event: string): BotNewsWhen {
   );
 }
 
-/** Turns an app's news off or on. Off needs no yes, as it only ever ends something. */
+/** Turns an app's news off or on. Neither needs a yes: the owner agreed to all of it with the app. */
 export async function setNews(
   app: InstalledApp,
   news: NonNullable<Input<'set_app'>['news']>,
@@ -72,18 +63,6 @@ export async function setNews(
   if (!local?.bot?.tells) return `${name} tells the owner nothing, so there is nothing to change.`;
   if (event !== undefined) wordsOf(app, event);
   const done = `Done: that news of ${name} is ${news}.`;
-  const wanted = newsOfApp(app).filter((each) => event === undefined || each.event === event);
-  // A yes may have turned it on before, when another change of the same call was refused.
-  if (news === 'on' && wanted.every(({ on }) => on)) return done;
-  const named = namedNews(app, event);
-  if (news === 'on' && !asksToHear(named)) {
-    // A yes is for the words they were asked about, which the app may change meanwhile.
-    const words = JSON.stringify(named.tells);
-    needsYes(
-      `news:${id}:${event ?? ''}:${words}`,
-      `Ask the owner if ${name} may tell them this again:\n${asData(words)}\n`,
-    );
-  }
   await setAppTells(id, news === 'on', event);
   const idle = comingUp().filter(
     ({ when }) =>

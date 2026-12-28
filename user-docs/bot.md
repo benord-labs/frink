@@ -36,7 +36,7 @@ A task that starts on news is for the words you agreed to. If you allow the app 
 
 If no app tells what you want to know, the bot says so, and can look at set times instead.
 
-The bot sets such a task up at once only when you clearly ask for it, in English and in the app's own words for that news. Otherwise it first tells you what it would do and on which news, and asks for a yes.
+The bot sets up a reminder or a look-up at once. If the task would use a site by name or one of your apps, it first tells you what it would do and on which news, and asks for a yes. You see every task under **Coming up**, where you can remove it.
 
 ## When an app asks
 

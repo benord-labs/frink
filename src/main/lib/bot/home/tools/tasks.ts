@@ -22,8 +22,8 @@ import {
 } from '../../store';
 import { PROOF } from '../../tools';
 import { namesApp, namesSite, rulesOut } from '../avoid';
-import { agreedTo, asksForEach, asksForLater, saidLately } from '../consent';
-import { lastNews, namedNews, newsOfApp, newsWhen } from './news';
+import { agreedTo, asksForLater, saidLately } from '../consent';
+import { lastNews, newsOfApp, newsWhen } from './news';
 import { appName, asData, findAppCalled, needsYes, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
 
@@ -67,7 +67,8 @@ function sitesFor({ sites, instructions }: Input<'schedule'>): BotSites {
 const asked = new Map<string, BotRoutineInput>();
 
 /** The task to save: one the owner asked for, on sites and with apps they wrote about, or the one
- * they said yes to, in the words it had when they were asked. */
+ * they said yes to, in the words it had when they were asked. On an app's news, one that only looks
+ * things up or reminds is saved at once, and one that uses a site or an app always takes a yes. */
 function wantedTask(task: BotRoutineInput): BotRoutineInput {
   const { id, name, instructions, when, sites, appIds, isReminder } = task;
   const said = saidLately().join('\n');
@@ -76,13 +77,11 @@ function wantedTask(task: BotRoutineInput): BotRoutineInput {
     ...(sites === 'any' ? [] : sites.filter((origin) => !namesSite(known, origin))),
     ...appIds.map(appName).filter((app) => !namesApp(said, app)),
   ];
-  const isAskedFor =
-    when.kind === 'event'
-      ? asksForEach(namedNews(requireApp(when.appId), when.event))
-      : asksForLater();
-  if (news.length === 0 && isAskedFor) return task;
-  const wish =
-    when.kind === 'event' ? 'clearly asked for this each time' : 'asked for anything later';
+  const onlyLooks = sites === 'any' || sites.length === 0;
+  const needsNoYes =
+    when.kind === 'event' ? onlyLooks && appIds.length === 0 : news.length === 0 && asksForLater();
+  if (needsNoYes) return task;
+  const wish = when.kind === 'event' ? 'said yes to this' : 'asked for anything later';
   const lacks = news.length > 0 ? `named ${news.join(', ')}` : wish;
   const starts =
     when.kind === 'event'
