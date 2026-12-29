@@ -17,6 +17,7 @@ import {
   changeRoutine,
   claudeLogin,
   createJobChat,
+  isNews,
   jobsIn,
   moveJob,
   OPEN_STATES,
@@ -58,6 +59,7 @@ const working = new Map<string, Working>();
 const listeners = new Listeners();
 let stopped = true;
 let opened = 0;
+let onRoom = (): void => undefined;
 
 /** When this Frink took up its work. */
 export const openedAt = (): number => opened;
@@ -73,8 +75,10 @@ export function botChanged(): void {
 }
 
 /** What a job has to tell the owner now, if anything. What an app asked for ends quietly; what a task
- * found is what the owner wanted to hear. */
-function newsOf({ sourceKind, sourceName, title, state, summary, nothingNew }: BotJobRow) {
+ * found, and what an app tells, is what the owner wanted to hear. */
+function newsOf(job: BotJobRow): string | null {
+  const { sourceKind, sourceName, title, state, summary, nothingNew } = job;
+  if (isNews(job)) return `${sourceName}: ${summary}`;
   if (state === 'waiting') return `${sourceName} asks: ${title}. Shall I?`;
   if (state === 'needs_you') return `I need you for this: ${title}`;
   if (state === 'failed') return `I couldn’t finish this: ${title}`;
@@ -218,6 +222,7 @@ async function work(job: BotJobRow, abort: AbortController): Promise<void> {
   if (end) settle(job, end);
   botChanged();
   startJobs();
+  onRoom();
 }
 
 function mayStart(job: BotJobRow): boolean {
@@ -287,8 +292,10 @@ export function applyRule(appId: string): void {
   botChanged();
 }
 
-/** Jobs that ran when Frink closed are over: running one again could do the same thing twice. */
-export function openRunner(): void {
+/** Jobs that ran when Frink closed are over: running one again could do the same thing twice. Each
+ * time a job ends, `startMore` may add what waited for that. */
+export function openRunner(startMore: () => void): void {
+  onRoom = startMore;
   stopped = false;
   opened = botHost.now();
   const db = botHost.getDatabase();

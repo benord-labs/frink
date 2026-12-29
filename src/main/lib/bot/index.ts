@@ -9,7 +9,7 @@ import { captureContained } from '../sentry';
 import { startHome, stopHome } from './home';
 import { readProfile } from './home/store';
 import { botHost } from './host';
-import { checkRoutines } from './routines';
+import { checkRoutines, dropUntold, startOnNews } from './routines';
 import { applyRule, botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
 import { type BotServer, startBotServer } from './server';
 import {
@@ -54,11 +54,13 @@ async function botUrl(): Promise<string | null> {
   }
 }
 
-/** An app that was removed asks for nothing anymore, and one that came up may have jobs waiting. */
+/** An app that was removed asks for nothing and tells nothing anymore, and one that came up may have
+ * jobs waiting. */
 function onApps(): void {
   for (const job of jobsIn(botHost.getDatabase(), OPEN_STATES)) {
     if (job.sourceKind === 'app' && !findApp(job.sourceId)) cancelJob(job.id);
   }
+  dropUntold();
   startJobs();
   botChanged();
 }
@@ -97,7 +99,9 @@ export async function startBot(): Promise<void> {
     clearTimeout(timer);
     unsubscribe();
   };
-  openRunner();
+  // Frink may have closed right after the owner turned some news off.
+  dropUntold();
+  openRunner(startOnNews);
   startHome();
   check();
   await botUrl();

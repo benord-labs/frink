@@ -101,10 +101,16 @@ function Done({ item, onOpenPicture, onOpenProof }: StateProps): ReactElement {
   );
 }
 
-function Failed({ item: { id, title, summary }, isBusy, onRetry }: StateProps): ReactElement {
+/** A task that starts on an app's news has a run for each, so its title alone does not say which. */
+const forNews = ({ app, says }: BotItem): string => (!app && says ? ` for: ${says}` : '');
+
+function Failed({ item, isBusy, onRetry }: StateProps): ReactElement {
+  const { id, title, summary } = item;
   return (
     <>
-      <BotBubble>{`I couldn’t finish “${title}”. ${summary ?? ''}`.trim()}</BotBubble>
+      <BotBubble>
+        {`I couldn’t finish “${title}”${forNews(item)}. ${summary ?? ''}`.trim()}
+      </BotBubble>
       <div className="py-1.5">
         <BotChip disabled={isBusy} onClick={() => onRetry(id)}>
           Try again
@@ -138,22 +144,40 @@ function ItemState(props: StateProps): ReactElement {
     case 'cancelled':
       return (
         <BotBubble>
-          {item.said === 'no' ? `OK, skipped: ${item.title}.` : `Stopped: ${item.title}.`}
+          {item.said === 'no'
+            ? `OK, skipped: ${item.title}.`
+            : `Stopped: ${item.title}${forNews(item)}.`}
         </BotBubble>
       );
   }
 }
 
-/** One piece of background work in the chat, as it stands: asked, working, stuck, done or failed. */
+/** What an app tells, in its own words and under its own name. */
+function News({ app, summary, title }: BotItem): ReactElement {
+  return (
+    <>
+      {app && <BotAppLine app={app}>says</BotAppLine>}
+      <BotBubble isQuote>{summary ?? title}</BotBubble>
+    </>
+  );
+}
+
+/** One piece of background work in the chat, as it stands: asked, working, stuck, done or failed. Or
+ * an app's news. */
 export function BotWork({ isNew = false, ...props }: Props): ReactElement {
-  const { app, title, says, said, state } = props.item;
+  const { app, title, says, said, state, isNews } = props.item;
+  const className = cn('flex w-full flex-col items-start gap-1.5', isNew && BOT_ARRIVE_CLASS);
+  if (isNews) {
+    return (
+      <div className={className}>
+        <News {...props.item} />
+      </div>
+    );
+  }
   const isUnderWay = state === 'queued' || state === 'running';
   const news = isUnderWay ? `asked: ${title}` : 'asked for this';
   return (
-    <div
-      key={state}
-      className={cn('flex w-full flex-col items-start gap-1.5', isNew && BOT_ARRIVE_CLASS)}
-    >
+    <div key={state} className={className}>
       {app && (
         <BotAppLine app={app}>
           {says ? `says ${says}` : state === 'waiting' ? 'has a job for me' : news}

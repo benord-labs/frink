@@ -43,8 +43,14 @@ export type AppRunState =
   | { phase: 'setting_up' | 'starting' | 'running' }
   | { phase: 'stopped'; message: string }
   /** The commands or the bot sites in the app's file are not the ones the owner allowed. `botMode` is
-   * the rule the app has for the bot after a yes to them. */
-  | { phase: 'changed'; commands: AppCommands; bot?: AppBotRequest; botMode?: BotMode };
+   * the rule the app has for the bot after a yes to them, and `botMuted` the news that stays off. */
+  | {
+      phase: 'changed';
+      commands: AppCommands;
+      bot?: AppBotRequest;
+      botMode?: BotMode;
+      botMuted?: string[];
+    };
 
 export type AppListItem = AppDescription & {
   tools: AppToolsState;

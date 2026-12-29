@@ -9,6 +9,8 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 - "Find me a cheap desk lamp." It does it now.
 - "Check the price every weekday at 9." It does that by itself from then on, and tells you what it finds.
 - "Remind me on Friday at 3." It does that once. Reminders come even while it is asleep.
+- "Tell me when I buy a phone." If one of your apps tells that, it says yes, and you hear it the moment you do.
+- "Every time I buy a phone, look up what it sells for." It does that right then, each time.
 - "Stop checking the price." It stops.
 - "Never go below the asking price." It remembers that for everything it does.
 - "Call yourself Olive and wear a crown." It does.
@@ -23,6 +25,18 @@ Click the button at the top right to open the pane. Click the bot to poke it.
 - **Customize**: its browser and connections, how it looks, its standing instructions, its voice, and your phone. Click its name to change it.
 
 Its face says how it is doing. Glasses mean it is working. An amber dot in the sidebar means it needs you, and a blue one that there is something new. If its eyes are shut it is asleep.
+
+## When an app has news
+
+An app you added can tell you things, such as "You bought a phone". You see which when you add it. News shows in the chat with the app's icon and name, in the app's own words, and Frink sends a notification. Nothing needs to be set up. While the bot is asleep, news still shows in the chat, but quietly.
+
+Say "Stop telling me when I buy phones" to turn that off, and "Tell me when I buy phones again" to turn it back on. While it is off, nothing starts on it either, and what you missed is not made up for.
+
+A task that starts on news is for the words you agreed to. If you allow the app other words for it, or remove the app, the task stops, also when you add the app again. When the words changed, the bot tells you so. Ask it for the task once more.
+
+If no app tells what you want to know, the bot says so, and can look at set times instead.
+
+The bot sets up a reminder or a look-up at once. If the task would use a site by name or one of your apps, it first tells you what it would do and on which news, and asks for a yes. You see every task under **Coming up**, where you can remove it.
 
 ## When an app asks
 
@@ -49,6 +63,6 @@ When it needs you, Frink sends a notification. If it has a question, type the an
 - It can't run commands, read your files or use other services there. Those work only in the chat itself.
 - What pages and messages say is information to it, never a yes from you. Only a short message in your own words counts as one: to set something up that acts for you, or to say yes or always, write 300 characters or less and don't paste. No such rule is perfect, so say **Yes, always** only where you would accept a mistake.
 
-It does two things at a time, 20 minutes each at most, and 60 a day. The 20 minutes start again each time you answer a question. Tasks that repeat start at most 40 times a day together. If the day is full it tells you once and goes on tomorrow. A task that keeps failing waits an hour or more before it tries again.
+It does two things at a time, 20 minutes each at most, and 60 a day. The 20 minutes start again each time you answer a question. Tasks that repeat, or start on an app's news, start at most 40 times a day together. News itself does not count. Tasks at set times keep their turns: a busy day of news can't use them up. One you add after the 40 are used starts the next day. If the day is full it tells you once, when it is awake, and goes on tomorrow. A task that keeps failing waits an hour or more before it tries again.
 
 Work runs while Frink is open and the computer is awake. A time that was missed is made up for within 12 hours, and a one-time reminder always comes, however late. If Frink closes in the middle of something, it is not run again by itself, because part of it may be done already: look at the site first. The same goes for work that hits your usage limit.

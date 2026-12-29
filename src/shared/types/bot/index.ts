@@ -16,11 +16,17 @@ export type BotJobState =
 export const BOT_ASK_KINDS = ['question', 'sign_in', 'human_check', 'warning'] as const;
 export type BotAskKind = (typeof BOT_ASK_KINDS)[number];
 
-/** `time` is local, 'HH:MM'; `weekdays` is Monday to Friday; `at` is epoch ms. */
+/** `time` is local, 'HH:MM'; `weekdays` is Monday to Friday; `at` is epoch ms; `event` is each time
+ * the app tells that news. */
 export type BotRoutineWhen =
   | { kind: 'daily' | 'weekdays'; time: string }
   | { kind: 'every'; minutes: number }
-  | { kind: 'once'; at: number };
+  | { kind: 'once'; at: number }
+  | BotNewsWhen;
+
+/** A piece of news of an app: `event` is an id from its `tells`, and `words` what it said there when
+ * the owner agreed. Null once the app says it otherwise or was removed: only the owner sets it anew. */
+export type BotNewsWhen = { kind: 'event'; appId: string; event: string; words: string | null };
 
 /** The sites a job may use, or 'any' to read any of them and change nothing. */
 export type BotSites = string[] | 'any';
@@ -38,8 +44,14 @@ export type BotRoutineInput = {
   isReminder: boolean;
 };
 
-/** What an app's file asks of the bot. */
-export type AppBotRequest = { sites: string[]; why: string };
+/** What an app's file asks of the bot: to work on these sites, and to pass on its news. */
+export type AppBotRequest = {
+  /** Empty when the app only tells things. */
+  sites: string[];
+  why: string;
+  /** Each kind of news by its id, in the words the owner is shown: "You bought a phone". */
+  tells?: Record<string, string>;
+};
 
 export const BOT_MEMORY_MAX = 4_000;
 

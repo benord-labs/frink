@@ -3,7 +3,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AppBotRequest } from '../../../shared/types/bot';
-import { setAppBotMode } from '../apps';
+import { setAppBotMode, setAppTells } from '../apps';
 import { appHost } from '../apps/host';
 import { findApp } from '../apps/installed';
 import { resetAppRunnerForTests, stopAllApps } from '../apps/runner';
@@ -22,6 +22,7 @@ const apps = appsRouter.createCaller(context);
 const bot = botRouter.createCaller(context);
 const WAIT = { timeout: 20_000, interval: 20 };
 const BOT: AppBotRequest = { sites: [SHOP], why: 'Post your listings' };
+const TELLS_ONLY = { sites: [], why: 'Keep you posted', tells: { bought: 'You bought a phone' } };
 const COMMANDS = { setup: null, start: nodeCommand('server.mjs') };
 const JOB = {
   key: 'phone-1',
@@ -73,11 +74,11 @@ const read = (folder: string, name: string) => {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8') || '{}') : {};
 };
 
-async function addApp(server = SERVER): Promise<string> {
-  const file = { ...STOCKROOM_FILE, bot: BOT };
+async function addApp(server = SERVER, bot = BOT): Promise<string> {
+  const file = { ...STOCKROOM_FILE, bot };
   const files = { 'server.mjs': server, 'phone.jpg': 'photo' };
   const folder = makeAppFolder({ file, files });
-  await apps.addFolder({ folder, commands: COMMANDS, bot: BOT });
+  await apps.addFolder({ folder, commands: COMMANDS, bot });
   await vi.waitFor(async () => {
     expect((await apps.list())[0]?.local?.state).toMatchObject({ phase: 'running' });
   }, WAIT);
@@ -215,6 +216,49 @@ it('asks the owner again when the sites in the file change, and asks for a yes a
   // The job on the site that is gone ends, and the one that has not started waits for a new yes.
   await vi.waitFor(async () => expect(await stateOf(running)).toBe('failed'), WAIT);
   expect(await stateOf(queued)).toBe('waiting');
+}, 60_000);
+
+it('takes news from a running app that may only tell, and never tells it twice', async () => {
+  const folder = await addApp(SERVER, TELLS_ONLY);
+  const news = { key: 'phone-1', event: 'bought', text: 'You bought an iPhone 13' };
+  const tell = (body: Partial<typeof news>) => callAs(folder, { path: '/news', body });
+  const { status, json } = await tell(news);
+  expect([status, json]).toEqual([202, { id: expect.any(String) }]);
+  expect((await tell({ ...news, text: 'Again' })).json).toEqual(json);
+  expect((await bot.home()).items).toMatchObject([
+    { id: json.id, isNews: true, summary: 'You bought an iPhone 13' },
+  ]);
+  const wrong = { ...news, key: 'phone-2', event: 'refunded' };
+  expect(await tell(wrong)).toMatchObject({
+    status: 400,
+    json: { error: `refunded is not in "tells" in this app's frink-app.json.` },
+  });
+  expect((await tell({ key: 'phone-2' })).status).toBe(400);
+  expect((await callAs(folder, { method: 'GET', path: '/news' })).status).toBe(404);
+  // It named no sites, so the owner never read that it may give the bot work.
+  expect((await callAs(folder, { body: { ...JOB, sites: [] } })).status).toBe(403);
+  await setAppTells('stockroom', false);
+  expect((await tell({ ...news, key: 'phone-2' })).status).toBe(403);
+  expect(host.notified).toEqual(['Pip: Stockroom: You bought an iPhone 13']);
+}, 60_000);
+
+it('asks the owner again when what it tells changes, and keeps their always and what is off', async () => {
+  const told = { ...BOT, tells: TELLS_ONLY.tells };
+  const folder = await addApp(SERVER, told);
+  await setAppBotMode('stockroom', 'auto', BOT);
+  await setAppTells('stockroom', false, 'bought');
+  const wider = { ...told, tells: { ...told.tells, sold: 'You sold a phone' } };
+  writeAppFile(folder, { file: { ...STOCKROOM_FILE, bot: wider } });
+  await apps.start({ id: 'stockroom' });
+  const changed = { phase: 'changed', bot: wider, botMode: 'auto', botMuted: ['bought'] };
+  await vi.waitFor(async () => {
+    expect((await apps.list())[0].local?.state).toEqual({ ...changed, commands: COMMANDS });
+  }, WAIT);
+  const approve = (shown: AppBotRequest) =>
+    apps.approve({ id: 'stockroom', commands: COMMANDS, bot: shown });
+  await expect(approve(told)).rejects.toThrow('just changed');
+  await approve(wider);
+  expect(findApp('stockroom')?.local?.bot).toEqual({ ...wider, mode: 'auto', muted: ['bought'] });
 }, 60_000);
 
 it('keeps an always when only the commands change, and says so before the yes', async () => {

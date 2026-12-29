@@ -21,8 +21,9 @@ import {
   type LocalApp,
   requireApp,
   saveApp,
+  tellsOf,
 } from './installed';
-import { type AppAsk, readPluginFolder, sameAsk, sameBot, toFolderApp } from './plugin-folder';
+import { type AppAsk, readPluginFolder, sameAsk, sameWork, toFolderApp } from './plugin-folder';
 import { appsChanged, isAppRunning, runningToken, runStateOf, startApp, stopApp } from './runner';
 import { endLeftovers } from './runner/leftovers';
 import { STOPPED } from './runner/messages';
@@ -52,13 +53,24 @@ const alreadyHave = (name: string) =>
 
 /** A yes to other sites was no yes to these, so the app asks before each job again. */
 function modeAfterYes(bot: AppBotRequest, allowed: LocalApp['local']['bot']): BotMode {
-  return allowed && sameBot(bot, allowed) ? allowed.mode : 'ask';
+  return allowed && sameWork(bot, allowed) ? allowed.mode : 'ask';
+}
+
+/** What the app would tell that the owner turned off before: a yes to a new list leaves that so. */
+function mutedAfterYes({ tells }: AppBotRequest, allowed: LocalApp['local']['bot']): string[] {
+  const on = tellsOf({ tells, muted: allowed?.muted });
+  return Object.keys(tells ?? {}).filter((event) => !on.has(event));
 }
 
 function stateOf(app: LocalApp): AppRunState {
   const state = runStateOf(app);
   if (state.phase !== 'changed' || !state.bot) return state;
-  return { ...state, botMode: modeAfterYes(state.bot, app.local.bot) };
+  const botMuted = mutedAfterYes(state.bot, app.local.bot);
+  return {
+    ...state,
+    botMode: modeAfterYes(state.bot, app.local.bot),
+    ...(botMuted.length > 0 && { botMuted }),
+  };
 }
 
 async function toItems(apps: InstalledApp[]): Promise<AppListItem[]> {
@@ -155,8 +167,8 @@ export async function addFolderApp(folder: string, shown: AppAsk): Promise<AppLi
   });
 }
 
-/** Allows the commands and bot sites now in the app's file, if they are the ones the user was shown,
- * and starts it. */
+/** Allows the commands, bot sites and news now in the app's file, if they are the ones the user was
+ * shown, and starts it. */
 export async function approveChange(id: string, shown: AppAsk): Promise<void> {
   const folder = requireApp(id).local?.folder;
   const plugin = folder === undefined ? null : await readPluginFolder(folder);
@@ -169,8 +181,12 @@ export async function approveChange(id: string, shown: AppAsk): Promise<void> {
     const app = requireApp(id);
     if (!isLocal(app)) throw conflict(COMMANDS_CHANGED);
     const { commands, bot } = plugin;
-    const isSame = sameBot(bot, app.local.bot);
-    const allowed = bot && { ...bot, mode: modeAfterYes(bot, app.local.bot) };
+    const isSame = sameWork(bot, app.local.bot);
+    const allowed = bot && {
+      ...bot,
+      mode: modeAfterYes(bot, app.local.bot),
+      muted: app.local.bot?.muted,
+    };
     saveApp({ ...app, local: { ...app.local, commands, setupDue: true, bot: allowed } });
     if (!isSame) appsBot()?.applyRule(id);
   });
@@ -188,9 +204,32 @@ export async function setAppBotMode(
     const app = requireApp(id);
     const bot = app.local?.bot;
     if (!app.local || !bot) throw badRequest("This app doesn't use the bot.");
-    if (mode === 'auto' && !sameBot(bot, shown)) throw conflict(COMMANDS_CHANGED);
+    if (mode === 'auto' && !sameWork(bot, shown)) throw conflict(COMMANDS_CHANGED);
     saveApp({ ...app, local: { ...app.local, bot: { ...bot, mode } } });
     if (mode !== bot.mode) appsBot()?.applyRule(id);
+  });
+  appsChanged();
+}
+
+type AppBot = NonNullable<LocalApp['local']['bot']>;
+
+function mutedThen(bot: AppBot, isOn: boolean, event: string | undefined): AppBot['muted'] {
+  if (event === undefined) return isOn ? undefined : 'all';
+  const { muted = [], tells = {} } = bot;
+  if (!isOn) return muted === 'all' ? muted : [...new Set([...muted, event])];
+  // One the app does not list now stays off for when it does again.
+  const off = muted === 'all' ? Object.keys(tells) : muted;
+  return off.filter((each) => each !== event);
+}
+
+/** Turns an app's news on or off for the owner, all of it or one event. */
+export async function setAppTells(id: string, isOn: boolean, event?: string): Promise<void> {
+  await appChanges.runExclusive(async () => {
+    const app = requireApp(id);
+    const bot = app.local?.bot;
+    if (!app.local || !bot?.tells) throw badRequest("This app doesn't tell you anything.");
+    const muted = mutedThen(bot, isOn, event);
+    saveApp({ ...app, local: { ...app.local, bot: { ...bot, muted } } });
   });
   appsChanged();
 }

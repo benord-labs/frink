@@ -75,11 +75,29 @@ export const siteSchema = z
     return origin ?? '';
   });
 
-/** What an app's file asks of the bot. */
-export const appBotSchema = z.object({
-  sites: z.array(siteSchema).min(1).max(20),
+const TELLS_MAX = 10;
+
+/** News by its id. None is the same as leaving it out. */
+const tellsSchema = z
+  .record(z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/), plainLine(80).pipe(z.string().min(1)))
+  .refine((tells) => Object.keys(tells).length <= TELLS_MAX, `At most ${TELLS_MAX} events.`)
+  .nullish()
+  .transform((tells) => (tells && Object.keys(tells).length > 0 ? tells : undefined));
+
+const botFields = {
+  sites: z.array(siteSchema).max(20),
   why: plainLine(160).pipe(z.string().min(1)),
-});
+  tells: tellsSchema,
+};
+
+/** What an app's file asks of the bot. */
+export const appBotSchema = z
+  .object(botFields)
+  .refine(({ sites, tells }) => sites.length > 0 || tells, 'Name a site, or something it tells.');
+
+/** The news the owner turned off: some of it by id, or all, also what the app adds later. */
+type Muted = string[] | 'all';
+type AppBot = AppBotRequest & { mode: BotMode; muted?: Muted };
 
 const storedAppSchema = z.object({
   ...appFields,
@@ -91,7 +109,13 @@ const storedAppSchema = z.object({
       commands: appCommandsSchema,
       hasRun: z.boolean(),
       setupDue: z.boolean(),
-      bot: appBotSchema.extend({ mode: z.enum(['off', 'ask', 'auto']) }).optional(),
+      bot: z
+        .object({
+          ...botFields,
+          mode: z.enum(['off', 'ask', 'auto']),
+          muted: z.union([z.literal('all'), z.array(z.string())]).optional(),
+        })
+        .optional(),
     })
     .nullish()
     .transform((local) => local ?? null),
@@ -107,8 +131,9 @@ type LocalRun = {
   hasRun: boolean;
   /** The next start sets it up first: its commands are new, or it did not start last time. */
   setupDue: boolean;
-  /** What the owner let it ask of the bot, and whether it still has to ask each time. */
-  bot?: AppBotRequest & { mode: BotMode };
+  /** What the owner let it ask of the bot, whether it still has to ask each time, and which of its
+   * news they turned off. */
+  bot?: AppBot;
 };
 
 /** `local` is null for an app added by address. */
@@ -117,6 +142,15 @@ export type LocalApp = InstalledApp & { local: LocalRun };
 
 export function isLocal(app: InstalledApp): app is LocalApp {
   return app.local !== null;
+}
+
+const isMuted = (muted: Muted | undefined, event: string): boolean =>
+  muted === 'all' || (muted?.includes(event) ?? false);
+
+/** What an app may tell the owner now, by event: what it lists, without what they turned off. */
+export function tellsOf(bot: Pick<AppBot, 'tells' | 'muted'> | undefined): Map<string, string> {
+  const listed = Object.entries(bot?.tells ?? {});
+  return new Map(listed.filter(([event]) => !isMuted(bot?.muted, event)));
 }
 
 /** Joined, never resolved: `new URL(path, origin)` lets "/\t/evil.com" name another host. */

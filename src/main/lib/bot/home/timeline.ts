@@ -2,7 +2,7 @@ import { toOrigin } from '../../../../shared/lib/browser/origin';
 import type { BotItem } from '../../../../shared/types/bot';
 import { findApp } from '../../apps/installed';
 import { botHost } from '../host';
-import { type BotJobRow, shownJobs } from '../store';
+import { type BotJobRow, isNews, shownJobs } from '../store';
 import { PROOF } from '../tools';
 import { requestOf } from './answers';
 import { pictureOf } from './files';
@@ -44,6 +44,7 @@ async function toItem(job: BotJobRow): Promise<BotItem> {
     at: startedAt ?? createdAt,
     app: appOf(job),
     title,
+    isNews: isNews(job),
     says,
     preview,
     state,
@@ -58,8 +59,8 @@ async function toItem(job: BotJobRow): Promise<BotItem> {
   };
 }
 
-/** The bot's background work, oldest first. */
+/** The bot's background work, oldest first. News stands above the work that starts on it. */
 export async function readItems(): Promise<BotItem[]> {
   const items = await Promise.all(shownJobs(botHost.getDatabase()).map(toItem));
-  return items.sort((a, b) => a.at - b.at);
+  return items.sort((a, b) => a.at - b.at || Number(b.isNews) - Number(a.isNews));
 }

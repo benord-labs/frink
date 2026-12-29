@@ -55,9 +55,16 @@ export function toFolderApp(plugin: PluginFolder): FolderApp {
 /** What the owner says yes to before an app runs. */
 export type AppAsk = { commands: AppCommands; bot?: AppBotRequest };
 
-export function sameBot(a: AppBotRequest | undefined, b: AppBotRequest | undefined): boolean {
+type Asked = AppBotRequest | undefined;
+
+/** Whether the bot would act on the same sites for the same reason. */
+export function sameWork(a: Asked, b: Asked): boolean {
   return a?.why === b?.why && a?.sites.join() === b?.sites.join();
 }
+
+const newsIn = (bot: Asked): string => JSON.stringify(Object.entries(bot?.tells ?? {}).sort());
+
+const sameBot = (a: Asked, b: Asked): boolean => sameWork(a, b) && newsIn(a) === newsIn(b);
 
 export function sameAsk(a: AppAsk, b: AppAsk): boolean {
   const sameCommands =
