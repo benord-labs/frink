@@ -54,13 +54,14 @@ export function composerPlaceholder(
   activity: MobileActivity,
   executionReady: boolean,
   flowRun: boolean,
+  name = 'Frink',
 ): string {
-  if (activity === 'running') return 'Guide Frink while it works';
+  if (activity === 'running') return `Guide ${name} while it works`;
   if (activity === 'background')
     return acceptsMessage(activity, executionReady, flowRun)
-      ? 'Message Frink while it waits'
-      : 'Frink is waiting on background work';
-  return executionReady ? 'Message Frink' : 'Open Frink on your computer to chat';
+      ? `Message ${name} while it waits`
+      : `${name} is waiting on background work`;
+  return executionReady ? `Message ${name}` : 'Open Frink on your computer to chat';
 }
 
 /** Busy chats refresh quickly so steps and Stop feel live; idle ones settle down. */

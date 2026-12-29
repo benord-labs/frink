@@ -1,7 +1,7 @@
 /** A chat's agent-readable `pasted/` folder: large pastes and attached files, read by path. */
 import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { app } from 'electron';
 import { findMentionTokens } from '../../../../shared/lib/mentions/mention-grammar';
 import { parseMention } from '../../../../shared/lib/mentions/parse-mention';
@@ -134,6 +134,15 @@ function pastedOwner(path: string, userData: string): string | null {
   const inPasted =
     basename(dir) === 'pasted' && dirname(dirname(dir)) === join(userData, 'claude-sessions');
   return inPasted && isValidSubChatIdForSessionPaths(owner) ? owner : null;
+}
+
+/** True when `filePath` resolves to a file directly inside the sub-chat's `pasted/` folder. */
+export function isSubChatPastedPath(
+  filePath: string,
+  subChatId: string,
+  userData = app.getPath('userData'),
+): boolean {
+  return pastedOwner(resolve(filePath), userData) === subChatId;
 }
 
 /** Copies the pastes `text` names from any other sub-chat's `pasted/` folder into `to`'s and points

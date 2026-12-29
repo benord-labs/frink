@@ -10,14 +10,17 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "dev.frink.mobile",
-      "infoPlist": { "ITSAppUsesNonExemptEncryption": false },
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSPhotoLibraryAddUsageDescription": "Save a picture from a chat to your photos."
+      },
       "entitlements": { "com.apple.developer.usernotifications.time-sensitive": true }
     },
     "plugins": [
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan the pairing code shown by Frink on your computer.",
+          "cameraPermission": "Scan the pairing code shown by Frink on your computer, and take photos for your messages.",
           "recordAudioAndroid": false
         }
       ],

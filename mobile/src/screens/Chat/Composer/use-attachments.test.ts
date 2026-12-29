@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 // Deliberately defer render after ensureTarget resolves, reproducing slow React publication.
 const render = vi.hoisted(() => ({
@@ -46,8 +46,9 @@ vi.mock('expo-document-picker', () => ({
   }),
 }));
 
-import { useComposerAttachments } from './use-attachments';
+import { cameraHost, useComposerAttachments } from './use-attachments';
 
+const production = { ...cameraHost };
 const target = { chatId: 'new-chat', subChatId: 'new-sub' };
 function draw(destination: typeof target | null, { runEffects = true } = {}) {
   render.cursor = 0;
@@ -68,6 +69,9 @@ beforeEach(() => {
   render.effects = [];
   render.ensure.mockReset().mockResolvedValue(target);
   render.upload.mockReset().mockResolvedValue({ id: 'stored-1', kind: 'file' });
+});
+afterEach(() => {
+  Object.assign(cameraHost, production);
 });
 
 it('uploads once after a lazily created chat publishes through React', async () => {
@@ -135,4 +139,30 @@ it('retries a failed upload exactly once', async () => {
   await flush();
   expect(render.upload).toHaveBeenCalledTimes(2);
   expect(draw(target).ids).toEqual(['stored-1']);
+});
+
+it('uploads a photo taken with the camera', async () => {
+  const lamp = { uri: 'file:lamp', width: 800, height: 600, mimeType: 'image/jpeg' };
+  cameraHost.mayUse = async () => true;
+  cameraHost.take = async () => ({
+    canceled: false,
+    assets: [{ ...lamp, fileSize: 1_000, fileName: null }],
+  });
+  await draw(target).takePhoto();
+  draw(target);
+  await flush();
+  expect(render.upload.mock.calls[0][2]).toEqual({
+    uri: 'file:lamp',
+    name: 'photo-1.jpg',
+    mimeType: 'image/jpeg',
+    kind: 'image',
+  });
+});
+
+it('says why when it may not use the camera', async () => {
+  cameraHost.mayUse = async () => false;
+  cameraHost.tell = vi.fn();
+  await draw(target).takePhoto();
+  expect(cameraHost.tell).toHaveBeenCalledOnce();
+  expect(draw(target).items).toEqual([]);
 });

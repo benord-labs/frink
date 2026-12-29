@@ -1,8 +1,8 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { X } from 'lucide-react';
 import type { ReactElement } from 'react';
+import { sitesText } from '../../../../../shared/lib/bot/sites-text';
 import { BOT_MEMORY_MAX, type BotAlways } from '../../../../../shared/types/bot';
-import { sitesText } from '../../chat/BotPermission';
 import { BOT_ROW_CLASS } from '../BotRow';
 
 export type BotInstructionsProps = {

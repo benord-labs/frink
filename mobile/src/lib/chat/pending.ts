@@ -156,12 +156,20 @@ export function changePending(key: string, change: (entries: PendingEntry[]) => 
   listeners.forEach((listener) => listener());
 }
 
-function subscribe(listener: () => void) {
+export function onPendingChange(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
 
-/** One conversation's pending messages. Memory only: a relaunch shows what the computer saved. */
+/** Every conversation's messages the computer hasn't taken, by its key. */
+export function unsentMessages(): Record<string, PendingEntry[]> {
+  const unsent = [...store].map(
+    ([key, entries]) => [key, entries.filter(({ state }) => state !== 'sent')] as const,
+  );
+  return Object.fromEntries(unsent.filter(([, entries]) => entries.length));
+}
+
+/** One conversation's pending messages. */
 export function usePending(key: string) {
-  return useSyncExternalStore(subscribe, () => readPending(key));
+  return useSyncExternalStore(onPendingChange, () => readPending(key));
 }

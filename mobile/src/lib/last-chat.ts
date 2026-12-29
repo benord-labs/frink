@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PendingEntry } from './chat/pending';
 import type { KeyValue } from './computer-store';
 
 /** The conversation last on screen for one computer, reopened when the app launches. */
@@ -32,3 +33,32 @@ export function lastChatSaver(store: KeyValue) {
     return queue;
   };
 }
+
+const UNSENT = 'frink.mobile.unsent.v1';
+const unsentSchema: z.ZodType<Record<string, PendingEntry[]>> = z.record(
+  z.string(),
+  z.array(
+    z.object({
+      id: z.string(),
+      text: z.string(),
+      attachments: z.array(
+        z.object({ id: z.string(), name: z.string(), kind: z.enum(['image', 'file']) }),
+      ),
+      kind: z.enum(['send', 'steer']),
+      state: z.enum(['sending', 'sent', 'failed']),
+      error: z.string().optional(),
+      markers: z.number().optional(),
+    }),
+  ),
+);
+
+/** The messages no computer took before the app closed, by chat; none when they can't be read. */
+export async function readUnsent(store: KeyValue): Promise<Record<string, PendingEntry[]>> {
+  try {
+    return unsentSchema.parse(JSON.parse((await store.get(UNSENT)) ?? '{}'));
+  } catch {
+    return {};
+  }
+}
+
+export const saveUnsent = (store: KeyValue, unsent: string) => store.set(UNSENT, unsent);

@@ -8,9 +8,11 @@ import {
   pathLabel,
 } from '../../../../../shared/lib/mentions/parse-mention';
 import type { MobileMessagePart, MobileTextRun } from '../../../../../shared/types/remote/mobile';
+import { sentPicture } from '../pictures';
 
 type Attachment = Extract<MobileMessagePart, { type: 'attachment' }>;
 
+const PICTURE = /\.(?:jpe?g|png|gif|webp)$/i;
 const KNOWN_PREFIXES: readonly string[] = Object.values(MENTION_PREFIXES);
 
 // As on the desktop: files, folders, skills, agents and tools are badges inside the sentence, while
@@ -23,9 +25,18 @@ const BADGE_KINDS = new Map<string, NonNullable<MobileTextRun['mention']>>([
   [MENTION_PREFIXES.TOOL, 'tool'],
 ]);
 
+/** A pasted or attached file by its name, and a photo with what the phone asks for it by. */
+function fileChip(mention: ParsedMention | null, subChatId?: string): Attachment {
+  const name = mention?.label || 'Attachment';
+  if (!PICTURE.test(name)) return { type: 'attachment', kind: 'file', name };
+  const picture =
+    mention?.type === 'pasted' && subChatId ? sentPicture(mention.path, subChatId) : undefined;
+  return { type: 'attachment', kind: 'image', name, ...(picture && { picture }) };
+}
+
 /** A selection as the desktop's chip: the file and its lines, the first line of quoted words, or
  * a picked page part's label. */
-function attachment(mention: ParsedMention | null): Attachment {
+function attachment(mention: ParsedMention | null, subChatId?: string): Attachment {
   if (mention?.type === 'quote' || mention?.type === 'element')
     return {
       type: 'attachment',
@@ -42,11 +53,11 @@ function attachment(mention: ParsedMention | null): Attachment {
     if (lines) chip.detail = `L${lines}`;
     return chip;
   }
-  return { type: 'attachment', kind: 'file', name: mention?.label || 'Attachment' };
+  return fileChip(mention, subChatId);
 }
 
 /** A token's badge or attachment, or null to leave a token of unknown kind as the user wrote it. */
-function projectToken(id: string): MobileTextRun | Attachment | null {
+function projectToken(id: string, subChatId?: string): MobileTextRun | Attachment | null {
   const prefix = KNOWN_PREFIXES.find((known) => id.startsWith(known));
   if (!prefix) return null;
   const mention = parseMention(id);
@@ -56,7 +67,7 @@ function projectToken(id: string): MobileTextRun | Attachment | null {
     const name = (mention ? mention.label : id.slice(prefix.length)).trim();
     return { text: name || badge[0].toUpperCase() + badge.slice(1), mention: badge };
   }
-  return attachment(mention);
+  return attachment(mention, subChatId);
 }
 
 /** The text's ends trimmed, as the bubble shows it, without the runs the trim empties. */
@@ -69,7 +80,7 @@ function trimRuns(runs: MobileTextRun[]) {
 }
 
 /** The text as runs with every token replaced; `lift` takes attachments out of the text. */
-function rewriteMentions(body: string, lift: boolean) {
+function rewriteMentions(body: string, lift: boolean, subChatId?: string) {
   const runs: MobileTextRun[] = [];
   const attachments: Attachment[] = [];
   const write = (run: MobileTextRun) => {
@@ -79,7 +90,7 @@ function rewriteMentions(body: string, lift: boolean) {
   };
   let cursor = 0;
   for (const { id, start, end } of findMentionTokens(body)) {
-    const projection = projectToken(id);
+    const projection = projectToken(id, subChatId);
     if (!projection) continue;
     write({ text: body.slice(cursor, start) });
     cursor = end;
@@ -103,8 +114,8 @@ function withRuns(runs: MobileTextRun[]) {
 
 /** A user's message as the phone shows it: names as badges and selections as attachment chips,
  * never raw tokens or the base64 a selection carries. */
-export function projectMentions(body: string): MobileMessagePart[] {
-  const { runs, attachments } = rewriteMentions(body, true);
+export function projectMentions(body: string, subChatId?: string): MobileMessagePart[] {
+  const { runs, attachments } = rewriteMentions(body, true, subChatId);
   const text = withRuns(runs);
   return text.text ? [...attachments, { type: 'text', ...text }] : attachments;
 }

@@ -76,7 +76,7 @@ export async function storeMobileAttachment(input: {
 export type ResolvedAttachments = {
   /** Inline image parts, the shape the desktop composer sends. */
   imageParts: Array<{ type: 'file'; mimeType: string; data: string }>;
-  /** Path tokens for other files, the desktop's large-paste mention (drawn as a chip). */
+  /** Path tokens for the rest, the desktop's large-paste mention (drawn as a chip). */
   fileMentions: string[];
   /** Call after the send was accepted, so a failed send can be retried with the same ids. */
   release: () => Promise<void>;
@@ -85,7 +85,10 @@ export type ResolvedAttachments = {
 export async function resolveMobileAttachments(
   ids: readonly string[],
   target: { chatId: string; subChatId: string },
+  /** Hands pictures over by path as well, so the agent can upload them or pass them to a tool. */
+  asFiles = false,
 ): Promise<ResolvedAttachments> {
+  const isInline = (upload: StoredUpload) => upload.kind === 'image' && !asFiles;
   const now = Date.now();
   const claimed = ids.map((id) => {
     const upload = uploads.get(id);
@@ -100,16 +103,14 @@ export async function resolveMobileAttachments(
     return upload;
   });
   const imageParts = await Promise.all(
-    claimed
-      .filter((upload) => upload.kind === 'image')
-      .map(async (upload) => ({
-        type: 'file' as const,
-        mimeType: upload.mimeType,
-        data: (await readFile(upload.path)).toString('base64'),
-      })),
+    claimed.filter(isInline).map(async (upload) => ({
+      type: 'file' as const,
+      mimeType: upload.mimeType,
+      data: (await readFile(upload.path)).toString('base64'),
+    })),
   );
   const fileMentions = claimed
-    .filter((upload) => upload.kind === 'file')
+    .filter((upload) => !isInline(upload))
     .map((upload) => `@[pasted:${upload.size}:${upload.name}|${upload.path}]`);
   return {
     imageParts,
@@ -118,7 +119,7 @@ export async function resolveMobileAttachments(
       for (const upload of claimed) {
         uploads.delete(upload.id);
         // The image now lives inline in the transcript; files stay for the agent to Read.
-        if (upload.kind === 'image') await rm(upload.path, { force: true }).catch(() => {});
+        if (isInline(upload)) await rm(upload.path, { force: true }).catch(() => {});
       }
     },
   };

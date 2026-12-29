@@ -34,6 +34,7 @@ const deps = (over: Partial<AskAgentDeps> = {}): AskAgentDeps => ({
   filesMs: 60_000,
   limitMs: 60_000,
   artifactsDir: (id) => path.join(root, 'chat-artifacts', id),
+  attachedDir: async (id) => path.join(root, 'attached', id),
   checkFileRead,
   publish,
   ...over,

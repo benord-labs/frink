@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { MobileMessage } from '@frink/shared/types/remote/mobile';
-import { contentGroups, copyText, toolLabel, toolRunSummary, type Tool } from './parts';
+import {
+  attachmentsOf,
+  contentGroups,
+  copyText,
+  newestPictures,
+  toolLabel,
+  toolRunSummary,
+  type Tool,
+} from './parts';
 
 const tool = (name: string, state: Tool['state'] = 'completed'): Tool => ({
   type: 'tool',
@@ -116,5 +124,42 @@ describe('toolLabel', () => {
 
   it('keeps any other name as it is', () => {
     expect(toolLabel('Release task')).toBe('Release task');
+  });
+});
+
+describe('pictures', () => {
+  const picture = (name: string) => ({
+    type: 'attachment' as const,
+    kind: 'image' as const,
+    name,
+    picture: `made:${name}`,
+  });
+  const chip = { type: 'attachment' as const, kind: 'image' as const, name: 'Recording' };
+  const message = (role: string): MobileMessage => ({
+    id: role,
+    role,
+    text: '',
+    parts: [
+      tool('Bash'),
+      picture('before'),
+      picture('after'),
+      { type: 'text', text: 'Done.' },
+      chip,
+    ],
+  });
+
+  it('stand where they came up in a reply, and above the words of the user', () => {
+    const reply = message('assistant');
+    expect(contentGroups(reply).map((group) => group.type)).toEqual(['tools', 'pictures', 'text']);
+    expect(attachmentsOf(reply)).toEqual([chip]);
+    const own = message('user');
+    expect(contentGroups(own).map((group) => group.type)).toEqual(['tools', 'text']);
+    expect(attachmentsOf(own)).toHaveLength(3);
+  });
+
+  it('come unasked for the newest only', () => {
+    const newest = newestPictures([message('user'), message('assistant')], 3);
+    expect([...newest]).toEqual(['made:after', 'made:before']);
+    expect(newestPictures([], 3).size).toBe(0);
   });
 });

@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { CODEX_SPEEDS, type CodexSpeed } from '../execution';
 import { type RecoveryKind, recoveryKindSchema } from '../flow-run/resume';
+import type { BotProfile } from '../bot';
 import type { AgentUserQuestion } from '../task-signal';
+import { type MobileBot, mobileBotRequests, type MobileBotResponses } from './mobile-bot';
 
 const id = z.string().min(1).max(200);
 /** @public Per message, matching the desktop composer's image cap plus room for files. */
@@ -61,6 +63,8 @@ export const mobileRequestSchema = z.discriminatedUnion('type', [
     subChatId: id.optional(),
     beforeMessageId: id.optional(),
   }),
+  // One picture of a conversation, by the `picture` its attachment part carries.
+  z.object({ type: z.literal('chatPicture'), ...chatIdentity, picture: z.string().max(400) }),
   z.object({
     type: z.literal('createChat'),
     projectId: id,
@@ -127,6 +131,7 @@ export const mobileRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('unwatchChat'), sub: z.uuid() }),
   // The chat worktree's uncommitted changes; `summaryOnly` answers the totals with no files.
   z.object({ type: z.literal('chatChanges'), chatId: id, summaryOnly: z.boolean().optional() }),
+  ...mobileBotRequests,
 ]);
 
 export type MobileRequest = z.infer<typeof mobileRequestSchema>;
@@ -175,7 +180,6 @@ export type MobileAgentCounts = { running: number; needsYou: number };
 export type MobileOverview = {
   machineName: string;
   executionReady: boolean;
-  /** Frink's version on the computer. */
   appVersion: string;
   /** Charge left while it runs on battery. Absent on the charger, or when it cannot say. */
   batteryPercent?: number;
@@ -186,6 +190,8 @@ export type MobileOverview = {
   questions: MobileQuestion[];
   permissions: MobilePermission[];
   agents: MobileAgentCounts;
+  /** Frink's bot. Older computers omit it, and there its chat is one like any other. */
+  bot?: MobileBot;
 };
 export type MobileFlow = {
   id: string;
@@ -271,7 +277,14 @@ export type MobileMessagePart =
       state: 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown';
     }
   /** `text` is selected prose (a quote); `detail` is a code or diff selection's line range. */
-  | { type: 'attachment'; kind: 'image' | 'file' | 'text'; name: string; detail?: string }
+  | {
+      type: 'attachment';
+      kind: 'image' | 'file' | 'text';
+      name: string;
+      detail?: string;
+      /** What `chatPicture` takes to answer the picture itself. Older computers omit it. */
+      picture?: string;
+    }
   /** A message the user steered into the running turn. */
   | { type: 'steer'; text: string; runs?: MobileTextRun[] }
   /** A plan Frink wrote for review, as markdown. */
@@ -280,6 +293,8 @@ export type MobileMessage = {
   id: string;
   role: string;
   text: string;
+  /** Epoch ms when a reply began, once it is over. */
+  at?: number;
   parts?: MobileMessagePart[];
 };
 export type MobileChatMode = (typeof MOBILE_CHAT_MODES)[number];
@@ -353,6 +368,8 @@ export type MobileChatDetail = {
   permissions: MobilePermission[];
   /** The plan waiting for Approve or Send back; null once decided, or when a Flow run owns it. */
   pendingPlanId: string | null;
+  /** How Frink's bot looks, when this is its chat. */
+  bot?: BotProfile;
 };
 /** Everything in a chat's detail except its transcript and the conversation it is for. */
 export type MobileChatState = Omit<MobileChatDetail, 'messages' | 'subChatId'>;
@@ -397,7 +414,7 @@ export type MobileChatChanges = {
   files: MobileChangedFile[];
   truncated: boolean;
 };
-export type MobileResponses = {
+export type MobileResponses = MobileBotResponses & {
   overview: MobileOverview;
   flows: MobileFlow[];
   flow: {
@@ -416,6 +433,8 @@ export type MobileResponses = {
   /** Most recently active first. */
   projects: MobileProject[];
   chat: MobileChatDetail;
+  /** A data URL, or null when the computer has no such picture to give. */
+  chatPicture: { image: string | null };
   createChat: { chatId: string; subChatId: string };
   sendMessage: { ok: true };
   /** Not delivered when the turn can't take a message right now; the phone keeps it as a draft. */

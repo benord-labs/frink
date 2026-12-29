@@ -73,8 +73,14 @@ describe('opening a tapped alert', () => {
     expect(next?.routes.map((route) => route.params)).toEqual([
       undefined,
       { id: 'a', subChatId: 's1' },
-      { id: 'a', subChatId: 's2' },
+      { id: 'a', subChatId: 's2', botItem: null },
     ]);
+  });
+
+  it('names the piece of the bot’s work it is about', () => {
+    const target = { id: 'a', botItem: 'job' };
+    const [, push] = alertActions(root(stack('chats-stack', []), 'ChatsTab'), target);
+    expect(push).toMatchObject({ payload: { params: target } });
   });
 
   it.each([

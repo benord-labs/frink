@@ -8,7 +8,7 @@ import type { EncodableImage } from '../../chat-artifacts';
 import { chatArtifactsRoot } from '../../chat-artifacts/store';
 import { listPendingQuestionSubChatIds } from '../../claude/ask-user-question-approval';
 import { vendorPluginMcpStatus } from '../../mcp/runtime/vendor-plugin-mcp-status';
-import { mobileAccessStatus } from '../../mobile';
+import { pairedPhones } from '../../mobile/paired-phones';
 import { listLiveStreamActivity } from '../../socket/streaming/live-stream';
 import { listPendingPermissionRequests } from '../../socket/streaming/pending-permission';
 import { knownActivity, streamPartSchema } from '../../../windows/tray/activity';
@@ -66,6 +66,6 @@ export const homeHost = {
   /** Which connectors' tools a chat can use, and which still need a sign-in. */
   connectorTools: () => vendorPluginMcpStatus(),
   cookies: () => session.fromPartition(BROWSER_PARTITION).cookies.get({}),
-  isPhonePaired: async (): Promise<boolean> => (await mobileAccessStatus()).devices.length > 0,
+  isPhonePaired: async (): Promise<boolean> => (await pairedPhones()).status().devices.length > 0,
   isVoiceReady: (): boolean => getVoiceService().talkVoice() !== null,
 };

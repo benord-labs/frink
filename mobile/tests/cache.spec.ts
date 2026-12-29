@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { UNKNOWN_REQUEST, openApp } from './fixtures/app';
-import { conversation, openChat, requestsOf } from './fixtures/chat';
+import { UNKNOWN_REQUEST, UNREACHABLE, openApp } from './fixtures/app';
+import { openWithBot } from './fixtures/bot';
+import { conversation, messageBox, openChat, requestsOf } from './fixtures/chat';
 import { NOW, overviewFixture } from './fixtures/data';
 import { macFlows } from './fixtures/flows';
-import { openDestination, openTab } from './fixtures/navigation';
+import { openDestination, openHistory, openTab } from './fixtures/navigation';
 
 const offlineBanner = (page: Page) => page.getByText('Can’t reach your computer', { exact: true });
 
@@ -109,4 +110,30 @@ test.describe('a polled chat', () => {
     await expect(offlineBanner(page)).toHaveCount(0);
     await expect(page.getByTestId('message-m1')).toBeVisible();
   });
+});
+
+test('a message that never got through is still there after the app closed', async ({ page }) => {
+  let away = true;
+  const { state } = await openWithBot(page, {
+    respond: ({ type }) => (away && type === 'sendMessage' ? UNREACHABLE : undefined),
+  });
+  const bot = page.getByTestId('bot-row');
+  await openHistory(page);
+  await bot.click();
+  await messageBox(page).fill('Any lamps today?');
+  await page.getByRole('button', { name: 'Send message' }).filter({ visible: true }).click();
+  const retry = page.getByRole('button', { name: /Not delivered · Tap to retry/ });
+  await expect(retry).toContainText('Can’t reach your computer.');
+  await page.reload();
+  await openHistory(page);
+  await bot.click();
+  await expect(retry).toBeVisible();
+  await page.screenshot({ path: 'test-results/bot-not-delivered-dark.png' });
+  away = false;
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByText('Any lamps today?')).toHaveCount(1);
+  const ids = requestsOf(state, 'sendMessage').map(({ requestId }) => requestId);
+  expect(ids).toHaveLength(3);
+  expect(new Set(ids).size).toBe(1);
 });

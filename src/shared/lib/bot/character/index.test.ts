@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BOT_COLOURS } from '../../../shared/types/bot';
-import { BOT_COLOUR_HEX, BOT_INK } from './bot-colours';
+import { BOT_BODIES, BOT_COLOURS, BOT_HATS } from '../../../types/bot';
+import { BODY_DRAWINGS, BOT_COLOUR_HEX, BOT_INK, HAT_DRAWINGS } from '.';
 
 const channels = (hex: string): number[] =>
   [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255);
@@ -17,4 +17,12 @@ describe('the ten colours', () => {
     const ink = luminance(channels(BOT_INK));
     expect((ground + 0.05) / (ink + 0.05)).toBeGreaterThanOrEqual(4.5);
   });
+});
+
+it('draws every body and hat with numbers a path can hold', () => {
+  const paths = [
+    ...BOT_BODIES.flatMap((body) => BODY_DRAWINGS[body].paths ?? []),
+    ...BOT_HATS.flatMap((hat) => HAT_DRAWINGS[hat].map(({ d }) => d)),
+  ];
+  expect(paths.filter((path) => /NaN|undefined|e-/.test(path))).toEqual([]);
 });

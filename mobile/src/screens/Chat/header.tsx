@@ -16,6 +16,7 @@ import { PulseDot } from '../../ui/glyphs';
 import { Text } from '../../ui/text';
 import { GUTTER, radius, space, useTheme } from '../../ui/theme';
 import { needsYouCount } from '../Queue/queue-view';
+import { BotTitle, type BotTitleInfo } from './Bot/title';
 import { Sheet } from './Composer/sheet';
 
 function activityWords(activity: MobileActivity, elapsed: string): string | null {
@@ -30,6 +31,8 @@ export type TitleInfo = {
   project: string | undefined;
   activity: MobileActivity | undefined;
   elapsed: string;
+  /** The bot's own chat goes by its face. */
+  bot?: BotTitleInfo | null;
 };
 
 type TitleValue = TitleInfo & { changes: string | null };
@@ -44,6 +47,7 @@ function createTitleStore() {
     project: undefined,
     activity: undefined,
     elapsed: '',
+    bot: null,
     changes: null,
   };
   const listeners = new Set<() => void>();
@@ -71,7 +75,7 @@ function Dot() {
 
 // Reason: Header states have browser tests; CRAP estimates zero without their coverage map.
 // fallow-ignore-next-line complexity
-function ChatSubtitle({ kind, project, activity, elapsed }: Omit<TitleInfo, 'name'>) {
+function ChatSubtitle({ kind, project, activity, elapsed }: Omit<TitleInfo, 'name' | 'bot'>) {
   const t = useTheme();
   const state = activity ? activityWords(activity, elapsed) : null;
   const words = [kind === 'flow' && 'Flow', project].filter(Boolean);
@@ -115,8 +119,9 @@ function ChatTitle({
 }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
-  const { changes, ...title } = useSyncExternalStore(store.subscribe, store.get);
+  const { changes, bot, ...title } = useSyncExternalStore(store.subscribe, store.get);
   const { name } = title;
+  if (bot) return <BotTitle {...bot} />;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, maxWidth: 210 }}>
       <Pressable
@@ -284,16 +289,18 @@ export function useChatHeader(title: TitleInfo, onDelete: (() => Promise<void>) 
   const count = needsYouCount(useOverview().data);
   const route = useRoute<RouteProp<RootRoutes, 'Chat'>>();
   const chatId = route.params?.id;
-  const hasChat = !!chatId;
+  // The bot's chat never ends, so it leads to no other.
+  const hasChat = !!chatId && !title.bot;
   const changes = useChangeCount(chatId, title.activity);
   const [store] = useState(createTitleStore);
   const deleteRef = useRef(onDelete);
   deleteRef.current = onDelete;
   const canDelete = !!onDelete;
-  const { name, kind, project, activity, elapsed } = title;
+  const { name, kind, project, activity, elapsed, bot } = title;
+  const { look, mood, hops } = bot ?? {};
   useLayoutEffect(() => {
-    store.set({ name, kind, project, activity, elapsed, changes });
-  }, [store, name, kind, project, activity, elapsed, changes]);
+    store.set({ name, kind, project, activity, elapsed, bot, changes });
+  }, [store, name, kind, project, activity, elapsed, look, mood, hops, changes]);
   useLayoutEffect(() => {
     navigation.setOptions({ title: name });
   }, [navigation, name]);

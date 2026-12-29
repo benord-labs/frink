@@ -10,9 +10,9 @@ import { Text } from '../../../ui/text';
 import { radius, space, useTheme } from '../../../ui/theme';
 import { Note } from '../note';
 import { PlanCard, type PendingPlan } from '../plan';
-import { AttachmentIcon } from './mention-icon';
+import { Attachments, type ChatPictures } from './attachments';
 import { MentionText } from './mention-text';
-import { attachmentsOf, contentGroups, copyText, type Attachment, type Group } from './parts';
+import { attachmentsOf, contentGroups, copyText, type Group } from './parts';
 import { ToolRun } from './tool-run';
 
 /** The phone's own words: a right-aligned bubble on the shared glass material. */
@@ -53,55 +53,6 @@ function SteerBubble({ text, runs }: { text: string; runs?: MobileTextRun[] }) {
 }
 
 type Prose = Extract<Group, { type: 'text' }>;
-
-const ATTACHMENT_WORD = {
-  image: 'Image',
-  file: 'File',
-  text: 'Selected text',
-} satisfies Record<Attachment['kind'], string>;
-
-/** What was attached to a message, as the desktop's badges; the files stay on the computer. */
-function AttachmentChips({ items, end }: { items: Attachment[]; end: boolean }) {
-  const t = useTheme();
-  if (!items.length) return null;
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 6,
-        justifyContent: end ? 'flex-end' : 'flex-start',
-      }}
-    >
-      {items.map((item, index) => (
-        <View
-          key={`${item.name}-${index}`}
-          accessibilityLabel={`${ATTACHMENT_WORD[item.kind]}: ${[item.name, item.detail].filter(Boolean).join(' ')}`}
-          style={{
-            maxWidth: 240,
-            height: 28,
-            paddingHorizontal: space.sm,
-            borderRadius: 6,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 5,
-            backgroundColor: t.accentSoft,
-          }}
-        >
-          <AttachmentIcon item={item} />
-          <Text variant="secondary" numberOfLines={1} style={{ flexShrink: 1, fontWeight: '500' }}>
-            {item.name}
-          </Text>
-          {!!item.detail && (
-            <Text variant="secondary" color="secondary">
-              · {item.detail}
-            </Text>
-          )}
-        </View>
-      ))}
-    </View>
-  );
-}
 
 function CopyAction({ text }: { text: string }) {
   const t = useTheme();
@@ -149,7 +100,21 @@ function CopyAction({ text }: { text: string }) {
   );
 }
 
-function AssistantGroup({ group, plan }: { group: Group; plan?: PendingPlan }) {
+function AssistantGroup({
+  messageId,
+  group,
+  plan,
+  pictures,
+}: {
+  messageId: string;
+  group: Group;
+  plan?: PendingPlan;
+  pictures: ChatPictures;
+}) {
+  if (group.type === 'pictures')
+    return (
+      <Attachments messageId={messageId} items={group.items} end={false} pictures={pictures} />
+    );
   if (group.type === 'tools') return <ToolRun tools={group.tools} />;
   if (group.type === 'steer') return <SteerBubble text={group.text} runs={group.runs} />;
   if (group.type === 'plan')
@@ -158,19 +123,22 @@ function AssistantGroup({ group, plan }: { group: Group; plan?: PendingPlan }) {
 }
 
 /** A message the computer hasn't saved yet: dimmed while it goes, tappable once it failed. */
-function PendingCaption({
+export function PendingCaption({
   message,
+  name = 'Frink',
   onRetry,
   onDiscard,
 }: {
   message: PendingMessage;
+  /** Who reads it. */
+  name?: string;
   onRetry?: (id: string) => void;
   onDiscard?: (id: string) => void;
 }) {
   if (message.pending !== 'failed')
     return (
       <Text variant="label" color="muted">
-        {message.pending === 'sent' ? 'Frink reads this at its next step' : 'Sending…'}
+        {message.pending === 'sent' ? `${name} reads this at its next step` : 'Sending…'}
       </Text>
     );
   return (
@@ -200,12 +168,14 @@ export function Message({
   message,
   latest = false,
   plan,
+  pictures,
   onRetry,
   onDiscard,
 }: {
   message: PendingMessage;
   latest?: boolean;
   plan?: PendingPlan;
+  pictures: ChatPictures;
   onRetry?: (id: string) => void;
   onDiscard?: (id: string) => void;
 }) {
@@ -228,7 +198,7 @@ export function Message({
             opacity: message.pending ? 0.6 : 1,
           }}
         >
-          <AttachmentChips items={attachments} end />
+          <Attachments messageId={message.id} items={attachments} end pictures={pictures} />
           {prose.length > 0 && (
             <Bubble>
               <View style={{ gap: space.sm }}>
@@ -252,10 +222,10 @@ export function Message({
           System
         </Text>
       )}
-      <AttachmentChips items={attachments} end={false} />
+      <Attachments messageId={message.id} items={attachments} end={false} pictures={pictures} />
       {groups.map((group, index) => (
         <View key={`${group.type}-${index}`} style={{ gap: space.xs }}>
-          <AssistantGroup group={group} plan={plan} />
+          <AssistantGroup messageId={message.id} group={group} plan={plan} pictures={pictures} />
           {index === lastText && <CopyAction text={text} />}
         </View>
       ))}

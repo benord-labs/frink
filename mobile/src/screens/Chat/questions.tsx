@@ -192,9 +192,12 @@ function answersFor(prompt: MobileQuestion, { choices, custom, reply }: Answers)
 /** A question from Frink, answered inline. Unsent choices survive leaving the chat. */
 export function QuestionForm({
   prompt,
+  name = 'Frink',
   onAnswered,
 }: {
   prompt: MobileQuestion;
+  /** Who asks. */
+  name?: string;
   onAnswered: () => void;
 }) {
   const draft = useDraft<Answers>(
@@ -232,7 +235,7 @@ export function QuestionForm({
   );
   const last = prompt.questions.length - 1;
   return (
-    <DecisionCard icon={CircleQuestionMark} eyebrow="Frink needs your answer">
+    <DecisionCard icon={CircleQuestionMark} eyebrow={`${name} needs your answer`}>
       {!prompt.questions.length && (
         <>
           <PromptText>{prompt.title}</PromptText>
@@ -313,9 +316,12 @@ export function AnswerRow({ children, send }: { children: ReactNode; send: React
 /** A permission Frink asked for, e.g. to run a command. Some kinds can only be answered on the computer. */
 export function PermissionForm({
   prompt,
+  name = 'Frink',
   onAnswered,
 }: {
   prompt: MobilePermission;
+  /** Who asks. */
+  name?: string;
   onAnswered: () => void;
 }) {
   const t = useTheme();
@@ -333,7 +339,7 @@ export function PermissionForm({
       onAnswered();
   }
   return (
-    <DecisionCard icon={ShieldAlert} eyebrow="Frink is asking permission">
+    <DecisionCard icon={ShieldAlert} eyebrow={`${name} is asking permission`}>
       <View style={{ gap: space.sm }}>
         <PromptText>{prompt.title}</PromptText>
         {!!prompt.description && (

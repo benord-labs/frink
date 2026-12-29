@@ -12,7 +12,7 @@ export const START_MS = 5000;
 export const STOP_MS = 3000;
 /** Recognitions that end on their own this many times running stop voice mode. */
 const MAX_RESTARTS = 3;
-/** Messages this short are noise, not requests. */
+/** Messages this short are noise, unless they answer something. */
 const MIN_MESSAGE = 4;
 
 const DENIED_CODES = new Set(['not-allowed', 'service-not-allowed']);
@@ -221,6 +221,22 @@ function answerDecision(state: VoiceState, decision: Decision, heard: Heard): St
   };
 }
 
+/** Whether what is said next answers what was just read out, so that a mere "yes" counts. */
+function isAsked({ lastSaid, decision, asked, answered }: VoiceState): boolean {
+  if (lastSaid.trim().endsWith('?')) return true;
+  return !!decision?.inChat && asked === decision.id && answered !== decision.id;
+}
+
+/** The finished words as a message; empty for noise and for an echo of the last line. */
+function messageIn(state: VoiceState): string {
+  const said = state.heard.text.trim();
+  const text = withoutSendPhrase(said);
+  if (normalize(text) === normalize(state.lastSaid)) return '';
+  // "Go ahead" is an answer by itself.
+  if (isAsked(state)) return text || said;
+  return text.length < MIN_MESSAGE ? '' : text;
+}
+
 /** The finished utterance: an answer to the decision open as it began, otherwise a message. */
 function commit(state: VoiceState): Step {
   const { heard, decision } = state;
@@ -229,10 +245,10 @@ function commit(state: VoiceState): Step {
     return decision?.id === heard.during
       ? answerDecision(cleared, decision, heard)
       : { state: cleared, effects: [] };
-  const text = withoutSendPhrase(heard.text);
-  const echo = normalize(text) === normalize(state.lastSaid);
-  if (text.length < MIN_MESSAGE || echo) return { state: cleared, effects: [] };
-  return { state: cleared, effects: [{ type: 'send', text }] };
+  const text = messageIn(state);
+  if (!text) return { state: cleared, effects: [] };
+  const answered = decision?.inChat && state.asked === decision.id ? decision.id : state.answered;
+  return { state: { ...cleared, answered }, effects: [{ type: 'send', text }] };
 }
 
 /** Asks the recognizer to finish the words in progress, which are then committed. */
@@ -248,7 +264,8 @@ function heard(state: VoiceState, text: string, final: boolean, now: number): St
   const open = mic.phase === 'on' || (mic.phase === 'ending' && mic.commit);
   if (!open) return { state, effects: [] };
   const merged = text.trim() ? mergeDictation(state.heard.base, text) : state.heard.text;
-  const during = state.heard.text ? state.heard.during : (state.decision?.id ?? null);
+  const asking = state.decision?.inChat ? null : state.decision;
+  const during = state.heard.text ? state.heard.during : (asking?.id ?? null);
   const base = final ? merged : state.heard.base;
   return {
     // Only real words show the microphone works; an empty result keeps the restart count.
@@ -401,10 +418,10 @@ export function voiceControl(state: VoiceState): VoiceControl {
 }
 
 /** What voice mode is doing, in a few words. */
-export function voiceStatus(state: VoiceState, running: boolean): string {
+export function voiceStatus(state: VoiceState, running: boolean, name = 'Frink'): string {
   if (state.paused) return 'Paused';
   if (state.saying) return 'Speaking';
-  return running ? 'Frink is working. Talk to guide it.' : 'Listening';
+  return running ? `${name} is working. Talk to guide it.` : 'Listening';
 }
 
 /** One step of voice mode: the next state and what to do. It never listens while speaking. */

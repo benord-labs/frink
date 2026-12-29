@@ -1,11 +1,15 @@
 import { type ReactElement, useId } from 'react';
+import {
+  BODY_DRAWINGS,
+  BOT_COLOUR_HEX,
+  FRINK_PIXELS,
+  FRINK_PIXELS_WIDE,
+  isPaleLook,
+} from '../../../../shared/lib/bot/character';
 import type { BotProfile, BotStatus } from '../../../../shared/types/bot';
-import { BOT_COLOUR_HEX } from '@/lib/bot/bot-colours';
 import { watchCharacter } from '@/lib/bot/character-motion';
-import { FRINK_PIXELS, FRINK_PIXELS_WIDE } from '@/lib/bot/frink-pixels';
 import { cn } from '@/lib/utils';
 import { BotHat } from './BotHat';
-import { BODY_DRAWINGS } from './constants';
 import './bot-character.css';
 
 /** `done` lasts a moment, after a job went well. */
@@ -25,9 +29,6 @@ type Props = {
 
 const mix = (hex: string, share: number, other: string): string =>
   `color-mix(in srgb, ${hex} ${share}%, ${other})`;
-
-/** They need an edge on a light page. */
-const PALE_HATS = new Set<BotProfile['hat']>(['beanie', 'chef', 'halo']);
 
 /** Lit from the top left. */
 function Body({ body, colour }: Pick<Look, 'body' | 'colour'>) {
@@ -59,20 +60,17 @@ function Body({ body, colour }: Pick<Look, 'body' | 'colour'>) {
 }
 
 function FrinkBody({ hex }: { hex: string }) {
-  const tones = { hair: mix(hex, 82, 'black'), hairLight: mix(hex, 78, 'white') };
+  const tones = new Map([
+    ['hair', mix(hex, 82, 'black')],
+    ['hairLight', mix(hex, 78, 'white')],
+  ]);
   return (
     <g
       className="bot-pixels"
       transform={`translate(${16 - (FRINK_PIXELS_WIDE / 2) * 1.95} 1.2) scale(1.95)`}
     >
-      {FRINK_PIXELS.map(({ color, tone, path }) => (
-        <path
-          key={color}
-          d={path}
-          style={{
-            fill: tone === 'plain' ? `#${color.toString(16).padStart(6, '0')}` : tones[tone],
-          }}
-        />
+      {FRINK_PIXELS.map(({ fill, path }) => (
+        <path key={fill} d={path} style={{ fill: tones.get(fill) ?? fill }} />
       ))}
     </g>
   );
@@ -127,7 +125,7 @@ export function BotCharacter({
       aria-hidden
       data-mood={still ? undefined : mood}
       data-small={size < 24 || undefined}
-      data-pale={colour === 'white' || PALE_HATS.has(hat) || undefined}
+      data-pale={isPaleLook({ colour, hat }) || undefined}
       className={cn('bot-character', className)}
       style={{ width: size, height: size }}
     >

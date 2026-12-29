@@ -263,6 +263,7 @@ function harness() {
     publish: (_executionId, _subChatId, artifact) => published.push(artifact) > 0 && cards.open,
     checkFileRead: async () => null,
     artifactsDir: (subChatId) => path.join(root, subChatId),
+    attachedDir: async (subChatId) => path.join(root, subChatId),
   };
   const ctx: BrowserToolContext = {
     executionId: 'x1',

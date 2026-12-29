@@ -17,13 +17,12 @@ afterEach(() => {
   lifecycle.cleanups.splice(0).forEach((cleanup) => cleanup());
 });
 
-function nativeTranscript(decision = false) {
+// SAFETY: these handlers read nothing of the event they get.
+const NO_EVENT = null as never;
+
+function nativeTranscript(decision?: 'question' | 'bot') {
   // eslint-disable-next-line react-hooks/rules-of-hooks -- The lifecycle above replaces React only for native bridge ordering tests.
-  const hook = useTranscriptScroll(
-    true,
-    decision ? { type: 'question', id: 'q1' } : undefined,
-    decision,
-  );
+  const hook = useTranscriptScroll(true, decision && { type: decision, id: 'q1' }, !!decision);
   let offset = 0;
   let top = 100;
   const pending: Array<() => void> = [];
@@ -39,16 +38,23 @@ function nativeTranscript(decision = false) {
     measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) =>
       callback(0, 0, 300, 600),
   };
+  let late: number | null = null;
   const scrollTo = vi.fn(({ y }: { y: number }) => {
-    offset = y;
+    if (late === null) offset = y;
+    else late = y;
   });
+  const content = {
+    measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) =>
+      callback(0, -offset, 300, 2_000),
+  };
   hook.scrollRef.current = {
     getNativeScrollRef: () => host,
+    getInnerViewRef: () => content,
     scrollTo,
     scrollToEnd: vi.fn(),
   } as unknown as ScrollView;
   hook.registerMessage('message', view);
-  if (decision) hook.registerDecision('question', 'q1', view);
+  if (decision) hook.registerDecision(decision, 'q1', view);
   return {
     hook,
     pending,
@@ -57,6 +63,10 @@ function nativeTranscript(decision = false) {
       top += 300;
     },
     flush: () => pending.shift()!(),
+    /** From now on a scroll is only drawn later, as an iPhone may do. */
+    drawLate: () => {
+      late = offset;
+    },
   };
 }
 
@@ -130,7 +140,7 @@ describe('native transcript measurement ordering', () => {
   });
 
   it('cancels a queued decision focus when the reader starts scrolling', async () => {
-    const transcript = nativeTranscript(true);
+    const transcript = nativeTranscript('question');
     const restoring = transcript.hook.restorePosition();
     void transcript.hook.restorePosition();
     transcript.hook.scrollProps.onScrollBeginDrag!(null as never);
@@ -138,5 +148,49 @@ describe('native transcript measurement ordering', () => {
     await restoring;
     expect(transcript.scrollTo).not.toHaveBeenCalled();
     expect(transcript.pending).toHaveLength(0);
+  });
+
+  it('goes to a piece of the bot’s work, never past the end, and stays there after a tap', async () => {
+    const goTo = async (height: number) => {
+      const transcript = nativeTranscript('bot');
+      transcript.hook.scrollProps.onContentSizeChange!(300, height);
+      transcript.flush();
+      await new Promise((resolve) => setTimeout(resolve));
+      return transcript;
+    };
+    // The item is 100 below the top of the screen, which is 600 high.
+    const far = await goTo(2_000);
+    expect(far.scrollTo).toHaveBeenLastCalledWith({ y: 88, animated: false });
+    far.hook.scrollProps.onTouchStart!(NO_EVENT);
+    await far.hook.restorePosition();
+    expect(far.hook.scrollRef.current!.scrollToEnd).not.toHaveBeenCalled();
+    const near = await goTo(640);
+    expect(near.scrollTo).toHaveBeenLastCalledWith({ y: 40, animated: false });
+    near.hook.scrollProps.onTouchStart!(NO_EVENT);
+    await near.hook.restorePosition();
+    expect(near.hook.scrollRef.current!.scrollToEnd).toHaveBeenCalled();
+  });
+
+  it('makes a correction once, also when the last one is not drawn yet', async () => {
+    const transcript = nativeTranscript('bot');
+    transcript.drawLate();
+    const restoring = transcript.hook.restorePosition();
+    void transcript.hook.restorePosition();
+    transcript.flush();
+    await new Promise((resolve) => setTimeout(resolve));
+    transcript.flush();
+    await restoring;
+    expect(transcript.scrollTo.mock.calls.map(([position]) => position.y)).toEqual([88, 88]);
+  });
+
+  it('goes there again when asked to, wherever the reader is', async () => {
+    const transcript = nativeTranscript('bot');
+    transcript.hook.scrollProps.onScrollBeginDrag!(NO_EVENT);
+    transcript.hook.toTarget(false);
+    expect(transcript.pending).toHaveLength(0);
+    transcript.hook.toTarget(true);
+    transcript.flush();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(transcript.scrollTo).toHaveBeenCalled();
   });
 });

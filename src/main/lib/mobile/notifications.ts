@@ -5,6 +5,7 @@ import {
   subscribeSessionCompletions,
   type SessionCompletion,
 } from '../socket/streaming/live-stream/completion-events';
+import { inBotName, watchBotNews } from './bot-alerts';
 import { readWaitingChats, type WaitingChat, type WaitingKind } from './live-activity/counts';
 import type { MobilePairingStore } from './pairing-store';
 
@@ -39,7 +40,7 @@ const NEEDS_YOU: Record<WaitingKind, { title: string; body: string }> = {
   attention: { title: 'A task needs you', body: 'Open it to see what it’s waiting for.' },
 };
 
-type Alert = {
+export type Alert = {
   title: string;
   body: string;
   urgent: boolean;
@@ -93,6 +94,8 @@ const elapsed = (since: number, now: number) => Math.floor((now - since) / 1000)
 export function startMobileNotifications(
   store: MobilePairingStore,
   { desktop, isBusy }: DesktopReads,
+  /** What the bot has to say, and its name on alerts about its own chat. Tests bring their own. */
+  bot = { inBotName, watchBotNews },
 ) {
   const controller = new AbortController();
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -189,6 +192,7 @@ export function startMobileNotifications(
   // Chats waiting on the user at the last look (null until the first), and those already alerted.
   let seen: Map<string, WaitingChat> | null = null;
   const alerted = new Set<string>();
+  const botNews = bot.watchBotNews();
   // A finished run is held until its chat is quiet for two looks and the user is away from the computer.
   type Finished = { event: SessionCompletion; quietAt: number; quietIdle: number; looks: number };
   const finished = new Map<string, Finished>();
@@ -212,7 +216,7 @@ export function startMobileNotifications(
         finished.delete(chatId);
       else if (away) {
         finished.delete(chatId);
-        deliver(finishedAlert(entry.event));
+        deliver(bot.inBotName(finishedAlert(entry.event), chatId));
       }
     }
   }
@@ -225,13 +229,14 @@ export function startMobileNotifications(
     for (const [chatId, chat] of waiting) {
       if (alerted.has(chatId) || (previous && !previous.has(chatId))) continue;
       alerted.add(chatId);
-      if (previous) deliver(needsYouAlert(chatId, chat));
+      if (previous) deliver(bot.inBotName(needsYouAlert(chatId, chat), chatId, chat.kind));
     }
   }
   async function look() {
     if (!store.notificationRecipients().length) {
       seen = null;
       finished.clear();
+      botNews.forget();
       return;
     }
     const waiting = await readWaitingChats();
@@ -243,6 +248,7 @@ export function startMobileNotifications(
     releaseFinished(waiting, now, idle, away);
     alertNewWaits(waiting, seen, away);
     seen = waiting;
+    for (const alert of await botNews.look({ inView, away, idle })) deliver(alert);
   }
   let looking = false;
   const tick = () => {

@@ -11,16 +11,17 @@ import { executeMobileRequest, storeMobileAttachment, subChatBusy } from './doma
 import { loadDesktopIdentity, resetDesktopIdentity, type DesktopIdentity } from './identity';
 import { startMobileLiveActivity } from './live-activity';
 import { startMobileNotifications } from './notifications';
-import { MobilePairingStore } from './pairing-store';
+import type { MobilePairingStore } from './pairing-store';
+import { pairedPhones } from './paired-phones';
 import { startRelayHost, type RelayHost } from './relay-host';
 import { createMobileApp } from './server';
 import { createMobileStreamHub, type MobileStreamHub } from './stream';
 
-let storePromise: Promise<MobilePairingStore> | null = null;
 let host: { relay: string; identity: DesktopIdentity; channel: RelayHost } | null = null;
 let hostError: string | null = null;
 let streams: MobileStreamHub | null = null;
 let stopNotifications: (() => void) | null = null;
+let stopWatchingPhones: (() => void) | null = null;
 let liveActivity: ReturnType<typeof startMobileLiveActivity> | null = null;
 const lifecycle = new Mutex();
 const identityPath = () => join(app.getPath('userData'), 'mobile-identity.json');
@@ -37,16 +38,6 @@ const reconnectAfterSleep = () => {
   suspendedAt = null;
   if (slept >= RELAY_HEARTBEAT_MS) host?.channel.reconnect();
 };
-
-function getStore(): Promise<MobilePairingStore> {
-  storePromise ??= (async () => {
-    const store = new MobilePairingStore(join(app.getPath('userData'), 'mobile.json'));
-    await store.initialize();
-    store.changes.subscribe(() => reportPairedPhone(store));
-    return store;
-  })();
-  return storePromise;
-}
 
 /** Keep-awake holds an idle computer on its charger only while a phone could reach it. */
 function reportPairedPhone(store: MobilePairingStore): void {
@@ -106,6 +97,7 @@ async function startHost(store: MobilePairingStore): Promise<void> {
       streams: hub,
     });
     host = { relay, identity, channel };
+    stopWatchingPhones = store.changes.subscribe(() => reportPairedPhone(store));
     reportPairedPhone(store);
     powerMonitor.on('suspend', noteSuspend).on('resume', reconnectAfterSleep);
     hostError = null;
@@ -127,18 +119,20 @@ function stopHost(): void {
   streams?.dispose();
   streams = null;
   host = null;
+  stopWatchingPhones?.();
+  stopWatchingPhones = null;
   reportWork('paired-phone', false);
 }
 
 export async function initializeMobileAccess(): Promise<void> {
   await lifecycle.runExclusive(async () => {
-    const store = await getStore();
+    const store = await pairedPhones();
     if (store.status().enabled) await startHost(store);
   });
 }
 
 export async function mobileAccessStatus() {
-  const store = await getStore();
+  const store = await pairedPhones();
   const status = store.status();
   return {
     ...status,
@@ -151,7 +145,7 @@ export async function mobileAccessStatus() {
 
 export async function enableMobileAccess() {
   await lifecycle.runExclusive(async () => {
-    const store = await getStore();
+    const store = await pairedPhones();
     await store.enable();
     await startHost(store);
   });
@@ -168,7 +162,7 @@ export async function stopMobileAccess(): Promise<void> {
 
 export async function disableMobileAccess() {
   await lifecycle.runExclusive(async () => {
-    const store = await getStore();
+    const store = await pairedPhones();
     // The sampler ends each card from its own tokens, which the store is about to forget.
     liveActivity?.stop();
     liveActivity = null;
@@ -188,7 +182,7 @@ export async function createMobilePairing() {
   // Serialized with stop and disable, so a code never names an identity being torn down.
   return lifecycle.runExclusive(async () => {
     if (!host) throw new Error('Enable mobile access before pairing a phone.');
-    return (await getStore()).pair({
+    return (await pairedPhones()).pair({
       relay: host.relay,
       route: host.identity.route,
       key: encodeKey(host.identity.keyPair.publicKey),
@@ -199,7 +193,7 @@ export async function createMobilePairing() {
 
 export async function revokeMobileDevice(id: string) {
   liveActivity?.endDevice(id);
-  const store = await getStore();
+  const store = await pairedPhones();
   // The live channel closes as soon as the token is refused in memory, not after the disk write.
   await store.revoke(id, () => host?.channel.sever((token) => !store.authenticate(token)));
   return mobileAccessStatus();

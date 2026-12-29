@@ -71,8 +71,12 @@ vi.mock('../../socket/streaming/execution-registry', () => ({
 }));
 vi.mock('../../socket/claude-wake-hold', () => ({ readWakeHolds: fixture.holds }));
 vi.mock('./attachments', () => ({ resolveMobileAttachments: fixture.attachments }));
-vi.mock('../../db', () => ({ getDatabase: () => ({}) }));
 vi.mock('../../db/repos/projects', () => ({ getProjectById: fixture.project }));
+import { BOT_PROFILE } from '../../../../shared/types/bot';
+import * as database from '../../db';
+import { setPreference } from '../../db/repos/composer-settings';
+import { BOT_HOME_KEY } from '../../db/schema/bot-jobs';
+import { freshDb } from '../../db/test-utils/fresh-db';
 import { mobileRequestSchema } from '../../../../shared/types/remote/mobile';
 import {
   answerMobileQuestion,
@@ -97,8 +101,12 @@ const answer = {
   answers: { 'Which branch?': 'main' },
 };
 
+const db = freshDb();
+setPreference(db, BOT_HOME_KEY, { chatId: 'bot-chat', subChatId: 'sub' });
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(database, 'getDatabase').mockReturnValue(db);
   fixture.requireChat.mockResolvedValue({
     chat: { id: 'chat', projectId: 'project', taskId: null, subChats: [{ id: 'sub' }] },
     subChat: { id: 'sub' },
@@ -185,6 +193,16 @@ describe('mobile chat actions', () => {
     await expect(readMobileChat(request)).resolves.toMatchObject({ kind: 'flow' });
     fixture.getDriving.mockResolvedValueOnce({ task: null, run: { id: 'run' } });
     await expect(readMobileChat(request)).resolves.toMatchObject({ kind: 'flow' });
+  });
+
+  it('says so when it is the bot’s chat, and nothing of a bot in any other', async () => {
+    fixture.seed.mockReturnValue({ streams: [], terminals: [] });
+    const own = { id: 'bot-chat', name: 'Pip', subChats: [{ id: 'sub', mode: 'agent' }] };
+    expect(await readMobileChat({ type: 'chat', id: 'chat' })).not.toHaveProperty('bot');
+    fixture.requireChat.mockResolvedValueOnce({ chat: own, subChat: own.subChats[0] });
+    expect(await readMobileChat({ type: 'chat', id: 'bot-chat' })).toMatchObject({
+      bot: BOT_PROFILE,
+    });
   });
 
   it('reads the transcript and the driving task once per chat read', async () => {
@@ -570,6 +588,18 @@ describe('mobile chat actions', () => {
     ]);
   });
 
+  it('says when a reply began, once it is over', () => {
+    const parts = [{ type: 'text', text: 'Done.' }];
+    const messages = mergeMobileTranscript(
+      [
+        { id: 'u', role: 'user', parts },
+        { id: 'a', role: 'assistant', parts, metadata: { startedAt: 1_700 } },
+      ],
+      { streams: [], terminals: [] },
+    );
+    expect(messages.map(({ at }) => at)).toEqual([undefined, 1_700]);
+  });
+
   it('preserves prose/tool ordering without exposing tool input, output or error payloads', () => {
     const messages = mergeMobileTranscript(
       [
@@ -838,7 +868,7 @@ describe('mobile attachments', () => {
       attachments: ['img', 'doc'],
     });
 
-    expect(fixture.attachments).toHaveBeenCalledWith(['img', 'doc'], identity);
+    expect(fixture.attachments).toHaveBeenCalledWith(['img', 'doc'], identity, false);
     expect(fixture.send.mock.calls[0][0].userMessage.parts).toEqual([
       {
         type: 'text',
@@ -847,6 +877,25 @@ describe('mobile attachments', () => {
       { type: 'file', mimeType: 'image/png', data: 'iVBOR' },
     ]);
     expect(fixture.release).toHaveBeenCalledOnce();
+  });
+
+  it('asks for pictures as files in the bot’s chat, and shows them by name', async () => {
+    fixture.requireChat.mockResolvedValue({ chat: { id: 'bot-chat', projectId: null } });
+    fixture.attachments.mockResolvedValue({
+      imageParts: [],
+      fileMentions: ['@[pasted:120:lamp.jpg|/sessions/sub/pasted/1a2b3c4d-lamp.jpg]'],
+      release: fixture.release,
+    });
+    const target = { ...identity, chatId: 'bot-chat' };
+    await sendMobileMessage({ ...target, requestId: 'r', text: 'sell this', attachments: ['img'] });
+
+    expect(fixture.attachments).toHaveBeenCalledWith(['img'], target, true);
+    const { userMessage } = fixture.send.mock.calls[0][0];
+    const [message] = mergeMobileTranscript([userMessage], { streams: [], terminals: [] });
+    expect(message.parts).toEqual([
+      { type: 'attachment', kind: 'image', name: 'lamp.jpg' },
+      { type: 'text', text: 'sell this' },
+    ]);
   });
 
   it('allows a message that is only attachments, but never an empty one', async () => {
@@ -987,6 +1036,31 @@ describe('mobile attachments', () => {
     expect(message.parts).toEqual([
       { type: 'attachment', kind: 'image', name: 'Screenshot · localhost:3000' },
     ]);
+  });
+
+  it('names a picture by its place in the saved message, though the plan filter drops parts', () => {
+    const plan = '# Plan\n\nSell the lamp.';
+    const history = [
+      {
+        id: 'assistant-1',
+        role: 'assistant',
+        parts: [
+          { type: 'text', text: plan },
+          { type: 'tool-frink-plan', toolName: 'frink-plan', input: { planText: plan } },
+          { type: 'file', mimeType: 'image/png', data: 'iVBOR' },
+        ],
+      },
+    ];
+    const [message] = mergeMobileTranscript(history, { streams: [], terminals: [] }, 'subchat0001');
+
+    expect(message.parts).toHaveLength(2);
+    expect(message.parts?.at(-1)).toEqual({
+      type: 'attachment',
+      kind: 'image',
+      name: 'Image',
+      picture: 'part:2:assistant-1',
+    });
+    expect(JSON.stringify(message)).not.toContain('iVBOR');
   });
 
   it('still hides a wake message after leading whitespace or a blank text part', () => {

@@ -322,6 +322,7 @@ function harness(overrides: Partial<BrowserToolDeps> = {}): Harness {
     },
     checkFileRead: async () => null,
     artifactsDir: (subChatId) => path.join(tmpdir(), 'no-artifacts', subChatId),
+    attachedDir: async (subChatId) => path.join(tmpdir(), 'no-attached', subChatId),
     ...overrides,
   };
   return { deps, session, order, lease, published };
@@ -808,6 +809,20 @@ describe('browser tool calls', () => {
     expect(h.order).toContain('act:upload');
     // The checked file itself goes to the page, never a link that could be swapped meanwhile.
     expect(sent).toEqual([realpathSync(inside)]);
+  });
+
+  it('attaches what the user gave this chat, but not what they gave another', async () => {
+    const attached = mkdtempSync(path.join(tmpdir(), 'browser-attached-'));
+    mkdirSync(path.join(attached, CTX.subChatId));
+    const photo = path.join(attached, CTX.subChatId, '1a2b3c4d-lamp.jpg');
+    writeFileSync(photo, 'jpg');
+    const h = harness({ attachedDir: async (subChatId) => path.join(attached, subChatId) });
+    h.session.add('p1', 's1', 'http://localhost:3000/');
+    const upload = { action: 'upload', ref: 'e1', paths: [photo] };
+    expect(await call(h, 'browser_act', upload)).toMatchObject({ isError: false });
+    h.session.add('p2', 's2', 'http://localhost:3000/');
+    const other = await call(h, 'browser_act', upload, { ...CTX, subChatId: 's2' });
+    expect(texts(other)).toMatch(/lamp.jpg is outside this chat's project folder/);
   });
 
   it("attaches only its job's files for the bot, without asking", async () => {

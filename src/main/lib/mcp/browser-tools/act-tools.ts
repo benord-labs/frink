@@ -93,9 +93,10 @@ export function generalUploadRefusal(
   return null;
 }
 
-type UploadFolders = { general: boolean; artifacts: string; project: string[]; personal: string[] };
+/** `own` is this chat's: its project, its screenshots and what the user attached to it. */
+type UploadFolders = { general: boolean; own: string[]; personal: string[] };
 
-type UploadDeps = Pick<BrowserToolDeps, 'artifactsDir' | 'checkFileRead'>;
+type UploadDeps = Pick<BrowserToolDeps, 'artifactsDir' | 'attachedDir' | 'checkFileRead'>;
 
 type Checked = { refused: string } | { real: string };
 
@@ -114,8 +115,7 @@ async function checkFile(
   if (!real) return { refused: `There is no file at ${file}.` };
   const bot = botScope(ctx.subChatId);
   if (bot) return bot.files.has(real) ? { real } : { refused: `${name} is not one of this job's files.` };
-  const own =
-    isInside(real, folders.artifacts) || folders.project.some((root) => isInside(real, root));
+  const own = folders.own.some((root) => isInside(real, root));
   const outside = folders.general
     ? generalUploadRefusal(real, folders.personal, words)
     : `${name} is outside this chat's project folder, so the agent cannot ${words.use}. Ask the user to ${words.ask}.`;
@@ -124,7 +124,7 @@ async function checkFile(
   return refused ? { refused } : { real };
 }
 
-/** Project (or document) folders and this chat's screenshots, each through the Read check; the
+/** Project (or document) folders and this chat's own files, each through the Read check; the
  * checked real paths go to the page, so a link swapped afterwards cannot send another file. */
 export async function checkUpload(
   ctx: BrowserToolContext,
@@ -133,10 +133,11 @@ export async function checkUpload(
   words = ATTACH_WORDS,
 ): Promise<{ refused: string } | { paths: string[] }> {
   const general = isHomeFolder(ctx.projectPath);
+  const own = [deps.artifactsDir(ctx.subChatId), await deps.attachedDir(ctx.subChatId)];
+  if (ctx.projectPath && !general) own.push(ctx.projectPath);
   const folders: UploadFolders = {
     general,
-    artifacts: await realOrResolved(deps.artifactsDir(ctx.subChatId)),
-    project: ctx.projectPath && !general ? [await realOrResolved(ctx.projectPath)] : [],
+    own: await Promise.all(own.map(realOrResolved)),
     personal: general ? await Promise.all(personalFolders().map(realOrResolved)) : [],
   };
   const real: string[] = [];

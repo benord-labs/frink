@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { deliver } from '../../lib/chat/deliver';
+import { keepLocalPhotos } from '../../lib/chat/local-photos';
 import { addPending, changePending, pendingKey, type PendingEntry } from '../../lib/chat/pending';
 import { useConnection, useResource } from '../../lib/connection';
 import { useDrafts } from '../../lib/drafts';
@@ -95,6 +96,7 @@ export function NewChat({ requestedProjectId }: { requestedProjectId?: string })
       kind: 'send',
       state: 'sending',
     };
+    keepLocalPhotos(requestId, attachments.photos);
     const outbox = { key: pendingKey(connection?.deviceId, made.chatId, made.subChatId), ...made };
     changePending(outbox.key, (entries) => addPending(entries, first));
     drafts.clear(DRAFT, requestId);

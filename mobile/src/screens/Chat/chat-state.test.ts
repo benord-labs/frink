@@ -40,6 +40,11 @@ describe('composerPlaceholder', () => {
     expect(composerPlaceholder('idle', false, false)).toBe('Open Frink on your computer to chat');
     expect(composerPlaceholder('idle', true, false)).toBe('Message Frink');
   });
+
+  it('names the bot in its own chat', () => {
+    expect(composerPlaceholder('idle', true, false, 'Pip')).toBe('Message Pip');
+    expect(composerPlaceholder('running', true, false, 'Pip')).toBe('Guide Pip while it works');
+  });
 });
 
 describe('acceptsMessage', () => {

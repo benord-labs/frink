@@ -107,8 +107,11 @@ const READ_TYPES: ReadonlySet<MobileRequest['type']> = new Set([
   'chats',
   'projects',
   'chat',
+  'chatPicture',
   'composer',
   'chatChanges',
+  'botHome',
+  'botPicture',
 ]);
 
 export async function requestMobile<T extends MobileRequest>(

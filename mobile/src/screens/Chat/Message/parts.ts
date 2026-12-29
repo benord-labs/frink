@@ -10,7 +10,32 @@ export type Group =
   | { type: 'text'; text: string; runs?: MobileTextRun[] }
   | { type: 'tools'; tools: Tool[] }
   | { type: 'steer'; text: string; runs?: MobileTextRun[] }
+  | { type: 'pictures'; items: Attachment[] }
   | Extract<MobileMessagePart, { type: 'plan' }>;
+
+/** A picture Frink shows stands where it came up. What the user attached stays above their words. */
+const standsInText = (
+  message: MobileMessage,
+  part: MobileMessagePart,
+): part is Attachment & { picture: string } =>
+  message.role !== 'user' && part.type === 'attachment' && !!part.picture;
+
+function groupOf(message: MobileMessage, part: MobileMessagePart): Group | null {
+  if (part.type === 'tool') return { type: 'tools', tools: [part] };
+  if (standsInText(message, part)) return { type: 'pictures', items: [part] };
+  if (part.type === 'plan') return part;
+  // A newer computer may send a kind of part this app does not know.
+  if (part.type !== 'text' && part.type !== 'steer') return null;
+  return part.text.trim() ? { type: part.type, text: part.text, runs: part.runs } : null;
+}
+
+/** Adds steps to the steps before them, and pictures to pictures; false for anything else. */
+function joined(last: Group | undefined, next: Group): boolean {
+  if (last?.type === 'tools' && next.type === 'tools') last.tools.push(...next.tools);
+  else if (last?.type === 'pictures' && next.type === 'pictures') last.items.push(...next.items);
+  else return false;
+  return true;
+}
 
 /** A message's body in reading order: prose, runs of tool steps (merged), steered notes, plans. */
 export function contentGroups(message: MobileMessage): Group[] {
@@ -19,19 +44,24 @@ export function contentGroups(message: MobileMessage): Group[] {
     : [{ type: 'text', text: message.text }];
   const groups: Group[] = [];
   for (const part of parts) {
-    const last = groups.at(-1);
-    if (part.type === 'tool') {
-      if (last?.type === 'tools') last.tools.push(part);
-      else groups.push({ type: 'tools', tools: [part] });
-    } else if (part.type === 'plan') groups.push(part);
-    else if ((part.type === 'text' || part.type === 'steer') && part.text.trim())
-      groups.push({ type: part.type, text: part.text, runs: part.runs });
+    const group = groupOf(message, part);
+    if (group && !joined(groups.at(-1), group)) groups.push(group);
   }
   return groups;
 }
 
 export function attachmentsOf(message: MobileMessage): Attachment[] {
-  return (message.parts ?? []).filter((part): part is Attachment => part.type === 'attachment');
+  return (message.parts ?? []).filter(
+    (part): part is Attachment => part.type === 'attachment' && !standsInText(message, part),
+  );
+}
+
+/** The last `count` pictures of a transcript, which are fetched without being asked for. */
+export function newestPictures(messages: MobileMessage[], count: number): Set<string> {
+  const all = messages.flatMap(({ parts = [] }) =>
+    parts.flatMap((part) => (part.type === 'attachment' && part.picture ? [part.picture] : [])),
+  );
+  return new Set(all.slice(-count));
 }
 
 /** What a Copy action copies: the prose and plans, never tool names or steers. */

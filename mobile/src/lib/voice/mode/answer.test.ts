@@ -296,3 +296,9 @@ describe('answerRequest', () => {
     expect(answerRequest(given, chat(), 'req-3')).toBeNull();
   });
 });
+
+it('asks in the name of whoever is talked to', () => {
+  const line = (change: Partial<MobileChatDetail>) => openDecision(chat(change), 'Pip')?.line;
+  expect(line({ permissions: [permission()] })).toMatch(/^Pip is asking permission/);
+  expect(line({ questions: [question()] })).toMatch(/^Pip asks: Which database\?/);
+});

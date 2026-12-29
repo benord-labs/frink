@@ -1,27 +1,12 @@
 import type { CSSProperties } from 'react';
+import { BOT_COLOUR_HEX, BOT_INK } from '../../../shared/lib/bot/character';
 import type { BotProfile } from '../../../shared/types/bot';
 
-export type BotColour = BotProfile['colour'];
-
-export const BOT_COLOUR_HEX: Record<BotColour, string> = {
-  violet: '#b9a1f7',
-  coral: '#f26b5b',
-  orange: '#f59a4f',
-  sun: '#f5d36b',
-  mint: '#6fd3a2',
-  teal: '#5ccfc4',
-  sky: '#7cb7f5',
-  pink: '#f59ac4',
-  clay: '#d29257',
-  white: '#f2f2f2',
-};
+type BotColour = BotProfile['colour'];
 
 /** The amber dot: it needs the person. */
 export const BOT_NEEDS_DOT_CLASS =
   'bg-[hsl(var(--status-warning-solid))] dark:bg-[hsl(var(--status-warning-foreground))]';
-
-/** Text on any of the ten colours. */
-export const BOT_INK = '#17131f';
 
 type BotAccentStyle = CSSProperties & Record<`--bot${string}`, string>;
 
