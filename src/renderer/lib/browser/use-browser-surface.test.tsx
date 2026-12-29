@@ -39,7 +39,9 @@ function mountSlot(rect: ViewRect): MountedSlot {
   document.body.append(el);
   let current = rect;
   el.getBoundingClientRect = () => new DOMRect(current.x, current.y, current.width, current.height);
-  Object.defineProperty(el, 'offsetParent', { get: () => document.body });
+  Object.defineProperty(el, 'offsetParent', {
+    get: () => (el.closest('[hidden]') ? null : document.body),
+  });
   return {
     el,
     resize: (next) => {
@@ -80,6 +82,88 @@ afterEach(() => {
 });
 
 describe('useBrowserSurface', () => {
+  it('updates when an ancestor becomes inert without changing its layout', async () => {
+    const bridge = fakeBridge();
+    const slot = mountSlot(SLOT);
+    const chat = document.createElement('section');
+    document.body.append(chat);
+    chat.append(slot.el);
+    renderSurface('inert-chat', slot.el, bridge);
+    await waitFor(() => expect(shownBounds(bridge)).toEqual(SLOT));
+    chat.setAttribute('inert', '');
+    await waitFor(() => expect(shownBounds(bridge)).toBeNull());
+    chat.removeAttribute('inert');
+    await waitFor(() => expect(shownBounds(bridge)).toEqual(SLOT));
+  });
+
+  it.each([
+    { layout: 'single', rect: SLOT },
+    { layout: 'split', rect: SLOT },
+    { layout: 'split', rect: { ...SLOT, width: 320, height: 560 } },
+  ])(
+    'hides the page while Settings covers a $layout chat at $rect.width px',
+    async ({ layout, rect }) => {
+      const bridge = fakeBridge();
+      const slot = mountSlot(rect);
+      const chat = document.createElement('section');
+      chat.setAttribute('aria-label', 'Chat');
+      document.body.append(chat);
+      chat.append(slot.el);
+      const { result } = renderSurface(`settings-${layout}`, slot.el, bridge);
+      await waitFor(() => expect(shownBounds(bridge)).toEqual(rect));
+      const settings = document.createElement('div');
+      settings.className = 'absolute inset-0';
+      document.body.append(settings);
+      // Single chats use the hidden dock; split chats keep cached geometry under Settings.
+      if (layout === 'single') chat.hidden = true;
+      else chat.style.setProperty('content-visibility', 'hidden');
+      chat.setAttribute('inert', '');
+      chat.setAttribute('aria-hidden', 'true');
+      await waitFor(() => expect(shownBounds(bridge)).toBeNull());
+      expect(result.current.mode).toBe('hidden');
+      expect(bridge.freezes).toHaveLength(0);
+
+      settings.remove();
+      chat.hidden = false;
+      chat.style.removeProperty('content-visibility');
+      chat.removeAttribute('inert');
+      chat.removeAttribute('aria-hidden');
+      await waitFor(() => expect(shownBounds(bridge)).toEqual(rect));
+      expect(result.current.mode).toBe('live');
+    },
+  );
+
+  it('shows a full-screen layer’s own slot while freezing other panes and yielding to dialogs', async () => {
+    const ownBridge = fakeBridge();
+    const otherBridge = fakeBridge();
+    const own = mountSlot(SLOT);
+    const other = mountSlot({ ...SLOT, x: 600 });
+    const ownSurface = renderSurface('full-screen-own', own.el, ownBridge);
+    const otherSurface = renderSurface('full-screen-other', other.el, otherBridge);
+    await waitFor(() => expect(ownSurface.result.current.mode).toBe('live'));
+    await waitFor(() => expect(otherSurface.result.current.mode).toBe('live'));
+    const fullScreen = document.createElement('div');
+    fullScreen.setAttribute('data-native-view-occluder', '');
+    fullScreen.setAttribute('data-browser-full-screen', '');
+    document.body.append(fullScreen);
+    fullScreen.append(own.el);
+    await waitFor(() => expect(otherSurface.result.current.mode).toBe('frozen'));
+    expect(shownBounds(otherBridge)).toBeNull();
+    expect(ownSurface.result.current.mode).toBe('live');
+    expect(shownBounds(ownBridge)).toEqual(SLOT);
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    document.body.append(dialog);
+    await waitFor(() => expect(ownSurface.result.current.mode).toBe('frozen'));
+    dialog.remove();
+    await waitFor(() => expect(ownSurface.result.current.mode).toBe('live'));
+    document.body.append(own.el);
+    fullScreen.remove();
+    await waitFor(() => expect(otherSurface.result.current.mode).toBe('live'));
+  });
+
   it('reports bounds once per change, each with a newer epoch', async () => {
     const bridge = fakeBridge();
     const slot = mountSlot(SLOT);

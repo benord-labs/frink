@@ -34,6 +34,20 @@ afterEach(() => {
 });
 
 describe('measureSlot', () => {
+  it.each(['inert', 'aria-hidden', 'content-visibility'])(
+    'hides cached slot geometry under a %s ancestor',
+    (kind) => {
+      const slot = mountSlot(new DOMRect(0, 200, 400, 280));
+      const parent = slot.parentElement!;
+      if (kind === 'content-visibility') parent.style.setProperty('content-visibility', 'hidden');
+      else parent.setAttribute(kind, kind === 'aria-hidden' ? 'true' : '');
+      expect(measureSlot(slot, BROWSER_SLOT)).toEqual({ bounds: null, block: 'hidden' });
+      parent.removeAttribute(kind);
+      parent.style.removeProperty('content-visibility');
+      expect(measureSlot(slot, BROWSER_SLOT).bounds).not.toBeNull();
+    },
+  );
+
   it('runs a slot that ends above the chat bottom stack', () => {
     const slot = mountSlot(new DOMRect(0, 200, 600, 280));
     expect(measureSlot(slot, ARTIFACT_SLOT)).toEqual({

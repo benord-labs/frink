@@ -27,6 +27,8 @@ When no page is open, the tab shows an address field and the dev servers running
 
 The toolbar has back, forward, reload, the address field, a red error count, **Pick elements**, **Edit the page**, **Screenshot** and a **⋯** menu. **⌘L / Ctrl+L** jumps to the address field and **⌘R / Ctrl+R** reloads the page.
 
+**Full screen** in the toolbar fills the Frink window with this browser, keeping your page, picks and edits in place. Click **Exit full screen**, or press **Esc** in Frink's controls after closing any menu or finishing a pick or edit; switching chats or opening another Frink page ends full screen too.
+
 A chat can have up to 6 pages, shown as tabs above the page once there are two. Open more from **⋯** → **New page**. A page you haven't looked at for a while goes to sleep to save memory, and later closes; it opens again at the same address when you come back to it. A chat's pages also come back after you restart Frink. They load when you or the agent next use them.
 
 The **⋯** menu also has zoom, **Open in your browser**, **Copy address**, **Clear this site's data** and **Developer tools**. Right-click the page for copy, paste, back, forward, reload, **Inspect element**, and **Open link in new page** on a link.

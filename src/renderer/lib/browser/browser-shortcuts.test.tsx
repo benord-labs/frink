@@ -43,6 +43,7 @@ describe('forwardedHotkeys', () => {
     expect(hotkeys).toContain('ctrl+shift+y');
     expect(hotkeys).not.toContain('ctrl+alt+b');
     expect(hotkeys).toEqual(expect.arrayContaining(['ctrl+l', 'ctrl+r']));
+    expect(hotkeys).not.toContain('escape');
     expect(new Set(hotkeys).size).toBe(hotkeys.length);
   });
 

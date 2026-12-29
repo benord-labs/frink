@@ -1,5 +1,7 @@
 import { Button } from '@benord-labs/frink-primitives';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { viewportSize } from '../../../../shared/lib/browser/viewport-presets';
+import type { EmulationState } from '../../../../shared/types/browser';
 import { type BrowserSurfaceBridge, useBrowserSurface } from '@/lib/browser/use-browser-surface';
 
 type BrowserSurfaceSlotProps = {
@@ -7,18 +9,35 @@ type BrowserSurfaceSlotProps = {
   /** A change refreshes the still another pane's slot shows, e.g. the page URL. */
   refreshKey: string;
   bridge?: BrowserSurfaceBridge;
+  fullScreen?: boolean;
+  viewport?: EmulationState['viewport'];
 };
 
 /** Where the native page is drawn. Anything rendered here shows only while the page is not. */
-export function BrowserSurfaceSlot({ chatId, refreshKey, bridge }: BrowserSurfaceSlotProps) {
+export function BrowserSurfaceSlot({
+  chatId,
+  refreshKey,
+  bridge,
+  fullScreen = false,
+  viewport,
+}: BrowserSurfaceSlotProps) {
   const slotRef = useRef<HTMLDivElement>(null);
   const surface = useBrowserSurface(chatId, slotRef, { enabled: true, refreshKey, bridge });
+  const { claim } = surface;
+  useEffect(() => {
+    if (fullScreen) claim();
+  }, [claim, fullScreen]);
   return (
     <div
       ref={slotRef}
       data-browser-slot=""
       data-surface={surface.mode}
       className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+      style={
+        fullScreen && viewport
+          ? { width: '100%', maxWidth: viewportSize(viewport).width, alignSelf: 'center' }
+          : undefined
+      }
     >
       {surface.still && (
         <img

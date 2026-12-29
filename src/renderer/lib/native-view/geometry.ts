@@ -49,6 +49,11 @@ function visibleEdges(element: HTMLElement, clip: SlotClip): Edges {
 /** `visibility` inherits, so the slot's own computed style covers hidden ancestors too. */
 function isRendered(element: HTMLElement): boolean {
   if (!element.isConnected || element.offsetParent === null) return false;
+  // Cached chats keep their slot rectangles when another destination hides them.
+  if (element.closest('[inert], [aria-hidden="true"]')) return false;
+  for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    if (getComputedStyle(ancestor).contentVisibility === 'hidden') return false;
+  }
   return getComputedStyle(element).visibility !== 'hidden';
 }
 

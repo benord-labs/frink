@@ -66,7 +66,13 @@ export function scanOccludingLayers(): OccludingLayers {
 
 export function isCoveredByLayers(target: HTMLElement | null, layers: OccludingLayers): boolean {
   if (!target) return false;
-  if (layers.global.length > 0) return true;
+  // A full-window browser covers other slots, but contains its own live slot.
+  if (
+    layers.global.some(
+      (layer) => !layer.hasAttribute('data-browser-full-screen') || !layer.contains(target),
+    )
+  )
+    return true;
   const targetBounds = target.getBoundingClientRect();
   return layers.intersecting.some((layer) =>
     rectanglesIntersect(layer.getBoundingClientRect(), targetBounds),

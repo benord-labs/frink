@@ -12,7 +12,8 @@ import {
 import { useDevServers } from '@/lib/browser/dev-servers';
 import { hasPageProblem } from '@/lib/browser/page-labels';
 import { useRecentBrowserUrls } from '@/lib/browser/recent-urls';
-import { useElementPicker } from '@/lib/browser/use-element-picker';
+import { useBrowserFullScreen } from '@/lib/browser/full-screen/use-browser-full-screen';
+import { type ElementPicker, useElementPicker } from '@/lib/browser/use-element-picker';
 import { usePageEditor } from '@/lib/browser/use-page-editor';
 import { BrowserAgentStrip } from '../BrowserAgentStrip';
 import { BrowserEditInspector } from '../BrowserEditInspector';
@@ -21,6 +22,7 @@ import { BrowserEmptyState } from '../BrowserEmptyState';
 import { BrowserNotice } from '../BrowserNotice';
 import { BrowserPageProblem } from '../BrowserPageProblem';
 import { BrowserPageTabs } from '../BrowserPageTabs';
+import { BrowserPanelFrame } from '../BrowserPanelFrame';
 import { BrowserPickStrip } from '../BrowserPickStrip';
 import { BrowserSurfaceSlot } from '../BrowserSurfaceSlot';
 import { BrowserToolbar } from '../BrowserToolbar';
@@ -61,6 +63,12 @@ function usePanelKeys({
   useBrowserPanelCommands(chatId, isPaneActive && !isCovered, onCommand);
 }
 
+/** While parts are picked or edited, Escape ends that first. */
+const takesEscape = (
+  { busy, pick }: Pick<ElementPicker, 'busy' | 'pick'>,
+  { sending }: { sending: boolean },
+): boolean => busy || pick !== null || sending;
+
 /** The Browser tab: toolbar, page tabs, the page itself and the agent strip. */
 export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelProps) {
   const state = useBrowserState(chatId);
@@ -71,6 +79,7 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
   const addressRef = useRef<HTMLInputElement>(null);
   const picker = useElementPicker(chatId, actions);
   const editor = usePageEditor(chatId, picker);
+  const fullScreen = useBrowserFullScreen(chatId, Boolean(page), isPaneActive);
   useBrowserShortcutBridge();
 
   usePanelKeys({ chatId, isPaneActive, pageId: page?.pageId, actions, addressRef });
@@ -88,7 +97,11 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <BrowserPanelFrame
+      fullScreen={fullScreen.fullScreen}
+      escapeBlocked={takesEscape(picker, editor)}
+      onExit={fullScreen.exit}
+    >
       <BrowserToolbar
         page={page}
         pageCount={state.pages.length}
@@ -99,6 +112,8 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
         picker={picker}
         onStopEditing={() => editor.leave(false)}
         addressRef={addressRef}
+        fullScreen={fullScreen.fullScreen}
+        onToggleFullScreen={fullScreen.toggle}
       />
       <BrowserPickStrip picker={picker} />
       <BrowserEditStrip editor={editor} />
@@ -113,10 +128,15 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
       {hasPageProblem(page) ? (
         <BrowserPageProblem page={page} onRetry={() => actions.reload(page.pageId)} />
       ) : (
-        <BrowserSurfaceSlot chatId={chatId} refreshKey={`${page.pageId} ${page.url}`} />
+        <BrowserSurfaceSlot
+          chatId={chatId}
+          refreshKey={`${page.pageId} ${page.url}`}
+          fullScreen={fullScreen.fullScreen}
+          viewport={state.emulation.viewport}
+        />
       )}
       <BrowserEditInspector editor={editor} />
       <BrowserAgentStrip page={page} actions={actions} />
-    </div>
+    </BrowserPanelFrame>
   );
 }
