@@ -8,10 +8,13 @@ import {
 import log from 'electron-log';
 import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
 import { UNSAFE_REDIRECT } from '../../../shared/lib/browser/load-error';
-import { appForBrowserKey } from '../apps/installed';
+import { appOfLinksKey } from '../../../shared/types/apps';
+import { appForBrowserKey, requireApp } from '../apps/installed';
 import { installBotNavigation } from '../bot/scope';
 import { getDatabase } from '../db';
 import { getChatById } from '../db/repos/chats';
+import { captureMainMessage } from '../sentry/init';
+import { recentClicks, showAppLink } from './app-links';
 import { installAppNavigation } from './app-navigation';
 import { installGuestInput, registerBrowserIpcHandlers } from './browser-ipc';
 import { type BrowserView, isBrowserPageContents } from './browser-page';
@@ -46,6 +49,11 @@ export const browserDeps = { createView, getDatabase };
 const partitionFor: BrowserRegistryDeps['partitionFor'] = async (chatId) => {
   const app = appForBrowserKey(chatId);
   if (app) return appPartition(app.id, app.origin);
+  const linkedFrom = appOfLinksKey(chatId);
+  if (linkedFrom !== null) {
+    requireApp(linkedFrom);
+    return BROWSER_PARTITION;
+  }
   const chat = await getChatById(browserDeps.getDatabase(), chatId);
   if (!chat) throw new Error('This chat no longer exists, so its browser cannot open.');
   return BROWSER_PARTITION;
@@ -91,7 +99,9 @@ function installPage(wc: WebContents, ctx: BrowserGuestContext): void {
   wc.once('destroyed', () => chatByContentsId.delete(contentsId));
   installProfile(wc.session);
   installGuestInput(wc, ctx.chatId, ctx.host);
+  const clicks = recentClicks();
   wc.on('input-event', (_event, input) => {
+    clicks.note(input);
     const page = isHumanInput(input) && livePage(wc, ctx.chatId);
     if (page) onGuestInput(page, input);
   });
@@ -105,12 +115,28 @@ function installPage(wc: WebContents, ctx: BrowserGuestContext): void {
   };
   const app = appForBrowserKey(ctx.chatId);
   const bot = installBotNavigation(wc, ctx.chatId);
+  const onAppLink = (url: string): void => {
+    // A page can also leave by itself. That waits for a yes, as the site would see their sign-in.
+    if (!clicks.isRecent()) return onExternalLink(url);
+    openAppLink(ctx.chatId, url).catch((error) => {
+      log.warn('[browser] app link not opened', error);
+      // Without the address: where they were going is theirs.
+      captureMainMessage('An app link did not open in Frink', 'warning', {
+        surface: 'browser-app-link',
+      });
+      onExternalLink(url);
+    });
+  };
+  const openPage = (url: string): void => {
+    // A site an app linked to has one page, so what it opens is still a step back away. A site
+    // that does not load says so on the page, as in a chat: that is no fault of Frink.
+    if (appOfLinksKey(ctx.chatId) !== null) wc.loadURL(url).catch(() => undefined);
+    else if (bot.mayOpen(url)) ctx.openPage(url);
+  };
   BROWSER_SAFETY.installGuestPolicy(wc, {
     openPage: app
-      ? installAppNavigation(wc, app.origin, { link: onExternalLink, nothingToShow })
-      : (url) => {
-          if (bot.mayOpen(url)) ctx.openPage(url);
-        },
+      ? installAppNavigation(wc, app.origin, { link: onAppLink, nothingToShow })
+      : openPage,
     mayOpenWindow: bot.mayOpenWindow,
     onExternalLink,
     host: ctx.host,
@@ -133,6 +159,14 @@ export function getBrowserRegistry(): BrowserRegistry {
     tabs: savedTabsStore(() => browserDeps.getDatabase()),
   });
   return registry;
+}
+
+/** Opens a link of an app's page in the app's place. False when the page is not an app's. */
+export async function openAppLink(browserKey: string, url: string): Promise<boolean> {
+  const app = appForBrowserKey(browserKey);
+  if (!app) return false;
+  await showAppLink(getBrowserRegistry(), app.id, url);
+  return true;
 }
 
 /** Runs a script on a page of its own that nobody sees, signed in as the owner is in every chat. It

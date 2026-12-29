@@ -2,7 +2,7 @@ import { Button } from '@benord-labs/frink-primitives';
 import { useAtomValue } from 'jotai';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isLocalNotRunning } from '../../../../shared/lib/browser/load-error';
-import { type AppListItem, appBrowserKey } from '../../../../shared/types/apps';
+import { type AppListItem, appBrowserKey, appLinksKey } from '../../../../shared/types/apps';
 import type { BrowserPageState, BrowserState } from '../../../../shared/types/browser';
 import { AppIcon } from '@/components/AppIcon';
 import { Spinner } from '@/components/ui/spinner';
@@ -27,6 +27,8 @@ import { cn } from '@/lib/utils';
 import { isMacOS } from '@/lib/utils/platform';
 import { AppMenu } from '../AppMenu';
 import { AppRunStatus } from '../AppRunStatus';
+import { AppLinkPage, type LinkPageActions } from './AppLinkPage';
+import { Centered, Opening } from './Opening';
 
 const PAGE_CLOSED_AFTER_MS = 500;
 
@@ -40,16 +42,8 @@ type AppPageProps = {
   onClose: () => void;
   /** What drives the page; the real browser unless a test brings its own. */
   browserStore?: BrowserStateStore;
-  createActions?: (browserKey: string) => PageActions;
+  createActions?: (browserKey: string) => LinkPageActions;
 };
-
-function Centered({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
-      {children}
-    </div>
-  );
-}
 
 function Failure({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
@@ -85,6 +79,10 @@ function usePageClosed(hasPage: boolean): boolean {
   return isClosed;
 }
 
+/** Until its first answer a page is blank, which would flash white over a dark Frink. */
+const isDrawn = (page: BrowserPageState): boolean =>
+  !hasPageProblem(page) && (page.url !== '' || !page.loading);
+
 /** Gives the page the keyboard once it shows, and each time its tab is chosen. */
 function usePageFocus(id: string, isShown: boolean): void {
   const focusRequest = useAtomValue(appFocusRequestAtom);
@@ -107,15 +105,6 @@ function AppPageProblem({ app, page, onReload }: AppPageProblemProps) {
       isRunByFrink={!!app.local}
       onRetry={() => (needsStart ? start.mutate({ id: app.id }) : onReload())}
     />
-  );
-}
-
-function Opening({ name }: { name: string }) {
-  return (
-    <Centered>
-      <Spinner className="size-5" />
-      <p role="status">Opening {name}…</p>
-    </Centered>
   );
 }
 
@@ -143,9 +132,6 @@ function AppContent({ app, state, page, actions }: AppContentProps) {
   );
   useBrowserPanelCommands(key, true, onCommand);
 
-  // Until its first answer the page is blank, which would flash white over a dark Frink.
-  const isShown = !!page && !hasPageProblem(page) && (page.url !== '' || !page.loading);
-  usePageFocus(app.id, isShown);
   // An app can close its own page; opening it again unasked could go round forever.
   const isClosed = usePageClosed(!!page);
 
@@ -158,7 +144,7 @@ function AppContent({ app, state, page, actions }: AppContentProps) {
     if (hasPageProblem(page)) {
       return <AppPageProblem app={app} page={page} onReload={() => actions.reload(page.pageId)} />;
     }
-    if (!isShown) return <Opening name={app.name} />;
+    if (!isDrawn(page)) return <Opening name={app.name} />;
     return <BrowserSurfaceSlot chatId={key} refreshKey={`${page.pageId} ${page.url}`} />;
   };
 
@@ -213,6 +199,34 @@ function AppView(props: AppPageProps & { app: AppListItem }) {
   const runState = app.local?.state;
   const isUp = !runState || runState.phase === 'running';
   const page = isUp ? activeBrowserPage(state) : null;
+  const linksKey = appLinksKey(app.id);
+  const links = useBrowserState(linksKey, browserStore);
+  const linkActions = useMemo(() => createActions(linksKey), [createActions, linksKey]);
+  const opened = activeBrowserPage(links);
+  // One that only downloaded a file has nothing to show, so the app stays.
+  const isEmpty = !!opened && opened.url === '' && !opened.loading && !hasPageProblem(opened);
+  const linkPage = isEmpty ? null : opened;
+  const shown = linkPage ?? page;
+  usePageFocus(app.id, !!shown && isDrawn(shown));
+  const reload = linkPage ? linkActions.reload : actions.reload;
+
+  const renderContent = () => {
+    if (links && linkPage) {
+      return <AppLinkPage appName={app.name} state={links} page={linkPage} actions={linkActions} />;
+    }
+    return (
+      <>
+        {opened && (
+          <BrowserNotice page={opened} downloads={links?.downloads} actions={linkActions} />
+        )}
+        {isUp ? (
+          <AppContent app={app} state={state} page={page} actions={actions} />
+        ) : (
+          <AppRunStatus app={app} state={runState} />
+        )}
+      </>
+    );
+  };
 
   return (
     <main
@@ -224,14 +238,10 @@ function AppView(props: AppPageProps & { app: AppListItem }) {
       <AppHeader
         {...header}
         app={app}
-        isLoading={!!page?.loading}
-        onReload={page ? () => actions.reload(page.pageId) : undefined}
+        isLoading={!!shown?.loading}
+        onReload={shown ? () => reload(shown.pageId) : undefined}
       />
-      {isUp ? (
-        <AppContent app={app} state={state} page={page} actions={actions} />
-      ) : (
-        <AppRunStatus app={app} state={runState} />
-      )}
+      {renderContent()}
     </main>
   );
 }

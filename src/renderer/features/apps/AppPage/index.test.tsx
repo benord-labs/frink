@@ -25,6 +25,9 @@ const actions = {
   zoom: vi.fn(),
   answerExternalLink: vi.fn(),
   showDownload: vi.fn(),
+  back: vi.fn(),
+  closePage: vi.fn(),
+  openExternal: vi.fn(),
 };
 const actionKeys: string[] = [];
 function createActions(key: string) {
@@ -32,10 +35,11 @@ function createActions(key: string) {
   return actions;
 }
 /** What main reports about the app's page. */
-let push = (_state: BrowserState): void => undefined;
-const browserStore = createBrowserStateStore((_key, onState) => {
-  push = onState;
-  return () => undefined;
+const feeds = new Map<string, (state: BrowserState) => void>();
+const push = (state: BrowserState): void => feeds.get(state.chatId)?.(state);
+const browserStore = createBrowserStateStore((key, onState) => {
+  feeds.set(key, onState);
+  return () => feeds.delete(key);
 });
 
 const STOCKROOM: AppListItem = {
@@ -159,12 +163,77 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('a site an app linked to', () => {
+  const showLink = (page: Partial<BrowserPageState> = {}, more: Partial<BrowserState> = {}) => {
+    const { pages, ...state } = browserState();
+    const url = 'https://www.example.com/sign-in?next=%2F';
+    const link = { ...pages[0], pageId: 'l1', url, ...page };
+    act(() =>
+      push({ ...state, chatId: 'app-links:stockroom', activePageId: 'l1', pages: [link], ...more }),
+    );
+  };
+
+  it('takes the place of the app, says where it is, and goes back', async () => {
+    await renderPage(RUNNING);
+    show();
+    showLink();
+    expect(document.querySelectorAll('[data-browser-slot]')).toHaveLength(1);
+    expect(screen.getByText('www.example.com')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open in your browser' }));
+    expect(actions.openExternal).toHaveBeenCalledWith('l1');
+    await choose('Reload');
+    expect(actions.reload).toHaveBeenCalledExactlyOnceWith('l1');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Stockroom' }));
+    expect(actions.closePage).toHaveBeenCalledExactlyOnceWith('l1');
+    act(() =>
+      push({ ...browserState(), chatId: 'app-links:stockroom', activePageId: null, pages: [] }),
+    );
+    expect(screen.queryByText('www.example.com')).toBeNull();
+    expect(slot()).not.toBeNull();
+  });
+
+  it('is not drawn before it answers, and has a way back once it moved on', async () => {
+    await renderPage(RUNNING);
+    show();
+    showLink({ url: '', loading: true });
+    expect(slot()).toBeNull();
+    expect(screen.getByText('Opening the page…')).toBeInTheDocument();
+    showLink();
+    expect(slot()).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Previous page' })).toBeNull();
+    showLink({ canGoBack: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect(actions.back).toHaveBeenCalledWith('l1');
+  });
+
+  it('leaves the app in view when the link was to a file', async () => {
+    await renderPage(RUNNING);
+    show();
+    const file = { id: 'd1', name: 'stock.csv', path: '/dl/stock.csv', at: Date.now() };
+    showLink({ url: '' }, { downloads: [{ ...file, status: 'done' }] });
+    expect(slot()).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to Stockroom' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show in folder' }));
+    expect(actions.showDownload).toHaveBeenCalledWith('d1');
+  });
+
+  it('can be tried again when it did not load', async () => {
+    await renderPage(RUNNING);
+    showLink({
+      loadError: { code: -105, description: 'ERR_NAME_NOT_RESOLVED', url: 'https://x.y/' },
+    });
+    expect(slot()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /again|retry/i }));
+    expect(actions.reload).toHaveBeenCalledWith('l1');
+  });
+});
+
 describe('AppPage', () => {
   it('asks main for the app page, says it is opening, then shows the page itself', async () => {
     await renderPage();
     expect(screen.getByRole('status')).toHaveTextContent('Opening Stockroom…');
     expect(inputsOf('apps.open')).toEqual([{ id: 'stockroom' }]);
-    expect(new Set(actionKeys)).toEqual(new Set(['app:stockroom']));
+    expect(new Set(actionKeys)).toEqual(new Set(['app:stockroom', 'app-links:stockroom']));
 
     // Nothing has arrived yet, so a blank page is not drawn over Frink.
     show({ url: '', loading: true });

@@ -13,7 +13,12 @@ import {
 import { editOpSchema } from '../../../../shared/lib/browser/edit-properties';
 import type { BrowserPickEvent, BrowserState } from '../../../../shared/types/browser';
 import type { PageIssues } from '../../../../shared/types/chat-artifacts';
-import { type BrowserPage, type BrowserSession, getBrowserRegistry } from '../../browser';
+import {
+  type BrowserPage,
+  type BrowserSession,
+  getBrowserRegistry,
+  openAppLink,
+} from '../../browser';
 import {
   handBack,
   noteUserInput,
@@ -141,10 +146,12 @@ async function clearSiteData(page: BrowserPage): Promise<void> {
 }
 
 /** Main opens only the link the page itself asked for, never one the renderer names. */
-async function answerExternalLink(page: BrowserPage, open: boolean): Promise<void> {
+async function answerExternalLink(chatId: string, pageId: string, open: boolean): Promise<void> {
+  const page = await userPage(chatId, pageId);
   const link = page.state().externalLink;
   page.update({ externalLink: null });
   if (!open || !link) return;
+  if (/^https?:/i.test(link) && (await openAppLink(chatId, link))) return;
   const opened = await shellOpenExternalGuarded(link);
   if (!opened.success) {
     throw new TRPCError({
@@ -289,11 +296,12 @@ export const browserRouter = router({
     .mutation(async ({ input }) =>
       zoomPage(await userPage(input.chatId, input.pageId), input.step),
     ),
-  /** open: hand the link the page wanted another app for to the OS; dismiss: forget it. */
+  /** open: hand the link the page wanted another app for to the OS, or show an app's link to another
+   * site in Frink; dismiss: forget it. */
   externalLink: publicProcedure
     .input(pageInput.extend({ op: z.enum(['open', 'dismiss']) }))
     .mutation(async ({ input }) =>
-      answerExternalLink(await userPage(input.chatId, input.pageId), input.op === 'open'),
+      answerExternalLink(input.chatId, input.pageId, input.op === 'open'),
     ),
   /** Reveals a finished download; the path comes from main's own list. */
   showDownload: publicProcedure

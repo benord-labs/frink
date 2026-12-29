@@ -664,9 +664,10 @@ describe('tabs across a restart', () => {
     expect(h.tabs.size).toBe(0);
   });
 
-  it("never saves an added app's page, which opens at its own start page", async () => {
+  it("never saves an added app's page or the sites it linked to, as it opens at its start page", async () => {
     const h = harness();
     await openPages(h, 'app:x', 1);
+    await openPages(h, 'app-links:x', 1);
     await openPages(h, 'chat-a', 1);
     await vi.advanceTimersByTimeAsync(100);
     expect([...h.tabs.keys()]).toEqual(['chat-a']);

@@ -5,6 +5,7 @@ import {
   type AppListItem,
   type AppRunState,
   appBrowserKey,
+  appLinksKey,
   type FolderApp,
 } from '../../../shared/types/apps';
 import type { AppBotRequest, BotMode } from '../../../shared/types/bot';
@@ -283,9 +284,11 @@ export async function openApp(id: string): Promise<void> {
   });
 }
 
-/** Gives the app's page the keyboard. */
+/** Gives the app's page the keyboard, or the site it linked to while that is in its place. */
 export async function focusApp(id: string): Promise<void> {
-  const page = appHost.getBrowserRegistry().getSession(appBrowserKey(id))?.pages[0];
+  const registry = appHost.getBrowserRegistry();
+  const [linked] = registry.getSession(appLinksKey(id))?.pages ?? [];
+  const page = linked?.state().url ? linked : registry.getSession(appBrowserKey(id))?.pages[0];
   if (!page) return;
   await page.wake();
   page.webContents.focus();
@@ -317,6 +320,7 @@ export async function removeApp(id: string): Promise<{ tokenLeft: boolean }> {
   await stopApp(id);
   // After the record is gone, a tab that is still mounted cannot bring the page back.
   appHost.disposeChatBrowser(appBrowserKey(id));
+  appHost.disposeChatBrowser(appLinksKey(id));
   appsChanged();
   return { tokenLeft };
 }

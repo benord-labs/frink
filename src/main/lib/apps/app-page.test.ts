@@ -10,13 +10,15 @@ import type {
 } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadErrorReason } from '../../../shared/lib/browser/load-error';
-import { appBrowserKey } from '../../../shared/types/apps';
+import { appBrowserKey, appLinksKey } from '../../../shared/types/apps';
 import { browserDeps, getBrowserRegistry, keepBrowserSignedIn } from '../browser';
 import { presentToSession } from '../browser/browser-ipc';
 import { stub } from '../browser/test-stub';
 import { chats } from '../db/schema';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import { dispatchBrowserToolCall } from '../mcp/browser-tools';
+import * as sentry from '../sentry/init';
+import { browserRouter } from '../trpc/routers/browser';
 import { makeLocalChat } from '../trpc/routers/chats/test-factories';
 import { focusApp, openApp, removeApp } from '.';
 import { appStorage, type InstalledApp, saveApp } from './installed';
@@ -105,6 +107,7 @@ const STOCKROOM: InstalledApp = {
 };
 
 const pagesOf = (id: string) => getBrowserRegistry().getSession(appBrowserKey(id))?.pages ?? [];
+const linksOf = (id: string) => getBrowserRegistry().getSession(appLinksKey(id))?.pages ?? [];
 
 function newestContents(): FakeContents {
   const contents = FakeContents.made.at(-1);
@@ -118,7 +121,10 @@ beforeEach(() => {
   db = freshDb();
   appStorage.getDatabase = () => db;
   browserDeps.getDatabase = () => db;
-  for (const id of ['stockroom', 'notes']) getBrowserRegistry().disposeSession(appBrowserKey(id));
+  for (const id of ['stockroom', 'notes']) {
+    getBrowserRegistry().disposeSession(appBrowserKey(id));
+    getBrowserRegistry().disposeSession(appLinksKey(id));
+  }
   saveApp(STOCKROOM);
 });
 
@@ -260,6 +266,97 @@ describe('an open app page', () => {
     }
     expect(pagesOf('stockroom')).toEqual([page]);
     expect(page.state().controller).toEqual({ kind: 'none' });
+  });
+});
+
+describe('a link from an app to another site', () => {
+  const SITE = 'https://www.example.com/sign-in';
+  const goTo = (contents: FakeContents, url: string) =>
+    contents.emit('will-navigate', { url, isMainFrame: true, preventDefault: vi.fn() });
+  const click = (contents: FakeContents) => contents.emit('input-event', {}, { type: 'mouseDown' });
+  async function openStockroom() {
+    await openApp('stockroom');
+    const contents = newestContents();
+    return { contents, page: pagesOf('stockroom')[0] };
+  }
+
+  it('opens at once when clicked, signed in as in the chats', async () => {
+    const { contents, page } = await openStockroom();
+    click(contents);
+    goTo(contents, SITE);
+    contents.openWindow({ url: SITE, disposition: 'foreground-tab' });
+    await vi.waitFor(() => expect(newestContents().loaded).toContain(SITE));
+    expect(linksOf('stockroom')).toHaveLength(1);
+    expect(newestContents().webPreferences.partition).toBe('persist:frink-browser');
+    expect(newestContents().focus).toHaveBeenCalled();
+    expect(page.state().externalLink).toBeNull();
+  });
+
+  it('keeps to one page, which has the keyboard while it is in the place of the app', async () => {
+    const { contents } = await openStockroom();
+    click(contents);
+    goTo(contents, SITE);
+    await vi.waitFor(() => expect(newestContents().loaded).toEqual([SITE]));
+    const linked = newestContents();
+    linked.openWindow({ url: `${SITE}/2`, disposition: 'foreground-tab' });
+    expect(linked.loaded).toEqual([SITE, `${SITE}/2`]);
+    expect(linksOf('stockroom')).toHaveLength(1);
+    linked.focus.mockClear();
+    await focusApp('stockroom');
+    expect(linked.focus).toHaveBeenCalledOnce();
+    expect(contents.focus).not.toHaveBeenCalled();
+  });
+
+  it('waits for a yes when nobody clicked, and then opens in the same place', async () => {
+    const { contents, page } = await openStockroom();
+    const caller = browserRouter.createCaller({ getWindow: () => null });
+    const answer = (op: 'open' | 'dismiss') =>
+      caller.externalLink({ chatId: 'app:stockroom', pageId: page.id, op });
+    goTo(contents, SITE);
+    expect(page.state().externalLink).toBe(SITE);
+    await answer('dismiss');
+    expect(linksOf('stockroom')).toEqual([]);
+    goTo(contents, SITE);
+    await answer('open');
+    await vi.waitFor(() => expect(newestContents().loaded).toEqual([SITE]));
+    expect(linksOf('stockroom')).toHaveLength(1);
+  });
+
+  it('counts a click only for a moment', async () => {
+    const { contents, page } = await openStockroom();
+    const now = vi.spyOn(Date, 'now');
+    click(contents);
+    now.mockReturnValue(Date.now() + 6_000);
+    goTo(contents, SITE);
+    now.mockRestore();
+    expect(page.state().externalLink).toBe(SITE);
+  });
+
+  it('asks after all when the page could not open, and reports it without the address', async () => {
+    const capture = vi.spyOn(sentry, 'captureMainMessage');
+    const { contents, page } = await openStockroom();
+    vi.spyOn(getBrowserRegistry(), 'ensureSession').mockRejectedValueOnce(new Error('busy'));
+    click(contents);
+    goTo(contents, SITE);
+    await vi.waitFor(() => expect(page.state().externalLink).toBe(SITE));
+    expect(capture).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'warning', {
+      surface: 'browser-app-link',
+    });
+    expect(JSON.stringify(capture.mock.calls)).not.toContain('example.com');
+    capture.mockRestore();
+  });
+
+  it('closes with the app when that is removed', async () => {
+    const { contents } = await openStockroom();
+    click(contents);
+    goTo(contents, SITE);
+    await vi.waitFor(() => expect(linksOf('stockroom')).toHaveLength(1));
+    const linked = newestContents();
+    await removeApp('stockroom');
+    expect(linked.destroyed).toBe(true);
+    await expect(getBrowserRegistry().ensureSession(appLinksKey('stockroom'))).rejects.toThrow(
+      NOT_INSTALLED,
+    );
   });
 });
 

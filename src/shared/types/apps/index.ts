@@ -60,3 +60,12 @@ export type AppListItem = AppDescription & {
 
 /** The in-app browser key of an app's page, used where a chat's browser has its chat id. */
 export const appBrowserKey = (id: string): string => `app:${id}`;
+
+const APP_LINKS_PREFIX = 'app-links:';
+
+/** The key of the pages an app's links to other sites open in. */
+export const appLinksKey = (id: string): string => `${APP_LINKS_PREFIX}${id}`;
+
+/** The app such a key is of, or null for any other key. */
+export const appOfLinksKey = (key: string): string | null =>
+  key.startsWith(APP_LINKS_PREFIX) ? key.slice(APP_LINKS_PREFIX.length) : null;
