@@ -113,8 +113,8 @@ async function handle(
     return await answer(request, appId, gone);
   } catch (error) {
     if (error instanceof BotRefusal) {
-      const { status, message, retryAfterMs } = error;
-      return { status, body: { error: message, ...(retryAfterMs && { retryAfterMs }) } };
+      const { status, message, more } = error;
+      return { status, body: { error: message, ...more } };
     }
     log.error('[bot] a request failed', error);
     captureContained(error, { surface: 'bot', stage: 'request' });

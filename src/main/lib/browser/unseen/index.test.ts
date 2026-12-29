@@ -474,11 +474,11 @@ describe('a page that goes elsewhere', () => {
     expect(await reading).toEqual({ end: 'left', url: SECRET });
   });
 
-  it('is an error when it moves within the site', async () => {
+  it('is an error that says where it went when it moves within the site', async () => {
     const reading = read({ script: FOREVER });
     await scriptRuns(FOREVER);
-    void newest().go(`${SITE}/other`);
-    expect(await reading).toMatchObject({ end: 'failed', at: 'script' });
+    void newest().go(`${SITE}/other?token=abc`);
+    expect(await reading).toMatchObject({ end: 'failed', at: 'script', url: `${SITE}/other` });
   });
 });
 
@@ -530,7 +530,7 @@ describe('a read that fails', () => {
     await scriptRuns(FOREVER);
     newest().close();
     const why = 'The page went to another address, or closed, while the script ran.';
-    expect(await reading).toEqual({ end: 'failed', at: 'script', why });
+    expect(await reading).toMatchObject({ end: 'failed', at: 'script', why });
   });
 
   it('ends at once when it is called off, also before it began', async () => {

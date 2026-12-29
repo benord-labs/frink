@@ -222,7 +222,7 @@ describe('BotPane', () => {
     const { rerender } = render(<Pane always={[{ ...app, reads, lastReadAt: null }]} />);
     expect(screen.getByText('Reads www.example.com.')).toBeTruthy();
     rerender(<Pane always={[{ ...app, reads, lastReadAt: Date.now() }]} />);
-    expect(screen.getByText('Reads www.example.com. Last: Now.')).toBeTruthy();
+    expect(screen.getByText(/^Reads www\.example\.com\. Last: \d.*\.$/)).toBeTruthy();
   });
 
   it('says only that of an app that may do no more, and turns it off there', () => {
@@ -233,7 +233,7 @@ describe('BotPane', () => {
     appStore.set(botPaneViewAtom, { tab: 'customize', slide: 'instructions', row: null });
     const always = [{ ...app, lastReadAt: Date.now(), onlyReads: true }];
     render(<Pane {...{ always, onAskFirst, onTurnAppOff }} />);
-    expect(screen.getByText('Stockroom reads www.example.com. Last: Now.')).toBeTruthy();
+    expect(screen.getByText(/^Stockroom reads www\.example\.com\. Last: \d.*\.$/)).toBeTruthy();
     expect(screen.queryByText(/Always do what/)).toBeNull();
     fireEvent.click(row('Turn off Stockroom'));
     expect(onTurnAppOff).toHaveBeenCalledExactlyOnceWith(always[0]);

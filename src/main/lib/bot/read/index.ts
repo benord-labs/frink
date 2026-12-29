@@ -89,10 +89,10 @@ function takeTurn(appId: string): AbortController {
   const wait = waitMs(starts, endedAt, now);
   if (wait > 0) {
     const pace = `Wait ${GAP_MS / 1_000} seconds between reads, and read at most ${READS_AN_HOUR} pages an hour.`;
-    throw new BotRefusal(429, pace, wait);
+    throw new BotRefusal(429, pace, { retryAfterMs: wait });
   }
   if (running.size >= READS_AT_ONCE) {
-    throw new BotRefusal(429, 'Other apps are reading pages right now.', GAP_MS);
+    throw new BotRefusal(429, 'Other apps are reading pages right now.', { retryAfterMs: GAP_MS });
   }
   const read = new AbortController();
   running.set(appId, read);
@@ -106,7 +106,10 @@ function endTurn(appId: string): void {
 }
 
 function toAnswer(read: PageRead): ReadAnswer {
-  if (read.end === 'failed') throw new BotRefusal(STATUS[read.at], read.why);
+  if (read.end === 'failed') {
+    const { at, why, url } = read;
+    throw new BotRefusal(STATUS[at], why, url === undefined ? {} : { url });
+  }
   if (read.end === 'left') return { url: read.url, left: true };
   return { url: read.url, result: JSON.parse(read.json) };
 }

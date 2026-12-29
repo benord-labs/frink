@@ -197,19 +197,20 @@ const { url, result, left } = await answer.json(); // 200
 - The script starts once the page has loaded. It sees the page but not the variables of the page's own scripts. If a list fills in later, wait for it in the script, and scroll if the page needs that. The page is 1280 by 1600.
 - `url` is where the page ended. If that is another site, such as a sign-in page, the script does not run there and you get `{ url, left: true }`, with `url` cut off after its path. Tell the owner to open the site in Frink's browser and sign in.
 - A page that says "not found" still counts as loaded, so check for what you expect.
+- If the page goes to another address on your sites while the script runs, the answer is 422 with that `url`, cut off after its path. It can be a sign-in or a check.
 
 Anything else answers `{ error }`:
 
-| Status | What it means                                                                                              |
-| ------ | ---------------------------------------------------------------------------------------------------------- |
-| 400    | There is a mistake in the request.                                                                         |
-| 401    | The token is wrong.                                                                                        |
-| 403    | The site is not in `reads`, or the owner turned the bot off for the app.                                   |
-| 409    | Another read of your app is still on.                                                                      |
-| 422    | The script failed, its value is not JSON or is too big, or the page moved or closed itself meanwhile.      |
-| 429    | It is too soon. Ask again after `retryAfterMs`.                                                            |
-| 502    | The page did not load, it crashed, or the computer went to sleep.                                          |
-| 504    | It took too long.                                                                                          |
+| Status | What it means                                                                                         |
+| ------ | ----------------------------------------------------------------------------------------------------- |
+| 400    | There is a mistake in the request.                                                                    |
+| 401    | The token is wrong.                                                                                   |
+| 403    | The site is not in `reads`, or the owner turned the bot off for the app.                              |
+| 409    | Another read of your app is still on.                                                                 |
+| 422    | The script failed, its value is not JSON or is too big, or the page moved or closed itself meanwhile. |
+| 429    | It is too soon. Ask again after `retryAfterMs`.                                                       |
+| 502    | The page did not load, it crashed, or the computer went to sleep.                                     |
+| 504    | It took too long.                                                                                     |
 
 Leave 3 seconds between the end of one read and the start of the next, and read at most 200 pages an hour. Two apps can read at the same time; a third gets 429.
 

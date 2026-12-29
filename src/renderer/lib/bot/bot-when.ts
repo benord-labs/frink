@@ -30,7 +30,11 @@ export function comingWhen(at: number, now: number): string {
 
 /** When something happened: "Now", "8am", "Mon", "14 Jan". */
 export function pastWhen(at: number, now: number): string {
-  if (now - at < 60_000) return 'Now';
+  return now - at < 60_000 ? 'Now' : pastTime(at, now);
+}
+
+/** The same without "Now", for what stays on screen as time goes by. */
+export function pastTime(at: number, now: number): string {
   const date = new Date(at);
   const days = daysBetween(date, new Date(now));
   if (days <= 0) return clock(date);

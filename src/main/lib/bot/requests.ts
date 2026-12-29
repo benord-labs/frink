@@ -29,8 +29,8 @@ export class BotRefusal extends Error {
   constructor(
     readonly status: 400 | 403 | 404 | 409 | 422 | 429 | 502 | 504,
     message: string,
-    /** When to ask again, for one that came too soon. */
-    readonly retryAfterMs?: number,
+    /** When to ask again, for one that came too soon, or where a page went. */
+    readonly more: { retryAfterMs?: number; url?: string } = {},
   ) {
     super(message);
   }

@@ -635,6 +635,18 @@ describe('pages an app reads by itself', () => {
     expect(await appMode()).toBe('off');
   });
 
+  it('need a new yes when the app was turned off after always was asked about', async () => {
+    const always = { ...never, may: 'always' };
+    expect(await refused('set_app', always)).not.toMatch('read pages');
+    await caller.turnAppOff({ id: 'stockroom' });
+    await host.say('always');
+    expect(await refused('set_app', always)).toMatch('read pages on https://www.example.com');
+    expect(await appMode()).toBe('off');
+    await host.say('always');
+    expect(await works('set_app', always)).toMatch('is set to always');
+    await expect(read()).resolves.toMatchObject({ url: 'https://www.example.com/new' });
+  });
+
   it('show by themselves for an app that is not always allowed, until it is turned off', async () => {
     const row = { appId: 'stockroom', name: 'Stockroom', why: 'Post your listings' };
     const reads = { reads: ['https://www.example.com'], lastReadAt: null, onlyReads: true };

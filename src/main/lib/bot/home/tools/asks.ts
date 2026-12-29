@@ -61,10 +61,13 @@ const readsAgain = ({ mode, reads }: AppBot): string[] =>
 function assertAlways(app: InstalledApp | undefined): void {
   const bot = app?.local?.bot;
   if (!app || !bot || bot.mode === 'auto') return;
-  const { shown, key } = rulesFor(app.id, bot);
+  const { shown, key: rule } = rulesFor(app.id, bot);
+  const again = readsAgain(bot);
+  // An always from before the app was turned off was no yes to reading pages again.
+  const key = again.length > 0 ? `${rule}:again` : rule;
   if (saidTo(key) === 'always') return void spend(key);
   noteShown(key);
-  const could = [`start work by itself on ${shown.sites.join(', ')}`, ...readsAgain(bot)];
+  const could = [`start work by itself on ${shown.sites.join(', ')}`, ...again];
   throw new ToolRefusal(
     `The owner has not said always to this. Tell them what it means: ${app.name} could ${could.join(', and ')}. The reason it gives:\n${asData(shown.why)}\nCall this again once they reply with the word always.`,
   );

@@ -32,8 +32,8 @@ async function refusal(reading: Promise<object>) {
     (reason) => reason,
   );
   if (!(error instanceof BotRefusal)) throw error ?? new Error('It was not refused');
-  const { status, message, retryAfterMs } = error;
-  return { status, message, retryAfterMs };
+  const { status, message, more } = error;
+  return { status, message, ...more };
 }
 
 /** Pages that stay open until the read is ended from outside, or the returned function is called. */
@@ -82,6 +82,15 @@ describe('what an app is told', () => {
     const failed: PageRead = { end: 'failed', at, why: 'Error: boom' };
     host.reader = async () => failed;
     expect(await refusal(read())).toMatchObject({ status, message: 'Error: boom' });
+  });
+});
+
+describe('a page that moved on while it was read', () => {
+  it('is told with where it went', async () => {
+    const failed: PageRead = { end: 'failed', at: 'script', why: 'It moved', url: `${SITE}/check` };
+    host.reader = async () => failed;
+    const { url } = failed;
+    expect(await refusal(read())).toEqual({ status: 422, message: 'It moved', url });
   });
 });
 

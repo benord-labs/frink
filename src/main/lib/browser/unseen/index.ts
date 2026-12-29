@@ -27,7 +27,8 @@ export type PageRequest = ScriptRun & {
 export type PageRead =
   | { end: 'read'; url: string; json: string }
   | { end: 'left'; url: string }
-  | { end: 'failed'; at: 'load' | 'script' | 'time'; why: string };
+  /** `url`: where the page went, when it moved on within the sites. */
+  | { end: 'failed'; at: 'load' | 'script' | 'time'; why: string; url?: string };
 
 type UnseenDeps = {
   createView: (preferences: WebPreferences) => BrowserView;
@@ -72,12 +73,16 @@ async function prepare(wc: WebContents): Promise<BrowserCdp> {
   return cdp;
 }
 
-/** Where the page is, when that is another site. What follows its path stays out: it can hold a
- * secret of that site. */
-function elsewhere(wc: WebContents, sites: readonly string[]): PageRead | null {
+/** Where the page is. What follows its path stays out: it can hold a secret of that site. */
+function placeOf(wc: WebContents): { origin: string; url: string } | null {
   const origin = toOrigin(wc.getURL());
-  if (!origin || sites.includes(origin)) return null;
-  return { end: 'left', url: origin + new URL(wc.getURL()).pathname };
+  return origin ? { origin, url: origin + new URL(wc.getURL()).pathname } : null;
+}
+
+/** Where the page is, when that is another site. */
+function elsewhere(wc: WebContents, sites: readonly string[]): PageRead | null {
+  const place = placeOf(wc);
+  return !place || sites.includes(place.origin) ? null : { end: 'left', url: place.url };
 }
 
 async function read(wc: WebContents, request: PageRequest): Promise<PageRead> {
@@ -97,7 +102,8 @@ async function read(wc: WebContents, request: PageRequest): Promise<PageRead> {
   const ran = await runScript(cdp, request);
   if (ran === 'gone') {
     await settled(wc);
-    return elsewhere(wc, sites) ?? failed('script', MOVED_ON);
+    const url = placeOf(wc)?.url;
+    return elsewhere(wc, sites) ?? { ...failed('script', MOVED_ON), ...(url && { url }) };
   }
   return 'error' in ran ? failed('script', ran.error) : { end: 'read', ...ran };
 }

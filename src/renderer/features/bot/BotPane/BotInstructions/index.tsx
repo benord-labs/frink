@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { sitesText } from '../../../../../shared/lib/bot/sites-text';
 import { BOT_MEMORY_MAX, type BotAlways } from '../../../../../shared/types/bot';
-import { pastWhen } from '@/lib/bot/bot-when';
+import { pastTime } from '@/lib/bot/bot-when';
 import { BOT_ROW_CLASS } from '../BotRow';
 
 export type BotInstructionsProps = {
@@ -21,7 +21,7 @@ export type BotInstructionsProps = {
 /** The pages an app reads by itself. */
 function readsLine(verb: string, { reads = [], lastReadAt }: BotAlways): string {
   const line = `${verb} ${sitesText(reads)}.`;
-  return lastReadAt ? `${line} Last: ${pastWhen(lastReadAt, Date.now())}.` : line;
+  return lastReadAt ? `${line} Last: ${pastTime(lastReadAt, Date.now())}.` : line;
 }
 
 type RowProps = Pick<BotInstructionsProps, 'onAskFirst' | 'onTurnAppOff'> & { app: BotAlways };
