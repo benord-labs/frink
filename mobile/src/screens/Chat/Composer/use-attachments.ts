@@ -6,6 +6,7 @@ import { Platform } from 'react-native';
 import { MOBILE_MAX_ATTACHMENTS } from '@frink/shared/types/remote/mobile';
 import { uploadAttachment } from '../../../lib/api';
 import { useConnection } from '../../../lib/connection';
+import { longEdgeResize } from '../../../lib/long-edge';
 import { tell } from '../../../ui/tell';
 
 export type ComposerAttachment = {
@@ -27,7 +28,8 @@ type EnsureTarget = () => Promise<Target | undefined> | undefined;
 const PASSTHROUGH_IMAGE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 /** The computer's image cap; a larger photo is resized rather than refused. */
 const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-const LONG_EDGE = 2048;
+/** The link refuses more than eight requests at a time, and the chat's own reads need some. */
+const UPLOADS_AT_ONCE = 3;
 
 /** The pickers are native: an older build can still load this JS, so they load lazily and
  *  attaching is offered only when the installed build has them. */
@@ -51,12 +53,6 @@ type ImageAsset = {
 
 function fitsAsIs({ mimeType, fileSize }: ImageAsset): boolean {
   return !!mimeType && PASSTHROUGH_IMAGE.has(mimeType) && (fileSize ?? Infinity) <= IMAGE_MAX_BYTES;
-}
-
-/** The resize that caps the long edge, or null when the photo is already small enough. */
-function longEdgeResize({ width = 0, height = 0 }: ImageAsset) {
-  if (Math.max(width, height) <= LONG_EDGE) return null;
-  return width >= height ? { width: LONG_EDGE } : { height: LONG_EDGE };
 }
 
 /** Photos that already fit go up untouched; the rest become a 2048px JPEG. Never ask the picker
@@ -105,8 +101,10 @@ function startPendingUploads(
   live: Map<string, AbortController>,
   upload: (key: string, source: Picked) => Promise<void>,
 ) {
-  for (const item of items)
-    if (item.status === 'uploading' && !live.has(item.key)) void upload(item.key, item.source);
+  const unsettled = items.filter((item) => item.status === 'uploading');
+  const next = unsettled.filter((item) => !live.has(item.key));
+  const free = UPLOADS_AT_ONCE - (unsettled.length - next.length);
+  for (const item of next.slice(0, Math.max(free, 0))) void upload(item.key, item.source);
 }
 
 function targetIsReady(targetKey: string, itemsTargetKey: string, ensureTarget?: EnsureTarget) {
@@ -312,6 +310,7 @@ export function useComposerAttachments(
   return {
     items,
     ...attachmentState(items, itemsTargetKey === targetKey),
+    add,
     ...pickers,
     remove,
     retry,

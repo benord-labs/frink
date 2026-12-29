@@ -1,6 +1,6 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -38,6 +38,7 @@ import { MicButton } from './mic';
 
 export { useComposerAttachments } from './use-attachments';
 export { useComposerState } from './use-composer-state';
+export { useSharedInto } from './use-shared';
 export type { ComposerPatch } from './controls';
 
 // iOS scales lineHeight with Dynamic Type, so every height derived from LINE scales with it too.
@@ -126,6 +127,7 @@ export function Composer({
   attach = true,
   autoFocus = false,
   attachments,
+  input,
   onUpdate,
   onMode,
   onAccount,
@@ -150,6 +152,8 @@ export function Composer({
   attach?: boolean;
   autoFocus?: boolean;
   attachments: Attachments;
+  /** The box itself, for a chat that writes in it. */
+  input?: RefObject<TextInput | null>;
   onUpdate: (patch: ComposerPatch) => void;
   onMode: (mode: MobileChatMode) => void;
   onAccount?: (accountId: string) => void;
@@ -229,6 +233,7 @@ export function Composer({
         {attachable && <AttachmentTray attachments={attachments} />}
         <View style={{ paddingHorizontal: 4 }}>
           <TextInput
+            ref={input}
             accessibilityLabel="Message"
             placeholder={composerPlaceholder(activity, executionReady, flowRun, name)}
             placeholderTextColor={t.muted}

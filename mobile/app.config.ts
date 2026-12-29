@@ -44,6 +44,24 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         enablePushNotifications: true,
       },
     ],
+    // Must stay before expo-sharing, which writes the file it changes.
+    './plugins/with-share-name.cjs',
+    // The Share button's extension. It hands over what was shared through the widgets' app group.
+    [
+      'expo-sharing',
+      {
+        ios: {
+          enabled: true,
+          extensionBundleIdentifier: `${bundle}.share`,
+          appGroupId: `group.${bundle}`,
+          activationRule: {
+            supportsText: true,
+            supportsWebUrlWithMaxCount: 1,
+            supportsImageWithMaxCount: 10,
+          },
+        },
+      },
+    ],
   ],
   ...(development && {
     name: 'Frink Dev',

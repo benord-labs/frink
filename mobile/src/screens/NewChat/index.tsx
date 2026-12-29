@@ -7,12 +7,18 @@ import { keepLocalPhotos } from '../../lib/chat/local-photos';
 import { addPending, changePending, pendingKey, type PendingEntry } from '../../lib/chat/pending';
 import { useConnection, useResource } from '../../lib/connection';
 import { useDrafts } from '../../lib/drafts';
+import { useOverview } from '../../lib/overview';
 import { readPreferences, savePreferences, type NewChatPreferences } from '../../lib/preferences';
 import { useRootNavigation } from '../../navigation/routes';
 import { ResourceStatus } from '../../ui/resource-status';
 import { Text } from '../../ui/text';
 import { GUTTER, space } from '../../ui/theme';
-import { Composer, useComposerAttachments, useComposerState } from '../Chat/Composer';
+import {
+  Composer,
+  useComposerAttachments,
+  useComposerState,
+  useSharedInto,
+} from '../Chat/Composer';
 import { ChipButton } from '../Chat/Composer/chip';
 import { ModeMenu, ModelMenus } from '../Chat/Composer/controls';
 import { MenuChip } from '../Chat/Composer/menu';
@@ -50,6 +56,10 @@ export function NewChat({ requestedProjectId }: { requestedProjectId?: string })
   const start = () =>
     choice && project ? chat.create({ ...choice, projectId: project.id }) : undefined;
   const attachments = useComposerAttachments(created, { retainPicked: true, ensureTarget: start });
+  // What is shared from another app goes to the bot; an older computer has none.
+  const overview = useOverview().data;
+  const takesShares = overview && !overview.bot && choice && project;
+  const input = useSharedInto(takesShares ? DRAFT : null, attachments);
 
   useChatHeader(
     { name: 'New chat', kind: undefined, project: project?.name, activity: undefined, elapsed: '' },
@@ -144,6 +154,7 @@ export function NewChat({ requestedProjectId }: { requestedProjectId?: string })
               onSend={() => void send()}
               onStop={() => {}}
               attachments={attachments}
+              input={input}
               onUpdate={(patch) => settings.change({ type: 'updateComposer', patch })}
               onMode={() => {}}
               inline={
