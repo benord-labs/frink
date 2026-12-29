@@ -107,6 +107,9 @@ async function runIn(
     timeoutMs,
   );
   if (told.exceptionDetails) return errorOf(told.exceptionDetails);
+  const { objectId } = ran.result;
+  // A page kept open would pile these up. One that moved on has let go of it already.
+  if (objectId) await cdp.send('Runtime.releaseObject', { objectId }).catch(() => undefined);
   const said = saidSchema.safeParse(told.result.value);
   if (!said.success || said.data.json === undefined) return { error: NO_JSON };
   const { url, json } = said.data;
@@ -115,13 +118,21 @@ async function runIn(
 }
 
 /** Runs an app's script in the page's main frame, out of reach of the page's own scripts, and only
- * while that frame shows one of the sites. */
-export async function runScript(cdp: BrowserCdp, run: ScriptRun): Promise<ScriptEnd> {
+ * while that frame shows one of the sites. `world` is what an earlier script of the same document ran
+ * in: Chromium makes one of a name only once. */
+export async function runScript(
+  cdp: BrowserCdp,
+  run: ScriptRun,
+  world: string | null = null,
+): Promise<{ ran: ScriptEnd; world: string | null }> {
+  let used = world;
   try {
-    const world = await openWorld(cdp, run);
-    return world === null ? 'gone' : await runIn(cdp, world, run);
+    used ??= await openWorld(cdp, run);
+    return { ran: used === null ? 'gone' : await runIn(cdp, used, run), world: used };
   } catch (error) {
-    if (error instanceof PageNavigatedError || error instanceof CdpProtocolError) return 'gone';
+    if (error instanceof PageNavigatedError || error instanceof CdpProtocolError) {
+      return { ran: 'gone', world: null };
+    }
     throw error;
   }
 }

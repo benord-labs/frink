@@ -26,7 +26,7 @@ import { appPartition, BROWSER_PARTITION, keepSignedIn } from './profile';
 import { BROWSER_SAFETY, installBrowserCertificatePolicy, isUnseen } from './safety';
 import { savedTabsStore } from './saved-tabs';
 import type { BrowserGuestContext, BrowserPage, BrowserRegistry } from './types';
-import { type PageRead, type PageRequest, readUnseenPage } from './unseen';
+import { type PageRead, type PageRequest, UnseenPage } from './unseen';
 import { noteDownload, watchErrorBadge } from './watch';
 
 export type * from './types';
@@ -169,10 +169,10 @@ export async function openAppLink(browserKey: string, url: string): Promise<bool
   return true;
 }
 
-/** Runs a script on a page of its own that nobody sees, signed in as the owner is in every chat. It
- * is no chat's page, so it takes no place from theirs. */
-export function readPage(request: PageRequest): Promise<PageRead> {
-  return readUnseenPage(request, {
+/** A page of its own that nobody sees, signed in as the owner is in every chat. It is no chat's page,
+ * so it takes no place from theirs. Whoever opens it closes it. */
+export function openUnseenPage(): UnseenPage {
+  return new UnseenPage({
     createView: (preferences) =>
       browserDeps.createView({
         ...BROWSER_SAFETY.webPreferences,
@@ -188,6 +188,17 @@ export function readPage(request: PageRequest): Promise<PageRead> {
       });
     },
   });
+}
+
+/** Runs a script on a page that is opened for it and closed after, however that ends. */
+export async function readPage(request: PageRequest): Promise<PageRead> {
+  request.signal.throwIfAborted();
+  const page = openUnseenPage();
+  try {
+    return await page.read(request);
+  } finally {
+    page.close();
+  }
 }
 
 /** Registers the raw present/freeze IPC and shortcut forwarding for the main window. */

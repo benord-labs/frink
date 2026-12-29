@@ -4,11 +4,14 @@ import { HIDDEN_WAKE_MARKER } from '../../../shared/lib/message-markers/hidden-w
 import { BRIEF_CHANGED } from '../../../shared/types/brief';
 import { isAppRunning } from '../apps/runner';
 import { readOnlyTools } from '../apps/tools';
-import { disposeChatBrowser, readPage } from '../browser';
+import { disposeChatBrowser, openUnseenPage, readPage } from '../browser';
 import { getDatabase } from '../db';
 import { broadcastToRenderer, sendMessage } from '../socket/client';
 import { getActiveExecution } from '../socket/streaming/execution-registry';
 import { turnError } from '../socket/streaming/live-stream/turn-error';
+
+/** A page that stays open from one read to the next. */
+export type KeptPage = Pick<ReturnType<typeof openUnseenPage>, 'read' | 'close' | 'isOpen'>;
 
 type JobChat = { chatId: string; subChatId: string };
 
@@ -46,6 +49,7 @@ export const botHost = {
   turnError,
   closeBrowser: disposeChatBrowser,
   readPage,
+  openPage: (): KeptPage => openUnseenPage(),
   /** Runs as the computer goes to sleep; returns the unsubscribe. */
   onSleep: (listener: () => void): (() => void) => {
     powerMonitor.on('suspend', listener);

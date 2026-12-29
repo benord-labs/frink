@@ -13,7 +13,7 @@ import type {
 } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { browserDeps, getBrowserRegistry, type PageRequest, readPage } from '..';
+import { browserDeps, getBrowserRegistry, openUnseenPage, type PageRequest, readPage } from '..';
 import { chats } from '../../db/schema';
 import { freshDb, type TestDb } from '../../db/test-utils/fresh-db';
 import { makeLocalChat } from '../../trpc/routers/chats/test-factories';
@@ -62,6 +62,7 @@ class FakePage extends EventEmitter {
   readonly printed: string[] = [];
   readonly ran: string[] = [];
   muted = false;
+  frameRate: number | null = null;
   closed = false;
   private destroyed = false;
   openWindow: (details: Partial<HandlerDetails>) => WindowOpenHandlerResponse = () => ({
@@ -113,6 +114,7 @@ class FakePage extends EventEmitter {
         this.openWindow = (details) => handler(stub<HandlerDetails>(details));
       },
       setAudioMuted: (muted) => void (this.muted = muted),
+      setFrameRate: (rate) => void (this.frameRate = rate),
       loadURL: (url) => this.load(url),
       getURL: () => this.shown.url,
       getTitle: () => '',
@@ -126,6 +128,16 @@ class FakePage extends EventEmitter {
       get: () => stub<WebFrameMain>({ origin: this.origin }),
     });
     return own;
+  }
+
+  /** How many results of scripts it still holds. */
+  get held(): number {
+    return this.values.size;
+  }
+
+  /** How many wait to hear that it is gone. */
+  get waiting(): number {
+    return this.listenerCount('destroyed') + this.listenerCount('render-process-gone');
   }
 
   private get origin(): string {
@@ -203,6 +215,9 @@ class FakePage extends EventEmitter {
         return this.evaluate(params);
       case 'Runtime.callFunctionOn':
         return this.call(params);
+      case 'Runtime.releaseObject':
+        this.values.delete(String(params.objectId));
+        return Promise.resolve({});
       default:
         return Promise.resolve({});
     }
@@ -436,6 +451,60 @@ describe('a read', () => {
     expect(event.preventDefault).toHaveBeenCalled();
     expect(FakePage.made).toHaveLength(made);
     await reading;
+  });
+});
+
+describe('a page that stays open', () => {
+  const ask = (script: string): PageRequest => ({
+    url: `${SITE}/inbox`,
+    script,
+    sites: [SITE],
+    timeoutMs: 5_000,
+    signal: new AbortController().signal,
+  });
+
+  it('is loaded once, and each script finds it as the last one left it', async () => {
+    const page = openUnseenPage();
+    await page.read(ask('globalThis.seen = 1'));
+    // Drawn only now and then, as nobody looks at it
+    expect(newest().frameRate).toBe(1);
+    expect(await page.read(ask('++globalThis.seen'))).toMatchObject({ end: 'read', json: '2' });
+    const loads = newest().sent.filter(({ method }) => method === 'Page.createIsolatedWorld');
+    expect(loads).toHaveLength(1);
+    page.close();
+  });
+
+  it('piles up nothing, however often it is read', async () => {
+    const page = openUnseenPage();
+    await page.read(ask('[1]'));
+    const { waiting } = newest();
+    await page.read(ask('[1]'));
+    expect(newest().held).toBe(0);
+    expect(newest().waiting).toBe(waiting);
+    page.close();
+  });
+
+  it('closes at once when it goes to another site between reads', async () => {
+    const page = openUnseenPage();
+    await page.read(ask('1'));
+    expect(page.isOpen).toBe(true);
+    await newest().go(`${LOGIN}/start?token=abc`);
+    expect(newest().closed).toBe(true);
+    expect(page.isOpen).toBe(false);
+  });
+
+  it('is still read after it loaded anew within the site', async () => {
+    const page = openUnseenPage();
+    await page.read(ask('1'));
+    await newest().go(`${SITE}/inbox?again`);
+    const again = { end: 'read', json: `"${SITE}/inbox?again"` };
+    expect(await page.read(ask('location.href'))).toMatchObject(again);
+    // Also while it is still on its way
+    const going = newest().go(`${SITE}/inbox?later`);
+    const later = { end: 'read', json: `"${SITE}/inbox?later"` };
+    expect(await page.read(ask('location.href'))).toMatchObject(later);
+    await going;
+    page.close();
   });
 });
 

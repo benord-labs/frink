@@ -592,7 +592,7 @@ describe('pages an app reads by itself', () => {
   const read = () =>
     readForApp(
       'stockroom',
-      { url: 'https://www.example.com/new', script: '1', timeoutMs: 1_000 },
+      { url: 'https://www.example.com/new', script: '1', timeoutMs: 1_000, keep: false },
       new AbortController().signal,
     );
 
