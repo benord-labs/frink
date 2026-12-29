@@ -92,6 +92,9 @@ export function tellOwner(job: BotJobRow): void {
   if (news) botHost.notify(readProfile(botHost.getDatabase()).name, news);
 }
 
+/** Whether that is worth telling, for the phone. */
+export const isTold = (job: BotJobRow): boolean => newsOf(job) !== null;
+
 function endFrom(outcome: BotOutcome | null, subChatId: string): JobEnd {
   if (outcome === null) {
     const why = botHost.turnError(subChatId);

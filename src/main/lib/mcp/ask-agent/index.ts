@@ -9,6 +9,7 @@ import { publishChatArtifact } from '../../chat-artifacts';
 import { toModelView } from '../../chat-artifacts/encode';
 import { subChatArtifactsDir, writeArtifactFile } from '../../chat-artifacts/store';
 import { createId } from '../../db/utils';
+import { pastedDirFor } from '../../claude/pasted-files';
 import { checkUpload } from '../browser-tools/act-tools';
 import { type BrowserToolContext, CARD_NOT_SHOWN, checkFileRead } from '../browser-tools/runtime';
 import { artifactToolResult, type McpToolResult, toolResult } from '../tool-result';
@@ -38,6 +39,7 @@ const DEFAULT_DEPS = {
   filesMs: FILES_MINUTES * 60_000,
   limitMs: LIMIT_MINUTES * 60_000,
   artifactsDir: (subChatId: string) => subChatArtifactsDir(subChatId),
+  attachedDir: (subChatId: string) => pastedDirFor(subChatId),
   checkFileRead: (ctx: BrowserToolContext, file: string) =>
     checkFileRead(ctx, file, 'Send this file to a helper'),
   publish: publishChatArtifact,

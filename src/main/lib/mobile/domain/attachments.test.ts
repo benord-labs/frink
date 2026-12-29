@@ -77,6 +77,16 @@ describe('mobile attachments', () => {
     );
   });
 
+  it('hands an image over by a path that stays, when asked for files', async () => {
+    const stored = await upload();
+    const resolved = await resolveMobileAttachments([stored.id], target, true);
+    expect(resolved.imageParts).toEqual([]);
+    const path = /^@\[pasted:11:photo\.png\|(.+)\]$/.exec(resolved.fileMentions[0])?.[1] ?? '';
+
+    await resolved.release();
+    expect([...readFileSync(path)]).toEqual([...PNG]);
+  });
+
   it('refuses an id uploaded for a different chat', async () => {
     const stored = await upload();
     await expect(

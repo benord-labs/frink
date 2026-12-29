@@ -10,6 +10,7 @@ import {
   latestDispatchTaskIds,
   newestReplies,
   proseFrom,
+  readTranscriptMessage,
   readTranscripts,
   readTranscriptTail,
   transcriptHasMessage,
@@ -102,6 +103,15 @@ describe('sub-chat transcript access', () => {
     expect(transcriptHasMessage(db, 'sub-2', 'm2')).toBe(true);
     expect(transcriptHasMessage(db, 'sub-2', 'other')).toBe(false);
     expect(transcriptHasMessage(db, 'missing', 'm2')).toBeNull();
+  });
+
+  it('reads one message by its id, in its own sub-chat only', async () => {
+    await db
+      .insert(schema.subChatMessages)
+      .values({ subChatId: 'sub-2', seq: 1, message: '{"id":"m2"}' });
+    expect(readTranscriptMessage(db, 'sub-1', 'm1')).toEqual(transcript[0]);
+    expect(readTranscriptMessage(db, 'sub-2', 'm2')).toEqual({ id: 'm2' });
+    expect(readTranscriptMessage(db, 'sub-2', 'm1')).toBeNull();
   });
 
   it('matches only string message ids', async () => {

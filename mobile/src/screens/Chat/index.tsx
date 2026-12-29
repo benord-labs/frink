@@ -29,6 +29,7 @@ import { ResourceStatus } from '../../ui/resource-status';
 import { Screen } from '../../ui/screen';
 import { GUTTER, space, useTheme } from '../../ui/theme';
 import { NewChat } from '../NewChat';
+import { useBotChat } from './Bot/use-bot-chat';
 import { chatPollInterval, decisionStillOpen, showsComposer } from './chat-state';
 import { Composer, useComposerAttachments, useComposerState } from './Composer';
 import { useExecutionReady, useKeyboardShown } from './environment';
@@ -141,10 +142,13 @@ function ChatHeader({
 
 function ChatView({
   id,
+  opened,
   initialSubChatId,
   decisionTarget,
 }: {
   id: string;
+  /** What its row or an alert said of the bot's chat. */
+  opened: Pick<NonNullable<RootRoutes['Chat']>, 'bot' | 'botItem'>;
   initialSubChatId?: string;
   decisionTarget?: DecisionTarget;
 }) {
@@ -158,6 +162,7 @@ function ChatView({
   const target = subChatId && subChatId !== initialSubChatId ? undefined : decisionTarget;
   const resource = useChatResource(id, subChatId);
   const { data } = resource;
+  const bot = useBotChat(id, data, opened);
   const [stripHeight, setStripHeight] = useState(0);
   const executionReady = useExecutionReady();
   const kind = data?.kind;
@@ -172,7 +177,15 @@ function ChatView({
     data ? { chatId: id, subChatId: data.subChatId } : null,
   );
   const targetOpen = decisionStillOpen(data, target);
-  const scrolling = useTranscriptScroll(!!data, target, targetOpen);
+  const jump = target ? null : bot?.jump;
+  const scrolling = useTranscriptScroll(
+    !!data,
+    jump ? { type: 'bot', id: jump.id } : target,
+    !!jump || targetOpen,
+  );
+  useEffect(() => {
+    if (jump) scrolling.toTarget(jump.isAsked);
+  }, [jump]);
   const tabs = !!data && data.subChats.length > 1;
   // The strip's height is the transcript's top inset; when the banner comes or goes, keep the
   // reader's place (or the newest message in view) rather than letting the text jump.
@@ -214,9 +227,15 @@ function ChatView({
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={ios ? 'padding' : undefined}>
       <ChatHeader
-        title={{ name: data?.chat.name ?? 'Frink', kind, project, activity: data?.activity }}
+        title={{
+          name: bot?.look.name ?? data?.chat.name ?? 'Frink',
+          kind,
+          project,
+          activity: data?.activity,
+          bot,
+        }}
         since={clock.since}
-        onDelete={data ? actions.remove : null}
+        onDelete={data && !bot ? actions.remove : null}
       />
       <View style={{ flex: 1 }}>
         <ScrollView
@@ -253,6 +272,7 @@ function ChatView({
             {data ? (
               <Transcript
                 data={data}
+                bot={bot}
                 messages={mergeTranscript(history.messages, actions.pending)}
                 history={history}
                 scrolling={scrolling}
@@ -260,6 +280,7 @@ function ChatView({
                 onAnswered={resource.refresh}
                 onRetry={actions.retry}
                 onDiscard={actions.discard}
+                onSay={actions.say}
               />
             ) : (
               !resource.error && <ActivityIndicator color={t.muted} style={{ paddingTop: 120 }} />
@@ -301,7 +322,9 @@ function ChatView({
                 draft={draft}
                 onSend={actions.submit}
                 onStop={actions.stop}
-                composer={composerState.composer}
+                // The bot picks what it thinks with, as on the computer.
+                composer={bot ? undefined : composerState.composer}
+                name={bot?.look.name}
                 attachments={attachments}
                 onUpdate={(patch) => composerState.change({ type: 'updateComposer', patch })}
                 onMode={(mode) => composerState.change({ type: 'setMode', mode })}
@@ -335,6 +358,7 @@ export function ChatScreen() {
         <ChatView
           key={params.id}
           id={params.id}
+          opened={params}
           initialSubChatId={params.subChatId}
           decisionTarget={params.decisionTarget}
         />

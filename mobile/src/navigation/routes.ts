@@ -21,6 +21,10 @@ export type RootRoutes = {
         decisionTarget?: DecisionTarget;
         projectId?: string;
         ask?: string;
+        /** Opened from the bot's row, whose chat may be newer than the overview. */
+        bot?: true;
+        /** The piece of the bot's work to open its chat on; null for the end of the chat. */
+        botItem?: string | null;
       }
     | undefined;
   /** What the agent changed in a chat's worktree. */

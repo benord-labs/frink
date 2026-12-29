@@ -7,7 +7,10 @@ import { EmptyState } from '../../ui/list';
 import { GlassSurface } from '../../ui/material';
 import { Text } from '../../ui/text';
 import { radius, space, useTheme } from '../../ui/theme';
+import { BotTranscript } from './Bot/transcript';
+import type { BotChat } from './Bot/use-bot-chat';
 import { Message } from './Message';
+import { newestPictures } from './Message/parts';
 import { Note } from './note';
 import { PermissionForm, QuestionForm } from './questions';
 import type { useChatHistory } from './use-chat-history';
@@ -15,6 +18,8 @@ import type { useTranscriptScroll } from './use-transcript-scroll';
 
 type Scrolling = ReturnType<typeof useTranscriptScroll>;
 type History = ReturnType<typeof useChatHistory>;
+/** Pictures of a chat fetched unasked. */
+const EAGER_PICTURES = 3;
 
 /** Wraps a transcript item so the scroll keeper can measure it and settle after it lays out. */
 function Measured({
@@ -73,8 +78,50 @@ function EarlierButton({ history, onPress }: { history: History; onPress: () => 
   );
 }
 
+/** What the chat waits for the reader to answer. */
+function Decisions({
+  data: { questions, permissions },
+  name,
+  scrolling,
+  onAnswered,
+}: {
+  data: MobileChatDetail;
+  name: string | undefined;
+  scrolling: Scrolling;
+  onAnswered: () => void;
+}) {
+  return (
+    <>
+      {questions.map((question) => (
+        <Measured
+          key={question.id}
+          testID={`decision-question-${question.id}`}
+          register={(view) => scrolling.registerDecision('question', question.id, view)}
+          scrolling={scrolling}
+        >
+          <QuestionForm prompt={question} name={name} onAnswered={onAnswered} />
+        </Measured>
+      ))}
+      {permissions.map((permission) => (
+        <Measured
+          key={permission.requestId}
+          testID={`decision-permission-${permission.requestId}`}
+          register={(view) => scrolling.registerDecision('permission', permission.requestId, view)}
+          scrolling={scrolling}
+        >
+          <PermissionForm prompt={permission} name={name} onAnswered={onAnswered} />
+        </Measured>
+      ))}
+    </>
+  );
+}
+
+const planOf = ({ pendingPlanId, chat, subChatId }: MobileChatDetail, onDecided: () => void) =>
+  pendingPlanId ? { id: pendingPlanId, chatId: chat.id, subChatId, onDecided } : undefined;
+
 export function Transcript({
   data,
+  bot,
   messages,
   history,
   scrolling,
@@ -82,8 +129,11 @@ export function Transcript({
   onAnswered,
   onRetry,
   onDiscard,
+  onSay,
 }: {
   data: MobileChatDetail;
+  /** Set in the bot's own chat. */
+  bot: BotChat | null;
   messages: PendingMessage[];
   history: History;
   scrolling: Scrolling;
@@ -92,19 +142,28 @@ export function Transcript({
   /** A message that failed to send: resend it, or drop it from this phone. */
   onRetry: (id: string) => void;
   onDiscard: (id: string) => void;
+  /** Sends words the bot's empty chat suggests. */
+  onSay: (text: string) => void;
 }) {
-  const empty = !messages.length && !data.questions.length && !data.permissions.length;
+  const empty = !bot && !messages.length && !data.questions.length && !data.permissions.length;
   const latestReply = messages.findLast((message) => message.role !== 'user')?.id;
-  const plan = data.pendingPlanId
-    ? {
-        id: data.pendingPlanId,
-        chatId: data.chat.id,
-        subChatId: data.subChatId,
-        onDecided: onAnswered,
-      }
-    : undefined;
+  const plan = planOf(data, onAnswered);
+  const pictures = {
+    chatId: data.chat.id,
+    subChatId: data.subChatId,
+    eager: newestPictures(messages, EAGER_PICTURES),
+  };
+  const measured = (id: string, children: ReactNode) => (
+    <Measured
+      key={id}
+      register={(view) => scrolling.registerMessage(id, view)}
+      scrolling={scrolling}
+    >
+      {children}
+    </Measured>
+  );
   return (
-    <View style={{ gap: 28 }}>
+    <View style={{ gap: bot ? 14 : 28 }}>
       {targetResolved && (
         <Note>This was already answered on your computer. The chat is up to date.</Note>
       )}
@@ -122,42 +181,44 @@ export function Transcript({
           detail="Send a message and Frink gets to work on your computer."
         />
       )}
-      {messages.map((message) => (
-        <Measured
-          key={message.id}
-          register={(view) => scrolling.registerMessage(message.id, view)}
-          scrolling={scrolling}
-        >
-          <Message
-            message={message}
-            latest={message.id === latestReply}
-            plan={plan}
-            onRetry={onRetry}
-            onDiscard={onDiscard}
-          />
-        </Measured>
-      ))}
+      {bot ? (
+        <BotTranscript
+          bot={bot}
+          messages={messages}
+          pictures={pictures}
+          running={data.activity === 'running'}
+          hasOlder={data.hasMore && !history.done}
+          renderMessage={measured}
+          renderWork={(id, children) => (
+            <Measured
+              key={id}
+              register={(view) => scrolling.registerDecision('bot', id, view)}
+              scrolling={scrolling}
+            >
+              {children}
+            </Measured>
+          )}
+          onSay={onSay}
+          onRetry={onRetry}
+          onDiscard={onDiscard}
+        />
+      ) : (
+        messages.map((message) =>
+          measured(
+            message.id,
+            <Message
+              message={message}
+              latest={message.id === latestReply}
+              plan={plan}
+              pictures={pictures}
+              onRetry={onRetry}
+              onDiscard={onDiscard}
+            />,
+          ),
+        )
+      )}
       {data.error && <Note error>{data.error}</Note>}
-      {data.questions.map((question) => (
-        <Measured
-          key={question.id}
-          testID={`decision-question-${question.id}`}
-          register={(view) => scrolling.registerDecision('question', question.id, view)}
-          scrolling={scrolling}
-        >
-          <QuestionForm prompt={question} onAnswered={onAnswered} />
-        </Measured>
-      ))}
-      {data.permissions.map((permission) => (
-        <Measured
-          key={permission.requestId}
-          testID={`decision-permission-${permission.requestId}`}
-          register={(view) => scrolling.registerDecision('permission', permission.requestId, view)}
-          scrolling={scrolling}
-        >
-          <PermissionForm prompt={permission} onAnswered={onAnswered} />
-        </Measured>
-      ))}
+      <Decisions data={data} name={bot?.look.name} scrolling={scrolling} onAnswered={onAnswered} />
     </View>
   );
 }

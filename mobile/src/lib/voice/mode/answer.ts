@@ -11,8 +11,9 @@ export type Ask =
   | { kind: 'permission'; id: string }
   | { kind: 'question'; id: string; question: string; options: string[] };
 /** The open decision as voice mode tells it; `ask` is null when it must be answered on screen.
- *  `id` names the kind too, so a permission and a question can never be mistaken for each other. */
-export type Decision = { id: string; line: string; ask: Ask | null };
+ *  `id` names the kind too, so a permission and a question can never be mistaken for each other.
+ *  `inChat` is one the agent settles itself: what is said next goes to it as any message does. */
+export type Decision = { id: string; line: string; ask: Ask | null; inChat?: true };
 export type Answer =
   | { kind: 'permission'; id: string; approved: boolean }
   | { kind: 'question'; id: string; question: string; label: string };
@@ -88,19 +89,19 @@ function requestKind(title: string): string {
 
 /** The kind of request in plain words. Its description, which may hold a command, a path or a
  *  file's contents, is never read out. */
-function permissionLine(permission: MobilePermission): string {
+function permissionLine(permission: MobilePermission, name: string): string {
   const answer = permission.supported ? 'Say allow or deny.' : 'Answer it on your computer.';
-  return `Frink is asking permission${requestKind(permission.title)}. The details are on screen. ${answer}`;
+  return `${name} is asking permission${requestKind(permission.title)}. The details are on screen. ${answer}`;
 }
 
 /** `text` as prose to read aloud, or null when code, a table or a path in it must stay on screen. */
-function speakable(text: string): string | null {
+export function speakable(text: string): string | null {
   const spoken = spokenText(text, true);
   return spoken.hidden || !spoken.sentences.length ? null : capped(spoken.sentences.join(' '));
 }
 
 /** A single-choice question is read out when its words and every choice can be read as prose. */
-function questionDecision(prompt: MobileQuestion): Decision {
+function questionDecision(prompt: MobileQuestion, name: string): Decision {
   const id = `question:${prompt.id}`;
   const [only] = prompt.questions;
   const single = prompt.questions.length === 1 && !only.multiSelect;
@@ -109,26 +110,26 @@ function questionDecision(prompt: MobileQuestion): Decision {
   const spoken = choices.map(speakable).filter((label): label is string => label !== null);
   const fits = choices.length > 0 && choices.length <= NUMBERS.length;
   if (!question || !fits || spoken.length !== choices.length)
-    return { id, line: 'Frink has a question for you. It’s on screen.', ask: null };
+    return { id, line: `${name} has a question for you. It’s on screen.`, ask: null };
   const options = spoken.map((label, index) => `${index + 1}: ${label}.`).join(' ');
   return {
     id,
-    line: `Frink asks: ${question} ${options} Say a number.`,
+    line: `${name} asks: ${question} ${options} Say a number.`,
     ask: { kind: 'question', id: prompt.id, question: only.question, options: choices },
   };
 }
 
-/** The first open permission or question, as voice mode reads it out. */
-export function openDecision(data: MobileChatDetail): Decision | null {
+/** The first open permission or question of `name`, as voice mode reads it out. */
+export function openDecision(data: MobileChatDetail, name = 'Frink'): Decision | null {
   const [permission] = data.permissions;
   if (permission)
     return {
       id: `permission:${permission.requestId}`,
-      line: permissionLine(permission),
+      line: permissionLine(permission, name),
       ask: permission.supported ? { kind: 'permission', id: permission.requestId } : null,
     };
   const [question] = data.questions;
-  return question ? questionDecision(question) : null;
+  return question ? questionDecision(question, name) : null;
 }
 
 /** One request id per decision, so the computer knows an answer given again as the same one. */

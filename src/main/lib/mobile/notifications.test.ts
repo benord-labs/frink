@@ -13,7 +13,7 @@ vi.mock('./live-activity/counts', () => ({
 }));
 import log from 'electron-log';
 import { MobilePairingStore } from './pairing-store';
-import { startMobileNotifications, type DesktopReads } from './notifications';
+import { type Alert, startMobileNotifications, type DesktopReads } from './notifications';
 import { publishSessionCompletion } from '../socket/streaming/live-stream/completion-events';
 import { createMobileApp } from './server';
 
@@ -25,13 +25,21 @@ const push = 'ExpoPushToken[phone-one]';
 const fetchMock = vi.fn();
 const TICK_MS = 5_000;
 const sent = () => fetchMock.mock.calls.flatMap(([, options]) => JSON.parse(options.body));
+/** A bot whose chat is `bot-chat`, with `news` to tell at the next look. */
+const news: Alert[] = [];
+const forget = vi.fn();
+const bot = {
+  inBotName: (alert: Alert, chatId: string) =>
+    chatId === 'bot-chat' ? { ...alert, title: 'Pip' } : alert,
+  watchBotNews: () => ({ forget, look: async () => news.splice(0) }),
+};
 /** Away from the computer with every chat quiet, unless a test says otherwise. */
 const start = (reads: Partial<DesktopReads> = {}) =>
-  startMobileNotifications(store, {
-    desktop: () => ({ inView: false, idle: 0 }),
-    isBusy: () => false,
-    ...reads,
-  });
+  startMobileNotifications(
+    store,
+    { desktop: () => ({ inView: false, idle: 0 }), isBusy: () => false, ...reads },
+    bot,
+  );
 /** Frink in front, with the computer's whole-second idle clock running from `lastInput`. */
 const atMac = (lastInput: () => number, inView = () => true) => ({
   desktop: () => ({ inView: inView(), idle: Math.floor((Date.now() - lastInput()) / 1000) }),
@@ -513,4 +521,31 @@ it('logs a completion and an alert by type and id, never by content or token', a
     ['[Mobile] Sending session-completed alert for chat.'],
   ]);
   info.mockRestore();
+});
+
+it('sends what the bot has to say in its name, and starts over once alerts are on', async () => {
+  await store.notifications(credential.token, { token: push });
+  stop = start();
+  news.push({
+    title: 'Pip',
+    body: 'Can I get a quick yes?',
+    urgent: true,
+    collapseId: 'bot-chat',
+    data: { type: 'needs-you', chatId: 'bot-chat', subChatId: 'bot-sub' },
+  });
+  await vi.advanceTimersByTimeAsync(TICK_MS);
+  expect(sent()).toEqual([
+    expect.objectContaining({
+      title: 'Pip',
+      interruptionLevel: 'time-sensitive',
+      data: expect.objectContaining({ chatId: 'bot-chat', deviceId: credential.deviceId }),
+    }),
+  ]);
+  await finish('bot-chat');
+  expect(sent()).toHaveLength(2);
+  expect(sent()[1]).toMatchObject({ title: 'Pip' });
+  forget.mockClear();
+  await store.notifications(credential.token, { token: null });
+  await vi.advanceTimersByTimeAsync(TICK_MS);
+  expect(forget).toHaveBeenCalled();
 });

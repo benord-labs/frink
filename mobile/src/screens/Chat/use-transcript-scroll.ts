@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View, type ScrollViewProps } from 'react-native';
 
-export type DecisionTarget = { type: 'question' | 'permission'; id: string };
+/** `bot` is a piece of the bot's background work, which can be far above the end of its chat. */
+export type ScrollTarget = { type: 'question' | 'permission' | 'bot'; id: string };
+/** This close to the end counts as being there. */
+const NEAR_END = 96;
+/** Its types leave out the view that moves inside it; the app and the web preview both have it. */
+type Scroller = ScrollView & { getInnerViewRef: () => View | null };
 type Position = { id: string; y: number; height: number };
 
 function measure(view: Pick<View, 'measureInWindow'>): Promise<{ y: number; height: number }> {
@@ -12,7 +17,7 @@ function measure(view: Pick<View, 'measureInWindow'>): Promise<{ y: number; heig
 
 export function useTranscriptScroll(
   ready: boolean,
-  decisionTarget?: DecisionTarget,
+  decisionTarget?: ScrollTarget,
   targetExists = false,
 ) {
   const scrollRef = useRef<ScrollView>(null);
@@ -22,6 +27,7 @@ export function useTranscriptScroll(
   const target = useRef<View | null>(null);
   const follow = useRef(!decisionTarget);
   const offset = useRef(0);
+  const contentHeight = useRef(Number.POSITIVE_INFINITY);
   const anchor = useRef<Position | null>(null);
   const targetLocked = useRef(false);
   const userScroll = useRef(false);
@@ -71,21 +77,33 @@ export function useTranscriptScroll(
     const capturedGeneration = generation.current;
     const saved = anchor.current;
     const view = saved && messages.current.get(saved.id);
-    const host = scrollRef.current?.getNativeScrollRef();
+    // SAFETY: React Native and react-native-web both give a ScrollView `getInnerViewRef`.
+    const scroller = scrollRef.current as Scroller | null;
+    const host = scroller?.getNativeScrollRef();
+    const content = scroller?.getInnerViewRef();
     if (saved && view) {
       const current = await measure(view);
       if (generation.current === capturedGeneration && anchor.current === saved)
         scrollTo(offset.current + current.y - saved.y);
-    } else if (target.current && targetExists && !targetLocked.current && host) {
+    } else if (target.current && targetExists && !targetLocked.current && host && content) {
       const edge = edgeRef.current;
-      const [position, viewport, pinned] = await Promise.all([
+      const [position, viewport, moved, pinned] = await Promise.all([
         measure(target.current),
         measure(host),
+        measure(content),
         edge ? measure(edge) : null,
       ]);
       const top = pinned ? pinned.y + pinned.height : viewport.y;
-      if (generation.current === capturedGeneration && !targetLocked.current)
-        scrollTo(offset.current + position.y - top - 12);
+      if (generation.current !== capturedGeneration || targetLocked.current) return;
+      const end = contentHeight.current - viewport.height;
+      // From where the content is drawn: an iPhone may not have made the last correction yet, and
+      // adding to `offset` would then make it twice. Past the end nothing moves.
+      const y = Math.min(end, viewport.y - moved.y + position.y - top - 12);
+      scrollTo(y);
+      if (decisionTarget?.type !== 'bot') return;
+      // The chat goes on below it, so a tap on an answer there must not leap to the end.
+      follow.current = end - y < NEAR_END;
+      setShowLatest(!follow.current);
     } else if (follow.current && ready) scrollRef.current?.scrollToEnd({ animated: false });
   }
   async function restorePosition() {
@@ -120,7 +138,8 @@ export function useTranscriptScroll(
     onScroll: ({ nativeEvent }) => {
       offset.current = nativeEvent.contentOffset.y;
       const nearBottom =
-        nativeEvent.contentSize.height - nativeEvent.layoutMeasurement.height - offset.current < 96;
+        nativeEvent.contentSize.height - nativeEvent.layoutMeasurement.height - offset.current <
+        NEAR_END;
       // Native Markdown measures asynchronously. A layout-induced scroll is not an instruction
       // to stop following; only a reader's touch/drag changes that intent.
       if (userScroll.current) {
@@ -128,7 +147,8 @@ export function useTranscriptScroll(
         setShowLatest(!nearBottom);
       }
     },
-    onContentSizeChange: () => {
+    onContentSizeChange: (_width, height) => {
+      contentHeight.current = height;
       void restorePosition();
     },
   };
@@ -136,8 +156,18 @@ export function useTranscriptScroll(
     if (view) messages.current.set(id, view);
     else messages.current.delete(id);
   }
-  function registerDecision(type: DecisionTarget['type'], id: string, view: View | null) {
+  function registerDecision(type: ScrollTarget['type'], id: string, view: View | null) {
     if (decisionTarget?.type === type && decisionTarget.id === id) target.current = view;
+  }
+  /** Goes to the target; `always` also when the reader has scrolled since. */
+  function toTarget(always: boolean) {
+    if (always) {
+      invalidateMeasurements();
+      anchor.current = null;
+      targetLocked.current = false;
+      userScroll.current = false;
+    }
+    void restorePosition();
   }
   function reset() {
     invalidateMeasurements();
@@ -158,6 +188,7 @@ export function useTranscriptScroll(
     captureHistory,
     registerMessage,
     registerDecision,
+    toTarget,
     restorePosition,
     reset,
   };

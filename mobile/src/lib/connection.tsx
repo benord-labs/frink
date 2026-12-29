@@ -22,6 +22,7 @@ import {
 } from './computers';
 import { showNotice } from './notice';
 import { forgetTurnedOn } from './notifications/default-on';
+import { clearPictures } from './pictures';
 import { closeMobileRelay } from './relay/client';
 import {
   cacheWriter,
@@ -141,6 +142,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       forgetTurnedOn(deviceId);
       clearCache(deviceId);
       lastReached.forget(deviceId);
+      clearPictures(deviceId);
     },
     [update],
   );
@@ -150,6 +152,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       closeMobileRelay();
       clearCache(host.deviceId);
       lastReached.forget(host.deviceId);
+      clearPictures(host.deviceId);
       const othersRemain = current.current.computers.length > 1;
       await update((state) => removeComputer(state, host.deviceId), false).catch(() => undefined);
       if (!othersRemain) return setError(REVOKED);

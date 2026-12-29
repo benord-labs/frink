@@ -457,6 +457,42 @@ describe('answering a permission by voice', () => {
   });
 });
 
+describe('a decision the agent settles itself', () => {
+  const ask: Decision = {
+    id: 'bot:job:waiting:1',
+    line: 'Stockroom has a job for me. List the lamp. Shall I?',
+    ask: null,
+    inChat: true,
+  };
+
+  it.each(['Yes.', 'No.', 'Go ahead.', 'Yes, but for £20.'])('sends "%s" to its chat', (said) => {
+    expect(answer(said, ask)).toEqual([{ type: 'send', text: said }, { type: 'listen' }]);
+  });
+
+  it('takes any other message too, and asks again only while it has no answer', () => {
+    const m = asked(ask);
+    m.on({ type: 'pause', notice: null });
+    expect(m.on({ type: 'resume' })).toEqual([
+      { type: 'say', id: expect.any(Number), text: ask.line },
+    ]);
+    m.on({ type: 'said', id: m.state.lastId });
+    m.on({ type: 'micStarted' });
+    m.on(heard('What else is new?'));
+    expect(sends(commitWords(m, 'What else is new?'))).toHaveLength(1);
+    m.on({ type: 'pause', notice: null });
+    expect(m.on({ type: 'resume' })).toEqual([{ type: 'listen' }]);
+  });
+});
+
+it('sends a mere yes after a question in the reply', () => {
+  const m = listening();
+  m.on({ type: 'reply', lines: ['Shall I look every day?'] });
+  finishSaying(m, m.on({ type: 'micEnded' }));
+  m.on({ type: 'micStarted' });
+  m.on(heard('yes'));
+  expect(sends(commitWords(m, 'Yes.'))).toEqual([{ type: 'send', text: 'Yes.' }]);
+});
+
 describe('every state has a way out', () => {
   it('pausing stops the microphone and speech, and resuming re-asks the open request', () => {
     const m = listening();
@@ -579,6 +615,7 @@ it('the status says what voice mode is doing', () => {
   m.on({ type: 'resume' });
   expect(voiceStatus(m.state, false)).toBe('Listening');
   expect(voiceStatus(m.state, true)).toBe('Frink is working. Talk to guide it.');
+  expect(voiceStatus(m.state, true, 'Pip')).toBe('Pip is working. Talk to guide it.');
   m.on({ type: 'reply', lines: ['Hi.'] });
   m.on({ type: 'micStarted' });
   m.on({ type: 'micEnded' });

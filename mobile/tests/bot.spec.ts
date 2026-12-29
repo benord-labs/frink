@@ -1,0 +1,499 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
+import { UNKNOWN_REQUEST, openApp } from './fixtures/app';
+import { ASKS, botChat, botHome, botItem, openWithBot } from './fixtures/bot';
+import { chatsPage, NOW } from './fixtures/data';
+import { messageBox, requestsOf, scrollTranscript } from './fixtures/chat';
+import { openHistory } from './fixtures/navigation';
+
+const row = (page: Page) => page.getByTestId('bot-row');
+const button = (page: Page, name: string) =>
+  page.getByRole('button', { name, exact: true }).filter({ visible: true });
+
+/** Long enough for a few polls. */
+const SLOW = { timeout: 15_000 };
+const shot = (page: Page, state: string, scheme: string) =>
+  page.screenshot({ path: `test-results/bot-${state}-${scheme}.png` });
+
+async function openBot(page: Page, options: Parameters<typeof openWithBot>[1] = {}) {
+  const opened = await openWithBot(page, options);
+  await openHistory(page);
+  await row(page).click();
+  await expect(page.getByTestId('chat-transcript').filter({ visible: true })).toBeVisible();
+  return opened;
+}
+
+test.describe('in the list', () => {
+  test('sits on top with its last line, and not again among the chats', async ({ page }) => {
+    const chats = chatsPage();
+    chats.items[3] = { ...chats.items[3], id: 'chat-bot', name: 'Pip' };
+    await openWithBot(page, {
+      respond: (input) => (input.type === 'chats' ? chats : undefined),
+    });
+    await openHistory(page);
+    await expect(row(page)).toContainText('I’ll shout when one looks good.');
+    await expect(row(page)).toHaveAccessibleName('Pip');
+    await expect(page.getByTestId('chat-row-chat-1')).toBeVisible();
+    await expect(page.getByTestId('chat-row-chat-bot')).toHaveCount(0);
+    const [bot, first] = await Promise.all([
+      row(page).boundingBox(),
+      page.getByTestId('chat-row-chat-1').boundingBox(),
+    ]);
+    expect(bot!.y).toBeLessThan(first!.y);
+    await page.getByRole('tab', { name: 'Projects' }).click();
+    await expect(row(page)).toBeVisible();
+  });
+
+  test('has one dot: needs you, else news', async ({ page }) => {
+    const { bot } = await openWithBot(page, { home: botHome({ unread: true }) });
+    await openHistory(page);
+    await expect(row(page)).toHaveAccessibleName('Pip, something new');
+    await expect(page.getByTestId('bot-news')).toBeVisible();
+    bot.home = botHome({ unread: true, status: 'needs_you' });
+    await expect(row(page)).toHaveAccessibleName('Pip, needs you');
+    await expect(page.getByTestId('bot-needs-you')).toBeVisible();
+    await expect(page.getByTestId('bot-news')).toHaveCount(0);
+  });
+
+  test('opens even when it was never opened on the computer', async ({ page }) => {
+    const { state } = await openWithBot(page, {
+      home: botHome({ lastLine: null }),
+      chat: botChat([]),
+      chatId: null,
+    });
+    await openHistory(page);
+    await expect(row(page)).toContainText('Say hi');
+    await row(page).click();
+    await expect(page.getByRole('heading', { name: 'Hi, I’m Pip.' })).toBeVisible();
+    expect(requestsOf(state, 'botHome').length).toBeGreaterThan(0);
+    await button(page, 'Find me a cheap flight').click();
+    await expect.poll(() => requestsOf(state, 'sendMessage')).toHaveLength(1);
+    expect(requestsOf(state, 'sendMessage')[0]).toMatchObject({
+      chatId: 'chat-bot',
+      text: 'Find me a cheap flight',
+    });
+  });
+
+  test('is not there for a computer that knows no bot', async ({ page }) => {
+    const chats = chatsPage();
+    chats.items[0] = { ...chats.items[0], id: 'chat-bot', name: 'Pip' };
+    const state = await openApp(page, {
+      data: { chats },
+      respond: (input) => (input.type.startsWith('bot') ? UNKNOWN_REQUEST : undefined),
+    });
+    await openHistory(page);
+    await expect(page.getByTestId('chat-row-chat-bot')).toBeVisible();
+    await expect(row(page)).toHaveCount(0);
+    await page.getByTestId('chat-row-chat-bot').click();
+    await expect(page.getByTestId('chat-transcript').filter({ visible: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Chat options' })).toBeVisible();
+    expect(state.requests.filter(({ type }) => type.startsWith('bot'))).toEqual([]);
+  });
+});
+
+test.describe('its chat', () => {
+  test('goes by its face, and has nothing to delete or set', async ({ page }) => {
+    const { bot } = await openBot(page);
+    await expect(page.getByTestId('bot-title')).toHaveAccessibleName('Pip, All ears');
+    await expect(page.getByRole('button', { name: 'Chat options' })).toHaveCount(0);
+    await expect(page.getByTestId('new-chat')).toHaveCount(0);
+    await expect(messageBox(page)).toHaveAttribute('placeholder', 'Message Pip');
+    await expect(page.getByRole('button', { name: /^Model/ })).toHaveCount(0);
+    bot.home = botHome({ status: 'needs_you' });
+    await expect(page.getByTestId('bot-title')).toHaveAccessibleName('Pip, Needs you');
+  });
+
+  test('wakes when its face is tapped', async ({ page }) => {
+    const { state } = await openBot(page, { home: botHome({ status: 'asleep' }) });
+    await expect(page.getByTestId('bot-title')).toHaveAccessibleName('Pip, Asleep');
+    await page.getByTestId('bot-title').click();
+    await expect.poll(() => requestsOf(state, 'botWake')).toHaveLength(1);
+  });
+
+  test('weaves its work in between the messages, by time', async ({ page }) => {
+    await openBot(page, {
+      home: botHome({
+        items: [
+          botItem({ id: 'job-0', at: NOW - 100 * 60_000, app: null, summary: 'Water the plants.' }),
+          botItem({ id: 'job-2', state: 'failed', summary: 'The site was down.' }),
+        ],
+      }),
+    });
+    const transcript = page.getByTestId('chat-transcript').filter({ visible: true });
+    await expect(transcript.getByText('Water the plants.')).toBeVisible();
+    const words = await transcript.innerText();
+    const order = ['Yesterday', 'remind me', '2 pm', 'Today', 'Water the plants.'];
+    const places = [...order, 'keep an eye', 'I’ll shout', 'The site was down'].map((each) =>
+      words.indexOf(each),
+    );
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+  });
+
+  test('tells the computer it was seen, once', async ({ page }) => {
+    const { state, bot } = await openBot(page, { home: botHome({ unread: true }) });
+    await expect.poll(() => requestsOf(state, 'botSeen').length).toBeGreaterThan(0);
+    bot.home = botHome({ unread: false });
+    const reads = requestsOf(state, 'botHome').length;
+    await expect.poll(() => requestsOf(state, 'botHome').length, SLOW).toBeGreaterThan(reads + 1);
+    const told = requestsOf(state, 'botSeen').length;
+    await expect.poll(() => requestsOf(state, 'botHome').length, SLOW).toBeGreaterThan(reads + 3);
+    expect(requestsOf(state, 'botSeen')).toHaveLength(told);
+  });
+
+  test('says what it does while it replies', async ({ page }) => {
+    const { bot } = await openBot(page, {
+      home: botHome({ status: 'working' }),
+      chat: botChat([{ id: 'u9', role: 'user', text: 'any lamps?' }], 'running'),
+    });
+    await expect(page.getByLabel('Typing')).toBeVisible();
+    bot.home = botHome({ status: 'working', doing: 'Looking at lamps' });
+    await expect(page.getByText('Looking at lamps')).toBeVisible();
+    await expect(page.getByLabel('Typing')).toHaveCount(0);
+  });
+
+  test('asks for the login it thinks with', async ({ page }) => {
+    await openBot(page, { home: botHome({ needsLogin: true }) });
+    await expect(page.getByText(/I need your Claude login to think/)).toBeVisible();
+  });
+});
+
+test.describe('what it asks', () => {
+  const asking = botHome({ status: 'needs_you', items: [ASKS] });
+
+  test('shows the exact words, and a yes goes to that job', async ({ page }) => {
+    const { state, bot } = await openBot(page, { home: asking });
+    await expect(page.getByTestId('bot-preview')).toHaveText(ASKS.preview!);
+    await expect(page.getByText('Stockroom says a lamp just came up for £12')).toBeVisible();
+    await expect(button(page, 'Open the picture')).toBeVisible();
+    await button(page, 'Yes').click();
+    await expect
+      .poll(() => requestsOf(state, 'botDecide'))
+      .toEqual([{ type: 'botDecide', id: 'job-ask', say: 'yes' }]);
+    // One answer is enough, even before the computer says it moved on.
+    await expect(button(page, 'Yes')).toHaveCount(0);
+    bot.home = botHome({
+      status: 'working',
+      items: [
+        { ...ASKS, state: 'running', ask: null, said: 'yes', doing: 'Writing to the seller' },
+      ],
+    });
+    await expect(page.getByText('Writing to the seller')).toBeVisible();
+    await button(page, 'Stop: Writing to the seller').click();
+    await expect
+      .poll(() => requestsOf(state, 'botStop'))
+      .toEqual([{ type: 'botStop', id: 'job-ask' }]);
+  });
+
+  test('sends with "always" exactly what stood under it', async ({ page }) => {
+    const { state } = await openBot(page, { home: asking });
+    await expect(page.getByText('market.example: to message sellers for you')).toBeVisible();
+    await button(page, 'Yes, always').click();
+    await expect
+      .poll(() => requestsOf(state, 'botAlways'))
+      .toEqual([
+        {
+          type: 'botAlways',
+          id: 'job-ask',
+          shown: { sites: ['https://market.example'], why: 'to message sellers for you' },
+        },
+      ]);
+  });
+
+  test('offers no "always" without the rules it is a yes to', async ({ page }) => {
+    await openBot(page, { home: botHome({ items: [{ ...ASKS, always: null }] }) });
+    await expect(button(page, 'Yes')).toBeVisible();
+    await expect(button(page, 'Yes, always')).toHaveCount(0);
+  });
+
+  test('says why an answer was refused, and reads how things stand', async ({ page }) => {
+    const { state } = await openBot(page, {
+      home: asking,
+      respond: (input) => (input.type === 'botDecide' ? new Error('That moved on.') : undefined),
+    });
+    const reads = requestsOf(state, 'botHome').length;
+    await button(page, 'Not now').click();
+    await expect(page.getByText('That moved on.')).toBeVisible();
+    expect(requestsOf(state, 'botDecide')).toEqual([
+      { type: 'botDecide', id: 'job-ask', say: 'no' },
+    ]);
+    await expect.poll(() => requestsOf(state, 'botHome').length).toBeGreaterThan(reads);
+    await expect(button(page, 'Yes')).toBeEnabled();
+  });
+
+  test('takes a typed answer to a question', async ({ page }) => {
+    const question = 'Pick it up tonight, or Saturday?';
+    const { state } = await openBot(page, {
+      home: botHome({ items: [{ ...ASKS, state: 'needs_you', ask: 'question', question }] }),
+    });
+    await expect(page.getByText(question)).toBeVisible();
+    await expect(button(page, 'Send answer')).toBeDisabled();
+    await page.getByRole('textbox', { name: `Answer: ${question}` }).fill(' Saturday ');
+    await button(page, 'Send answer').click();
+    await expect
+      .poll(() => requestsOf(state, 'botAnswer'))
+      .toEqual([{ type: 'botAnswer', id: 'job-ask', text: 'Saturday' }]);
+  });
+
+  test('sends the person to the computer for what needs its page', async ({ page }) => {
+    await openBot(page, {
+      home: botHome({
+        items: [{ ...ASKS, state: 'needs_you', ask: 'sign_in', question: 'I’m signed out there.' }],
+      }),
+    });
+    await expect(page.getByText('Sign in on your computer, and I’ll carry on.')).toBeVisible();
+    await expect(button(page, 'Not now')).toBeVisible();
+    await expect(button(page, 'Yes')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: /^Answer/ })).toHaveCount(0);
+  });
+});
+
+test.describe('what it opens on', () => {
+  /** Enough talk to fill a screen before and after what began in the middle of it. */
+  const talk = Array.from({ length: 40 }, (_, n) =>
+    n % 2
+      ? { id: `a${n}`, role: 'assistant', text: `Sure, ${n}.`, at: NOW - (60 - n) * 60_000 }
+      : { id: `u${n}`, role: 'user', text: `And what of ${n}?` },
+  ).map((message) => ({ ...message, parts: [{ type: 'text' as const, text: message.text }] }));
+  const long = botChat(talk);
+  const began = NOW - 44.5 * 60_000;
+  const question = 'What price?';
+  const waits: MobileBotItem = {
+    ...ASKS,
+    at: began,
+    state: 'needs_you',
+    ask: 'question',
+    question,
+  };
+  const result = botItem({ at: began, summary: 'Found one for £12.' });
+  const latest = (page: Page) => page.getByText('Sure, 39.');
+
+  test('is the question that waits, far above the newest message', async ({ page }) => {
+    const { bot } = await openBot(page, {
+      chat: long,
+      home: botHome({ status: 'needs_you', items: [{ ...waits, hasPicture: false }] }),
+    });
+    await expect(page.getByText(question)).toBeInViewport();
+    await expect(latest(page)).not.toBeInViewport();
+    await expect(button(page, 'Latest')).toBeVisible();
+    // A tap there leaves it there, also when the chat grows.
+    const field = page.getByRole('textbox', { name: `Answer: ${question}` });
+    await field.click();
+    bot.home = botHome({
+      status: 'needs_you',
+      items: [{ ...waits, hasPicture: false }, botItem({ id: 'job-9', summary: 'Also done.' })],
+    });
+    await expect(page.getByText('Also done.')).toBeAttached(SLOW);
+    await expect(field).toBeInViewport();
+    await button(page, 'Latest').click();
+    await expect(page.getByText('Also done.')).toBeInViewport();
+    // And its face leads back to it.
+    await page.getByTestId('bot-title').click();
+    await expect(page.getByText(question)).toBeInViewport();
+  });
+
+  test('is the newest result they have not seen, else the end', async ({ page }) => {
+    const { bot } = await openBot(page, {
+      chat: long,
+      home: botHome({ unread: true, news: result.id, items: [result] }),
+    });
+    await expect(page.getByText('Found one for £12.')).toBeInViewport();
+    bot.home = botHome({ items: [result] });
+    await page.getByRole('link', { name: /back/i }).click();
+    // Longer than an answer is kept without asking again.
+    await page.waitForTimeout(3_500);
+    await row(page).click();
+    await expect(latest(page)).toBeInViewport();
+    await expect(page.getByText('Found one for £12.')).not.toBeInViewport();
+  });
+});
+
+test.describe('without its row', () => {
+  for (const [name, overview] of [
+    ['before the overview', () => new Promise(() => {})],
+    ['when the overview fails', () => new Error('No.')],
+  ] as const)
+    test(`is its chat at once, ${name}`, async ({ page }) => {
+      let answers = true;
+      const profile = { name: 'Momo', body: 'pebble', colour: 'sky', hat: 'none' } as const;
+      const home = botHome({ profile, status: 'needs_you', items: [ASKS] });
+      const { state } = await openBot(page, {
+        home,
+        chat: { ...botChat(), bot: profile },
+        respond: (input) => (input.type === 'overview' && !answers ? overview() : undefined),
+      });
+      await expect(button(page, 'Yes')).toBeVisible();
+      // The next launch opens the last chat by itself, which knows no more of it than an alert does.
+      answers = false;
+      state.requests.length = 0;
+      await page.reload();
+      await expect(page.getByTestId('bot-title')).toHaveAccessibleName('Momo, Needs you');
+      await expect(button(page, 'Yes')).toBeVisible();
+      await expect(messageBox(page)).toHaveAttribute('placeholder', 'Message Momo');
+      await expect(page.getByRole('button', { name: 'Chat options' })).toHaveCount(0);
+      expect(requestsOf(state, 'overview').length).toBeGreaterThan(0);
+    });
+});
+
+test.describe('how it went', () => {
+  test('shows a result with its picture, full size on a tap', async ({ page }) => {
+    const { state } = await openBot(page, {
+      home: botHome({
+        items: [
+          botItem({
+            summary: 'It’s yours for £12.',
+            hasPicture: true,
+            proofLink: 'https://market.example/lamp',
+          }),
+        ],
+      }),
+    });
+    await expect(page.getByText('It’s yours for £12.')).toBeVisible();
+    await expect(button(page, 'See it')).toBeVisible();
+    await button(page, 'Open the picture').click();
+    await expect(button(page, 'Close picture')).toBeVisible();
+    await button(page, 'Close picture').click();
+    await expect(button(page, 'Close picture')).toHaveCount(0);
+    expect(requestsOf(state, 'botPicture')).toHaveLength(1);
+  });
+
+  test('says where a picture is that it cannot show', async ({ page }) => {
+    await openBot(page, {
+      home: botHome({ status: 'needs_you', items: [ASKS] }),
+      respond: (input) => (input.type === 'botPicture' ? { image: null } : undefined),
+    });
+    await expect(page.getByText('There’s a picture. See it on your computer.')).toBeVisible();
+    await expect(button(page, 'Yes')).toBeVisible();
+  });
+
+  test('says so too when the phone cannot read it', async ({ page }) => {
+    await openBot(page, {
+      home: botHome({ status: 'needs_you', items: [ASKS] }),
+      respond: (input) =>
+        input.type === 'botPicture' ? { image: 'data:image/webp;base64,AAAA' } : undefined,
+    });
+    await expect(page.getByText('There’s a picture. See it on your computer.')).toBeVisible();
+  });
+
+  test('fetches only the newest pictures unasked', async ({ page }) => {
+    const items = [1, 2, 3, 4].map((n) =>
+      botItem({ id: `job-${n}`, at: NOW - (10 - n) * 60_000, hasPicture: true }),
+    );
+    const { state } = await openBot(page, { home: botHome({ items }) });
+    await expect(button(page, 'Open the picture')).toHaveCount(3);
+    await button(page, 'Show picture').click();
+    await expect(button(page, 'Open the picture')).toHaveCount(4);
+    expect(requestsOf(state, 'botPicture').at(-1)).toEqual({ type: 'botPicture', id: 'job-1' });
+  });
+
+  test('tries a failed job again', async ({ page }) => {
+    const { state } = await openBot(page, {
+      home: botHome({ items: [botItem({ state: 'failed', summary: 'The site was down.' })] }),
+    });
+    await expect(
+      page.getByText('I couldn’t finish “Message the seller”. The site was down.'),
+    ).toBeVisible();
+    await button(page, 'Try again').click();
+    await expect
+      .poll(() => requestsOf(state, 'botRetry'))
+      .toEqual([{ type: 'botRetry', id: 'job-1' }]);
+  });
+
+  test('shows what an app told as its own words, with nothing to do about it', async ({ page }) => {
+    const news = botItem({ isNews: true, title: 'You bought a lamp', summary: 'A lamp for £12' });
+    await openBot(page, { home: botHome({ items: [news], news: news.id }) });
+    const item = page.getByTestId('bot-item-job-1');
+    await expect(item).toContainText('Stockroom says');
+    await expect(item).toContainText('A lamp for £12');
+    await expect(item.getByRole('button')).toHaveCount(0);
+    await shot(page, 'news', 'dark');
+  });
+
+  test('opens only a web page as proof', async ({ page }) => {
+    await openBot(page, {
+      home: botHome({ items: [botItem({ summary: 'Done.', proofLink: 'javascript:alert(1)' })] }),
+    });
+    await expect(page.getByText('Done.')).toBeVisible();
+    await expect(button(page, 'See it')).toHaveCount(0);
+  });
+});
+
+for (const scheme of ['dark', 'light'] as const)
+  test(`review screenshots, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const profile = { name: 'Pip', body: 'pebble', colour: 'coral', hat: 'beanie' } as const;
+    const { bot } = await openWithBot(page, {
+      home: botHome({
+        profile,
+        status: 'needs_you',
+        lastLine: 'Stockroom asks: Message the seller',
+        unread: true,
+        items: [
+          botItem({ id: 'job-0', at: NOW - 100 * 60_000, app: null, summary: 'Water the plants.' }),
+          botItem({
+            id: 'job-2',
+            at: NOW - 60 * 60_000,
+            says: 'you bought a lamp',
+            summary: 'It’s listed for £30.',
+            hasPicture: true,
+            proofLink: 'https://market.example/lamp',
+          }),
+          ASKS,
+        ],
+      }),
+    });
+    await openHistory(page);
+    await expect(page.getByTestId('bot-needs-you')).toBeVisible();
+    await shot(page, 'list', scheme);
+    await row(page).click();
+    await expect(button(page, 'Open the picture')).toHaveCount(2);
+    await page.waitForTimeout(700);
+    await shot(page, 'asks', scheme);
+    const { items } = bot.home;
+    bot.home = {
+      ...bot.home,
+      items: [
+        ...items.slice(0, 2),
+        { ...ASKS, state: 'running', ask: null, said: 'always', doing: 'Writing to the seller' },
+        {
+          ...ASKS,
+          id: 'job-3',
+          at: NOW - 60_000,
+          state: 'needs_you',
+          ask: 'sign_in',
+          says: null,
+          hasPicture: false,
+          question: 'I’m signed out there.',
+        },
+        {
+          ...ASKS,
+          id: 'job-4',
+          at: NOW - 50_000,
+          state: 'needs_you',
+          ask: 'question',
+          says: null,
+          hasPicture: false,
+          question: 'Tonight, or Saturday?',
+        },
+        botItem({ id: 'job-5', at: NOW - 40_000, state: 'failed', summary: 'The site was down.' }),
+      ],
+    };
+    await expect(page.getByText('Writing to the seller')).toBeVisible();
+    await page.waitForTimeout(700);
+    await shot(page, 'work', scheme);
+    // What waits comes first in its face, so nothing may wait for this one.
+    bot.home = { ...bot.home, status: 'working', items: bot.home.items.slice(0, 3) };
+    await expect(page.getByTestId('bot-title')).toHaveAccessibleName('Pip, Working');
+    await scrollTranscript(page, 0);
+    await shot(page, 'talk', scheme);
+  });
+
+for (const scheme of ['dark', 'light'] as const)
+  test(`review screenshots of the hello, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const profile = { name: 'Pip', body: 'pebble', colour: 'sky', hat: 'none' } as const;
+    await openBot(page, { home: botHome({ profile, lastLine: null }), chat: botChat([]) });
+    await expect(page.getByRole('heading', { name: 'Hi, I’m Pip.' })).toBeVisible();
+    await page.waitForTimeout(700);
+    await shot(page, 'hello', scheme);
+  });

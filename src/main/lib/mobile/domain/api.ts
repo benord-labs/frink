@@ -4,6 +4,8 @@ import {
   type MobileRequest,
   type MobileResponses,
 } from '../../../../shared/types/remote/mobile';
+import { answerBotRequest, isBotRequest } from './bot';
+import { readChatPicture } from './pictures';
 import {
   answerMobileQuestion,
   createMobileChat,
@@ -36,6 +38,7 @@ async function dispatch(
   request: MobileRequest,
   watching: MobileWatchContext | undefined,
 ): Promise<MobileResponses[MobileRequest['type']]> {
+  if (isBotRequest(request)) return answerBotRequest(request);
   switch (request.type) {
     case 'overview':
       return readMobileOverview(request);
@@ -51,6 +54,10 @@ async function dispatch(
       return readMobileProjects();
     case 'chat':
       return readMobileChat(request);
+    case 'chatPicture': {
+      const { subChat } = await requireChat(request.chatId, request.subChatId);
+      return { image: await readChatPicture(subChat.id, request.picture) };
+    }
     case 'createChat':
       return createMobileChat(request);
     case 'sendMessage':

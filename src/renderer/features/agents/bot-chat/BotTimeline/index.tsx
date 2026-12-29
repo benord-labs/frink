@@ -13,8 +13,15 @@ import {
 } from '@/lib/bot/bot-chat';
 import { useBotWork } from '@/lib/bot/use-bot-work';
 import { useOpenJob } from '@/lib/bot/use-open-job';
-import { dayText, liftOpen, type Turn, type Weave, weave, type Woven } from '@/lib/bot/weave';
 import { createBrowserActions } from '@/lib/browser/browser-actions';
+import {
+  dayText,
+  liftOpen,
+  type Turn,
+  type Weave,
+  weave,
+  type Woven,
+} from '../../../../../shared/lib/bot/weave';
 import type { BotItem, BotProfile } from '../../../../../shared/types/bot';
 import { agentChatStore } from '../../stores/agent-chat-store';
 import {

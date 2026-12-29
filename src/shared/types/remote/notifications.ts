@@ -11,11 +11,14 @@ export const notificationRegistrationSchema = z
     activityToken: liveActivityTokenSchema.nullable().optional(),
   })
   .strict();
+/** The piece of the bot's background work it is about. */
+const botItem = z.string().min(1).max(200).optional();
 const completionNotificationSchema = z.object({
   type: z.literal('session-completed'),
   deviceId: z.string().min(1).max(200),
   chatId: z.string().min(1).max(200),
   subChatId: z.string().min(1).max(200),
+  botItem,
 });
 /** @public The iOS category whose Allow and Deny buttons answer `permissionRequestId`. */
 export const PERMISSION_ALERT_CATEGORY = 'permission';
@@ -27,6 +30,7 @@ const needsYouNotificationSchema = z.object({
   subChatId: z.string().min(1).max(200).optional(),
   /** The chat's only pending permission request, when the phone can answer it. */
   permissionRequestId: z.string().min(1).max(200).optional(),
+  botItem,
 });
 /** @public Read by the mobile app. */
 export const alertNotificationSchema = z.discriminatedUnion('type', [

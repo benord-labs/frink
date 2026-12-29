@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
-import { CircleAlert, FileText, Image as ImageIcon, Paperclip, Plus, X } from 'lucide-react-native';
+import {
+  Camera,
+  CircleAlert,
+  FileText,
+  Image as ImageIcon,
+  Paperclip,
+  Plus,
+  X,
+} from 'lucide-react-native';
 import { Text } from '../../../ui/text';
 import { radius, space, useTheme } from '../../../ui/theme';
 import { Note } from '../note';
@@ -14,7 +22,7 @@ import {
 export type Attachments = ReturnType<typeof useComposerAttachments>;
 export const ACTION = 34;
 
-/** The composer's leading (+): Photos or Files, each uploaded as soon as it is picked. */
+/** The composer's leading (+): the camera, Photos or Files, each uploaded as soon as it is picked. */
 export function AttachButton({
   attachments,
   disabled,
@@ -55,6 +63,12 @@ export function AttachButton({
         <Sheet title="Attach" onClose={() => setOpen(false)}>
           {attachmentsSupported ? (
             <SheetSection title="Add to your message">
+              <OptionRow
+                icon={Camera}
+                title="Take a photo"
+                separator
+                onPress={() => pick(attachments.takePhoto)}
+              />
               <OptionRow
                 icon={ImageIcon}
                 title="Photos"

@@ -41,3 +41,13 @@ it('carries only a needs-you alert’s permission request id', () => {
     alertedComputer({ ...data, type: 'session-completed', permissionRequestId }, paired)?.requestId,
   ).toBeUndefined();
 });
+
+it('names the piece of the bot’s work an alert is about', () => {
+  const data = { deviceId: paired[0], chatId: 'chat', subChatId: 'sub', botItem: 'job' };
+  for (const type of ['needs-you', 'session-completed'])
+    expect(alertedComputer({ ...data, type }, paired)?.target).toEqual({
+      id: 'chat',
+      subChatId: 'sub',
+      botItem: 'job',
+    });
+});

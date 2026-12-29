@@ -1,10 +1,7 @@
 import { type ReactElement, useId } from 'react';
+import { sitesText } from '../../../../../shared/lib/bot/sites-text';
 import type { AppBotRequest } from '../../../../../shared/types/bot';
 import { BotChip } from '../BotChip';
-
-/** Sites as people say them; one that is not https keeps its scheme. */
-export const sitesText = (sites: string[]): string =>
-  sites.map((site) => site.replace(/^https:\/\//, '')).join(', ');
 
 type Props = {
   /** What "always" is a yes to. It is shown in full, and without it "always" is not offered. */

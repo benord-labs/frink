@@ -8,6 +8,7 @@ import {
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useEffect, useState } from 'react';
 import { StatusBar } from 'react-native';
+import { keepUnsent } from '../lib/chat/unsent';
 import { useConnection } from '../lib/connection';
 import { DraftProvider } from '../lib/drafts';
 import { lastChatSaver } from '../lib/last-chat';
@@ -72,7 +73,15 @@ function rememberChat(navigation: Navigation, deviceId: string | undefined) {
  * another computer's data, while drafts sit above them and survive the switch.
  */
 export function Companion() {
-  const { connection } = useConnection();
+  const { connection, computers } = useConnection();
+  useEffect(
+    () =>
+      keepUnsent(
+        appStore,
+        computers.map((computer) => computer.deviceId),
+      ),
+    [],
+  );
   return (
     <DraftProvider>
       <CompanionScreens key={`${connection?.deviceId}:${connection?.route}`} />

@@ -130,6 +130,7 @@ export function Composer({
   onMode,
   onAccount,
   onVoice,
+  name,
 }: {
   activity: MobileActivity;
   executionReady: boolean;
@@ -154,6 +155,8 @@ export function Composer({
   onAccount?: (accountId: string) => void;
   /** Opens hands-free voice mode; offered only while the box is empty. */
   onVoice?: () => void;
+  /** Who it writes to, when that isn't Frink. */
+  name?: string;
 }) {
   const t = useTheme();
   const line = useLine();
@@ -227,7 +230,7 @@ export function Composer({
         <View style={{ paddingHorizontal: 4 }}>
           <TextInput
             accessibilityLabel="Message"
-            placeholder={composerPlaceholder(activity, executionReady, flowRun)}
+            placeholder={composerPlaceholder(activity, executionReady, flowRun, name)}
             placeholderTextColor={t.muted}
             selectionColor={t.accent}
             value={value}

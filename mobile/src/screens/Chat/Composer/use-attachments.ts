@@ -1,9 +1,12 @@
 import { requireOptionalNativeModule } from 'expo';
+import type { DocumentPickerAsset } from 'expo-document-picker';
+import type { ImagePickerResult } from 'expo-image-picker';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { Platform } from 'react-native';
 import { MOBILE_MAX_ATTACHMENTS } from '@frink/shared/types/remote/mobile';
 import { uploadAttachment } from '../../../lib/api';
 import { useConnection } from '../../../lib/connection';
+import { tell } from '../../../ui/tell';
 
 export type ComposerAttachment = {
   key: string;
@@ -122,12 +125,14 @@ function resetAttachments(
 function attachmentState(items: ComposerAttachment[], targetMatches: boolean) {
   // Ids belong only to the destination that stored them, in pick order.
   const files = targetMatches
-    ? items.flatMap(({ status, id, name, kind }) =>
-        status === 'ready' && id ? [{ id, name, kind }] : [],
+    ? items.flatMap(({ status, id, name, kind, source }) =>
+        status === 'ready' && id ? [{ id, name, kind, uri: source.uri }] : [],
       )
     : [];
   return {
-    files,
+    files: files.map(({ id, name, kind }) => ({ id, name, kind })),
+    /** Where the photos among them are on this phone. */
+    photos: files.flatMap(({ kind, uri }) => (kind === 'image' ? [uri] : [])),
     ids: files.map(({ id }) => id),
     uploading:
       items.some((item) => item.status === 'uploading') || (items.length > 0 && !targetMatches),
@@ -173,6 +178,64 @@ function useAttachmentUpload(
     },
     [connection, patch],
   );
+}
+
+const preparePhotos = ({ canceled, assets }: ImagePickerResult): Promise<Picked[]> =>
+  Promise.all(
+    (canceled ? [] : assets).map((asset, index) =>
+      prepareImage({ ...asset, name: asset.fileName ?? `photo-${index + 1}.jpg` }),
+    ),
+  );
+
+async function prepareFile({ uri, name, mimeType, size }: DocumentPickerAsset): Promise<Picked> {
+  // An image picked from Files is still an image: size it for the model like a photo.
+  if (mimeType?.startsWith('image/')) return prepareImage({ uri, name, mimeType, fileSize: size });
+  return { uri, name, mimeType, kind: 'file' };
+}
+
+/** The camera, and how its refusal is told. Tests change it; production keeps the defaults. */
+export const cameraHost = {
+  mayUse: async (): Promise<boolean> => {
+    const ImagePicker = await import('expo-image-picker');
+    return (await ImagePicker.requestCameraPermissionsAsync()).granted;
+  },
+  take: async (): Promise<ImagePickerResult> => {
+    const ImagePicker = await import('expo-image-picker');
+    return ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+  },
+  tell,
+};
+
+/** The ways to choose something, each handing what was chosen to `add`. */
+function usePickers(add: (picked: Picked[]) => void, count: number) {
+  const takePhoto = useCallback(async () => {
+    if (await cameraHost.mayUse()) return add(await preparePhotos(await cameraHost.take()));
+    cameraHost.tell('No camera', 'Allow the camera for Frink in Settings to take one.');
+  }, [add]);
+
+  const pickPhotos = useCallback(async () => {
+    const ImagePicker = await import('expo-image-picker');
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: Math.max(MOBILE_MAX_ATTACHMENTS - count, 1),
+      quality: 1,
+      base64: false,
+    });
+    add(await preparePhotos(result));
+  }, [add, count]);
+
+  const pickFiles = useCallback(async () => {
+    const DocumentPicker = await import('expo-document-picker');
+    const result = await DocumentPicker.getDocumentAsync({
+      multiple: true,
+      copyToCacheDirectory: true,
+    });
+    if (result.canceled) return;
+    add(await Promise.all(result.assets.map(prepareFile)));
+  }, [add]);
+
+  return { takePhoto, pickPhotos, pickFiles };
 }
 
 /** Picked, prepared and uploaded attachments for one conversation's composer. */
@@ -229,51 +292,7 @@ export function useComposerAttachments(
     [items.length],
   );
 
-  const pickPhotos = useCallback(async () => {
-    const ImagePicker = await import('expo-image-picker');
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      selectionLimit: Math.max(MOBILE_MAX_ATTACHMENTS - items.length, 1),
-      quality: 1,
-      base64: false,
-    });
-    if (result.canceled) return;
-    const prepared = await Promise.all(
-      result.assets.map((asset, index) =>
-        prepareImage({ ...asset, name: asset.fileName ?? `photo-${index + 1}.jpg` }),
-      ),
-    );
-    add(prepared);
-  }, [add, items.length]);
-
-  const pickFiles = useCallback(async () => {
-    const DocumentPicker = await import('expo-document-picker');
-    const result = await DocumentPicker.getDocumentAsync({
-      multiple: true,
-      copyToCacheDirectory: true,
-    });
-    if (result.canceled) return;
-    const prepared = await Promise.all(
-      result.assets.map((asset) =>
-        // An image picked from Files is still an image: size it for the model like a photo.
-        asset.mimeType?.startsWith('image/')
-          ? prepareImage({
-              uri: asset.uri,
-              name: asset.name,
-              mimeType: asset.mimeType,
-              fileSize: asset.size,
-            })
-          : Promise.resolve<Picked>({
-              uri: asset.uri,
-              name: asset.name,
-              mimeType: asset.mimeType,
-              kind: 'file',
-            }),
-      ),
-    );
-    add(prepared);
-  }, [add]);
+  const pickers = usePickers(add, items.length);
 
   const remove = useCallback((key: string) => {
     live.current.get(key)?.abort();
@@ -293,8 +312,7 @@ export function useComposerAttachments(
   return {
     items,
     ...attachmentState(items, itemsTargetKey === targetKey),
-    pickPhotos,
-    pickFiles,
+    ...pickers,
     remove,
     retry,
     clear,

@@ -268,6 +268,25 @@ export function findNewestInTranscript<T>(
   }
 }
 
+// JSON functions throw on malformed JSON, so a corrupt row is skipped; only string ids match.
+const storedId = sql`CASE WHEN NOT json_valid(${subChatMessages.message}) THEN NULL
+    WHEN json_type(${subChatMessages.message}, '$.id') = 'text'
+    THEN json_extract(${subChatMessages.message}, '$.id') END`;
+
+/** One message by its id, or null when the sub-chat has none. */
+export function readTranscriptMessage(
+  db: Db,
+  subChatId: string,
+  messageId: string,
+): Message | null {
+  const row = db
+    .select({ message: subChatMessages.message })
+    .from(subChatMessages)
+    .where(and(eq(subChatMessages.subChatId, subChatId), sql`${storedId} = ${messageId}`))
+    .get();
+  return (row && parseRows(subChatId, [row.message])[0]) ?? null;
+}
+
 /** Null when the sub-chat does not exist; true when it exists and no `messageId` is asked for.
  * Matches the id in SQL, so the transcript is never parsed in JS. */
 export function transcriptHasMessage(
@@ -275,16 +294,12 @@ export function transcriptHasMessage(
   subChatId: string,
   messageId: string | undefined,
 ): boolean | null {
-  const { message } = subChatMessages;
-  // JSON functions throw on malformed JSON, so a corrupt row is skipped; only string ids match.
-  const id = sql`CASE WHEN NOT json_valid(${message}) THEN NULL
-    WHEN json_type(${message}, '$.id') = 'text' THEN json_extract(${message}, '$.id') END`;
   if (
     messageId &&
     db
       .select({ one: sql`1` })
       .from(subChatMessages)
-      .where(and(eq(subChatMessages.subChatId, subChatId), sql`${id} = ${messageId}`))
+      .where(and(eq(subChatMessages.subChatId, subChatId), sql`${storedId} = ${messageId}`))
       .get()
   )
     return true;

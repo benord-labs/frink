@@ -43,8 +43,11 @@ vi.mock('./relay-host', () => ({ startRelayHost: mocks.start }));
 vi.mock('./live-activity', () => ({ startMobileLiveActivity: mocks.liveActivity }));
 vi.mock('./live-activity/counts', () => ({ readWaitingChats: async () => new Map() }));
 
-// Loading the database for the first time can outlast one test's timeout on a busy machine.
-beforeAll(() => import('../../windows/window-manager'));
+// Loading the database and the bot for the first time can outlast one test's timeout on a busy machine.
+beforeAll(async () => {
+  await import('../../windows/window-manager');
+  await import('./bot-alerts');
+}, 30_000);
 beforeEach(async () => {
   vi.resetModules();
   mocks.directory = await mkdtemp(join(tmpdir(), 'frink-mobile-lifecycle-'));

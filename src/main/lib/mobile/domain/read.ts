@@ -17,17 +17,25 @@ import { listProjectsByRecentActivity } from '../../db/repos/projects';
 import { chats, projects, subChats, tasks } from '../../db/schema';
 import { getBatteryPercent } from '../../power';
 import { chatsBySubChat, readAgentCounts } from '../live-activity/counts';
+import { readMobileBot } from './bot';
 import { subChatActivity } from './chat';
 import { executionReady, mobileCallers, record, text } from './context';
 import { mobilePermissions, mobileQuestions, parkedQuestion } from './questions';
 import { mobileTaskActions } from './tasks';
+
+/** What the overview says of Frink and its bot. Tests change it; production keeps the defaults. */
+export const frinkHost = {
+  version: (): string => app.getVersion(),
+  bot: () => readMobileBot(),
+  battery: getBatteryPercent,
+};
 
 const sections = ['attention', 'running'] as const;
 export async function readMobileOverview({
   limits = {},
   confirmsSideEffects,
 }: Omit<Extract<MobileRequest, { type: 'overview' }>, 'type'> = {}): Promise<MobileOverview> {
-  const [counts, pages, agents, batteryPercent] = await Promise.all([
+  const [counts, pages, agents, bot, batteryPercent] = await Promise.all([
     mobileCallers.tasks.workQueueOverviewCounts(),
     Promise.all(
       sections.map((workQueueSection) =>
@@ -39,7 +47,8 @@ export async function readMobileOverview({
       ),
     ),
     readAgentCounts(),
-    getBatteryPercent(),
+    frinkHost.bot(),
+    frinkHost.battery(),
   ]);
   const queue = pages.flatMap((page, index) =>
     page.items.map((task): MobileQueueItem => {
@@ -95,7 +104,7 @@ export async function readMobileOverview({
   const overview: MobileOverview = {
     machineName: hostname(),
     executionReady: executionReady(),
-    appVersion: app.getVersion(),
+    appVersion: frinkHost.version(),
     queue,
     // The same section filter as the rows, so each total matches what "Show all" reveals.
     counts: { attention: counts.review, running: counts.running },
@@ -103,6 +112,7 @@ export async function readMobileOverview({
     questions,
     permissions: mobilePermissions(),
     agents,
+    bot,
   };
   if (batteryPercent !== null) overview.batteryPercent = batteryPercent;
   return overview;

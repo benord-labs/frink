@@ -1,4 +1,6 @@
+import * as Crypto from 'expo-crypto';
 import type { MobileChatDetail } from '@frink/shared/types/remote/mobile';
+import { keepLocalPhotos } from '../../lib/chat/local-photos';
 import { changePending, readPending, removePending } from '../../lib/chat/pending';
 import { useOutbox } from '../../lib/chat/use-outbox';
 import { useAction } from '../../lib/connection';
@@ -38,9 +40,16 @@ export function useChatActions({
     if (!subChatId) return;
     const { value, requestId } = drafts.get(draft, '');
     const files = attachments.files;
+    keepLocalPhotos(requestId, attachments.photos);
     drafts.clear(draft, requestId);
     attachments.clear();
     void outbox.post(requestId, value, files);
+    onSent();
+  }
+
+  /** Sends words of our own, leaving the draft alone. */
+  function say(text: string) {
+    void outbox.post(Crypto.randomUUID(), text);
     onSent();
   }
 
@@ -69,6 +78,7 @@ export function useChatActions({
     note,
     pending: outbox.pending,
     submit,
+    say,
     retry: outbox.retry,
     discard: (id: string) => void discard(id),
     stop: () => void stop(),

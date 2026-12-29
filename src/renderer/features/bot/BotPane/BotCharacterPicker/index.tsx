@@ -1,12 +1,12 @@
 import { X } from 'lucide-react';
 import { type ReactElement, type ReactNode, useId } from 'react';
+import { BOT_COLOUR_HEX } from '../../../../../shared/lib/bot/character';
 import {
   BOT_COLOURS,
   BOT_HATS,
   BOT_BODIES,
   type BotProfile,
 } from '../../../../../shared/types/bot';
-import { BOT_COLOUR_HEX } from '@/lib/bot/bot-colours';
 import { cn } from '@/lib/utils';
 import { BotCharacter } from '../../BotCharacter';
 import { BotHat } from '../../BotCharacter/BotHat';

@@ -38,6 +38,7 @@ import type { AgentLease, BrowserPage, BrowserRegistry, BrowserSession } from '.
 import { takeAgentProblems, takeDownloadLines, type WatchedLog } from '../../browser/watch';
 import { publishChatArtifact, saveScreenshotArtifact } from '../../chat-artifacts';
 import { subChatArtifactsDir } from '../../chat-artifacts/store';
+import { pastedDirFor } from '../../claude/pasted-files';
 import { type McpContentBlock, type McpToolResult, toolResult } from '../tool-result';
 import { REAL_DRIVER } from './real-driver';
 import { trackTurnPage } from './turn';
@@ -104,6 +105,8 @@ export type BrowserToolDeps = {
   /** null when the agent may read the file, else why not. */
   checkFileRead: (ctx: BrowserToolContext, filePath: string) => Promise<string | null>;
   artifactsDir: (subChatId: string) => string;
+  /** Where the files the user attached to a chat are. */
+  attachedDir: (subChatId: string) => Promise<string>;
 };
 
 /** In Auto, the runtime's reviewer has judged the upload call, file paths included. A Flow run and a
@@ -150,6 +153,7 @@ export const DEFAULT_BROWSER_TOOL_DEPS: BrowserToolDeps = {
   publish: publishChatArtifact,
   checkFileRead: (ctx, filePath) => checkFileRead(ctx, filePath),
   artifactsDir: (subChatId) => subChatArtifactsDir(subChatId),
+  attachedDir: (subChatId) => pastedDirFor(subChatId),
 };
 
 /** One tool call's page, after the origin check and with the agent lease held. */

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BOT_ITEM } from '../test-utils/bot-home';
-import { dayText, weave, type Woven } from './weave';
+import type { BotJobState } from '../../../types/bot';
+import { dayText, liftOpen, weave, type Woven } from '.';
 
 const at = (day: number, hour: number): number => new Date(2030, 0, day, hour).getTime();
-const item = (id: string, when: number) => ({ ...BOT_ITEM, id, at: when });
-const names = (woven: Woven[] | undefined) =>
+const item = (id: string, when: number, state: BotJobState = 'done') => ({ id, at: when, state });
+type Item = ReturnType<typeof item>;
+const names = (woven: Woven<Item>[] | undefined) =>
   woven?.map((entry) => (entry.kind === 'day' ? 'day' : entry.item.id));
 
 describe('weave', () => {
@@ -48,6 +49,15 @@ describe('weave', () => {
 
   it('shows work when nobody has said anything yet', () => {
     expect(names(weave([], [item('only', at(2, 8))]).before)).toEqual(['day', 'only']);
+  });
+});
+
+describe('liftOpen', () => {
+  it('shows what is still open while older messages are not loaded, and hides what is over', () => {
+    const work = [item('over', at(1, 8)), item('asks', at(1, 9), 'waiting')];
+    const { before, after } = liftOpen(weave([{ id: 'a', at: at(2, 9) }], work), null);
+    expect(before).toEqual([]);
+    expect(names(after.get('a'))).toEqual(['asks']);
   });
 });
 

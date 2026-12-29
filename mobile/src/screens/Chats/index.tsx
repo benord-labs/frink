@@ -27,6 +27,7 @@ import { Text } from '../../ui/text';
 import { space, useTheme } from '../../ui/theme';
 import { confirmChatDeletion } from '../Chat/confirm';
 import { NOT_READY } from '../NewChat/new-chat-options';
+import { BotRow } from './bot-row';
 import { ChatRow } from './chat-row';
 import { chatSections, recentSections, type ChatSection } from './chat-sections';
 import { tell } from '../../ui/tell';
@@ -125,9 +126,17 @@ function ChatList({
     { type: 'chats', limit: page.limit, ...(search ? { query: search } : {}) },
     { keep: true },
   );
+  // An older computer says nothing of the bot, and its chat stays in the list.
+  const bot = useOverview().data?.bot;
+  const botChatId = bot?.chatId;
+  const showsBot = bot?.profile.name.toLowerCase().includes(search.trim().toLowerCase());
   const sections = useMemo(
-    () => (view === 'projects' ? chatSections : recentSections)(chats.data?.items ?? []),
-    [chats.data, view],
+    () =>
+      (view === 'projects' ? chatSections : recentSections)(
+        // It has a row of its own above them.
+        (chats.data?.items ?? []).filter((chat) => chat.id !== botChatId),
+      ),
+    [chats.data, view, botChatId],
   );
   const [collapsed, setCollapsed] = useState(new Set<string>());
   const { refresh } = chats;
@@ -169,6 +178,7 @@ function ChatList({
     >
       {children}
       <ResourceStatus {...chats} />
+      {bot && showsBot && <BotRow bot={bot} />}
       {sections.map((section) => (
         <View key={section.key}>
           {view === 'projects' ? (
@@ -213,6 +223,7 @@ function ChatList({
       {!chats.data && !chats.error && <ActivityIndicator style={{ padding: 48 }} />}
       {chats.data &&
         sections.length === 0 &&
+        !(search && showsBot) &&
         (search ? (
           <EmptyState
             icon={SearchX}

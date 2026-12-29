@@ -11,7 +11,6 @@ import {
   type CanonicalPlanPartLike,
 } from '../../../../shared/plan-parts-filter';
 import { SUBAGENT_TEXT_PART_TYPE } from '../../../../shared/subagent-parts';
-import { chatArtifactLabel, isChatArtifactPart } from '../../../../shared/types/chat-artifacts';
 import {
   type ApprovedPlanContext,
   findApprovablePlan,
@@ -30,6 +29,7 @@ import {
   listPendingQuestionProjections,
   resolvePendingToolApproval,
 } from '../../claude/ask-user-question-approval';
+import { isBotHome, readProfile } from '../../bot/home/store';
 import { getDatabase } from '../../db';
 import { getProjectById } from '../../db/repos/projects';
 import { readWakeHolds } from '../../socket/claude-wake-hold';
@@ -48,32 +48,20 @@ import {
 } from './context';
 import { mobilePermissions, mobileQuestions } from './questions';
 import { resolveMobileAttachments } from './attachments';
-import { isImagePart, projectMentions, projectMentionsAsText } from './projections';
-
-type StreamStatus = 'active' | 'held' | 'settling' | 'settled' | 'error';
-type ToolState = Extract<MobileMessagePart, { type: 'tool' }>['state'];
-
-// An unfinished tool call takes its state from the stream that owns it; any other stream state
-// leaves the outcome genuinely unknown.
-const unfinishedToolStates: Partial<Record<StreamStatus, ToolState>> = {
-  active: 'running',
-  settled: 'interrupted',
-  error: 'interrupted',
-};
-
-function toolState(part: Record<string, unknown>, streamStatus?: StreamStatus): ToolState {
-  if (part.state === 'output-error') return 'failed';
-  if (part.state === 'output-available')
-    return record(part.output).success === false ? 'failed' : 'completed';
-  if (part.state !== 'input-available' && part.state !== 'input-streaming') return 'unknown';
-  return (streamStatus && unfinishedToolStates[streamStatus]) || 'unknown';
-}
+import { projectPictures } from './pictures';
+import {
+  projectMentions,
+  projectMentionsAsText,
+  projectTool,
+  type StreamStatus,
+} from './projections';
 
 /** Text as the phone shows it. Mention tokens are the composer's, so only a user's text has them;
  * an agent that writes one is quoting it, and the desktop shows it as written too. */
-function textParts(body: string, role: string): MobileMessagePart[] {
+function textParts(body: string, role: string, subChatId?: string): MobileMessagePart[] {
   // Markers go first, so the badge runs describe the text exactly as the phone shows it.
-  if (role === 'user') return projectMentions(stripMessageMarkers(stripHiddenWakeMarker(body)));
+  if (role === 'user')
+    return projectMentions(stripMessageMarkers(stripHiddenWakeMarker(body)), subChatId);
   const trimmed = body.trim();
   return trimmed ? [{ type: 'text', text: trimmed }] : [];
 }
@@ -91,34 +79,15 @@ function appendText(into: TextPart, next: TextPart) {
   into.text += `\n${next.text}`;
 }
 
-function toolPart(
-  part: Record<string, unknown>,
-  id: string,
-  streamStatus?: StreamStatus,
-): MobileMessagePart[] {
-  const name = text(part.toolName, String(part.type).slice(5)).trim();
-  if (!name) return [];
-  return [
-    {
-      type: 'tool',
-      id: text(part.toolCallId).trim() || id,
-      name,
-      state: toolState(part, streamStatus),
-    },
-  ];
-}
-
 function messagePartProjection(
   value: unknown,
   id: string,
   role: string,
   streamStatus?: StreamStatus,
+  subChatId?: string,
 ): MobileMessagePart[] {
   const part = record(value);
-  if (isImagePart(part)) return [{ type: 'attachment', kind: 'image', name: 'Image' }];
-  if (isChatArtifactPart(part))
-    return [{ type: 'attachment', kind: 'image', name: chatArtifactLabel(part.data) }];
-  if (part.type === 'text') return textParts(text(part.text), role);
+  if (part.type === 'text') return textParts(text(part.text), role, subChatId);
   if (part.type === SUBAGENT_TEXT_PART_TYPE)
     return textParts(text(record(part.input).text), 'assistant');
   if (typeof part.type !== 'string') return [];
@@ -133,10 +102,14 @@ function messagePartProjection(
     const steered = projectMentionsAsText(text(record(part.input).text));
     return steered.text ? [{ type: 'steer', ...steered }] : [];
   }
-  return toolPart(part, id, streamStatus);
+  return projectTool(part, id, streamStatus);
 }
 
-function messageProjection(value: unknown, streamStatus?: StreamStatus): MobileMessage | null {
+function messageProjection(
+  value: unknown,
+  streamStatus?: StreamStatus,
+  subChatId?: string,
+): MobileMessage | null {
   const message = record(value);
   if (typeof message.id !== 'string' || typeof message.role !== 'string') return null;
   const raw = (Array.isArray(message.parts) ? message.parts : []).map(
@@ -145,16 +118,22 @@ function messageProjection(value: unknown, streamStatus?: StreamStatus): MobileM
   // As desktop shows it: plan markdown the agent also wrote as prose appears once, in the plan.
   const rawParts = filterCanonicalPlanParts(raw, extractCanonicalPlanTextForFilter(raw));
   const status = record(message.metadata).interruptedBy ? 'settled' : streamStatus;
-  const { role } = message;
+  const { id: messageId, role } = message;
   // The marker leads the message's first words; a user's projected text no longer carries it.
   const firstWords = rawParts
     .filter((part) => part.type === 'text')
     .map((part) => text(record(part).text).trimStart())
     .find(Boolean);
   if (role === 'user' && isHiddenWakeMessage(firstWords ?? '')) return null;
+  const { startedAt } = record(message.metadata);
   const parts: MobileMessagePart[] = [];
   rawParts.forEach((part, index) => {
-    for (const projected of messagePartProjection(part, `${message.id}:${index}`, role, status)) {
+    // The plan filter drops parts, so a picture is named by its place in the saved message.
+    const at = subChatId ? { subChatId, messageId, index: raw.indexOf(part) } : undefined;
+    const projections =
+      projectPictures(part, at) ??
+      messagePartProjection(part, `${messageId}:${index}`, role, status, subChatId);
+    for (const projected of projections) {
       const previous = parts.at(-1);
       if (projected.type === 'text' && previous?.type === 'text') appendText(previous, projected);
       else parts.push(projected);
@@ -173,12 +152,14 @@ function messageProjection(value: unknown, streamStatus?: StreamStatus): MobileM
         ? { type: 'text', text: stripMessageMarkers(stripHiddenWakeMarker(part.text)) }
         : part,
     ),
+    ...(typeof startedAt === 'number' && { at: startedAt }),
   };
 }
 
 export function mergeMobileTranscript(
   history: unknown[],
   seed: ReturnType<typeof getLiveStreamSeed>,
+  subChatId?: string,
 ): MobileMessage[] {
   const messages = new Map<string, MobileMessage>();
   const statuses = new Map(
@@ -188,7 +169,7 @@ export function mergeMobileTranscript(
     ]),
   );
   for (const raw of history) {
-    const message = messageProjection(raw, statuses.get(text(record(raw).id)));
+    const message = messageProjection(raw, statuses.get(text(record(raw).id)), subChatId);
     if (message) messages.set(message.id, message);
   }
   for (const stream of [...seed.terminals, ...seed.streams]) {
@@ -197,6 +178,7 @@ export function mergeMobileTranscript(
     const message = messageProjection(
       { id: stream.assistantMessageId, role: 'assistant', parts: stream.parts },
       stream.status,
+      subChatId,
     );
     if (message) messages.set(message.id, message);
   }
@@ -222,11 +204,8 @@ export async function readMobileChat(
   input: Extract<MobileRequest, { type: 'chat' }>,
 ): Promise<MobileChatDetail> {
   const { chat, subChat } = await requireChat(input.id, input.subChatId);
-  const historyInput = {
-    subChatId: subChat.id,
-    limit: 50,
-    beforeMessageId: input.beforeMessageId,
-  };
+  const { beforeMessageId } = input;
+  const historyInput = { subChatId: subChat.id, limit: 50, beforeMessageId };
   let history = await mobileCallers.chats.getSubChatMessages(historyInput);
   const seed = getLiveStreamSeed(subChat.id);
   if (
@@ -256,6 +235,7 @@ export async function readMobileChat(
     messages: mergeMobileTranscript(
       history.messages,
       input.beforeMessageId ? { streams: [], terminals: [] } : seed,
+      subChat.id,
     ),
     hasMore: history.hasMore,
     activity,
@@ -270,6 +250,7 @@ export async function readMobileChat(
       (entry) => entry.chatId === chat.id && entry.subChatId === subChat.id,
     ),
     pendingPlanId: (activity === 'idle' && !input.beforeMessageId && plan?.planId) || null,
+    ...(isBotHome(getDatabase(), chat.id) && { bot: readProfile(getDatabase()) }),
   };
 }
 
@@ -328,10 +309,11 @@ export async function sendMobileMessage(
   }
   const { chat } = await requireChat(input.chatId, input.subChatId);
   const attachments = input.attachments?.length
-    ? await resolveMobileAttachments(input.attachments, {
-        chatId: chat.id,
-        subChatId: input.subChatId,
-      })
+    ? await resolveMobileAttachments(
+        input.attachments,
+        { chatId: chat.id, subChatId: input.subChatId },
+        isBotHome(getDatabase(), chat.id),
+      )
     : null;
   // Same layout as a desktop send: file mentions lead the text part, images follow it.
   const mentions = attachments?.fileMentions.join(' ') ?? '';

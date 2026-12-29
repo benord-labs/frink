@@ -1,8 +1,8 @@
-import type { BotProfile } from '../../../../shared/types/bot';
+import type { BotProfile } from '../../../types/bot';
 
 /** Drawn in a 32 by 32 box: the body, both eyes, and where a hat sits. */
-type BodyDrawing = {
-  /** Null for Frink, who is drawn from his voxel model. */
+export type BodyDrawing = {
+  /** Null for Frink, who is drawn from `FRINK_PIXELS`. */
   paths: string[] | null;
   /** Rounds the corners of a body whose path has sharp ones. */
   stroke?: number;
@@ -10,7 +10,8 @@ type BodyDrawing = {
   hat: { x: number; y: number; tilt: number };
 };
 
-const circle = (cx: number, cy: number, r: number): string =>
+/** Every shape is a path, which an `<svg>` on the computer and one on the phone both draw. */
+export const circle = (cx: number, cy: number, r: number): string =>
   `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
 
 export const BODY_DRAWINGS: Record<BotProfile['body'], BodyDrawing> = {

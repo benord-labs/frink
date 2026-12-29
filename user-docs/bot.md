@@ -57,6 +57,12 @@ When it needs you, Frink sends a notification. If it has a question, type the an
 
 [The brief](brief.md) also lists what needs you, and what failed in the last day.
 
+## On your phone
+
+It is at the top of the chats in the iPhone app. Say yes or not now, answer it, stop it or let it try again there too. A sign-in or a check is still for the computer.
+
+With alerts on, it messages you by name when you are away from the computer. The alert never says what it is about. Tap it to see.
+
 ## What it can and can't do in the background
 
 - **Looking things up**: it may read any public site and changes nothing. It gets only the app tools that are marked as reading. It keeps off sites you told it to stay away from.

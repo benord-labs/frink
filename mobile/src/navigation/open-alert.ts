@@ -19,6 +19,7 @@ export function alertActions(root: NavigationState | undefined, target: AlertedC
   const chats = tabs?.routes.find((route) => route.name === 'ChatsTab')?.state?.key;
   return [
     CommonActions.navigate('Tabs', { screen: 'ChatsTab' }, { pop: true }),
-    { ...StackActions.push('Chat', target), target: chats },
+    // An alert about no piece of the bot's work is about what it wrote, at the end of its chat.
+    { ...StackActions.push('Chat', { botItem: null, ...target }), target: chats },
   ];
 }

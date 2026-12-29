@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as database from '../../db';
 import { chats, projects, subChats, tasks } from '../../db/schema';
 import { seedFlowRun } from '../../db/test-utils/flow-fixtures';
 import { freshDb, type TestDb } from '../../db/test-utils/fresh-db';
 
 const fixture = vi.hoisted(() => ({
-  db: null as unknown,
   pending: vi.fn(),
   questions: vi.fn(),
   list: vi.fn(),
@@ -13,7 +13,6 @@ const fixture = vi.hoisted(() => ({
   agents: vi.fn(),
 }));
 vi.mock('electron', () => ({ app: { getVersion: () => '9.9.9' } }));
-vi.mock('../../db', () => ({ getDatabase: () => fixture.db }));
 vi.mock('./chat', () => ({ subChatActivity: fixture.activity }));
 vi.mock('../../claude/ask-user-question-approval', () => ({
   listPendingQuestionSubChatIds: fixture.pending,
@@ -36,8 +35,18 @@ vi.mock('../live-activity/counts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../live-activity/counts')>()),
   readAgentCounts: fixture.agents,
 }));
+import { BOT_PROFILE } from '../../../../shared/types/bot';
+import type { MobileBot } from '../../../../shared/types/remote/mobile-bot';
 import { createKeepAwakeService, setKeepAwakeService } from '../../power';
-import { readMobileChats, readMobileOverview } from './read';
+import { frinkHost, readMobileChats, readMobileOverview } from './read';
+
+const BOT: MobileBot = {
+  profile: BOT_PROFILE,
+  status: 'idle',
+  lastLine: null,
+  unread: false,
+  chatId: null,
+};
 
 /** A computer on battery with `percent` left, or on its charger. */
 function runOn(percent: number | null) {
@@ -56,7 +65,8 @@ let db: TestDb;
 beforeEach(() => {
   vi.clearAllMocks();
   db = freshDb();
-  fixture.db = db;
+  vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+  vi.spyOn(frinkHost, 'bot').mockResolvedValue(BOT);
   fixture.pending.mockReturnValue([]);
   fixture.list.mockResolvedValue({ items: [], hasMore: false });
   fixture.counts.mockResolvedValue({ review: 0, running: 0, queued: 0 });

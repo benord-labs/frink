@@ -1,4 +1,5 @@
 import { useRoute, type RouteProp } from '@react-navigation/native';
+import { useEffect, useRef } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { ArrowUp, Pause, Play, Square, type LucideIcon } from 'lucide-react-native';
 import { voiceModeSupported, useVoiceMode } from '../../lib/voice/mode/use-voice-mode';
@@ -9,7 +10,10 @@ import { Screen } from '../../ui/screen';
 import { Text } from '../../ui/text';
 import { GUTTER, space, useTheme } from '../../ui/theme';
 import { useChatResource } from '../Chat';
+import { useBotChat, type BotChat } from '../Chat/Bot/use-bot-chat';
+import { BotWork } from '../Chat/Bot/work';
 import { PermissionForm, QuestionForm } from '../Chat/questions';
+import { botAsk, newsLines, overIds, waitingItem } from './bot';
 
 const SIZE = 96;
 const CONTROLS: Record<VoiceControl, { label: string; icon: LucideIcon | null }> = {
@@ -50,36 +54,84 @@ function TalkButton({ control, onPress }: { control: VoiceControl; onPress: () =
   );
 }
 
+/** A job of the bot's that waits for an answer. */
+function WaitingWork({ bot }: { bot: BotChat }) {
+  const item = waitingItem(bot.home);
+  if (!item) return null;
+  const key = `${item.id}:${item.state}:${item.at}`;
+  return <BotWork key={key} item={item} eager refresh={bot.refresh} />;
+}
+
+/** The form for what the chat itself waits for, or null. */
+function chatForm(
+  data: MobileChatDetail | undefined,
+  form: { name: string | undefined; onAnswered: () => void },
+) {
+  const [permission] = data?.permissions ?? [];
+  const [question] = data?.questions ?? [];
+  if (permission)
+    return <PermissionForm key={permission.requestId} prompt={permission} {...form} />;
+  return question ? <QuestionForm key={question.id} prompt={question} {...form} /> : null;
+}
+
 /** The open request voice mode is asking about, so it can be answered here too. */
 function OpenDecision({
   data,
+  bot,
   onAnswered,
 }: {
   data: MobileChatDetail | undefined;
+  bot: BotChat | null;
   onAnswered: () => void;
 }) {
-  const [permission] = data?.permissions ?? [];
-  const [question] = data?.questions ?? [];
-  if (!permission && !question) return null;
+  const form = chatForm(data, { name: bot?.look.name, onAnswered });
+  if (!form && !waitingItem(bot?.home)) return null;
   return (
     <ScrollView style={{ flexGrow: 0, maxHeight: '45%', alignSelf: 'stretch' }}>
-      {permission ? (
-        <PermissionForm key={permission.requestId} prompt={permission} onAnswered={onAnswered} />
-      ) : (
-        <QuestionForm key={question.id} prompt={question} onAnswered={onAnswered} />
-      )}
+      {form ?? (bot && <WaitingWork bot={bot} />)}
     </ScrollView>
+  );
+}
+
+/** Says what came of the bot's work while it is talked to; that is in no message. */
+function useBotNews(home: BotChat['home'], say: (lines: string[]) => void) {
+  const known = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    if (!home) return;
+    const lines = known.current ? newsLines(home, known.current) : [];
+    known.current = overIds(home);
+    if (lines.length) say(lines);
+  }, [home]);
+}
+
+/** What was said and is not with the computer yet. */
+function Unsent({ pending }: { pending: ReturnType<typeof useVoiceMode>['pending'] }) {
+  const last = pending.at(-1);
+  if (!last) return null;
+  return (
+    <Text variant="secondary" color="muted" style={{ textAlign: 'center' }} numberOfLines={2}>
+      {`${last.state === 'failed' ? 'Not sent' : 'Sending'}: ${last.text}`}
+    </Text>
   );
 }
 
 function VoiceView({ id, subChatId }: { id: string; subChatId: string }) {
   const resource = useChatResource(id, subChatId);
   const { data } = resource;
-  const voice = useVoiceMode({ chatId: id, subChatId, data, refresh: resource.refresh });
+  const bot = useBotChat(id, data, {});
+  const name = bot?.look.name;
+  const voice = useVoiceMode({
+    chatId: id,
+    subChatId,
+    data,
+    refresh: resource.refresh,
+    name,
+    waiting: botAsk(bot?.home),
+  });
+  useBotNews(bot?.home, voice.say);
   const { state } = voice;
   const control = voiceControl(state);
   const caption = state.saying?.line.text ?? state.heard.text;
-  const sending = voice.pending.at(-1);
   return (
     <View
       style={{
@@ -91,21 +143,17 @@ function VoiceView({ id, subChatId }: { id: string; subChatId: string }) {
       }}
     >
       <Text variant="label" color="muted" accessibilityLiveRegion="polite">
-        {voiceStatus(state, data?.activity === 'running')}
+        {voiceStatus(state, data?.activity === 'running', name)}
       </Text>
       <Text variant="secondary" style={{ textAlign: 'center', minHeight: 60 }} numberOfLines={6}>
         {caption || (state.paused ? '' : 'Say what you need. A short pause sends it.')}
       </Text>
-      <OpenDecision data={data} onAnswered={resource.refresh} />
+      <OpenDecision data={data} bot={bot} onAnswered={resource.refresh} />
       <TalkButton control={control} onPress={voice.tap} />
       <Text variant="label" color="muted" style={{ textAlign: 'center' }}>
         {CONTROLS[control].label}
       </Text>
-      {sending && (
-        <Text variant="secondary" color="muted" style={{ textAlign: 'center' }} numberOfLines={2}>
-          {`${sending.state === 'failed' ? 'Not sent' : 'Sending'}: ${sending.text}`}
-        </Text>
-      )}
+      <Unsent pending={voice.pending} />
       {!!state.notice && (
         <Text variant="secondary" color="secondary" style={{ textAlign: 'center' }}>
           {state.notice}
