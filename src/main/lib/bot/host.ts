@@ -11,7 +11,7 @@ import { getActiveExecution } from '../socket/streaming/execution-registry';
 import { turnError } from '../socket/streaming/live-stream/turn-error';
 
 /** A page that stays open from one read to the next. */
-export type KeptPage = Pick<ReturnType<typeof openUnseenPage>, 'read' | 'close'>;
+export type KeptPage = Pick<ReturnType<typeof openUnseenPage>, 'read' | 'close' | 'isOpen'>;
 
 type JobChat = { chatId: string; subChatId: string };
 

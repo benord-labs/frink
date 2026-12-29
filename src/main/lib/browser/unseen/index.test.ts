@@ -484,12 +484,26 @@ describe('a page that stays open', () => {
     page.close();
   });
 
-  it('runs no script once it is on another site', async () => {
+  it('closes at once when it goes to another site between reads', async () => {
     const page = openUnseenPage();
     await page.read(ask('1'));
+    expect(page.isOpen).toBe(true);
     await newest().go(`${LOGIN}/start?token=abc`);
-    expect(await page.read(ask('location.href'))).toEqual({ end: 'left', url: `${LOGIN}/start` });
-    expect(newest().ran).not.toContain('location.href');
+    expect(newest().closed).toBe(true);
+    expect(page.isOpen).toBe(false);
+  });
+
+  it('is still read after it loaded anew within the site', async () => {
+    const page = openUnseenPage();
+    await page.read(ask('1'));
+    await newest().go(`${SITE}/inbox?again`);
+    const again = { end: 'read', json: `"${SITE}/inbox?again"` };
+    expect(await page.read(ask('location.href'))).toMatchObject(again);
+    // Also while it is still on its way
+    const going = newest().go(`${SITE}/inbox?later`);
+    const later = { end: 'read', json: `"${SITE}/inbox?later"` };
+    expect(await page.read(ask('location.href'))).toMatchObject(later);
+    await going;
     page.close();
   });
 });

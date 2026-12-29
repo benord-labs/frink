@@ -154,17 +154,22 @@ function toAnswer(read: PageRead, isKept: boolean): ReadAnswer {
     throw new BotRefusal(STATUS[at], why, url === undefined ? {} : { url });
   }
   if (read.end === 'left') return { url: read.url, left: true };
-  return { url: read.url, result: JSON.parse(read.json), ...(isKept && { kept: true }) };
+  try {
+    return { url: read.url, result: JSON.parse(read.json), ...(isKept && { kept: true }) };
+  } catch {
+    // A script can put its own `JSON.stringify` in place, and what that gives may be anything
+    throw new BotRefusal(STATUS.script, 'What the script ends in did not turn into JSON.');
+  }
 }
 
 type Reading = Omit<ReadRequest, 'keep'> & { sites: string[] };
 
 /** Opens a page, reads it and closes it. */
-async function readOnce(appId: string, reading: Reading, gone: AbortSignal): Promise<PageRead> {
+async function readOnce(appId: string, reading: Reading, gone: AbortSignal): Promise<ReadAnswer> {
   const turn = takeTurn(appId);
   const signal = AbortSignal.any([turn.signal, gone]);
   try {
-    return await botHost.readPage({ ...reading, signal });
+    return toAnswer(await botHost.readPage({ ...reading, signal }), false);
   } finally {
     endTurn(appId);
   }
@@ -175,7 +180,8 @@ function keptPage(appId: string, url: string): Kept {
   const now = botHost.now();
   const own = kept.get(appId);
   if (own?.reading) throw new BotRefusal(409, BUSY);
-  if (own?.url === url && now >= own.openedAt && now < own.openedAt + KEPT_MAX_MS) return own;
+  const isFresh = own && now >= own.openedAt && now < own.openedAt + KEPT_MAX_MS;
+  if (isFresh && own.url === url && own.page.isOpen) return own;
   countPage(appId);
   closeKept(appId, new BotRefusal(502, 'The app opened another page.'));
   const opened = { url, page: botHost.openPage(), openedAt: now, reading: null };
@@ -185,7 +191,7 @@ function keptPage(appId: string, url: string): Kept {
 
 /** Reads the page the app keeps open. It stays open only when that went well, so a page that broke or
  * asks the owner to sign in is not read again and again. */
-async function readKept(appId: string, reading: Reading, gone: AbortSignal): Promise<PageRead> {
+async function readKept(appId: string, reading: Reading, gone: AbortSignal): Promise<ReadAnswer> {
   const own = keptPage(appId, reading.url);
   clearTimeout(own.unread);
   const turn = new AbortController();
@@ -196,8 +202,9 @@ async function readKept(appId: string, reading: Reading, gone: AbortSignal): Pro
       ...reading,
       signal: AbortSignal.any([turn.signal, gone]),
     });
+    const answer = toAnswer(read, true);
     isUsable = read.end === 'read';
-    return read;
+    return answer;
   } finally {
     own.reading = null;
     lastRead.set(appId, botHost.now());
@@ -224,7 +231,7 @@ export async function readForApp(
     throw new BotRefusal(403, `${site} is not one of the sites the owner lets this app read.`);
   }
   const read = keep ? readKept : readOnce;
-  return toAnswer(await read(appId, { ...request, sites }, gone), keep);
+  return read(appId, { ...request, sites }, gone);
 }
 
 export function resetReadsForTests(): void {

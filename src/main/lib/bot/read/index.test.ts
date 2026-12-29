@@ -267,6 +267,14 @@ describe('a page an app keeps open', () => {
     expect(lastReadAt('stockroom')).toBe(host.now);
   });
 
+  it('is opened anew once it closed itself', async () => {
+    await readKept();
+    host.keptPages[0].isOpen = false;
+    host.now += 3_000;
+    expect(await readKept()).toMatchObject({ kept: true });
+    expect(open()).toEqual([false, true]);
+  });
+
   it('is opened anew after six hours', async () => {
     await readKept();
     host.now += 6 * HOUR_MS;
@@ -277,6 +285,7 @@ describe('a page an app keeps open', () => {
   it.each<[string, PageRead]>([
     ['went to another site', { end: 'left', url: 'https://login.example.net/' }],
     ['failed', { end: 'failed', at: 'script', why: 'Error: boom' }],
+    ['gave no JSON', { end: 'read', url: `${SITE}/inbox`, json: 'not JSON' }],
   ])('closes when it %s', async (_how, read) => {
     host.reader = async () => read;
     await readKept().catch(() => undefined);

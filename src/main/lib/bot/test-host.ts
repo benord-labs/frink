@@ -80,6 +80,9 @@ export class TestHost {
         return {
           read: (request) => this.reader(request),
           close: () => void (page.isOpen = false),
+          get isOpen() {
+            return page.isOpen;
+          },
         };
       },
       onSleep: (listener) => {

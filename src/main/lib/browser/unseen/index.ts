@@ -110,6 +110,10 @@ export class UnseenPage {
   private readonly view: BrowserView;
   private cdp: BrowserCdp | null = null;
   private world: string | null = null;
+  /** Origins the last read was allowed on. */
+  private sites: readonly string[] = [];
+  private isReading = false;
+  private isClosed = false;
 
   constructor(deps: UnseenDeps) {
     this.view = deps.createView(PREFERENCES);
@@ -117,20 +121,36 @@ export class UnseenPage {
     markUnseen(wc);
     deps.install(wc);
     wc.setAudioMuted(true);
+    wc.on('did-navigate', () => this.movedOn());
+  }
+
+  get isOpen(): boolean {
+    return !this.isClosed && !this.view.webContents.isDestroyed();
+  }
+
+  /** A new document needs a new world for the next script. On another site the page closes, unless a
+   * read is on, which has to tell the app where the page went. */
+  private movedOn(): void {
+    this.world = null;
+    if (!this.isReading && elsewhere(this.view.webContents, this.sites)) this.close();
   }
 
   /** Once a read did not end in `read`, the page is of no more use. */
   async read(request: PageRequest): Promise<PageRead> {
     request.signal.throwIfAborted();
     const { ended, stop } = watchEnd(this.view.webContents, request);
+    this.sites = request.sites;
+    this.isReading = true;
     try {
       return await Promise.race([this.run(request), ended]);
     } finally {
+      this.isReading = false;
       stop();
     }
   }
 
   close(): void {
+    this.isClosed = true;
     if (!this.view.webContents.isDestroyed()) this.view.webContents.close();
   }
 
@@ -140,7 +160,7 @@ export class UnseenPage {
       this.cdp = await prepare(wc);
       const problem = await load(wc, request);
       if (problem) return problem;
-    }
+    } else await settled(wc);
     const { ran, world } = await runScript(this.cdp, request, this.world);
     this.world = world;
     if (ran === 'gone') {
