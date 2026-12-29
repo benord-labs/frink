@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { chats, subChats } from '../../db/schema';
-import { freshDb } from '../../db/test-utils/fresh-db';
+import { freshDb, type TestDb } from '../../db/test-utils/fresh-db';
+import { seedParent, seedSubAgent } from '../../db/repos/sub-agents/test-fixtures';
 
 const fixture = vi.hoisted(() => ({
   db: null as unknown,
@@ -36,9 +37,10 @@ const task = (id: string, effectiveStatus: string, linkedChatId: string | null =
   result: null,
 });
 
+let db: TestDb;
 beforeEach(async () => {
   vi.clearAllMocks();
-  const db = freshDb();
+  db = freshDb();
   fixture.db = db;
   await db.insert(chats).values({ id: 'asking' });
   await db.insert(subChats).values({ id: 'asking-sub', chatId: 'asking' });
@@ -60,6 +62,16 @@ describe('readAgentCounts', () => {
     // A wake-held chat has no execution and no pending request, so nothing counts it.
     fixture.executions.mockReturnValue([execution('a', 'one'), execution('a', 'two')]);
     expect(await readAgentCounts()).toEqual({ running: 1, needsYou: 0 });
+  });
+
+  it('leaves a working sub-agent out, and counts one that needs a yes', async () => {
+    seedParent(db, 'parent');
+    const { chatId, subChatId } = seedSubAgent(db, 'parent');
+    fixture.executions.mockReturnValue([execution('parent', 'parent-1'), { chatId, subChatId }]);
+    expect(await readAgentCounts()).toEqual({ running: 1, needsYou: 0 });
+
+    fixture.permissions.mockReturnValue([{ chatId, subChatId }]);
+    expect(await readAgentCounts()).toEqual({ running: 1, needsYou: 1 });
   });
 
   it('leaves finished work out: done, failed and interrupted are outcomes', async () => {

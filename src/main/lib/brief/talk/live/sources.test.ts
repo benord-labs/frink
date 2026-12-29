@@ -41,3 +41,11 @@ it('knows what a stopped chat waits for, also while its limit is still being rec
   await recorded;
   expect(liveChats.waits().get('s')).toMatch(REACHED);
 });
+
+it('does not take what Frink wrote to wake a chat for the person’s words', () => {
+  const parts = [{ type: 'text', text: 'Your sub-agent has finished.' }];
+  const wake = { id: 'wake', role: 'user', parts, metadata: { source: 'sub-agent' } };
+  const message = JSON.stringify(wake);
+  database.getDatabase().insert(subChatMessages).values({ subChatId: 's', seq: 2, message }).run();
+  expect(app.liveChats.read('s')).toEqual({ person: 'Hi', reply: 'Hi' });
+});

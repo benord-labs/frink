@@ -41,6 +41,7 @@ import { parkFlowTaskOnClaudeInterruption } from '../db/repos';
 import { type SettledTurn, settleLimitWait } from '../limit-waits';
 import { captureMainMessage } from '../sentry/init';
 import { getActiveExecution } from '../socket/streaming/execution-registry';
+import { STREAM_CLOSING_CHUNK_TYPES } from '../socket/streaming/live-stream/chunk-state';
 
 const SAFE_USAGE_LIMIT_MESSAGE = 'Claude usage limit reached. Please try again later.';
 
@@ -94,9 +95,6 @@ export function resolveErrorPayloadCategory(
     stampedCategory ?? (isUsageLimit ? 'RATE_LIMIT_SDK' : terminalApiError ? 'API_ERROR' : null);
   return category ? { category } : {};
 }
-
-/** Chunks a provider emits to close a stream — an `error` behind these still ended the turn. */
-const STREAM_CLOSING_CHUNK_TYPES = new Set(['finish', 'finish-step', 'text-end']);
 
 /** The turn a disposition settles: its message, its chunks (whose trailing usage-limit error may
  * carry a reset), and the plan it ran on. */

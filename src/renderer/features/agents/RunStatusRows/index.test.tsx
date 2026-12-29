@@ -16,6 +16,7 @@ import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-act
 import { RunStatusRows } from './index';
 
 const sendStopMutate = vi.fn();
+const stopStartedBy = vi.fn(async (_tab: { subChatId: string }) => undefined);
 let sendStopPending = false;
 let capturedOnSuccess: ((result: { success: boolean; reason?: string }) => void) | undefined;
 let capturedOnError: ((error: { message: string }) => void) | undefined;
@@ -24,6 +25,9 @@ const { toastError, toastInfo } = vi.hoisted(() => ({ toastError: vi.fn(), toast
 vi.mock('sonner', () => ({ toast: { error: toastError, info: toastInfo } }));
 
 vi.mock('../../../lib/trpc', () => ({
+  trpcClient: {
+    subAgents: { stopStartedBy: { mutate: (tab: { subChatId: string }) => stopStartedBy(tab) } },
+  },
   trpc: {
     socket: {
       sendStop: {
@@ -257,6 +261,8 @@ describe('RunStatusRows', () => {
     fireEvent.click(screen.getByRole('button', { name: STOP }));
 
     expect(sendStopMutate).toHaveBeenCalledWith({ chatId: 'c1', subChatId: 'sc1' });
+    expect(stopStartedBy).toHaveBeenCalledWith({ subChatId: 'sc1' });
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   // A raw stop in a flow chat aborts without cancelRun and strands the run, so the flow surface

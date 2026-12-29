@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { setPreference } from '../../../db/repos/composer-settings';
 import { getPrWatchRow, insertPrWatch, listPrWatchRows } from '../../../db/repos/pr-watches';
+import { seedParent, seedSubAgent } from '../../../db/repos/sub-agents/test-fixtures';
 import * as schema from '../../../db/schema';
 import { freshDb, type TestDb } from '../../../db/test-utils/fresh-db';
 import { ChatBusyError, DuplicateMessageError } from '../../../socket/execution/send-admission';
@@ -572,6 +573,18 @@ describe('PrWatcher.autoWatch', () => {
     await autoWatch();
 
     expect(listPrWatchRows(db).map((watched) => watched.chatId)).toEqual(['chat-2']);
+  });
+
+  it('leaves a PR of a sub-agent to its parent, once that names it', async () => {
+    const at = { projectId: 'proj-1', createdAt: CHAT_CREATED };
+    const { subChatId } = seedParent(db, 'parent', at);
+    const child = seedSubAgent(db, 'parent', at);
+
+    await watcher.autoWatch({ chatId: child.chatId, subChatId: child.subChatId, prUrl: URL });
+    expect(listPrWatchRows(db)).toEqual([]);
+
+    await watcher.autoWatch({ chatId: 'parent', subChatId, prUrl: URL });
+    expect(listPrWatchRows(db)).toMatchObject([{ chatId: 'parent', status: 'watching' }]);
   });
 
   it('drops a chat’s watches with the chat', async () => {

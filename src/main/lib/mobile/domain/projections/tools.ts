@@ -1,5 +1,6 @@
 import type { MobileMessagePart } from '../../../../../shared/types/remote/mobile';
 import { record, text } from '../context';
+import { type AgentsByChat, agentOfStep } from './sub-agents';
 
 export type StreamStatus = 'active' | 'held' | 'settling' | 'settled' | 'error';
 /** What is read of a tool call; each field is checked where it is read. */
@@ -32,15 +33,18 @@ export function projectTool(
   part: ToolCall,
   id: string,
   streamStatus?: StreamStatus,
+  agents?: AgentsByChat,
 ): MobileMessagePart[] {
   const name = text(part.toolName, String(part.type).slice(5)).trim();
   if (!name) return [];
+  const agent = agents && agentOfStep(name, part, agents);
   return [
     {
       type: 'tool',
       id: text(part.toolCallId).trim() || id,
       name,
       state: toolState(part, streamStatus),
+      ...(agent && { agent }),
     },
   ];
 }

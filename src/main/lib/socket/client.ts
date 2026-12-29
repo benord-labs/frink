@@ -1,7 +1,4 @@
-/**
- * In-process chat dispatch and the main→renderer event bridge (`socket:*` IPC channels).
- * Runs in the Electron main process.
- */
+/** Main's chat dispatch, and its event bridge to the renderer (`socket:*` IPC channels). */
 
 import { randomUUID } from 'node:crypto';
 import { BrowserWindow } from 'electron';
@@ -18,6 +15,7 @@ import type {
   SocketPermissionResponsePayload as PermissionResponsePayload,
 } from '../../../shared/types/permissions';
 import type { ApprovedPlanContext } from '../../../shared/types/plan';
+import type { SubAgentMetadata } from '../../../shared/types/sub-agents';
 import type { WakeHoldChangedPayload } from '../../../shared/types/wake-hold';
 import { tellBot } from '../bot/home/registry';
 import { botSendMode } from '../bot/store';
@@ -40,7 +38,7 @@ import { runSendSideNaming } from './naming';
 import { describeDelivery, type MessageDelivery } from './execution/message-provenance/origin';
 import { historyForSend } from './execution/prompt-prefix/stored-history';
 import { type SendOptions, withMessageAdmission } from './execution/send-admission';
-import { emitLiveChatEvent } from './streaming/live-stream/events';
+import { emitLiveChatEvent, TURN_SENT } from './streaming/live-stream/events';
 import { createLiveStreamTransport } from './streaming/live-stream/transport';
 
 // Socket-specific message types (compatible with but distinct from renderer types)
@@ -56,13 +54,15 @@ type Message = {
   id: string;
   role: 'user' | 'assistant' | 'system';
   parts: MessagePart[];
-  metadata?: AssistantMessageMetadata & {
-    answeredQuestions?: Array<{ label: string; answer: string }>;
-    /** A card the transcript shows for a message Frink wrote, e.g. a pull request update. */
-    triggerSummary?: TriggerSummary;
-    /** Frink carried the tab on by itself after a usage limit or a restart, at this epoch ms. */
-    limitCarryOn?: { at: number; cause?: 'restart' };
-  };
+  metadata?: AssistantMessageMetadata &
+    SubAgentMetadata & {
+      source?: string;
+      answeredQuestions?: Array<{ label: string; answer: string }>;
+      /** A card the transcript shows for a message Frink wrote, e.g. a pull request update. */
+      triggerSummary?: TriggerSummary;
+      /** Frink carried the tab on by itself after a usage limit or a restart, at this epoch ms. */
+      limitCarryOn?: { at: number; cause?: 'restart' };
+    };
 };
 
 export type MessageSendPayload = {
@@ -245,6 +245,7 @@ export async function sendMessage(
       ? async () => !!transcriptHasMessage(getDatabase(), payload.subChatId, payload.userMessage.id)
       : undefined,
   );
+  emitLiveChatEvent(TURN_SENT, payload);
 }
 
 /** The restart-resume gate reads `dispatchTaskId` as proof a task's prompt reached the chat, so only

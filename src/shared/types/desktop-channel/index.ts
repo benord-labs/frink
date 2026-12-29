@@ -1,4 +1,5 @@
 import type { EXPLAIN_TEXT } from '../explain';
+import type { SUB_AGENTS_CHANGED } from '../sub-agents';
 import type { VoiceChannel } from '../voice';
 import type { ListeningChannel } from '../voice/listening';
 
@@ -17,5 +18,6 @@ export type DesktopBroadcastChannel =
   | 'socket:agent-activity-changed'
   | 'composer:changed'
   | typeof EXPLAIN_TEXT
+  | typeof SUB_AGENTS_CHANGED
   | VoiceChannel
   | ListeningChannel;

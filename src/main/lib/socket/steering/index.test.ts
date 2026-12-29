@@ -15,6 +15,7 @@ import type { UIMessageChunk } from '../../claude/types';
 import { __resetSessionsForTest, createSession, getSession } from '../claude-session-registry';
 import { createClaudeTurnContext } from '../claude-turn-context';
 import { runTurn } from '../execution/claude-session-loop';
+import { onLiveChatEvent, TURN_STEERED } from '../streaming/live-stream/events';
 import { steerActiveTurn } from './index';
 
 /** The part of a Codex `turn/steer` request these tests read. */
@@ -79,6 +80,16 @@ function takenPage(subChatId: string): () => PageState['controller']['kind'] {
   if ('end' in action) action.end();
   takeOver(page);
   return () => state.controller.kind;
+}
+
+/** The tabs Frink was told of a steer in, while `work` ran. */
+async function steersHeard(work: () => Promise<void>): Promise<Array<string | null>> {
+  const heard: Array<string | null> = [];
+  const stop = onLiveChatEvent(({ channel, subChatId }) => {
+    if (channel === TURN_STEERED) heard.push(subChatId);
+  });
+  await work().finally(stop);
+  return heard;
 }
 
 describe('steerActiveTurn', () => {
@@ -209,6 +220,27 @@ describe('steerActiveTurn', () => {
     pendingToolApprovals.clear();
     await expect(steerActiveTurn('c-page', { text: 'go on' })).resolves.toBe('delivered');
     expect(holder()).toBe('none');
+    finish();
+    await done;
+  });
+
+  it('tells the rest of Frink once the words are with the agent, and only then', async () => {
+    const { finish, done } = await startBusyTurn('c-heard');
+    const client = stub<CodexAppServerClient>({ sendRequest: vi.fn().mockResolvedValue({}) });
+    setCodexLiveTurn('codex-heard', {
+      client,
+      threadId: 'th',
+      turnId: 'tn',
+      pushChunk: () => undefined,
+      hasOpenApproval: () => false,
+      commandOutputs: new Map(),
+    });
+    const heard = await steersHeard(async () => {
+      await steerActiveTurn('ghost', { text: 'hi' });
+      await steerActiveTurn('c-heard', { text: 'hi' });
+      await steerActiveTurn('codex-heard', { text: 'hi' });
+    });
+    expect(heard).toEqual(['c-heard', 'codex-heard']);
     finish();
     await done;
   });

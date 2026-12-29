@@ -1,6 +1,7 @@
 import log from 'electron-log';
 import { aiProvider } from '../../../shared/lib/ai-providers';
 import { MAX_AUTO_CARRY_ONS } from '../../../shared/types/limit-wait';
+import { getSubAgentByTab } from '../db/repos/sub-agents';
 import {
   carryOnEnabled,
   chatOfTab,
@@ -100,6 +101,15 @@ function triesUsed(held: LimitWaitRow, messageId: string, db: Db): number {
   return newTurn && answered(lastTurnMessages(db, held.subChatId), messageId) ? 0 : held.attempts;
 }
 
+/** The chat of a tab that Frink may carry on by itself. */
+export function chatToCarryOn(db: Db, subChatId: string) {
+  const chat = chatOfTab(db, subChatId);
+  // Flow steps keep their own recovery: the task parks and its step offers Continue.
+  if (!chat || chat.taskId) return null;
+  // The chat that started a sub-agent hears how it ended, and decides.
+  return getSubAgentByTab(db, subChatId) ? null : chat;
+}
+
 async function recordLimitHit(
   turn: SettledTurn,
   afterId: string,
@@ -107,9 +117,8 @@ async function recordLimitHit(
   deps: LimitWaitDeps,
 ): Promise<void> {
   const db = deps.db();
-  const chat = chatOfTab(db, turn.subChatId);
-  // Flow steps keep their own recovery: the task parks and its step offers Continue.
-  if (!chat || chat.taskId) return;
+  const chat = chatToCarryOn(db, turn.subChatId);
+  if (!chat) return;
   // Read while the turn still runs: once it ends, a reader may drop this row as stale.
   const previous = getWaitRow(db, turn.subChatId);
   const resetsAt = await trustedReset(turn, chat, deps);

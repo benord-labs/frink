@@ -221,6 +221,19 @@ describe('ChatInputArea with only an attached file', () => {
   });
 });
 
+it('on Enter with nothing typed sends the queue head, which is no Stop by the owner', async () => {
+  const onSendFromQueue = vi.fn();
+  const queue = { isStreaming: true, queueLength: 1, firstQueueItemId: 'q1', onSendFromQueue };
+  const { props, container } = renderComposer(queue);
+  const editor = container.querySelector<HTMLElement>('[contenteditable="true"]');
+  if (!editor) throw new Error('composer editor not found');
+
+  fireEvent.keyDown(editor, { key: 'Enter' });
+
+  await waitFor(() => expect(onSendFromQueue).toHaveBeenCalledExactlyOnceWith('q1', false));
+  expect(props.onStop).not.toHaveBeenCalled();
+});
+
 describe('ChatInputArea on a free Codex account (its model/list has no GPT-6 Astra)', () => {
   /** Answers the account as Codex and its catalog as a free login's (or fails that query); every
    *  other query stays loading. */

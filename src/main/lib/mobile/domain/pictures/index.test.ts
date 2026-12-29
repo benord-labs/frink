@@ -16,6 +16,7 @@ const at = { subChatId: SUB, messageId: 'message-1', index: 2 };
 const page = { url: 'http://localhost:3000/lamps' };
 let data: string;
 let messages: Record<string, { parts: unknown[] }>;
+let live: Record<string, unknown[]>;
 
 const made = (sub: string, name: string) => join(data, 'chat-artifacts', sub, name);
 const sent = (sub: string, name: string) => join(data, 'claude-sessions', sub, 'pasted', name);
@@ -35,10 +36,12 @@ const referenceOf = (parts: MobileMessagePart[] | null) =>
 beforeEach(() => {
   data = mkdtempSync(join(tmpdir(), 'frink-chat-pictures-'));
   messages = {};
+  live = {};
   Object.assign(pictureHost, {
     artifactsRoot: () => join(data, 'chat-artifacts'),
     userData: () => data,
     message: (sub: string, id: string) => messages[`${sub}/${id}`] ?? null,
+    liveParts: (sub: string, id: string) => live[`${sub}/${id}`] ?? [],
   });
 });
 afterEach(() => {
@@ -122,6 +125,52 @@ describe('a picture in a chat', () => {
     const [chip] = projectMentions(`@[pasted:4:lámpara.png|${path}] sell it`, SUB);
     expect(chip).toMatchObject({ picture: 'sent:1a2b3c4d-lámpara 1:2.png' });
     expect(await readChatPicture(SUB, 'sent:1a2b3c4d-lámpara 1:2.png')).toBe(url(PNG));
+  });
+});
+
+describe('a picture Codex made', () => {
+  const step = (path: string | null, change = {}) => ({
+    type: 'tool-ImageGeneration',
+    toolCallId: 'ig:1',
+    state: 'output-available',
+    output: { path },
+    ...change,
+  });
+  const reference = 'drawn:ig%3A1:message-1';
+  const codexFile = (name: string) => join(data, 'codex', 'generated_images', name);
+
+  it('is named by its step, never its path, and answered from the saved reply', async () => {
+    const part = step(put(codexFile('desk.png')).path);
+    expect(projectPictures(part, at)).toEqual([
+      { type: 'attachment', kind: 'image', name: 'Picture', picture: reference },
+    ]);
+    messages[`${SUB}/message-1`] = { parts: [{ type: 'text', text: 'Here' }, part] };
+    expect(await readChatPicture(SUB, reference)).toBe(url(PNG));
+    expect(await readChatPicture(OTHER, reference)).toBeNull();
+    expect(await readChatPicture(SUB, 'drawn:ig%3A2:message-1')).toBeNull();
+  });
+
+  it('is answered while the reply is still being written', async () => {
+    live[`${SUB}/message-1`] = [step(put(codexFile('desk.png')).path)];
+    expect(await readChatPicture(SUB, reference)).toBe(url(PNG));
+  });
+
+  it('stays a plain step until it is saved to a file', () => {
+    expect(projectPictures(step(null), at)).toBeNull();
+    expect(projectPictures(step('/a.png', { state: 'input-available' }), at)).toBeNull();
+    expect(projectPictures(step('/a.png', { state: 'output-error' }), at)).toBeNull();
+  });
+
+  it('is nothing when its file is gone, a link, a folder, or no picture', async () => {
+    const { path } = put(codexFile('real.png'));
+    symlinkSync(path, codexFile('link.png'));
+    put(codexFile('notes.png'), 'my notes');
+    for (const name of ['gone.png', 'link.png', '.', 'notes.png']) {
+      messages[`${SUB}/message-1`] = { parts: [step(codexFile(name))] };
+      expect(await readChatPicture(SUB, reference), name).toBeNull();
+    }
+    for (const broken of ['drawn:', 'drawn:%:message-1', `drawn:${path}:message-1`])
+      expect(await readChatPicture(SUB, broken), broken).toBeNull();
   });
 });
 

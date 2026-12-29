@@ -47,6 +47,11 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
     carryOnAfterRestart((listener) => app.once('will-quit', listener));
   });
 
+  await step('sub-agents', async () => {
+    const { openSubAgents } = await import('../../sub-agents');
+    openSubAgents();
+  });
+
   // Local turn dispatch plus the renderer's approve/deny return path. Registered before any
   // window exists so an early permission answer always finds a listener.
   await step('local dispatch listeners register', () => {

@@ -1,3 +1,6 @@
+import { eq } from 'drizzle-orm';
+import { seedParent, seedSubAgent } from '../db/repos/sub-agents/test-fixtures';
+import { subAgents } from '../db/schema/sub-agents';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MAX_AUTO_CARRY_ONS } from '../../../shared/types/limit-wait';
 import { createJobChat, insertJob } from '../bot/store';
@@ -122,6 +125,17 @@ describe('restoreCutOffChats', () => {
       null,
       undefined,
     ]);
+  });
+
+  it('leaves a sub-agent to the chat that started it', async () => {
+    const setup = limitWaitWorld();
+    await setup.tab('child', { answer: CUT_SHORT });
+    seedParent(setup.world.db, 'parent');
+    const { id } = seedSubAgent(setup.world.db, 'parent');
+    setup.world.db.update(subAgents).set({ subChatId: 'child' }).where(eq(subAgents.id, id)).run();
+    setup.open('child');
+    await relaunch(setup);
+    expect(setup.world.sent).toEqual([]);
   });
 
   it('waits for the person after a question, a day, or with the setting off, but still says so', async () => {

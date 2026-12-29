@@ -122,6 +122,8 @@ export const MAIN_LIB_DOMAINS = [
   'sentry',
   'skills',
   'socket',
+  // Agents a chat started as separate chats: starting, following and ending them.
+  'sub-agents',
   'task-executor',
   'tasks',
   'terminal',

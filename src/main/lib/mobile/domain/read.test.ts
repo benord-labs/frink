@@ -3,6 +3,7 @@ import * as database from '../../db';
 import { chats, projects, subChats, tasks } from '../../db/schema';
 import { seedFlowRun } from '../../db/test-utils/flow-fixtures';
 import { freshDb, type TestDb } from '../../db/test-utils/fresh-db';
+import { seedSubAgent } from '../../db/repos/sub-agents/test-fixtures';
 
 const fixture = vi.hoisted(() => ({
   pending: vi.fn(),
@@ -102,6 +103,22 @@ describe('mobile chat list', () => {
       { id: 'sub-c', chatId: 'chat-c', updatedAt: at(3000) },
       { id: 'sub-d', chatId: 'chat-d', updatedAt: at(3000) },
     ]);
+  });
+
+  it('leaves a sub-agent out of the list and of a search for its name', async () => {
+    await db.insert(chats).values({ id: 'parent', name: 'Parent' });
+    await db.insert(subChats).values({ id: 'parent-1', chatId: 'parent' });
+    seedSubAgent(db, 'parent');
+
+    const { items } = await readMobileChats({ limit: 50 });
+    expect(items.map((chat) => chat.id).sort()).toEqual([
+      'chat-a',
+      'chat-b',
+      'chat-c',
+      'chat-d',
+      'parent',
+    ]);
+    expect((await readMobileChats({ limit: 50, query: 'desk photo' })).items).toEqual([]);
   });
 
   it('orders by last message activity, breaks same-second ties by id, and pages by limit', async () => {

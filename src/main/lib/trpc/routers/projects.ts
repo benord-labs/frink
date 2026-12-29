@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { eq, inArray } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import log from 'electron-log';
 import { z } from 'zod';
 import { trackProjectOpened, trackWorkspaceDeleted } from '../../analytics';
@@ -14,6 +14,7 @@ import {
   type DeleteProjectResult,
   deleteProject as deleteProjectLocal,
   getProjectById as getProjectByIdLocal,
+  listChatsDeletedWith,
   listProjects as listProjectsLocal,
   listProjectsByRecentActivity,
   updateProject as updateProjectLocal,
@@ -31,6 +32,7 @@ import {
 } from '../../projects';
 import { removeManagedBuildFolder, scaffoldBuild } from '../../project-scaffold';
 import { abortActiveExecutionsForSubChats, clearCodexSession } from '../../socket/executor';
+import { endSubAgentsOf } from '../../sub-agents/changes';
 import { publicProcedure, router } from '../index';
 import { removeProjectWorktrees } from './chats/teardown-worktree';
 import { frinkUserHome } from '../../platform/frink-home';
@@ -57,6 +59,7 @@ async function stopChatWork(db: ReturnType<typeof getDatabase>, projectChats: Pr
     .select({ id: subChats.id, chatId: subChats.chatId })
     .from(subChats)
     .where(inArray(subChats.chatId, chatIds));
+  endSubAgentsOf(chatIds);
   abortActiveExecutionsForSubChats(
     subChatRows.map((row) => row.id),
     'project deleted',
@@ -83,10 +86,7 @@ async function deleteExistingProject(
   chatIds: string[] | undefined,
 ) {
   // Capture chats (+ worktree refs) and abort their executor streams before the FK cascade nukes the rows.
-  const projectChats = await db
-    .select({ id: chats.id, worktreePath: chats.worktreePath, branch: chats.branch })
-    .from(chats)
-    .where(eq(chats.projectId, existing.id));
+  const projectChats = listChatsDeletedWith(db, existing.id);
   const subChatRows = await stopChatWork(db, projectChats);
 
   const attempts: DeleteProjectResult[] = [];

@@ -105,8 +105,29 @@ describe('routing precedence', () => {
 
     expect(entry?.title({ type: partType, state: 'input-available', input })).toBe('Asking Codex');
     expect(entry?.title({ type: partType, state: 'output-available', input })).toBe('Asked Codex');
+    expect(entry?.title({ type: partType, state: 'output-error', input })).toBe(
+      'Couldn’t ask Codex',
+    );
+    expect(entry?.title({ type: partType, state: 'output-available', input: {} })).toBe(
+      'Asked a sub-agent',
+    );
     expect(entry?.subtitle?.({ type: partType, input })).toBe('Put it on a clean desk.');
+    const titled = { ...input, title: 'Clean desk photo' };
+    expect(entry?.subtitle?.({ type: partType, input: titled })).toBe('Clean desk photo');
     expect(resolveRegistryKey('tool-mcp__other__ask_agent') in AgentToolRegistry).toBe(false);
+  });
+
+  it.each([
+    ['list_agents', 'Looking for help', 'Looked for help'],
+    ['check_agent', 'Checking on a sub-agent', 'Checked on a sub-agent'],
+    ['stop_agent', 'Stopping a sub-agent', 'Stopped a sub-agent'],
+  ])('says what a %s call does', (tool, going, over) => {
+    const type = `tool-mcp__frink__${tool}`;
+    const entry = AgentToolRegistry[resolveRegistryKey(type)];
+
+    expect(entry?.title({ type, state: 'input-available' })).toBe(going);
+    expect(entry?.title({ type, state: 'output-available' })).toBe(over);
+    expect(resolveRegistryKey(`tool-mcp__other__${tool}`) in AgentToolRegistry).toBe(false);
   });
 
   it('unregistered MCP tools fall through to parseMcpToolType (MCP card wins)', () => {

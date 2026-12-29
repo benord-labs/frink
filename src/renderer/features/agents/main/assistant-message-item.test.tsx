@@ -9,6 +9,7 @@ import {
   agentActivityAtomFamily,
   heldSubChatsAtom,
 } from '../../../lib/stores/active-transport-registry';
+import { BotColourContext } from '../../../lib/bot/bot-chat';
 import { cardReveal, revealedCardAtom } from '../../../lib/agent-chat/agents/reveal-card';
 import * as readAloud from '../../../lib/voice/read-aloud';
 import { HtmlArtifactPaneProvider } from '../HtmlArtifactPane';
@@ -31,6 +32,7 @@ const { resolveNameInputs } = vi.hoisted(() => {
 vi.mock('../../../lib/trpc', () => ({
   trpc: {
     chats: { get: { useQuery: () => ({ data: undefined }) } },
+    subAgents: { byChat: { useQuery: () => ({ data: undefined }) } },
     files: {
       readImageFile: { useQuery: () => ({ data: undefined, error: null }) },
       resolveNames: {
@@ -1521,6 +1523,51 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
       store.set(revealedCardAtom, null);
       vi.unstubAllGlobals();
     }
+  });
+
+  const askAgentPart = (text: string): MessagePart => ({
+    type: 'tool-mcp__frink__ask_agent',
+    toolCallId: 'ask-1',
+    state: 'output-available',
+    input: { agent: 'codex', task: 'Put it on a clean desk.' },
+    result: [{ type: 'text', text }],
+  });
+  const SUB_AGENT = { id: 's1', chatId: 'c1', agent: 'codex', title: 'Clean desk photo' };
+
+  it.each([
+    ['an ordinary chat', null],
+    ['the bot’s chat', 'sky' as const],
+  ])('keeps a sub-agent’s card and its Open in view in %s', (_where, colour) => {
+    render(
+      <BotColourContext.Provider value={colour}>
+        <AssistantMessageItem
+          {...baseProps}
+          message={buildAssistantMessage('msg-sub-agent', [
+            toolPart('tool-Bash', 'bash-1'),
+            askAgentPart(JSON.stringify({ ...SUB_AGENT, state: 'working' })),
+            textPart('Codex is on it.'),
+          ])}
+        />
+      </BotColourContext.Provider>,
+    );
+
+    expect(screen.getByText('Asked Codex')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Clean desk photo' })).toBeInTheDocument();
+  });
+
+  it('folds a refused sub-agent away like any step, as there is none to open', () => {
+    render(
+      <AssistantMessageItem
+        {...baseProps}
+        message={buildAssistantMessage('msg-sub-agent-refused', [
+          askAgentPart('Codex is not signed in.'),
+          textPart('I did it myself.'),
+        ])}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
+    expect(screen.queryByText('Asked Codex')).not.toBeInTheDocument();
   });
 
   it('keeps a started flow run visible above the collapsed steps', () => {

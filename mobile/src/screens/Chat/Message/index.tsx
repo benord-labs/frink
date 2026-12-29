@@ -10,6 +10,7 @@ import { Text } from '../../../ui/text';
 import { radius, space, useTheme } from '../../../ui/theme';
 import { Note } from '../note';
 import { PlanCard, type PendingPlan } from '../plan';
+import { AgentRow } from './agent-row';
 import { Attachments, type ChatPictures } from './attachments';
 import { MentionText } from './mention-text';
 import { attachmentsOf, contentGroups, copyText, type Group } from './parts';
@@ -116,6 +117,7 @@ function AssistantGroup({
       <Attachments messageId={messageId} items={group.items} end={false} pictures={pictures} />
     );
   if (group.type === 'tools') return <ToolRun tools={group.tools} />;
+  if (group.type === 'agent') return <AgentRow agent={group.agent} />;
   if (group.type === 'steer') return <SteerBubble text={group.text} runs={group.runs} />;
   if (group.type === 'plan')
     return <PlanCard text={group.text} pending={plan?.id === group.id ? plan : undefined} />;

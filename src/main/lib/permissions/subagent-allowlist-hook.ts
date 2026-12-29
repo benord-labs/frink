@@ -1,4 +1,5 @@
 import { project as createProjectProvider } from '../provider';
+import { isSubAgent } from '../sub-agents/lookup';
 
 /**
  * Sub-agents cannot park a run; only the agent that owns the turn can reach the user.
@@ -14,6 +15,11 @@ import { project as createProjectProvider } from '../provider';
  */
 const SUBAGENT_ASK_DENIED_MESSAGE =
   'AskUserQuestion is unavailable to sub-agents — only the agent that owns the turn can reach the user. Decide, and report the choice and your reasoning back to the main agent as an explicit assumption.';
+
+/** The same for a chat that another chat started: its owner may never open it, so a question held
+ * there would wait for nobody, and its turn would then end without an answer. */
+const SUB_AGENT_CHAT_ASK_DENIED_MESSAGE =
+  'You cannot ask questions here: you are a sub-agent, and only the agent that started you reads your answer. Decide what you can and say what you decided. If you cannot go on without an answer, put the question in your answer and end your turn.';
 
 export type SubagentHookInput = {
   hook_event_name: string;
@@ -74,16 +80,22 @@ export function createSubagentAllowlistHook(deps: {
   agents: Record<string, AgentDef>;
   project: { id: string } | null | undefined;
   projectPath: string;
+  subChatId: string;
   markDenied: (toolUseId: string, reason: string) => void;
 }) {
-  const { agents, project, projectPath, markDenied } = deps;
+  const { agents, project, projectPath, subChatId, markDenied } = deps;
   return async (hookInput: SubagentHookInput, toolUseId: string) => {
+    const isAsking = hookInput.tool_name === 'AskUserQuestion';
+    if (isAsking && !hookInput.agent_id && isSubAgent(subChatId)) {
+      markDenied(toolUseId, SUB_AGENT_CHAT_ASK_DENIED_MESSAGE);
+      return denyHookResult(hookInput, SUB_AGENT_CHAT_ASK_DENIED_MESSAGE);
+    }
     const agentType = hookInput.agent_type;
     if (!hookInput.agent_id || !agentType) return {};
     // Asking the user is refused ahead of the `project` guard — that one gates allowlist lookup, and
     // who may reach the user does not depend on it. Refused on EVERY turn, not just flow-driven
     // ones: the hold applies to every turn now, so a sub-agent ask would hold its parent's anywhere.
-    if (hookInput.tool_name === 'AskUserQuestion') {
+    if (isAsking) {
       markDenied(toolUseId, SUBAGENT_ASK_DENIED_MESSAGE);
       return denyHookResult(hookInput, SUBAGENT_ASK_DENIED_MESSAGE);
     }

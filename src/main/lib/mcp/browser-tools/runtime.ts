@@ -51,6 +51,8 @@ export type BrowserToolContext = {
   subChatId: string;
   projectPath?: string;
   mode: ChatMode;
+  /** Whether the agent is planning now: a turn that started in another mode can enter Plan. */
+  isPlanPhase?: () => boolean;
   runtime?: AgentRuntime;
   isFlowDrivenTurn?: boolean;
   autoReviewTools?: boolean;

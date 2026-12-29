@@ -235,6 +235,8 @@ vi.mock('../db', () => ({
       from: () => builder,
       where: () => builder,
       limit: () => Promise.resolve(dbProjectState.projectRow ? [dbProjectState.projectRow] : []),
+      // No tab here is a sub-agent.
+      get: () => undefined,
     };
     return builder as unknown;
   }),

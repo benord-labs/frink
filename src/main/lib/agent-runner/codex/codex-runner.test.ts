@@ -14,6 +14,7 @@ import {
   getRuntimeTopologySnapshot,
 } from '../../diagnostics/provider-topology';
 import * as sentry from '../../sentry/init';
+import { nextError } from '../../socket/streaming/live-stream/chunk-state';
 import { COMMAND_APPROVAL_METHOD, FILE_CHANGE_APPROVAL_METHOD } from './codex-events';
 import {
   codexHostPermissionDeduper,
@@ -389,24 +390,14 @@ describe('runCodexAgent', () => {
     expect((await taggedTurnOn(fake, 'th1', 'd-2'))?.frink_message_rule).toBeUndefined();
   });
 
-  it('gives a helper its pictures and no shell or files', async () => {
-    const helper = { pictures: ['/shop/phone.jpg'] };
-    const sent = await sentForTurn(startedFakeClient(), { helper, sessionKey: 'helper-1' });
-    expect(sent.find((s) => s.method === 'thread/start')?.params).toMatchObject({
-      ephemeral: true,
-      sandbox: 'read-only',
-      environments: [],
-    });
+  it('sends the pictures of a message as pictures, so that Codex can edit them', async () => {
+    const sent = await sentForTurn(startedFakeClient(), { pictures: ['/shop/phone.jpg'] });
     expect(sent.find((s) => s.method === 'turn/start')?.params).toMatchObject({
       input: [
         { type: 'text', text: 'do it' },
         { type: 'localImage', path: '/shop/phone.jpg', detail: 'original' },
       ],
     });
-    const ordinary = await sentForTurn(startedFakeClient(), {});
-    expect(ordinary.find((s) => s.method === 'thread/start')?.params).not.toHaveProperty(
-      'environments',
-    );
   });
 
   it('sends the rule with the first record when the configured instructions cannot be read', async () => {
@@ -1763,6 +1754,36 @@ describe('runCodexAgent', () => {
       type: 'error',
       errorText: 'Codex app-server connection closed unexpectedly.',
     });
+  });
+
+  it.each([
+    ['closes', (fake: ReturnType<typeof makeFakeClient>) => fake.fireClose()],
+    ['breaks', (fake: ReturnType<typeof makeFakeClient>) => fake.fireError([])],
+  ])('ends on the error when the app-server %s in the middle of a thought', async (_how, crash) => {
+    const fake = startedFakeClient();
+    const gen = runCodexAgent(params());
+    await gen.next();
+    await gen.next();
+    fake.fire('item/reasoning/textDelta', { itemId: 'r1', delta: 'mulling it over' });
+    crash(fake);
+
+    const chunks = await drain(gen);
+
+    expect(chunks.some(({ type }) => type === 'tool-output-available')).toBe(true);
+    expect(chunks.reduce<string | undefined>(nextError, undefined)).toMatch(/^Codex app-server/);
+  });
+
+  it('ends on the error when a turn fails to start in the middle of a thought', async () => {
+    const fake = startedFakeClient({
+      'config/read': { config: {} },
+      'thread/start': { thread: { id: 'th1' } },
+      'turn/start': () => {
+        fake.fire('item/reasoning/textDelta', { itemId: 'r1', delta: 'mulling it over' });
+        throw new Error('boom');
+      },
+    });
+    const chunks = await drain(runCodexAgent(params()));
+    expect(chunks.reduce<string | undefined>(nextError, undefined)).toBe('boom');
   });
 
   it('clears host permission dedup state when the app-server closes without turn/completed', async () => {

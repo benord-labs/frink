@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
-import { afterEach, expect, it, vi } from 'vitest';
-import { stopTurn } from '.';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { interruptTurn, stopTurn } from '.';
 import { activeListeners } from '../../../../../../lib/stores/active-transport-registry';
 
 const main = await vi.hoisted(async () => {
@@ -9,6 +9,12 @@ const main = await vi.hoisted(async () => {
 });
 
 const turn = { chatId: 'chat-1', subChatId: 'sub-1' };
+const stopsStarted = { path: 'subAgents.stopStartedBy', input: { subChatId: 'sub-1' } };
+const says = () => vi.spyOn(toast, 'error');
+
+beforeEach(() => {
+  main.answer = vi.fn(async () => ({ success: true }));
+});
 
 afterEach(() => {
   activeListeners.clear();
@@ -17,25 +23,37 @@ afterEach(() => {
 
 it('leaves main alone when this window runs the turn', async () => {
   activeListeners.set(turn.subChatId, () => undefined);
-  main.answer = vi.fn(async () => ({ success: true }));
   const stop = vi.fn();
-  await stopTurn({ ...turn, stop });
+  await interruptTurn({ ...turn, stop });
   expect(stop).toHaveBeenCalledOnce();
   expect(main.answer).not.toHaveBeenCalled();
 });
 
 it('asks main to stop a turn it carries on, and says when that did not work', async () => {
-  const says = vi.spyOn(toast, 'error');
-  main.answer = vi.fn(async () => ({ success: true }));
-  await stopTurn({ ...turn, stop: () => undefined });
-  expect(main.answer).toHaveBeenCalledWith({ path: 'socket.sendStop', input: turn });
-  expect(says).not.toHaveBeenCalled();
+  const error = says();
+  await interruptTurn({ ...turn, stop: () => undefined });
+  expect(main.answer).toHaveBeenCalledExactlyOnceWith({ path: 'socket.sendStop', input: turn });
+  expect(error).not.toHaveBeenCalled();
 
   main.answer = async () => ({ success: false, reason: 'It is over' });
+  await interruptTurn({ ...turn, stop: () => undefined });
+  expect(error).toHaveBeenLastCalledWith(expect.any(String), { description: 'It is over' });
+
+  main.answer = async () => Promise.reject(new Error('No answer'));
+  await interruptTurn({ ...turn, stop: () => undefined });
+  expect(error).toHaveBeenLastCalledWith(expect.any(String), { description: 'No answer' });
+});
+
+it('stops the sub-agents too when the owner presses Stop, and says when that did not work', async () => {
+  activeListeners.set(turn.subChatId, () => undefined);
+  const error = says();
   await stopTurn({ ...turn, stop: () => undefined });
-  expect(says).toHaveBeenLastCalledWith(expect.any(String), { description: 'It is over' });
+  expect(main.answer).toHaveBeenCalledExactlyOnceWith(stopsStarted);
+  expect(error).not.toHaveBeenCalled();
 
   main.answer = async () => Promise.reject(new Error('No answer'));
   await stopTurn({ ...turn, stop: () => undefined });
-  expect(says).toHaveBeenLastCalledWith(expect.any(String), { description: 'No answer' });
+  expect(error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('sub-agents'), {
+    description: 'No answer',
+  });
 });

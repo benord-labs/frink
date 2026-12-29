@@ -16,7 +16,6 @@ import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
 import type { AgentRuntime } from '../../../shared/lib/ai-providers';
 import { FRINK_MCP_KEY } from '../../../shared/lib/mcp-tool-name';
 import type { ChatMode } from '../../../shared/types/chat-mode';
-import { botScope } from '../bot/scope';
 import { botToolList, callBotTool } from '../bot/tools';
 import { isLocalMcpCaller } from '../browser/safety/local-caller';
 import { endChatArtifacts } from '../chat-artifacts';
@@ -38,7 +37,8 @@ import {
 } from '../socket/streaming/pending-permission/move-chat';
 import * as taskSignal from '../trpc/routers/frink-task-signal';
 import { handleRequestSecretToolCall as handleRequestSecret } from './secret-request';
-import * as askAgent from './ask-agent';
+import * as subAgentTools from './ask-agent';
+import * as subAgentAccess from './ask-agent/access';
 import * as pictures from './show-pictures';
 import * as browser from './browser-tools';
 import * as toolCatalog from './dynamic-chat-tool-catalog';
@@ -349,20 +349,15 @@ function sendSseStream(
   });
 }
 
-function serverInstructions(runtime?: AgentRuntime): string | undefined {
-  const helper = askAgent.hasHelper(runtime) && askAgent.ASK_AGENT_HINT;
-  return [browser.SERVER_INSTRUCTIONS, pictures.SHOW_PICTURES_HINT, helper].filter(Boolean).join('\n');
-}
-
 async function handleToolsList({ toolset, channel }: ExecutionIdentity) {
   // From the URL's toolset: a session lists its tools at spawn, before a turn binds its channel.
   // The same list in every mode (plan mode refuses flow tools per call); LAUNCH_FLAGS.flows is the kill switch.
   const flowsTools = LAUNCH_FLAGS.flows ? FLOWS_TOOLS : [];
-  const owner = channelOwner(channel);
-  const base = toolCatalog.getRuntimeBaseTools(toolset !== 'nosignal', owner?.runtime);
+  const subChatId = channelOwner(channel)?.subChatId;
+  const base = toolCatalog.getRuntimeBaseTools(toolset !== 'nosignal', subAgentAccess.isSubAgentTab(subChatId));
   const tools = [...base, ...flowsTools];
   const all = LAUNCH_FLAGS.inAppBrowser ? [...tools, ...browser.BROWSER_TOOLS] : tools;
-  return { tools: botToolList(owner?.subChatId, all) };
+  return { tools: botToolList(subChatId, all) };
 }
 
 /** Zod schemas for MCP tools/call argument validation (per API security SKILL). */
@@ -429,8 +424,11 @@ async function handleToolsCall(
   const ctx = getExecutionContext(executionId);
   const browserCtx = ctx && executionId ? { ...ctx, executionId } : null;
   const browse = () => browser.dispatchBrowserToolCall(name, a, browserCtx);
-  const botResult = callBotTool(channelSubChatId ?? ctx?.subChatId, { name, arguments: a }, browse);
+  const askingTab = channelSubChatId ?? ctx?.subChatId;
+  const botResult = callBotTool(askingTab, { name, arguments: a }, browse);
   if (botResult) return botResult;
+  const refused = subAgentAccess.refuseToSubAgent(name, askingTab);
+  if (refused) return refused;
 
   if (name === toolCatalog.CODEX_TASK_STOP_GUARD_TOOL_NAME) {
     if (!channelAddressed || !ctx || ctx.runtime !== 'codex') {
@@ -838,7 +836,7 @@ async function handleToolsCall(
     return handler(ctx, a);
   }
 
-  if (name === askAgent.ASK_AGENT) return askAgent.askAgent(a, browserCtx);
+  if (subAgentTools.isAgentTool(name)) return subAgentTools.callAgentTool(name, a, browserCtx);
   if (name === pictures.SHOW_PICTURES) return pictures.showPictures(a, browserCtx);
   const browserResult = browse();
   if (browserResult) return browserResult;
@@ -876,8 +874,7 @@ async function processMethod(
   executionId?: string,
   identity: ExecutionIdentity = {},
 ): Promise<unknown> {
-  const owner = channelOwner(identity.channel);
-  const subChatId = owner?.subChatId;
+  const subChatId = channelOwner(identity.channel)?.subChatId;
   switch (method) {
     case 'initialize': {
       // Echo the client's requested protocol version so the handshake always succeeds.
@@ -887,7 +884,7 @@ async function processMethod(
         protocolVersion: clientVersion,
         capabilities: { tools: {} },
         serverInfo: { name: FRINK_MCP_KEY, version: '1.0.0' },
-        instructions: botScope(subChatId ?? '') ? undefined : serverInstructions(owner?.runtime),
+        instructions: subAgentAccess.serverInstructions(subChatId),
       };
     }
     case 'initialized':

@@ -32,6 +32,7 @@ import { projectsRouter } from './projects';
 import { secretRequestsRouter } from './secret-requests';
 import { skillsRouter } from './skills';
 import { socketRouter } from './socket';
+import { subAgentsRouter } from './sub-agents';
 import { tasksRouter } from './tasks';
 import { terminalRouter } from './terminal';
 import { talkRouter } from './talk';
@@ -89,6 +90,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     triggerBindings: triggerBindingsRouter,
     secretRequests: secretRequestsRouter,
     socket: socketRouter,
+    subAgents: subAgentsRouter,
     usage: usageRouter,
     usageHistory: usageHistoryRouter,
     voice: voiceRouter,

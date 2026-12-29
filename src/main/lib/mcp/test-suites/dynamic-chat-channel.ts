@@ -8,6 +8,7 @@ import {
   invalidateChannelToken,
   setChannelToken,
 } from '../execution-identity';
+import * as lookup from '../../sub-agents/lookup';
 
 /** Registers the cases proving a channel resolves only to the run bound to it, of its runtime. */
 
@@ -35,11 +36,17 @@ type ChannelHarness = Pick<
 const NO_CONTEXT = 'requires an active execution context';
 const signal = (summary: string) => ({ state: 'done', summary });
 
+const AGENT_TOOL_NAMES = ['list_agents', 'ask_agent', 'check_agent', 'stop_agent'];
+const KEPT_BACK = ['requestSwitchProject', 'frink_request_secret'];
+
 type Run = (subChatId: string, runtime: ChannelRuntime, mode?: ChatMode) => string;
 
-function registerAskAgentTests(h: ChannelHarness, run: Run): void {
-  describe('dynamic-chat ask_agent, by the runtime behind the channel', () => {
-    afterEach(() => h.clearCurrentExecutionChat());
+function registerSubAgentToolTests(h: ChannelHarness, run: Run): void {
+  describe('dynamic-chat sub-agent tools, by the chat behind the channel', () => {
+    afterEach(() => {
+      h.clearCurrentExecutionChat();
+      vi.restoreAllMocks();
+    });
 
     async function instructionsFor(channel: string): Promise<string> {
       const url = new URL((await h.getOrStartDynamicChatMcpUrl()) ?? '');
@@ -53,32 +60,87 @@ function registerAskAgentTests(h: ChannelHarness, run: Run): void {
       return reply.parse(await response.json()).result.instructions ?? '';
     }
 
-    it('is offered to a Claude chat, and not to one that already runs on the only helper', async () => {
-      const claude = getChannelToken('sub-claude', 'claude');
-      run('sub-codex', 'codex');
-      const codex = getChannelToken('sub-codex', 'codex');
-
-      expect(await h.listDynamicChatToolNames(claude)).toContain('ask_agent');
-      expect(await h.listDynamicChatToolNames(codex)).not.toContain('ask_agent');
-      expect(await instructionsFor(claude)).toContain('ask_agent');
-      expect(await instructionsFor(codex)).not.toContain('ask_agent');
-      // Showing a picture is the same whichever provider the chat runs on.
-      expect(await h.listDynamicChatToolNames(codex)).toContain('show_pictures');
-      expect(await instructionsFor(codex)).toContain('show_pictures');
+    it('are offered to a chat on any provider, but not to a sub-agent', async () => {
+      vi.spyOn(lookup, 'isSubAgent').mockImplementation((id) => id === 'sub-child');
+      for (const runtime of ['claude', 'codex'] as const) {
+        const channel = getChannelToken('sub-parent', runtime);
+        const names = await h.listDynamicChatToolNames(channel);
+        expect(names).toEqual(expect.arrayContaining([...AGENT_TOOL_NAMES, ...KEPT_BACK]));
+        expect(await instructionsFor(channel)).toContain('ask_agent');
+        // Showing a picture is the same whichever provider the chat runs on.
+        expect(names).toContain('show_pictures');
+        expect(await instructionsFor(channel)).toContain('show_pictures');
+      }
+      const child = getChannelToken('sub-child', 'codex');
+      const names = await h.listDynamicChatToolNames(child);
+      for (const name of [...AGENT_TOOL_NAMES, ...KEPT_BACK]) expect(names).not.toContain(name);
+      expect(names).toContain('searchProjects');
+      expect(await instructionsFor(child)).not.toContain('ask_agent');
     });
 
-    it("reaches the helper code with the chat's own mode", async () => {
+    it('are refused to a sub-agent that calls them all the same', async () => {
+      vi.spyOn(lookup, 'isSubAgent').mockReturnValue(true);
+      run('sub-child', 'codex');
+      const child = getChannelToken('sub-child', 'codex');
+      for (const name of [...AGENT_TOOL_NAMES, ...KEPT_BACK]) {
+        const result = await h.callToolOverHttp(name, { task: 'Hi' }, child);
+        expect(result.isError).toBe(true);
+        expect(result.content[0]?.text).toContain(`A sub-agent cannot use ${name}`);
+      }
+    });
+
+    it("are judged on the chat's own turn: its mode, and whether it plans now", async () => {
+      vi.spyOn(lookup, 'isSubAgent').mockReturnValue(false);
+      const token = getChannelToken('sub-plan', 'claude');
+      const askNow = async () =>
+        (await h.callToolOverHttp('ask_agent', { task: 'Hi' }, token)).content[0]?.text;
+
       h.bindChannelExecution('sub-plan', run('sub-plan', 'claude', 'plan'));
-      const args = { agent: 'codex', task: 'Put it on a clean desk.' };
+      expect(await askNow()).toMatch(/Plan mode/);
 
-      const result = await h.callToolOverHttp(
-        'ask_agent',
-        args,
-        getChannelToken('sub-plan', 'claude'),
+      const planning = h.setCurrentExecutionChat(
+        ...(['chat', 'sub-plan', '/project', 'agent', 'e-planning', undefined, true] as const),
+        ...(['claude', false, false, undefined, undefined, null, () => true] as const),
       );
+      h.bindChannelExecution('sub-plan', planning);
+      expect(await askNow()).toMatch(/Plan mode/);
+    });
+  });
+}
 
-      expect(result.isError).toBe(true);
-      expect(result.content[0]?.text).toMatch(/Plan mode/);
+function registerDebugModeTests(h: ChannelHarness, run: Run): void {
+  const codexChannel = (subChatId: string, mode?: ChatMode): string => {
+    run(subChatId, 'codex', mode);
+    return getChannelToken(subChatId, 'codex');
+  };
+
+  describe('debug mode tool visibility (edge cases H, J)', () => {
+    afterEach(() => {
+      h.clearCurrentExecutionChat();
+    });
+
+    it('debug mode gets the same tools as agent mode — no debug-specific tools (edge case H)', async () => {
+      const debugTools = await h.listDynamicChatToolNames(codexChannel('sub-dbg', 'debug'), 'debug:nosignal');
+      const agentTools = await h.listDynamicChatToolNames(codexChannel('sub-agt'), 'agent:nosignal');
+
+      expect(debugTools.sort()).toEqual(agentTools.sort());
+    });
+
+    it('Claude Code execution in debug mode gets same tools as agent mode (edge case H)', async () => {
+      const debugTools = await h.listDynamicChatToolNames(codexChannel('sub-dbg', 'debug'), 'debug:nosignal');
+      const agentTools = await h.listDynamicChatToolNames(codexChannel('sub-agt'), 'agent:nosignal');
+
+      expect(debugTools.sort()).toEqual(agentTools.sort());
+    });
+
+    it('BUG: no debug-specific MCP tools exist in any mode (edge case J)', async () => {
+      const tools = await h.listDynamicChatToolNames(codexChannel('sub-dbg', 'debug'), 'debug:nosignal');
+
+      // frink_read_debug_log and frink_clear_debug_log were planned (Phase 1d)
+      // but never implemented. The debug system prompt tells the agent about log
+      // reading/clearing, but no MCP tools back those capabilities.
+      expect(tools).not.toContain('frink_read_debug_log');
+      expect(tools).not.toContain('frink_clear_debug_log');
     });
   });
 }
@@ -237,15 +299,19 @@ export function registerDynamicChatChannelTests(h: ChannelHarness): void {
       expect(signalled).toContain('frink_flows_patch');
     });
 
-    it.each([true, false])('keeps the Codex URL: its stable channel plus its toolset (signal %s)', async (on) => {
-      const baseUrl = await h.getOrStartDynamicChatMcpUrl();
-      const params = { baseUrl, subChatId: 'sub-codex', projectPath: '/repo' };
-      const url = buildCodexDynamicChatMcpUrl({ ...params, hasSignalTask: on });
-      const channel = getChannelToken('sub-codex', 'codex');
+    it.each([true, false])(
+      'keeps the Codex URL: its stable channel plus its toolset (signal %s)',
+      async (on) => {
+        const baseUrl = await h.getOrStartDynamicChatMcpUrl();
+        const params = { baseUrl, subChatId: 'sub-codex', projectPath: '/repo' };
+        const url = buildCodexDynamicChatMcpUrl({ ...params, hasSignalTask: on });
+        const channel = getChannelToken('sub-codex', 'codex');
 
-      expect(url).toBe(`${baseUrl}/?channel=${channel}&toolset=${on ? 'signal' : 'nosignal'}`);
-    });
+        expect(url).toBe(`${baseUrl}/?channel=${channel}&toolset=${on ? 'signal' : 'nosignal'}`);
+      },
+    );
   });
 
-  registerAskAgentTests(h, run);
+  registerSubAgentToolTests(h, run);
+  registerDebugModeTests(h, run);
 }

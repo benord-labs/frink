@@ -9,6 +9,7 @@ import {
   listActiveExecutionHeaders,
 } from '../execution-registry';
 
+import { MAX_ERROR_CHARS, nextError, nextTextOpen } from './chunk-state';
 import type { LiveStreamRecord, LiveStreamSeed, LiveStreamTerminal } from './types';
 import { publishSessionCompletion } from './completion-events';
 export type { LiveStreamSeed, LiveStreamTerminal } from './types';
@@ -98,26 +99,6 @@ export function canRecordLiveStreamChunk(input: {
   return !previous || previous.status === 'active' || mayResumeHold;
 }
 
-const TEXT_CLOSE_CHUNK_TYPES = new Set(['text-start', 'text-end', 'start-step']);
-
-function isRootToolInput(value: { type?: unknown; toolCallId?: unknown } | undefined): boolean {
-  return (
-    value?.type === 'tool-input-available' &&
-    typeof value.toolCallId === 'string' &&
-    !value.toolCallId.includes(':')
-  );
-}
-
-function nextTextOpen(previous: boolean, chunk: unknown): boolean {
-  const value = chunk as { type?: unknown; toolCallId?: unknown; delta?: unknown } | undefined;
-  if (value?.type === 'text-delta') {
-    return previous || (typeof value.delta === 'string' && value.delta.length > 0);
-  }
-  if (typeof value?.type === 'string' && TEXT_CLOSE_CHUNK_TYPES.has(value.type)) return false;
-  if (isRootToolInput(value)) return false;
-  return previous;
-}
-
 export function getLiveStreamGeneration(sub: string, msg: string, epoch: string) {
   return exactRecord(sub, msg, epoch)?.generation;
 }
@@ -146,6 +127,13 @@ export function recordLiveStreamStart(input: {
   currentRecordKeys.set(keyForPresentation, key);
 }
 
+/** What each record of a turn takes from the one before it. */
+const carriedOver = (previous: LiveStreamRecord | undefined) => ({
+  completionSignal: previous?.completionSignal,
+  generation: previous?.generation,
+  error: previous?.error,
+});
+
 export function recordLiveStreamChunk(input: {
   chatId: string;
   subChatId: string;
@@ -161,6 +149,7 @@ export function recordLiveStreamChunk(input: {
   const key = recordKey(input.subChatId, input.assistantMessageId, input.streamEpoch);
   const previous = records.get(key);
   const sameEpoch = previous?.streamEpoch === input.streamEpoch ? previous : undefined;
+  const carried = carriedOver(sameEpoch);
   records.set(key, {
     chatId: input.chatId,
     subChatId: input.subChatId,
@@ -168,11 +157,11 @@ export function recordLiveStreamChunk(input: {
     streamEpoch: input.streamEpoch,
     // Carried only. Minting here would hand a pruned epoch's late chunk the CURRENT generation,
     // which is the fail-open this fence exists to prevent; recordLiveStreamStart is the only mint.
-    completionSignal: sameEpoch?.completionSignal,
-    generation: sameEpoch?.generation,
+    ...carried,
     messageIndex: input.messageIndex,
     parts: input.parts ?? sameEpoch?.parts,
     textOpen: nextTextOpen(sameEpoch?.textOpen ?? false, input.chunk),
+    error: nextError(carried.error, input.chunk),
     deliveryOwnerWebContentsId: getExecutionOwner(input.subChatId),
     status: 'active',
   });
@@ -210,8 +199,7 @@ export function beginLiveStreamCompletion(input: {
     subChatId: input.subChatId,
     assistantMessageId: input.assistantMessageId,
     streamEpoch: input.streamEpoch,
-    completionSignal: previous?.completionSignal,
-    generation: previous?.generation,
+    ...carriedOver(previous),
     messageIndex: previous?.streamEpoch === input.streamEpoch ? previous.messageIndex : -1,
     finalParts: input.finalParts,
     parts: input.finalParts ?? previous?.parts,
@@ -314,7 +302,7 @@ export function recordLiveStreamError(input: {
     parts: previous?.streamEpoch === input.streamEpoch ? previous.parts : undefined,
     textOpen: false,
     status: 'error',
-    error: input.error?.slice(0, 4_000),
+    error: input.error?.slice(0, MAX_ERROR_CHARS),
     category: input.category,
     terminalDurability: input.terminalDurability,
     settledAt: Date.now(),

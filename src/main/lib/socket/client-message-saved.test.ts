@@ -40,6 +40,7 @@ import { chats, subChatMessages, subChats } from '../db/schema';
 import { freshDb } from '../db/test-utils/fresh-db';
 import { onExecuteRequest, sendMessage } from './client';
 import { DuplicateMessageError } from './execution/send-admission';
+import { onLiveChatEvent, TURN_SENT } from './streaming/live-stream/events';
 
 const send = vi.fn();
 const events: string[] = [];
@@ -96,6 +97,24 @@ describe('sendMessage → socket:message-saved', () => {
       },
     });
     expect(events.indexOf('socket:message-saved')).toBeLessThan(events.indexOf('execute'));
+  });
+
+  it('says in this process that a turn was sent, once it has started and only then', async () => {
+    const off = onLiveChatEvent(({ channel, subChatId }) => {
+      if (channel === TURN_SENT) events.push(`sent ${subChatId}`);
+    });
+    try {
+      await sendFromPhone();
+      expect(events.slice(-2)).toEqual(['execute', 'sent s1']);
+      expect(send.mock.calls.map(([channel]) => channel)).not.toContain(TURN_SENT);
+
+      vi.mocked(assertChatLogin).mockRejectedValueOnce(new Error('No login'));
+      events.length = 0;
+      await expect(sendFromPhone()).rejects.toThrow('No login');
+      expect(events).not.toContain('sent s1');
+    } finally {
+      off();
+    }
   });
 
   it("stamps a dispatched prompt with its task, the resume gate's proof the prompt was sent", async () => {

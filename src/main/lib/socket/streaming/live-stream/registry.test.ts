@@ -76,6 +76,37 @@ describe('live stream recovery registry', () => {
     expect(stream.lastPart).toEqual(toolPart);
   });
 
+  it.each([
+    [
+      'ends on',
+      [{ type: 'error', errorText: 'Model is overloaded' }, { type: 'finish' }],
+      'Model is overloaded',
+    ],
+    [
+      'got past',
+      [
+        { type: 'error', errorText: 'Once' },
+        { type: 'text-delta', delta: 'Done' },
+      ],
+      undefined,
+    ],
+  ])('keeps only an error that a turn which completes %s', (_what, chunks, error) => {
+    const run = { chatId: 'chat', subChatId: 'sub', assistantMessageId: 'assistant' };
+    setActiveExecution('sub', new AbortController(), undefined, run);
+    const streamEpoch = resolveLiveStreamEpoch('sub', 'assistant');
+    recordLiveStreamStart({ ...run, streamEpoch });
+    chunks.forEach((chunk, messageIndex) =>
+      recordLiveStreamChunk({ ...run, streamEpoch, messageIndex, chunk }),
+    );
+    deleteActiveExecution('sub');
+    beginLiveStreamCompletion({ ...run, streamEpoch, continuesWakeHold: false });
+    settleLiveStreamCompletion({ ...run, streamEpoch });
+
+    const [terminal] = getLiveStreamSeed('sub').terminals;
+    expect(terminal).toMatchObject({ status: 'settled' });
+    expect(terminal.error).toBe(error);
+  });
+
   it('returns a bounded seed and transfers paint ownership after renderer loss', () => {
     setActiveExecution('sub', new AbortController(), 7, {
       chatId: 'chat',

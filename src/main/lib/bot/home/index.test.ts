@@ -133,7 +133,7 @@ describe('its one chat', () => {
     const { subChatId } = await caller.home();
     await caller.setProfile({ name: 'Bo' });
     await setRules('Keep prices round.');
-    const all = [{ name: 'browser_open' }, ...getRuntimeBaseTools(true, 'claude')];
+    const all = [{ name: 'browser_open' }, ...getRuntimeBaseTools(true)];
     const names = botToolList(subChatId, all).map(({ name }) => name);
     expect(names).toEqual(
       expect.arrayContaining(['browser_open', 'ask_agent', 'remember', 'schedule', 'set_app']),
@@ -644,6 +644,17 @@ describe('what the chat shows', () => {
     await host.say('Hello there');
     await caller.setPaused({ paused: true });
     expect(await caller.home()).toMatchObject({ status: 'asleep', lastLine: 'You: Hello there' });
+  });
+
+  it('does not pass off what Frink wrote to wake it as the owner’s words', async () => {
+    const { subChatId } = await caller.home();
+    await appendUserMessage(host.db, subChatId, {
+      id: 'wake',
+      role: 'user',
+      parts: [{ type: 'text', text: 'Your sub-agent has finished.' }],
+      metadata: { source: 'sub-agent' },
+    });
+    expect((await caller.home()).lastLine).toBe('Your sub-agent has finished.');
   });
 
   it('falls asleep when told to, and wakes at the next thing the owner writes', async () => {

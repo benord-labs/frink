@@ -3,12 +3,14 @@ import type {
   MobileMessagePart,
   MobileTextRun,
 } from '@frink/shared/types/remote/mobile';
+import type { MobileAgent } from '@frink/shared/types/remote/mobile-agent';
 
 export type Tool = Extract<MobileMessagePart, { type: 'tool' }>;
 export type Attachment = Extract<MobileMessagePart, { type: 'attachment' }>;
 export type Group =
   | { type: 'text'; text: string; runs?: MobileTextRun[] }
   | { type: 'tools'; tools: Tool[] }
+  | { type: 'agent'; agent: MobileAgent }
   | { type: 'steer'; text: string; runs?: MobileTextRun[] }
   | { type: 'pictures'; items: Attachment[] }
   | Extract<MobileMessagePart, { type: 'plan' }>;
@@ -21,7 +23,8 @@ const standsInText = (
   message.role !== 'user' && part.type === 'attachment' && !!part.picture;
 
 function groupOf(message: MobileMessage, part: MobileMessagePart): Group | null {
-  if (part.type === 'tool') return { type: 'tools', tools: [part] };
+  if (part.type === 'tool')
+    return part.agent ? { type: 'agent', agent: part.agent } : { type: 'tools', tools: [part] };
   if (standsInText(message, part)) return { type: 'pictures', items: [part] };
   if (part.type === 'plan') return part;
   // A newer computer may send a kind of part this app does not know.
@@ -37,7 +40,8 @@ function joined(last: Group | undefined, next: Group): boolean {
   return true;
 }
 
-/** A message's body in reading order: prose, runs of tool steps (merged), steered notes, plans. */
+/** A message's body in reading order: prose, runs of tool steps (merged), sub-agents, steered notes,
+ * plans. */
 export function contentGroups(message: MobileMessage): Group[] {
   const parts: MobileMessagePart[] = message.parts?.length
     ? message.parts
@@ -91,6 +95,18 @@ export function toolLabel(name: string): string {
   const server = /^mcp__(.+?)__/.exec(name)?.[1];
   if (server) return `Using ${server.replace(/^claude_ai_/, '').replace(/_/g, ' ')}`;
   return TOOL_LABELS[name] ?? name;
+}
+
+const ENDED = new Map<string, string>([
+  ['done', 'finished'],
+  ['failed', 'failed'],
+  ['stopped', 'stopped'],
+  ['cut_off', 'was cut off'],
+]);
+
+/** That a sub-agent ended, as one line: "Codex finished: Clean desk photo". */
+export function newsLine({ provider, state, title }: MobileAgent): string {
+  return `${provider} ${ENDED.get(state) ?? 'has news'}: ${title}`;
 }
 
 const steps = (count: number) => `${count} ${count === 1 ? 'step' : 'steps'}`;

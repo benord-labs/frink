@@ -1,5 +1,6 @@
 import type { UIMessage } from 'ai';
 import { stripMessageMarkers } from '../../../../shared/lib/message-markers/strip-message-markers';
+import { subAgentWakeSchema } from '../../../../shared/types/sub-agents';
 import type { Message, MessagePart } from '../stores/message-store';
 import type { SearchMatch } from './chat-search-atoms';
 
@@ -188,6 +189,22 @@ function extractTextFromPartFull(
 }
 */
 
+/** All text of a user message as one entry with partIndex 0, as it is rendered: a single bubble with
+ * all text joined. Null when it shows no text of its own. */
+function extractUserText(message: Message | UIMessage): ExtractedText | null {
+  // Shown as one line about the sub-agent, never as this text.
+  if (subAgentWakeSchema.safeParse(message.metadata).success) return null;
+  const textParts = (message.parts ?? []).filter(
+    (p): p is MessagePart & { type: 'text'; text: string } =>
+      p.type === 'text' && typeof p.text === 'string' && p.text.trim().length > 0,
+  );
+  if (textParts.length === 0) return null;
+  // Strip display markers: they are never rendered, so indexing them would both surface
+  // phantom hits and shift every match offset in the bubble by the marker's length.
+  const text = stripMessageMarkers(textParts.map((p) => p.text).join('\n'));
+  return { messageId: message.id, partIndex: 0, partType: 'text', text };
+}
+
 /**
  * Extract all searchable text from messages
  * Currently only extracts from text parts (tool content search disabled)
@@ -198,24 +215,9 @@ export function extractSearchableText(messages: Message[] | UIMessage[]): Extrac
   for (const message of messages) {
     if (!message.parts) continue;
 
-    // For user messages, consolidate all text parts into one entry with partIndex 0
-    // This matches how user messages are rendered (single bubble with all text joined)
     if (message.role === 'user') {
-      const textParts = message.parts.filter(
-        (p): p is MessagePart & { type: 'text'; text: string } =>
-          p.type === 'text' && typeof p.text === 'string' && p.text.trim().length > 0,
-      );
-      if (textParts.length > 0) {
-        // Strip display markers: they are never rendered, so indexing them would both surface
-        // phantom hits and shift every match offset in the bubble by the marker's length.
-        const combinedText = stripMessageMarkers(textParts.map((p) => p.text).join('\n'));
-        results.push({
-          messageId: message.id,
-          partIndex: 0, // Always 0 for user messages
-          partType: 'text',
-          text: combinedText,
-        });
-      }
+      const extracted = extractUserText(message);
+      if (extracted) results.push(extracted);
       continue;
     }
 

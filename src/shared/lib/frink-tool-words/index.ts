@@ -4,7 +4,7 @@ const READING = 'Reading the page';
 const OPENING = 'Opening the page';
 const NOTING = 'Making a note';
 
-/** Tools of Frink's browser, which goes by its action for `browser_act`, and of the bot. */
+/** Tools of Frink's browser, which goes by its action for `browser_act`, of sub-agents and of the bot. */
 const TOOLS = new Map<string, string>([
   ['browser_open', OPENING],
   ['browser_navigate', OPENING],
@@ -13,7 +13,10 @@ const TOOLS = new Map<string, string>([
   ['browser_snapshot', READING],
   ['browser_screenshot', 'Taking a picture'],
   ['browser_act', 'Using the page'],
+  ['list_agents', 'Seeing who can help'],
   ['ask_agent', 'Getting some help'],
+  ['check_agent', 'Checking on the helper'],
+  ['stop_agent', 'Stopping the helper'],
   ['show_pictures', 'Getting the picture'],
   ['change_look', 'Getting changed'],
   ['sleep', 'Getting sleepy'],

@@ -20,6 +20,7 @@ import { queueComposerNotes, registerClaudeDelivery } from '../execution/message
 import { createMessageProvenance } from '../execution/message-provenance';
 import { codexComposerContext, projectComposerContext } from '../execution/prompt-prefix';
 import { withSavedPictures } from '../streaming/image-parts';
+import { emitLiveChatEvent, TURN_STEERED } from '../streaming/live-stream/events';
 
 /**
  * The steer's own trace in the transcript, rendered as a card INSIDE the running assistant message.
@@ -165,6 +166,7 @@ export async function steerActiveTurn(
   const claude = steerClaudeTurn(subChatId, projected, noteTexts);
   if (claude === 'delivered') {
     returnPagesTo(subChatId);
+    emitLiveChatEvent(TURN_STEERED, { subChatId });
     const parts = [{ type: 'text', text: message.text }];
     tellBot(subChatId, { id: 'steer', role: 'user', parts });
     log.info(`[Steer] delivered into the running Claude turn for ${subChatId}`);
@@ -183,7 +185,10 @@ export async function steerActiveTurn(
       projected.text,
       codexComposerContext(composer.notes),
     );
-    if (codex === 'delivered') returnPagesTo(subChatId);
+    if (codex === 'delivered') {
+      returnPagesTo(subChatId);
+      emitLiveChatEvent(TURN_STEERED, { subChatId });
+    }
     if (codex === 'delivered' && codexTurnId) {
       log.info(`[Steer] delivered into the running Codex turn for ${subChatId}`);
       // Pushed into the turn's own chunk queue: a Codex turn has no ClaudeTurnContext, so it cannot

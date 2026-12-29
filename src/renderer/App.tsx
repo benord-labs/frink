@@ -33,8 +33,11 @@ import { useLeaveGuard } from './lib/code-editor/leave-guard/use-leave-guard';
 import { appStore } from './lib/jotai-store';
 import { useAgentActivitySync } from './lib/stores/use-agent-activity-sync';
 import { useLimitWaitsSync } from './lib/agent-chat/limit-wait/use-limit-waits-sync';
+import { isSubAgentChat } from './lib/agent-chat/sub-agents/sub-agent-chats';
+import { useSubAgentsSync } from './lib/agent-chat/sub-agents/use-sub-agents-sync';
 import { useRestartToast } from './lib/agent-chat/limit-wait/use-restart-toast';
 import { ThemeEffects } from './lib/themes/theme-effects';
+import { trpc } from './lib/trpc';
 
 // Type for lazy-loaded page components
 type LazyPage = LazyExoticComponent<() => ReactElement>;
@@ -119,6 +122,12 @@ const GlobalPermissionPrompt = memo(function GlobalPermissionPrompt() {
   );
 });
 
+/** What the sub-agent that asks is called; undefined when an ordinary chat asks. */
+function useSubAgentTitle(chatId = ''): string | undefined {
+  const { data } = trpc.subAgents.byChat.useQuery({ chatId }, { enabled: chatId !== '' });
+  return data?.title;
+}
+
 /**
  * Inner component - only mounted when a permission request is active.
  * Subscribes to splitViewChatIdsAtom to resolve pane number.
@@ -148,7 +157,9 @@ const ActivePermissionPrompt = memo(function ActivePermissionPrompt({
   // Auto-deny only when a pane was closed (chat removed from list), not when request arrived before list updated
   useEffect(() => {
     const activeChatIds = chatIds.filter((id): id is string => id !== null);
-    removeOrphanedRequests(activeChatIds, previousChatIdsRef.current);
+    // A sub-agent works on unseen, so leaving its pane is no answer to what it asks.
+    const closable = previousChatIdsRef.current.filter((id) => !isSubAgentChat(id));
+    removeOrphanedRequests(activeChatIds, closable);
     previousChatIdsRef.current = activeChatIds;
   }, [chatIds, removeOrphanedRequests]);
 
@@ -159,6 +170,8 @@ const ActivePermissionPrompt = memo(function ActivePermissionPrompt({
     if (idx < 0) return undefined;
     return idx + 1;
   }, [chatIds, currentRequest.chatId]);
+
+  const subAgentTitle = useSubAgentTitle(currentRequest.chatId);
 
   // Memoize to preserve referential identity for PermissionHeader memo
   const queueInfo = useMemo(
@@ -179,6 +192,7 @@ const ActivePermissionPrompt = memo(function ActivePermissionPrompt({
         onApprove={approve}
         onDeny={deny}
         paneNumber={paneNumber}
+        subAgentTitle={subAgentTitle}
         queueInfo={queueInfo}
         onNext={queueTotal > 1 ? next : undefined}
         onPrevious={queueTotal >= 3 ? previous : undefined}
@@ -213,6 +227,7 @@ function GlobalEventListeners() {
   usePrWatchesSync();
   useTurnEndAnnouncements();
   useLimitWaitsSync();
+  useSubAgentsSync();
   useRestartToast();
   useAgentActivitySync();
   useMcpBackgroundPrefetch();

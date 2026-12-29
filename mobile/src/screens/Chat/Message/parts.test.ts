@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { MobileMessage } from '@frink/shared/types/remote/mobile';
+import type { MobileAgent } from '@frink/shared/types/remote/mobile-agent';
 import {
   attachmentsOf,
   contentGroups,
   copyText,
   newestPictures,
+  newsLine,
   toolLabel,
   toolRunSummary,
   type Tool,
@@ -17,7 +19,26 @@ const tool = (name: string, state: Tool['state'] = 'completed'): Tool => ({
   state,
 });
 
+const agent = {
+  chatId: 'c1',
+  subChatId: 's1',
+  title: 'Clean desk photo',
+  provider: 'Codex',
+  state: 'working',
+} as const;
+
 describe('contentGroups', () => {
+  it('lets a sub-agent stand on its own between the steps around it', () => {
+    const parts = [tool('Read'), { ...tool('ask'), agent }, tool('Edit'), tool('Bash')];
+    const groups = contentGroups({ id: 'm', role: 'assistant', text: '', parts });
+    expect(groups).toEqual([
+      { type: 'tools', tools: [tool('Read')] },
+      { type: 'agent', agent },
+      { type: 'tools', tools: [tool('Edit'), tool('Bash')] },
+    ]);
+    expect(copyText(groups)).toBe('');
+  });
+
   it('merges adjacent tool steps and keeps steers in reading order', () => {
     const message: MobileMessage = {
       id: 'm',
@@ -87,6 +108,13 @@ it('copies prose only', () => {
       { type: 'text', text: 'Two' },
     ]),
   ).toBe('One\n\nTwo');
+});
+
+it('says in one line how a sub-agent ended', () => {
+  const line = (state: MobileAgent['state']) => newsLine({ ...agent, state });
+  expect(line('done')).toBe('Codex finished: Clean desk photo');
+  expect(line('failed')).toBe('Codex failed: Clean desk photo');
+  expect(line('cut_off')).toBe('Codex was cut off: Clean desk photo');
 });
 
 describe('toolRunSummary', () => {

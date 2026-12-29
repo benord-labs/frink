@@ -25,9 +25,10 @@ describe('isMachineText', () => {
 });
 
 describe('isMachineSource', () => {
-  it('is true only for a Flow dispatch or a Work Queue task’s stamp', () => {
+  it('is true only for the stamp of a Flow, a Work Queue task or another agent', () => {
     expect(isMachineSource(FLOW_DISPATCH_SOURCE)).toBe(true);
     expect(isMachineSource(WORK_QUEUE_SOURCE)).toBe(true);
+    expect(isMachineSource('sub-agent')).toBe(true);
     expect(isMachineSource(undefined)).toBe(false);
     expect(isMachineSource('work-queue-ish')).toBe(false);
   });

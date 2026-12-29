@@ -1,5 +1,7 @@
+import log from 'electron-log';
 import type { TurnEndedPayload } from '../../../../../shared/types/turn-ended';
 import { botScope } from '../../../bot/scope';
+import { isSubAgent } from '../../../sub-agents/lookup';
 import {
   broadcastToRenderer,
   sendStreamChunkDirect,
@@ -10,6 +12,18 @@ import {
 import { armLiveStreamNotification, exactRecord } from './registry';
 
 type EndedTurn = { chatId: string; subChatId: string; assistantMessageId?: string };
+
+/** A turn whose end is told elsewhere: the bot tells how its jobs went, and a sub-agent wakes its
+ * parent. A failed read must not stop a turn from ending, so it counts as an ordinary one. */
+function isToldElsewhere(subChatId: string): boolean {
+  if (botScope(subChatId)) return true;
+  try {
+    return isSubAgent(subChatId);
+  } catch (error) {
+    log.warn('[live-stream] could not tell whether a turn was a sub-agent’s', error);
+    return false;
+  }
+}
 
 /** Read this invocation's identity at dispatch, including deferred and wake completions. */
 export function createExecutionSenders(
@@ -25,8 +39,7 @@ export function createExecutionSenders(
     end: Pick<TurnEndedPayload, 'held' | 'failed'>,
   ): void => {
     const { streamEpoch, flow } = current();
-    // The bot tells how its own jobs went.
-    if (!streamEpoch || !assistantMessageId || botScope(subChatId)) return;
+    if (!streamEpoch || !assistantMessageId || isToldElsewhere(subChatId)) return;
     const run = exactRecord(subChatId, assistantMessageId, streamEpoch);
     if (!run || run.settledAt || run.deliveryOwnerWebContentsId !== undefined) return;
     const payload: TurnEndedPayload = { chatId, subChatId, flow, ...end };
@@ -41,7 +54,7 @@ export function createExecutionSenders(
       if (streamEpoch)
         armLiveStreamNotification(
           { ...completion, streamEpoch },
-          failed || flow || botScope(payload.subChatId) ? undefined : signal,
+          failed || flow || isToldElsewhere(payload.subChatId) ? undefined : signal,
         );
       // A wake burst extends a turn already told; its wait's own end is what finishes it.
       if (!signal?.aborted && !payload.wakeBurst)

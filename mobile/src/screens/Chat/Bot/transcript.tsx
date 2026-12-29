@@ -8,8 +8,9 @@ import { Markdown } from '../../../ui/Markdown';
 import { Text } from '../../../ui/text';
 import { useTheme } from '../../../ui/theme';
 import { PendingCaption } from '../Message';
+import { AgentRow } from '../Message/agent-row';
 import { Attachments, type ChatPictures } from '../Message/attachments';
-import { attachmentsOf, contentGroups } from '../Message/parts';
+import { attachmentsOf, contentGroups, type Group } from '../Message/parts';
 import { BotBubble, OwnBubble } from './bubble';
 import { BotHello } from './hello';
 import { groupTurns, type BotTurn } from './turns';
@@ -63,7 +64,38 @@ function Typing() {
   );
 }
 
-/** A message as a texted one: only the words. What it did for them is the live line's to say. */
+/** One stretch of a message: a bubble, pictures, or a sub-agent it asked. */
+function BotGroup({
+  message,
+  group,
+  bot,
+  pictures,
+}: {
+  message: PendingMessage;
+  group: Exclude<Group, { type: 'tools' }>;
+  bot: BotChat;
+  pictures: ChatPictures;
+}) {
+  if (group.type === 'agent') return <AgentRow agent={group.agent} />;
+  if (group.type === 'pictures')
+    return (
+      <Attachments messageId={message.id} items={group.items} end={false} pictures={pictures} />
+    );
+  if (message.role === 'user' || group.type === 'steer')
+    return (
+      <View style={{ alignItems: 'flex-end', opacity: message.pending ? 0.6 : 1 }}>
+        <OwnBubble colour={bot.look.colour}>{group.text}</OwnBubble>
+      </View>
+    );
+  return (
+    <BotBubble>
+      <Markdown content={group.text} />
+    </BotBubble>
+  );
+}
+
+/** A message as a texted one: only the words, and any sub-agent it asked. What else it did for them
+ * is the live line's to say. */
 function BotMessage({
   message,
   bot,
@@ -84,28 +116,15 @@ function BotMessage({
   return (
     <View testID={`message-${message.id}`} style={{ gap: 6 }}>
       <Attachments messageId={message.id} items={attachments} end={own} pictures={pictures} />
-      {groups.map((group, index) =>
-        group.type === 'pictures' ? (
-          <Attachments
-            key={`${group.type}-${index}`}
-            messageId={message.id}
-            items={group.items}
-            end={false}
-            pictures={pictures}
-          />
-        ) : own || group.type === 'steer' ? (
-          <View
-            key={`${group.type}-${index}`}
-            style={{ alignItems: 'flex-end', opacity: message.pending ? 0.6 : 1 }}
-          >
-            <OwnBubble colour={bot.look.colour}>{group.text}</OwnBubble>
-          </View>
-        ) : (
-          <BotBubble key={`${group.type}-${index}`}>
-            <Markdown content={group.text} />
-          </BotBubble>
-        ),
-      )}
+      {groups.map((group, index) => (
+        <BotGroup
+          key={`${group.type}-${index}`}
+          message={message}
+          group={group}
+          bot={bot}
+          pictures={pictures}
+        />
+      ))}
       {message.pending && (
         <View style={{ alignItems: 'flex-end' }}>
           <PendingCaption

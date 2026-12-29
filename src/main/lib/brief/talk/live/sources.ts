@@ -1,4 +1,7 @@
-import { isMachineText } from '../../../../../shared/lib/message-markers/person-authored';
+import {
+  isMachineSource,
+  isMachineText,
+} from '../../../../../shared/lib/message-markers/person-authored';
 import { readTrayLive } from '../../../../windows/tray/sources';
 import { getDatabase } from '../../../db';
 import { listProjectsByRecentActivity } from '../../../db/repos/projects';
@@ -14,12 +17,20 @@ import type { NewsSources } from '../news';
 /** Enough of a chat's end to hold the person's last message and the reply to it. */
 const TAIL_MESSAGES = 6;
 
+/** What is read of a saved message to tell who wrote it. */
+type SavedMessage = { metadata?: unknown };
+
+/** Frink may have written for the person, such as to wake a chat up. */
+const isMachineWritten = ({ metadata }: SavedMessage, firstWords = ''): boolean =>
+  isMachineSource(text(record(metadata).source)) || isMachineText(firstWords);
+
 /** The last prose of the newest message of each side. */
 function readLast(subChatId: string) {
   const messages = readTranscriptTail(getDatabase(), subChatId, TAIL_MESSAGES)?.messages ?? [];
   const last = { person: '', reply: '' };
   for (const message of messages) {
-    const { role, parts } = record(message);
+    const saved = record(message);
+    const { role, parts } = saved;
     const texts = (Array.isArray(parts) ? parts : [])
       .map(record)
       // Not its reasoning, which has text as well.
@@ -27,8 +38,7 @@ function readLast(subChatId: string) {
       .map((part) => text(part.text).trim())
       .filter(Boolean);
     const prose = texts.at(-1);
-    // Frink may have written for the person, such as to wake a chat up.
-    if (role === 'user' && isMachineText(texts[0] ?? '')) continue;
+    if (role === 'user' && isMachineWritten(saved, texts[0])) continue;
     if (prose) last[role === 'user' ? 'person' : 'reply'] = prose;
   }
   return last;

@@ -16,6 +16,8 @@ import { createTask, getTaskById } from '../../db/repos/tasks';
 import { chats } from '../../db/schema';
 import { seedCompletedNodeRun, seedFlowRun } from '../../db/test-utils/flow-fixtures';
 import { freshDb, type TestDb } from '../../db/test-utils/fresh-db';
+import { getSubAgent } from '../../db/repos/sub-agents';
+import { seedParent, seedSubAgent } from '../../db/repos/sub-agents/test-fixtures';
 import { gitCache } from '../../git/cache';
 import * as executorModule from '../../socket/executor';
 import * as teardown from './chats/teardown-worktree';
@@ -279,6 +281,37 @@ describe('projectsRouter.delete', () => {
     await expect(caller().delete({ id: project.id })).rejects.toThrow('database is locked');
 
     expect((await moveTo(chat.id, other.id)).updated?.projectId).toBe(other.id);
+  });
+
+  it('stops and deletes a sub-agent that worked in another project', async () => {
+    const project = await createProject(db, { name: 'P', path: '/tmp/p-parent' });
+    const other = await createProject(db, { name: 'O', path: '/tmp/p-child' });
+    seedParent(db, 'parent', { projectId: project.id });
+    const child = seedSubAgent(db, 'parent', { projectId: other.id });
+
+    const result = await caller().delete({ id: project.id });
+
+    expect(executorModule.abortActiveExecutionsForSubChats).toHaveBeenCalledWith(
+      expect.arrayContaining(['parent-1', child.subChatId]),
+      'project deleted',
+    );
+    expect([...result.deletedChatIds].sort()).toEqual(['parent', child.chatId].sort());
+    expect(await getChatById(db, child.chatId)).toBeNull();
+    expect(await getProjectById(db, other.id)).not.toBeNull();
+  });
+
+  it('marks a sub-agent stopped before its turn is, so that its end wakes nobody', async () => {
+    const project = await createProject(db, { name: 'P', path: '/tmp/p-wake' });
+    seedParent(db, 'parent', { projectId: project.id });
+    const child = seedSubAgent(db, 'parent', { projectId: project.id });
+    const atStop: Array<string | undefined> = [];
+    vi.mocked(executorModule.abortActiveExecutionsForSubChats).mockImplementation(() => {
+      atStop.push(getSubAgent(db, child.id)?.state);
+    });
+
+    await caller().delete({ id: project.id });
+
+    expect(atStop).toEqual(['stopped']);
   });
 
   it('logs, rather than leaks, a rejection from the background worktree cleanup', async () => {

@@ -83,6 +83,19 @@ describe('mobile stream hub', () => {
     expect(await hub.watch('stranger', read)).toBeNull();
   });
 
+  it('reads every watched chat again when a sub-agent changes, which names no chat', async () => {
+    open('phone');
+    const watched = await hub.watch('phone', read);
+    const agent = { chatId: 'c1', subChatId: 's1', title: 'Desk', provider: 'Codex' };
+    const step = { type: 'tool', id: 'ask', name: 'ask', state: 'completed' } as const;
+    current.messages[0].parts = [{ ...step, agent: { ...agent, state: 'done' } }];
+    chunk('sub-agents:changed', null);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(opsFor(watched?.sub)).toEqual([
+      [expect.objectContaining({ op: 'parts', parts: current.messages[0].parts })],
+    ]);
+  });
+
   it('turns 50 stream chunks inside one flush into a single append', async () => {
     open('phone');
     const watched = await hub.watch('phone', read);

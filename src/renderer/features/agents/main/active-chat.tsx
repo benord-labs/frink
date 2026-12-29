@@ -106,11 +106,12 @@ import {
   toQueuedImage,
   toQueuedPastedText,
 } from '../lib/queue-utils';
-import { stopTurn } from './active-chat/utils/stop-turn';
+import { interruptTurn, stopTurn } from './active-chat/utils/stop-turn';
 import { requestClaudePrewarm } from '../lib/websocket-chat-transport';
 import { type AgentsMentionsEditorHandle } from '../mentions';
 import { RunStatusRows } from '../RunStatusRows';
 import { SearchHighlightProvider } from '../search';
+import { SubAgentBar } from '../SubAgentBar';
 import { agentChatStore } from '../stores/agent-chat-store';
 import { useMessageQueueStore } from '../stores/message-queue-store';
 import type { Message, MessageMetadata } from '../stores/message-store';
@@ -1129,7 +1130,8 @@ const ChatViewInner = memo(function ChatViewInner({
           }
           // No steer channel on this runtime, so the card shows "Send now" — honour it by
           // interrupting first. The executor's duplicate-request guard settles the overlap.
-          await handleStop();
+          const stop = () => stopRef.current();
+          await interruptTurn({ chatId: parentChatId, subChatId, stop });
         }
 
         await snapshotSendMessage({ role: 'user', parts, ...queuedSendMetadata(item) });
@@ -1143,7 +1145,6 @@ const ChatViewInner = memo(function ChatViewInner({
       parentChatId,
       popItemFromQueue,
       steerOrQueue,
-      handleStop,
       scrollToBottom, // Enable auto-scroll and immediately scroll to bottom
       clearExpiredQuestionsForSubChat,
       isResolvedExecutionAccountReady,
@@ -2231,6 +2232,8 @@ export const ChatView = memo(function ChatView({
                 handleRestoreWorkspace={handleRestoreWorkspace}
                 restoreWorkspaceMutationIsPending={restoreWorkspaceMutation.isPending}
               />
+
+              <SubAgentBar chatId={chatId} />
 
               {renderedSubChatId && agentChat ? (
                 <ChatTabsRenderer

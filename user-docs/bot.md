@@ -8,8 +8,9 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 
 - "Find me a cheap desk lamp." It does it now.
 - "Check the price every weekday at 9." It does that by itself from then on, and tells you what it finds.
-- "Put this photo on a clean background." It asks Codex, if you are [signed in to ChatGPT](ai-accounts.md#pictures-and-second-opinions-from-codex), as Claude can't make pictures.
+- "Put this photo on a clean background." It asks Codex, if you are [signed in to ChatGPT](ai-accounts.md#asking-another-agent), as Claude can't make pictures.
 - "Send me the photo of the blue phone." The photo itself shows in the chat, on your phone too.
+- "Ask Codex to fix the search in Stockroom." It starts [another agent](ai-accounts.md#asking-another-agent) in that project, and tells you what came of it.
 - "Remind me on Friday at 3." It does that once. Reminders come even while it is asleep.
 - "Tell me when I buy a phone." If one of your apps tells that, it says yes, and you hear it the moment you do.
 - "Every time I buy a phone, look up what it sells for." It does that right then, each time.

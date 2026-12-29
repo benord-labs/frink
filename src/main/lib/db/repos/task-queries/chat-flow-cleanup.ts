@@ -4,6 +4,7 @@ import { FLOW_DRIVING_STATUSES } from '../../../../../shared/types/flow';
 import type { getDatabase } from '../../index';
 import { cancelRunCommand } from '../../../flows/transitions';
 import { chats, flowRunAdmissions, flowRuns, tasks } from '../../schema';
+import { deleteSubAgentChats, withSubAgentChats } from '../sub-agents';
 import { cancelResultPatch } from '../task-parking/cancel-marker';
 import { chatLinkId, linkedFlowRunIds } from './linked-flow-runs';
 
@@ -209,14 +210,15 @@ export function deleteFlowQueueTasksForChats(db: Db, chatIds: string[]): number 
   return removed.length;
 }
 
+/** Deletes the chat and those of its sub-agents, or none of them. */
 export function deleteChatWithFlowQueueTasks(db: Db, chatId: string): DeleteChatsResult {
   return db.transaction(
     () => {
-      const unsettledRunIds = listUnsettledFlowRunIdsForChats(db, [chatId]);
-      if (unsettledRunIds.length > 0) {
-        return { deleted: false, unsettledRunIds, chatIds: [chatId] };
-      }
-      deleteFlowQueueTasksForChats(db, [chatId]);
+      const chatIds = withSubAgentChats(db, [chatId]);
+      const unsettledRunIds = listUnsettledFlowRunIdsForChats(db, chatIds);
+      if (unsettledRunIds.length > 0) return { deleted: false, unsettledRunIds, chatIds };
+      deleteFlowQueueTasksForChats(db, chatIds);
+      deleteSubAgentChats(db, [chatId]);
       db.delete(chats).where(eq(chats.id, chatId)).run();
       return { deleted: true };
     },

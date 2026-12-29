@@ -12,6 +12,7 @@ import {
   updatePrWatch,
   updatePrWatchIfUnchanged,
 } from '../../../db/repos/pr-watches';
+import { getSubAgentByTab } from '../../../db/repos/sub-agents';
 import { readTranscriptTail } from '../../../db/repos/sub-chat-messages';
 import { awaitsLimit } from '../../../limit-waits';
 import { broadcastToRenderer, sendMessage } from '../../../socket/client';
@@ -215,6 +216,8 @@ export class PrWatcher {
   async autoWatch(input: { chatId: string; subChatId: string; prUrl: string }): Promise<void> {
     const db = this.deps.db();
     if (getPreference<boolean>(db, AUTO_WATCH_PREFERENCE) === false) return;
+    // Nobody asked a sub-agent to go on; its parent gets the watch once it names the PR itself.
+    if (getSubAgentByTab(db, input.subChatId)) return;
     if (this.notOwn.has(`${input.chatId} ${input.prUrl}`) || findPrWatchByUrl(db, input.prUrl))
       return;
     const repo = (await this.chatOrigin(input.chatId))?.repo;

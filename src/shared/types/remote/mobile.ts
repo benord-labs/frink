@@ -3,6 +3,7 @@ import { CODEX_SPEEDS, type CodexSpeed } from '../execution';
 import { type RecoveryKind, recoveryKindSchema } from '../flow-run/resume';
 import type { BotProfile } from '../bot';
 import type { AgentUserQuestion } from '../task-signal';
+import type { MobileToolPart } from './mobile-agent';
 import type { MobileApp } from './mobile-app';
 import { type MobileBot, mobileBotRequests, type MobileBotResponses } from './mobile-bot';
 import type { MobilePickerModel } from './mobile-picker';
@@ -278,12 +279,7 @@ export type MobileTextRun = {
 };
 export type MobileMessagePart =
   | { type: 'text'; text: string; runs?: MobileTextRun[] }
-  | {
-      type: 'tool';
-      id: string;
-      name: string;
-      state: 'running' | 'completed' | 'failed' | 'interrupted' | 'unknown';
-    }
+  | MobileToolPart
   /** `text` is selected prose (a quote); `detail` is a code or diff selection's line range. */
   | {
       type: 'attachment';

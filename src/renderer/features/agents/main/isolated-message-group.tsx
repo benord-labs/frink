@@ -14,6 +14,7 @@ import {
 import { TRIGGER_BUBBLE_MARKER } from '../../../../shared/lib/trigger-bubble-marker';
 import { coerceTriggerSummary, type TriggerSummary } from '../../../../shared/lib/trigger-summary';
 import { isPlanApprovalTriggerText } from '../../../../shared/types/plan';
+import { subAgentJobSchema, subAgentWakeSchema } from '../../../../shared/types/sub-agents';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,6 +27,7 @@ import { pendingChatRetryAtomFamily, showMessageJsonAtom } from '../atoms';
 import { BotTurnDay, BotTurnWork } from '../bot-chat/BotTimeline';
 import { splitPagePictures } from '../lib/message-parts';
 import { extractTextMentions, TextMentionBlocks } from '../mentions/render-file-mentions';
+import { SubAgentWakeLine } from '../SubAgentWakeLine';
 import {
   assistantIdsForSubChatMsgAtomFamily,
   chatHasGitContextAtomFamily,
@@ -229,12 +231,14 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
   const isBotHome = useBotColour() !== null;
   const hasGitContext = useAtomValue(chatHasGitContextAtomFamily(subChatId));
 
-  // Extract user message content
+  // Extract user message content, for a sub-agent's job without Frink's own instructions
   const rawTextContent =
-    userMsg?.parts
+    subAgentJobSchema.safeParse(userMsg?.metadata).data?.job ??
+    (userMsg?.parts
       ?.filter((p: { type: string }) => p.type === 'text')
       .map((p: { text?: string }) => p.text)
-      .join('\n') || '';
+      .join('\n') ||
+      '');
 
   const messageImages =
     userMsg?.parts?.filter((p: { type: string }) => p.type === 'data-image') || [];
@@ -246,6 +250,8 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
     | undefined;
   const answeredQuestions = readAnsweredQuestions(metadata?.answeredQuestions);
   const triggerSummary = useMemo(() => coerceTriggerSummary(metadata?.triggerSummary), [metadata]);
+
+  const wake = useMemo(() => subAgentWakeSchema.safeParse(metadata).data, [metadata]);
 
   // Trigger-spawned chats carry the trigger card as their first user message. It is an immutable
   // origin (an external event that happened) — suppress rollback so it can't be rewritten/emptied.
@@ -266,38 +272,52 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
     <WorkingRow subChatId={subChatId} messageId={assistantIds.at(-1)} isStreaming={isStreaming} />
   );
 
+  // Everything below the message that started the turn. Assistant messages are memoized.
+  const replies = (
+    <>
+      {assistantIds.length > 0 && (
+        <MemoizedAssistantMessages
+          assistantMsgIds={assistantIds}
+          subChatId={subChatId}
+          chatId={chatId}
+          isMobile={isMobile}
+        />
+      )}
+      {showRetryAfterGroup && (
+        <ChatRetryAfterGroupRow
+          chatId={chatId}
+          subChatId={subChatId}
+          assistantIds={assistantIds}
+          retryInFlight={retryInFlight}
+          onRetryChat={onRetryChat}
+          onCarryOnChat={onCarryOnChat}
+          chatRetryTooltipText={chatRetryTooltipText}
+        />
+      )}
+      {workingRow}
+      <BotTurnWork userMsgId={userMsgId} />
+    </>
+  );
+
   if (isOrphanAnchor) {
     const hasContent =
       assistantIds.length > 0 || Boolean(workingRow && isStreaming) || showRetryAfterGroup;
     if (!hasContent) return null;
-    return (
-      <MessageGroupWrapper isLastGroup={isLastGroup}>
-        {assistantIds.length > 0 && (
-          <MemoizedAssistantMessages
-            assistantMsgIds={assistantIds}
-            subChatId={subChatId}
-            chatId={chatId}
-            isMobile={isMobile}
-          />
-        )}
-        {showRetryAfterGroup && (
-          <ChatRetryAfterGroupRow
-            chatId={chatId}
-            subChatId={subChatId}
-            assistantIds={assistantIds}
-            retryInFlight={retryInFlight}
-            onRetryChat={onRetryChat}
-            onCarryOnChat={onCarryOnChat}
-            chatRetryTooltipText={chatRetryTooltipText}
-          />
-        )}
-        {workingRow}
-        <BotTurnWork userMsgId={userMsgId} />
-      </MessageGroupWrapper>
-    );
+    return <MessageGroupWrapper isLastGroup={isLastGroup}>{replies}</MessageGroupWrapper>;
   }
 
   if (!userMsg) return null;
+
+  if (wake) {
+    return (
+      <MessageGroupWrapper isLastGroup={isLastGroup}>
+        <BotTurnDay userMsgId={userMsgId} />
+        <SubAgentWakeLine wake={wake} />
+        <LimitCarryOnNote metadata={userMsg.metadata} />
+        {replies}
+      </MessageGroupWrapper>
+    );
+  }
 
   // Show cloning when sandbox is being set up
   const isCloning = sandboxSetupStatus === 'cloning';
@@ -471,30 +491,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
         </div>
       )}
 
-      {/* Assistant messages - memoized, only re-renders when IDs change */}
-      {assistantIds.length > 0 && (
-        <MemoizedAssistantMessages
-          assistantMsgIds={assistantIds}
-          subChatId={subChatId}
-          chatId={chatId}
-          isMobile={isMobile}
-        />
-      )}
-
-      {showRetryAfterGroup && (
-        <ChatRetryAfterGroupRow
-          chatId={chatId}
-          subChatId={subChatId}
-          assistantIds={assistantIds}
-          retryInFlight={retryInFlight}
-          onRetryChat={onRetryChat}
-          onCarryOnChat={onCarryOnChat}
-          chatRetryTooltipText={chatRetryTooltipText}
-        />
-      )}
-
-      {workingRow}
-      <BotTurnWork userMsgId={userMsgId} />
+      {replies}
     </MessageGroupWrapper>
   );
 }, areGroupPropsEqual);

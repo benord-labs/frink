@@ -59,6 +59,7 @@ import { frinkToolsServer } from '../mcp/runtime/frink-tools-server';
 import type { createClaudeMcpConfigTransport } from '../mcp/runtime/mcp-config-transport';
 import { hooksForLaunch } from '../provider/hooks/store';
 import { captureMainMessage } from '../sentry/init';
+import { codexWithinParent, withinParent } from '../sub-agents/connectors';
 import {
   disposeCleanStreamEnd,
   disposeFlowStreamError,
@@ -871,9 +872,10 @@ export async function handleRemoteExecute(
 
       let codexFullPrompt = fullPrompt;
       let codexFreshFallbackPrompt = freshSessionFallbackPrompt;
-      if (isCodex && imageParts.length > 0) {
-        const imagePaths = writeImagePartsToTempFiles(imageParts).join('\n');
-        const imagePromptPrefix = `The user attached the following image(s). View them at these file paths:\n${imagePaths}\n\n`;
+      // Sent as pictures, which is what Codex can edit, and by path for tools that need one.
+      const codexPictures = isCodex ? writeImagePartsToTempFiles(imageParts) : [];
+      if (codexPictures.length > 0) {
+        const imagePromptPrefix = `The pictures attached to this message are also saved here, for tools that need a path:\n${codexPictures.join('\n')}\n\n`;
         codexFullPrompt = `${imagePromptPrefix}${codexFullPrompt}`;
         if (codexFreshFallbackPrompt !== undefined) {
           codexFreshFallbackPrompt = `${imagePromptPrefix}${codexFreshFallbackPrompt}`;
@@ -960,6 +962,7 @@ export async function handleRemoteExecute(
           );
           stream = runCodexAgent({
             prompt: codexFullPrompt,
+            pictures: codexPictures,
             messageProvenance: provenance,
             composerContext: codexComposerContext(composer.notes),
             operatorReminders: turnReminders.codexContext,
@@ -990,7 +993,8 @@ export async function handleRemoteExecute(
             effort: codexModel.effort,
             serviceTier: codexModel.serviceTier,
             resumeThreadId: resumeSessionId,
-            canonicalMcpServers: codexMcpRuntime.servers,
+            canonicalMcpServers: withinParent(subChatId, codexMcpRuntime.servers),
+            configArgs: codexWithinParent(subChatId),
             canonicalMcpEnvByServer: codexMcpRuntime.envByServer,
             taskSignalEnabled: Boolean(signalTaskId),
             userHooks: codexHooks.hooks,

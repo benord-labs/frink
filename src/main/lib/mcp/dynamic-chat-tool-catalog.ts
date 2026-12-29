@@ -1,5 +1,4 @@
-import type { AgentRuntime } from '../../../shared/lib/ai-providers';
-import { ASK_AGENT, ASK_AGENT_TOOL, hasHelper } from './ask-agent/definition';
+import { AGENT_TOOLS } from './ask-agent/definition';
 import { REQUEST_SECRET_TOOL } from './secret-request';
 import { SHOW_PICTURES_TOOL } from './show-pictures/definition';
 import { TASK_SIGNAL_TOOL } from '../trpc/routers/frink-task-signal';
@@ -26,7 +25,7 @@ const BASE_TOOLS = [
   },
   TASK_SIGNAL_TOOL,
   REQUEST_SECRET_TOOL,
-  ASK_AGENT_TOOL,
+  ...AGENT_TOOLS,
   SHOW_PICTURES_TOOL,
   {
     name: 'requestSwitchProject',
@@ -56,10 +55,20 @@ const BASE_TOOLS = [
   },
 ];
 
-export function getRuntimeBaseTools(taskSignalEnabled?: boolean, runtime?: AgentRuntime) {
+/** What a sub-agent never gets: it starts no others, stays where it was put, and its owner may not be
+ * looking at its chat to fill in a form. */
+const NOT_FOR_SUB_AGENTS: ReadonlySet<string> = new Set([
+  ...AGENT_TOOLS.map(({ name }) => name),
+  REQUEST_SECRET_TOOL.name,
+  'requestSwitchProject',
+]);
+
+export const isKeptFromSubAgents = (tool: string): boolean => NOT_FOR_SUB_AGENTS.has(tool);
+
+export function getRuntimeBaseTools(taskSignalEnabled?: boolean, forSubAgent = false) {
   return BASE_TOOLS.filter(
-    (tool) =>
-      (taskSignalEnabled !== false || tool.name !== 'frink_task_signal') &&
-      (hasHelper(runtime) || tool.name !== ASK_AGENT),
+    ({ name }) =>
+      (taskSignalEnabled !== false || name !== 'frink_task_signal') &&
+      !(forSubAgent && isKeptFromSubAgents(name)),
   );
 }

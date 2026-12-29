@@ -38,6 +38,7 @@ import { resolveFrinkMcpServers } from '../../../mcp/runtime';
 import { createClaudeMcpConfigTransport } from '../../../mcp/runtime/mcp-config-transport';
 import { ensureLoginShellEnv } from '../../../platform/login-shell-env';
 import { captureMainException } from '../../../sentry/init';
+import { claudeWithinParent, withinParent } from '../../../sub-agents/connectors';
 import { getAllAgentsForSdk } from '../../../trpc/routers/agent-utils';
 import { type ClaudeSession, createSession } from '../../claude-session-registry';
 import { liveTurnSettings, resolvePermissionMode } from '../../streaming/plan-auto-approve';
@@ -224,7 +225,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
   // retries, lifecycle prompt, and signal persistence when that server is mounted and we have a task id.
   const taskSignalIntegrationReady = Boolean(signalTaskId && claudeDynamicChatMcpUrl);
   setMcpToolLoading(servers, taskSignalIntegrationReady || !!homeTools(subChatId));
-  const mcpServers = botServers(subChatId, servers);
+  const mcpServers = withinParent(subChatId, botServers(subChatId, servers));
 
   // Log MCP server count (not full config to avoid leaking API keys)
   if (mcpServers && Object.keys(mcpServers).length > 0) {
@@ -313,9 +314,8 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     // Agents from ~/.claude/agents/ and .claude/agents/ (Claude can use proactively)
     ...(Object.keys(allAgents).length > 0 && { agents: allAgents }),
     ...(claudeMcpConfig && { extraArgs: claudeMcpConfig.extraArgs }),
-    // Model selection from settings (short alias or full Anthropic model ID —
-    // API does not accept "auto"). Version-pinned IDs
-    // like `claude-opus-4-7` are required so 4.6 vs 4.7 resolve correctly.
+    // A short alias or a full Anthropic model ID, never "auto", which the API refuses. IDs pinned to a
+    // version, like `claude-opus-4-7`, are required so 4.6 vs 4.7 resolve correctly.
     ...(() => {
       const parsed = parseClaudeModel(settings?.model);
       return parsed ? { model: parsed } : {};
@@ -339,6 +339,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     ...(settings?.betas?.length && {
       betas: settings.betas as import('@anthropic-ai/claude-agent-sdk').SdkBeta[],
     }),
+    ...claudeWithinParent(subChatId),
     ...botSpawnOptions(subChatId),
   };
   // Log the resolved SDK configuration before calling Claude
@@ -432,11 +433,8 @@ export async function prepareClaudeSpawn(spec: ClaudeSessionSpec): Promise<void>
   await mergeChatMemoriesOnce(path.dirname(isolatedConfigDir));
   stageClaudeConfigDir(isolatedConfigDir, spec.scope.subChatId);
 
-  // Write OAuth tokens for HTTP MCPs into the isolated CLAUDE_CONFIG_DIR so the CLI
-  // finds stored tokens and treats the server as already-authenticated.
-  // Without this, the CLI's isolated dir is empty → no saved tokens → server status
-  // becomes 'needs-auth' and only authenticate/complete_authentication meta-tools appear,
-  // even though our Bearer header is valid.
+  // The CLI looks for the OAuth tokens of HTTP MCPs in its isolated config dir. Without them a server
+  // is 'needs-auth' and shows only its authenticate tools, even though our Bearer header is valid.
   if (mcpServers) {
     const oauthServersForConfig = buildOAuthServersForConfig(mcpServers);
     if (Object.keys(oauthServersForConfig).length > 0) {

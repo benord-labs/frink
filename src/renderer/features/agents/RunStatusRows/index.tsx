@@ -26,6 +26,7 @@ import { describeStep } from '../AgentRow';
 import { AgentsStatusLine } from '../AgentsStatusLine';
 import { InterruptedRunControls } from '../InterruptedRunControls';
 import { TaskAcceptBar, TaskControls } from '../main/active-chat/components';
+import { stopSubAgents } from '../main/active-chat/utils/stop-turn';
 
 type RunStatusRowsProps = {
   subChatId: string;
@@ -54,6 +55,10 @@ function SessionStop({ stopTarget }: { stopTarget: { chatId: string; subChatId: 
     },
     onError: (error) => toast.error('Couldn’t stop it', { description: error.message }),
   });
+  const stopAll = () => {
+    stopWait.mutate(stopTarget);
+    void stopSubAgents(stopTarget.subChatId);
+  };
   return (
     <Tooltip delayDuration={300}>
       <TooltipTrigger asChild>
@@ -65,7 +70,7 @@ function SessionStop({ stopTarget }: { stopTarget: { chatId: string; subChatId: 
             size="sm"
             className="h-7 px-2 gap-1 text-xs text-muted-foreground hover:text-foreground rounded-md"
             disabled={stopWait.isPending}
-            onClick={() => stopWait.mutate(stopTarget)}
+            onClick={stopAll}
             aria-label="Stop everything running in this chat"
             aria-busy={stopWait.isPending || undefined}
           >

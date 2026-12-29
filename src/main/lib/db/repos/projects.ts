@@ -6,6 +6,7 @@ import {
   deleteFlowQueueTasksForChats,
   listUnsettledFlowRunIdsForChats,
 } from './task-queries/chat-flow-cleanup';
+import { deleteSubAgentChats, withSubAgentChats } from './sub-agents';
 
 type Db = ReturnType<typeof getDatabase>;
 
@@ -132,6 +133,19 @@ export async function updateProject(
 
 type DeletedProjectChat = { id: string; worktreePath: string | null; branch: string | null };
 
+/** Every chat that goes away with a project: its own, and their sub-agents in other projects, whose
+ * worktrees are not this project's to remove. */
+export function listChatsDeletedWith(db: Db, projectId: string): DeletedProjectChat[] {
+  const own = db
+    .select({ id: chats.id, worktreePath: chats.worktreePath, branch: chats.branch })
+    .from(chats)
+    .where(eq(chats.projectId, projectId))
+    .all();
+  const ownIds = own.map((chat) => chat.id);
+  const elsewhere = withSubAgentChats(db, ownIds).slice(ownIds.length);
+  return [...own, ...elsewhere.map((id) => ({ id, worktreePath: null, branch: null }))];
+}
+
 /** `deletedChats` is what the cascade really dropped (read in the same transaction); `removed` is
  *  false when a concurrent delete already took the row, so the caller skips its cleanup. */
 export type DeleteProjectResult =
@@ -141,15 +155,12 @@ export type DeleteProjectResult =
 export async function deleteProject(db: Db, id: string): Promise<DeleteProjectResult> {
   return db.transaction(
     () => {
-      const deletedChats = db
-        .select({ id: chats.id, worktreePath: chats.worktreePath, branch: chats.branch })
-        .from(chats)
-        .where(eq(chats.projectId, id))
-        .all();
+      const deletedChats = listChatsDeletedWith(db, id);
       const chatIds = deletedChats.map((chat) => chat.id);
       const unsettledRunIds = listUnsettledFlowRunIdsForChats(db, chatIds);
       if (unsettledRunIds.length > 0) return { deleted: false, unsettledRunIds, chatIds };
       deleteFlowQueueTasksForChats(db, chatIds);
+      deleteSubAgentChats(db, chatIds);
       const gone = db.delete(projects).where(eq(projects.id, id)).returning({ id: projects.id });
       return { deleted: true, removed: gone.all().length > 0, deletedChats };
     },

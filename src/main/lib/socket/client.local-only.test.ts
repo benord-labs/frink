@@ -76,6 +76,10 @@ import {
 } from './streaming/live-stream';
 import * as liveStreams from './streaming/live-stream/registry';
 import { openBotScope, resetBotScopesForTests } from '../bot/scope';
+import { getDatabase } from '../db';
+import { subAgents } from '../db/schema/sub-agents';
+import { freshDb } from '../db/test-utils/fresh-db';
+import { seedParent, seedSubAgent } from '../db/repos/sub-agents/test-fixtures';
 import { createExecutionSenders } from './streaming/live-stream/execution-senders';
 
 /** Registers the fence the executor records before every stream; a fence-less checkpoint
@@ -1020,6 +1024,23 @@ describe('telling the window how a turn it did not stream ended', () => {
     expect(arm.mock.calls.map(([, signal]) => signal)).toEqual([undefined]);
     arm.mockRestore();
     resetBotScopesForTests();
+  });
+
+  it('says nothing about a sub-agent’s turns, which wake its parent instead', async () => {
+    const db = freshDb();
+    seedParent(db, 'parent');
+    seedSubAgent(db, 'parent');
+    db.update(subAgents).set({ subChatId: 'ended' }).run();
+    vi.mocked(getDatabase).mockReturnValue(db);
+    const arm = vi.spyOn(liveStreams, 'armLiveStreamNotification');
+
+    await startRun().senders.complete(ending);
+    await startRun().senders.error({ ...turn, error: 'provider failed' }, ending);
+
+    expect(endings()).toEqual([]);
+    expect(arm.mock.calls.map(([, signal]) => signal)).toEqual([undefined]);
+    arm.mockRestore();
+    vi.mocked(getDatabase).mockReset();
   });
 
   it('says nothing about a turn the person stopped', async () => {

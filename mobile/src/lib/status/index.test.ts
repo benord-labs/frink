@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { lastReachedLine } from './index';
+import { SUB_AGENT_STATES } from '@frink/shared/types/sub-agents';
+import { agentStatus, lastReachedLine } from './index';
+
+describe('agentStatus', () => {
+  it('has words for every state, and for one from a newer computer', () => {
+    const words = SUB_AGENT_STATES.map((state) => agentStatus(state).word);
+    expect(words).toEqual(['Working', 'Done', 'Failed', 'Stopped', 'Cut off', 'Needs you']);
+    expect(agentStatus('on_hold')).toEqual({ word: 'On hold', tone: 'quiet', glyph: 'never' });
+  });
+});
 
 describe('lastReachedLine', () => {
   const now = new Date(2026, 8, 29, 14, 30);
