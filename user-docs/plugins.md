@@ -23,7 +23,7 @@ Give an app its own tab in Frink and let your chats use it. Frink runs the app f
 
 - **Starting and stopping.** Your apps start in the background when Frink opens and stop when Frink quits. If an app crashes, Frink starts it again. If it keeps stopping, its tab says so and offers **Try again**. **Show details** shows the last lines the app printed.
 - **New commands.** If the commands in the app's file change, the sites it wants [Frink's bot](bot.md) to work on, or the sites it wants to read, Frink asks you before it runs the app again. It can't tell when the code behind them changes.
-- **The tab** shows the real app. Links to other sites ask before opening in your browser. An app you haven't looked at for a while may reload when you come back, so save what you type.
+- **The tab** shows the real app. A link to another site opens in its place, in Frink's browser where you are signed in, with **Back to** the app above it. Your own browser is one click further. If the app goes to another site by itself, Frink asks first. An app you haven't looked at for a while may reload when you come back, so save what you type.
 - **The tools** work in new chats that use Claude or Codex, and in Flow steps that run them, while the app is running. The ready-made "Call any … tool" step doesn't list them. Chats can't see or click in the tab itself.
 - **The ⋯ menu** has **Reload**, **Restart**, **Show folder** and **Remove**. Remove stops the app and takes away its tab and tools. Its folder and data stay where they are.
 - **Your data** stays in the app's own folder. If you also start the app yourself, both copies use the same data. Deleting its project from Frink keeps the folder while the app is added.

@@ -47,13 +47,13 @@ describe('BrowserNotice', () => {
     expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
   });
 
-  it('names the site a web link opens in the browser, and says so for an email link in another app', () => {
+  it('names the site a web link opens, and says so for an email link in another app', () => {
     render(<BrowserNotice page={page('https://ebay.com/')} downloads={[]} actions={actions()} />);
-    expect(screen.getByText('Open ebay.com in your browser?')).toBeInTheDocument();
+    expect(screen.getByText('Open ebay.com?')).toBeInTheDocument();
     cleanup();
     const long = `https://ebay.com@www.ebay.com.${'a'.repeat(50)}.evil.example/`;
     render(<BrowserNotice page={page(long)} downloads={[]} actions={actions()} />);
-    const question = screen.getByText(/^Open …a+\.evil\.example in your browser\?$/);
+    const question = screen.getByText(/^Open …a+\.evil\.example\?$/);
     expect(question).not.toHaveTextContent('ebay');
     cleanup();
     render(<BrowserNotice page={page('mailto:a@b.c')} downloads={[]} actions={actions()} />);

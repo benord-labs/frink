@@ -1,5 +1,6 @@
 import type { BrowserWindow } from 'electron';
 import log from 'electron-log';
+import { appOfLinksKey } from '../../../shared/types/apps';
 import type { BrowserState } from '../../../shared/types/browser';
 import type { BrowserPageDeps, Page } from './browser-page';
 import { Session } from './browser-session';
@@ -115,8 +116,9 @@ export class Registry implements BrowserRegistry {
       attached: (host) => this.observeHost(host),
       publish: (state) => this.publish(chatId, state),
       save: (tabs) => {
-        // An added app always opens at its own start page.
-        if (partition === BROWSER_PARTITION) this.saveTabs(chatId, tabs);
+        // An added app always opens at its own start page, without the sites it linked to.
+        const isChat = partition === BROWSER_PARTITION && appOfLinksKey(chatId) === null;
+        if (isChat) this.saveTabs(chatId, tabs);
       },
       subscribe: (fn) => this.subscribe(chatId, fn),
     });

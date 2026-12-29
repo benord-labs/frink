@@ -61,11 +61,11 @@ function linkQuestion(link: string): string {
   const { host } = new URL(link);
   // The end of a long address names the site; a page can put anything in front of it.
   const site = host.length > HOST_SHOWN_CHARS ? `…${host.slice(-HOST_SHOWN_CHARS)}` : host;
-  return `Open ${site} in your browser?`;
+  return `Open ${site}?`;
 }
 
-/** A link that leaves Frink: an email link, or an app's link to another site. Nothing opens until
- * the user says so. */
+/** An email link, which leaves Frink, or a site an app went to with no click. Nothing opens until the
+ * user says so. */
 function LinkNotice({ pageId, link, actions }: LinkNoticeProps) {
   const openable = isAllowedShellOpenExternalUrl(link);
   return (
