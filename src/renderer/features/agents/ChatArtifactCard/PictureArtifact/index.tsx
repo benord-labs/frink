@@ -9,20 +9,22 @@ type Props = {
   useReadImage: ReadImageFile;
 };
 
-/** A picture a helper made, and who made it. */
+/** A picture a helper made, and who made it, or one of the user's own files. */
 export function PictureArtifact({ artifact, useReadImage }: Props): ReactElement {
-  const madeBy = `Made by ${artifact.madeBy}`;
+  const { madeBy, caption = madeBy && `Made by ${madeBy}` } = artifact;
   return (
     <figure className="my-2 w-full max-w-90" aria-label={chatArtifactLabel(artifact)}>
       <GeneratedImage
         path={artifact.view.path}
-        alt={`Picture made by ${artifact.madeBy}`}
+        alt={madeBy ? `Picture made by ${madeBy}` : (caption ?? 'Picture')}
         useReadImage={useReadImage}
         errorTitle={MISSING_ARTIFACT_TITLE}
         errorSubtitle=""
         className="h-auto max-h-96 w-auto max-w-full border border-border/60"
       />
-      <figcaption className="mt-1.5 truncate text-xs text-muted-foreground">{madeBy}</figcaption>
+      {caption && (
+        <figcaption className="mt-1.5 truncate text-xs text-muted-foreground">{caption}</figcaption>
+      )}
     </figure>
   );
 }

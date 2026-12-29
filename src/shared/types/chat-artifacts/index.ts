@@ -52,8 +52,8 @@ export type ChatArtifact = { v: 1; id: string; createdAt: number } & (
       durationMs: number;
       chapters: Array<{ atMs: number; label: string }>;
     }
-  /** Made by a helper on another provider, so it shows no page. */
-  | { kind: 'picture'; madeBy: string; view: ArtifactFile }
+  /** Made by a helper on another provider, or a file of the user's, so it shows no page. */
+  | { kind: 'picture'; madeBy?: string; caption?: string; view: ArtifactFile }
 );
 
 export type ChatArtifactPart = {
@@ -101,8 +101,9 @@ export function pageHost(url: string): string {
   }
 }
 
-/** Short name for an artifact, e.g. "Screenshot · localhost:3000" or "Picture · Codex". */
+/** Short name for an artifact, e.g. "Screenshot · localhost:3000", "Picture · Codex" or its caption. */
 export function chatArtifactLabel(artifact: ChatArtifact): string {
+  if (artifact.kind === 'picture' && artifact.caption) return artifact.caption;
   const label = CHAT_ARTIFACT_KIND_LABELS[artifact.kind];
   const from = artifact.kind === 'picture' ? artifact.madeBy : pageHost(artifact.page.url);
   return from ? `${label} · ${from}` : label;

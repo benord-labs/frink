@@ -1,6 +1,7 @@
 import { ChevronRight, ExternalLink } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { TextShimmer } from '../../../components/ui/text-shimmer';
+import { useOpenLink } from '../../../lib/browser/links/use-open-link';
 import { cn } from '../../../lib/utils';
 import type { MessagePart } from '../stores/message-store';
 import { areToolPropsEqual } from './agent-tool-utils';
@@ -20,6 +21,7 @@ export const AgentWebSearchCollapsible = memo(function AgentWebSearchCollapsible
   chatStatus,
 }: AgentWebSearchCollapsibleProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const openLink = useOpenLink();
 
   const isPending = part.state !== 'output-available' && part.state !== 'output-error';
   // Include "submitted" status — request sent but streaming hasn't started yet
@@ -118,6 +120,7 @@ export const AgentWebSearchCollapsible = memo(function AgentWebSearchCollapsible
               href={result.url}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(event) => openLink(event, result.url)}
               className="flex items-start gap-1.5 px-2 py-1 rounded hover:bg-muted/60 transition-colors group/link"
             >
               <ExternalLink className="w-3 h-3 mt-0.5 shrink-0 text-muted-foreground group-hover/link:text-foreground transition-colors" />

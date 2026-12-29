@@ -3,6 +3,7 @@ import { memo, type ReactNode } from 'react';
 import { SidePanelDockPortal } from '../../../../../components/SidePanelDock';
 import { SidePanel } from '../../../../../features/side-panel';
 import { useBotLook } from '../../../../../lib/bot/bot-chat';
+import { LinkChatContext } from '../../../../../lib/browser/links/use-open-link';
 import { AgentsPanel } from '../../../AgentsPanel';
 import { splitViewChatIdsAtom } from '../../../atoms';
 import { BotSide } from '../../../bot-chat/BotSide';
@@ -44,14 +45,16 @@ export const SidebarsSection = memo(function SidebarsSection({
   if (isMobileFullscreen) return null;
   return (
     <SidePanelDockPortal docked={!isSplitView}>
-      <SidePanel
-        chatId={chatId}
-        changes={diffPanel}
-        changesCount={changesCount}
-        AgentsView={AgentsPanel}
-        cwd={gitContextPath}
-        isPaneActive={isActive}
-      />
+      <LinkChatContext.Provider value={chatId}>
+        <SidePanel
+          chatId={chatId}
+          changes={diffPanel}
+          changesCount={changesCount}
+          AgentsView={AgentsPanel}
+          cwd={gitContextPath}
+          isPaneActive={isActive}
+        />
+      </LinkChatContext.Provider>
     </SidePanelDockPortal>
   );
 });

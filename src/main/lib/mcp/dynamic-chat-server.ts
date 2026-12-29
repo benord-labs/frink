@@ -39,6 +39,7 @@ import {
 import * as taskSignal from '../trpc/routers/frink-task-signal';
 import { handleRequestSecretToolCall as handleRequestSecret } from './secret-request';
 import * as askAgent from './ask-agent';
+import * as pictures from './show-pictures';
 import * as browser from './browser-tools';
 import * as toolCatalog from './dynamic-chat-tool-catalog';
 import {
@@ -349,8 +350,8 @@ function sendSseStream(
 }
 
 function serverInstructions(runtime?: AgentRuntime): string | undefined {
-  const parts = [browser.SERVER_INSTRUCTIONS, askAgent.hasHelper(runtime) && askAgent.ASK_AGENT_HINT];
-  return parts.filter(Boolean).join('\n') || undefined;
+  const helper = askAgent.hasHelper(runtime) && askAgent.ASK_AGENT_HINT;
+  return [browser.SERVER_INSTRUCTIONS, pictures.SHOW_PICTURES_HINT, helper].filter(Boolean).join('\n');
 }
 
 async function handleToolsList({ toolset, channel }: ExecutionIdentity) {
@@ -838,6 +839,7 @@ async function handleToolsCall(
   }
 
   if (name === askAgent.ASK_AGENT) return askAgent.askAgent(a, browserCtx);
+  if (name === pictures.SHOW_PICTURES) return pictures.showPictures(a, browserCtx);
   const browserResult = browse();
   if (browserResult) return browserResult;
   const flowResult = dispatchFlowToolCall({

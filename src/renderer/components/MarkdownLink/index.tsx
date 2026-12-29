@@ -3,6 +3,7 @@ import { Globe } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import type { ExtraProps } from 'streamdown';
 import { isAllowedShellOpenExternalUrl } from '../../../shared/shell-external-url';
+import { useOpenLink } from '../../lib/browser/links/use-open-link';
 import { iconifyComponent } from '../../lib/utils/iconify-component';
 
 const GitHubIcon = iconifyComponent(githubLogo);
@@ -22,19 +23,15 @@ function websiteHost(href: string | undefined): string | null {
   return protocol === 'mailto:' ? null : hostname;
 }
 
-/** A link in rendered markdown: opens in the system browser, and a website link leads with an icon. */
+/** A link in rendered markdown: opens where `useOpenLink` says, and a website link leads with an icon. */
 export function MarkdownLink({ href, children, ...props }: ComponentProps<'a'> & ExtraProps) {
+  const openLink = useOpenLink();
   const host = !props.node || hasWords(props.node) ? websiteHost(href) : null;
   const Icon = host === 'github.com' || host?.endsWith('.github.com') ? GitHubIcon : Globe;
   return (
     <a
       href={href}
-      onClick={(e) => {
-        e.preventDefault();
-        if (href && isAllowedShellOpenExternalUrl(href)) {
-          void window.desktopApi.openExternal(href);
-        }
-      }}
+      onClick={(event) => openLink(event, href)}
       className="text-blue-600 dark:text-blue-400 no-underline hover:underline hover:decoration-current underline-offset-2 decoration-1 transition-all duration-150 cursor-pointer focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-blue-500/30 focus-visible:rounded-sm"
       {...props}
     >

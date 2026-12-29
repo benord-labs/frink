@@ -62,6 +62,9 @@ function registerAskAgentTests(h: ChannelHarness, run: Run): void {
       expect(await h.listDynamicChatToolNames(codex)).not.toContain('ask_agent');
       expect(await instructionsFor(claude)).toContain('ask_agent');
       expect(await instructionsFor(codex)).not.toContain('ask_agent');
+      // Showing a picture is the same whichever provider the chat runs on.
+      expect(await h.listDynamicChatToolNames(codex)).toContain('show_pictures');
+      expect(await instructionsFor(codex)).toContain('show_pictures');
     });
 
     it("reaches the helper code with the chat's own mode", async () => {

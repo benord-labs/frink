@@ -19,7 +19,12 @@ import { ChatMarkdownRenderer } from '../../../components/chat-markdown-renderer
 import { useChatMarkdownToggle } from '../../../hooks/use-chat-markdown-toggle';
 import { useOverflowDetection } from '../../../hooks/use-overflow-detection';
 import { useBotColour } from '../../../lib/bot/bot-chat';
-import { BOT_ACCENT_CLASS, BOT_BUBBLE_CLASS, botAccentStyle } from '../../../lib/bot/bot-colours';
+import {
+  BOT_ACCENT_CLASS,
+  BOT_ACCENT_MUTED_CLASS,
+  BOT_BUBBLE_CLASS,
+  botAccentStyle,
+} from '../../../lib/bot/bot-colours';
 import { cn } from '../../../lib/utils';
 import { parseSlashCommandDisplayParts } from '../commands/parse-slash-command-display';
 import { dataImageSrc, splitPagePictures } from '../lib/message-parts';
@@ -301,7 +306,11 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
                       variant="ghost"
                       size="sm"
                       onClick={() => setIsExpanded(!isExpanded)}
-                      className="flex w-fit gap-1 text-xs h-auto px-0"
+                      className={cn(
+                        'flex w-fit gap-1 text-xs h-auto px-0',
+                        isBotHome &&
+                          cn(BOT_ACCENT_MUTED_CLASS, 'hover:bg-transparent hover:text-(--bot-ink)'),
+                      )}
                     >
                       {isExpanded ? (
                         <>
@@ -330,7 +339,8 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
           <div
             className={cn(
               shell,
-              'text-muted-foreground italic whitespace-normal',
+              isBotHome ? BOT_ACCENT_MUTED_CLASS : 'text-muted-foreground',
+              'italic whitespace-normal',
               endGutter && 'pr-10',
             )}
           >

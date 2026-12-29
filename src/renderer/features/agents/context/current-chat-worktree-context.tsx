@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useContext, useMemo } from 'react';
+import { LinkChatContext } from '../../../lib/browser/links/use-open-link';
 
 type ChatWorktreeValue = {
   worktreePath: string | null;
@@ -23,7 +24,7 @@ export function CurrentChatWorktreeProvider({
   const value = useMemo(() => ({ worktreePath, chatId }), [worktreePath, chatId]);
   return (
     <CurrentChatWorktreeContext.Provider value={value}>
-      {children}
+      <LinkChatContext.Provider value={chatId}>{children}</LinkChatContext.Provider>
     </CurrentChatWorktreeContext.Provider>
   );
 }
