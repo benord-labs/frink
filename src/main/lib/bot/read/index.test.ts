@@ -245,7 +245,11 @@ describe('a page an app keeps open', () => {
 
   it('is one: another address takes its place, at the pace of any page', async () => {
     await readKept();
-    host.now += 3_000;
+    host.now += 1_000;
+    const early = await refusal(readKept(`${SITE}/orders`));
+    expect(early).toMatchObject({ status: 429, retryAfterMs: 2_000 });
+    expect(open()).toEqual([true]);
+    host.now += 2_000;
     await readKept(`${SITE}/orders`);
     expect(open()).toEqual([false, true]);
   });
@@ -259,6 +263,8 @@ describe('a page an app keeps open', () => {
     expect(open()).toEqual([true]);
     vi.advanceTimersByTime(1_000);
     expect(open()).toEqual([false]);
+    // The owner still sees when that was
+    expect(lastReadAt('stockroom')).toBe(host.now);
   });
 
   it('is opened anew after six hours', async () => {

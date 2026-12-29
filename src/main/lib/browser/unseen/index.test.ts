@@ -130,6 +130,16 @@ class FakePage extends EventEmitter {
     return own;
   }
 
+  /** How many results of scripts it still holds. */
+  get held(): number {
+    return this.values.size;
+  }
+
+  /** How many wait to hear that it is gone. */
+  get waiting(): number {
+    return this.listenerCount('destroyed') + this.listenerCount('render-process-gone');
+  }
+
   private get origin(): string {
     return web.broken.has(this.shown.url) ? 'null' : new URL(this.shown.url).origin;
   }
@@ -205,6 +215,9 @@ class FakePage extends EventEmitter {
         return this.evaluate(params);
       case 'Runtime.callFunctionOn':
         return this.call(params);
+      case 'Runtime.releaseObject':
+        this.values.delete(String(params.objectId));
+        return Promise.resolve({});
       default:
         return Promise.resolve({});
     }
@@ -458,6 +471,16 @@ describe('a page that stays open', () => {
     expect(await page.read(ask('++globalThis.seen'))).toMatchObject({ end: 'read', json: '2' });
     const loads = newest().sent.filter(({ method }) => method === 'Page.createIsolatedWorld');
     expect(loads).toHaveLength(1);
+    page.close();
+  });
+
+  it('piles up nothing, however often it is read', async () => {
+    const page = openUnseenPage();
+    await page.read(ask('[1]'));
+    const { waiting } = newest();
+    await page.read(ask('[1]'));
+    expect(newest().held).toBe(0);
+    expect(newest().waiting).toBe(waiting);
     page.close();
   });
 

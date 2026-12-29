@@ -217,7 +217,7 @@ Leave 3 seconds between the end of one read and the start of the next, and read 
 
 **To notice changes at once, keep the page open.** Many sites update an open page by themselves: a new message appears in an inbox without a reload. Send `keep: true` and Frink leaves the page open, so your next read of the same `url` with `keep: true` runs its script on it without loading it again. Let the script wait for the change, up to `timeoutMs`, and ask again as soon as it answers. The answer has `kept: true`; without it, this Frink is too old and loads the page each time, so don't ask in a loop.
 
-- Only opening the page counts toward the 200 an hour and the 3 seconds. You can read other pages meanwhile.
+- Only opening the page counts toward the 200 an hour and the 3 seconds, and reading it does not count as one of the two reads at a time. You can read other pages meanwhile.
 - One page per app. Another `url` closes the first.
 - Each script runs in the same place as the last one, so wrap it in `(() => { … })()`: a top-level `const` can't be declared twice.
 - Frink closes the page when a read fails or the page goes to another site, when you have not read it for a minute, and when the computer goes to sleep. After 6 hours it is opened anew. Your next read opens it again, so wait before you ask again after a failure.

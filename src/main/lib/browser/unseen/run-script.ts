@@ -107,6 +107,9 @@ async function runIn(
     timeoutMs,
   );
   if (told.exceptionDetails) return errorOf(told.exceptionDetails);
+  const { objectId } = ran.result;
+  // A page kept open would pile these up. One that moved on has let go of it already.
+  if (objectId) await cdp.send('Runtime.releaseObject', { objectId }).catch(() => undefined);
   const said = saidSchema.safeParse(told.result.value);
   if (!said.success || said.data.json === undefined) return { error: NO_JSON };
   const { url, json } = said.data;

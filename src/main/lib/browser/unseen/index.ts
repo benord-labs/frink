@@ -54,6 +54,8 @@ function watchEnd(wc: WebContents, { timeoutMs, signal }: PageRequest) {
   const stop = (): void => {
     clearTimeout(timer);
     signal.removeEventListener('abort', onAbort);
+    wc.off('destroyed', onGone);
+    wc.off('render-process-gone', onGone);
   };
   return { ended, stop };
 }

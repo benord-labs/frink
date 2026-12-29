@@ -46,25 +46,25 @@ const STATUS = { load: 502, script: 422, time: 504 } as const;
 
 /** The reads that are on, by app. */
 const running = new Map<string, AbortController>();
-/** When each app's reads of the last hour began, and when the last one ended. */
+/** When each app opened its pages of the last hour, and when it was last done with opening one: a
+ * page read once at the end of that read, a kept one as it opens. */
 const past = new Map<string, { starts: number[]; endedAt: number }>();
 
 type Kept = {
   url: string;
   page: KeptPage;
   openedAt: number;
-  /** When it was last read. */
-  readAt: number;
   /** The read that is on. */
   reading: AbortController | null;
   unread?: ReturnType<typeof setTimeout>;
 };
 /** The one page each app may keep open. */
 const kept = new Map<string, Kept>();
+/** When each app last read a page, kept or not. */
+const lastRead = new Map<string, number>();
 
 /** When an app last read a page, in epoch ms; null if not since Frink opened. */
-export const lastReadAt = (appId: string): number | null =>
-  Math.max(past.get(appId)?.endedAt ?? 0, kept.get(appId)?.readAt ?? 0) || null;
+export const lastReadAt = (appId: string): number | null => lastRead.get(appId) ?? null;
 
 /** The sites an app may read now, or why it may read none. */
 function readsOf(appId: string): string[] | BotRefusal {
@@ -126,7 +126,7 @@ function countPage(appId: string): void {
     const pace = `Wait ${GAP_MS / 1_000} seconds between reads, and read at most ${READS_AN_HOUR} pages an hour.`;
     throw new BotRefusal(429, pace, { retryAfterMs: wait });
   }
-  past.set(appId, { starts: [...starts, now], endedAt });
+  past.set(appId, { starts: [...starts, now], endedAt: now });
 }
 
 /** Takes the app's turn, or says when it may ask again. */
@@ -143,7 +143,9 @@ function takeTurn(appId: string): AbortController {
 
 function endTurn(appId: string): void {
   running.delete(appId);
-  past.set(appId, { starts: past.get(appId)?.starts ?? [], endedAt: botHost.now() });
+  const now = botHost.now();
+  past.set(appId, { starts: past.get(appId)?.starts ?? [], endedAt: now });
+  lastRead.set(appId, now);
 }
 
 function toAnswer(read: PageRead, isKept: boolean): ReadAnswer {
@@ -176,7 +178,7 @@ function keptPage(appId: string, url: string): Kept {
   if (own?.url === url && now >= own.openedAt && now < own.openedAt + KEPT_MAX_MS) return own;
   countPage(appId);
   closeKept(appId, new BotRefusal(502, 'The app opened another page.'));
-  const opened = { url, page: botHost.openPage(), openedAt: now, readAt: 0, reading: null };
+  const opened = { url, page: botHost.openPage(), openedAt: now, reading: null };
   kept.set(appId, opened);
   return opened;
 }
@@ -198,7 +200,7 @@ async function readKept(appId: string, reading: Reading, gone: AbortSignal): Pro
     return read;
   } finally {
     own.reading = null;
-    own.readAt = botHost.now();
+    lastRead.set(appId, botHost.now());
     const close = (): void => {
       if (kept.get(appId) === own) closeKept(appId, new BotRefusal(502, 'The page was closed.'));
     };
@@ -226,5 +228,5 @@ export async function readForApp(
 }
 
 export function resetReadsForTests(): void {
-  for (const known of [running, past, kept]) known.clear();
+  for (const known of [running, past, kept, lastRead]) known.clear();
 }
