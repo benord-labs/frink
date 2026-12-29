@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +17,8 @@ vi.mock('electron', () => ({
   },
 }));
 
+/** Not on Windows, nor on every Linux image. */
+const canMakePipes = !spawnSync('mkfifo', ['--version']).error;
 const JPEG = Buffer.from('\xff\xd8\xff photo', 'latin1');
 const PNG = Buffer.from('\x89PNG\r\n\x1a\n drawing', 'latin1');
 
@@ -123,7 +125,7 @@ describe('show_pictures', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
-  it('does not wait for a pipe', async () => {
+  it.skipIf(!canMakePipes)('does not wait for a pipe', async () => {
     const pipe = path.join(project, 'pipe.png');
     execFileSync('mkfifo', [pipe]);
     expect((await show([pipe])).content[0]?.text).toContain('pipe.png is not a file');
