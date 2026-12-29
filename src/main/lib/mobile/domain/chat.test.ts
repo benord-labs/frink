@@ -1,8 +1,18 @@
+import type {
+  SDKTaskNotificationMessage,
+  SDKTaskStartedMessage,
+} from '@anthropic-ai/claude-agent-sdk';
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MobileApiError } from './errors';
 import { ChatBusyError, DuplicateMessageError } from '../../socket/execution/send-admission';
+import {
+  QUESTION_TIMED_OUT_RESULT,
+  QUESTIONS_SKIPPED_MESSAGE,
+} from '../../../../shared/lib/agent-questions/answered-questions';
 import { SUBAGENT_TEXT_PART_TYPE } from '../../../../shared/subagent-parts';
+import type { LimitWait } from '../../../../shared/types/limit-wait';
+import { PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT } from '../../../../shared/types/plan';
 import {
   createPendingPermissionRequestBroker,
   listPendingPermissionRequests,
@@ -73,6 +83,8 @@ vi.mock('../../socket/claude-wake-hold', () => ({ readWakeHolds: fixture.holds }
 vi.mock('./attachments', () => ({ resolveMobileAttachments: fixture.attachments }));
 vi.mock('../../db/repos/projects', () => ({ getProjectById: fixture.project }));
 import { BOT_PROFILE } from '../../../../shared/types/bot';
+import * as limitWaits from '../../limit-waits';
+import { noteAgentActivityFrame } from '../../socket/agent-activity';
 import * as database from '../../db';
 import { setPreference } from '../../db/repos/composer-settings';
 import { BOT_HOME_KEY } from '../../db/schema/bot-jobs';
@@ -83,13 +95,13 @@ import {
   answerMobileQuestion,
   createMobileChat,
   deleteMobileChat,
-  mergeMobileTranscript,
   readMobileChat,
   respondMobilePermission,
   sendMobileMessage,
   stopMobileChat,
   subChatBusy,
 } from './chat';
+import { mergeMobileTranscript } from './projections';
 
 const identity = { chatId: 'chat', subChatId: 'sub' };
 const question = { question: 'Which branch?', header: 'Branch', options: [], multiSelect: false };
@@ -108,6 +120,7 @@ setPreference(db, BOT_HOME_KEY, { chatId: 'bot-chat', subChatId: 'sub' });
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+  vi.spyOn(limitWaits, 'listLimitWaits').mockReturnValue([]);
   fixture.requireChat.mockResolvedValue({
     chat: { id: 'chat', projectId: 'project', taskId: null, subChats: [{ id: 'sub' }] },
     subChat: { id: 'sub' },
@@ -273,6 +286,98 @@ describe('mobile chat actions', () => {
       terminals: [failure, { assistantMessageId: 'newer', status: 'settled' }],
     });
     await expect(readMobileChat(request)).resolves.toMatchObject({ error: null });
+  });
+
+  it('says that the usage limit stopped a chat and when it carries on, in this tab only', async () => {
+    const wait: LimitWait = {
+      chatId: 'chat',
+      subChatId: 'sub',
+      provider: 'claude-code',
+      state: 'waiting',
+      kind: 'continue',
+      restart: null,
+      resetsAt: Date.now() + 3_600_000,
+      resumeAt: Date.now() + 3_600_000,
+      keepsAwake: true,
+    };
+    const waits = vi.spyOn(limitWaits, 'listLimitWaits').mockReturnValue([wait]);
+    fixture.seed.mockReturnValue({ streams: [], terminals: [{ status: 'error' }] });
+    const request = { type: 'chat' as const, id: 'chat', subChatId: 'sub' };
+    await expect(readMobileChat(request)).resolves.toMatchObject({
+      error: expect.stringMatching(/^Claude usage limit reached\. Carries on by itself .*\d\d/),
+    });
+    waits.mockReturnValue([{ ...wait, subChatId: 'other' }]);
+    await expect(readMobileChat(request)).resolves.toMatchObject({
+      error: 'The response failed. Open Frink on your computer to see why.',
+    });
+    waits.mockReturnValue([wait]);
+    fixture.seed.mockReturnValue({ streams: [{ status: 'active', parts: [] }], terminals: [] });
+    await expect(readMobileChat(request)).resolves.toMatchObject({ error: null });
+  });
+
+  it('says how to carry on after a question Frink closed on, without a button it lacks', async () => {
+    const wait: LimitWait = {
+      chatId: 'chat',
+      subChatId: 'sub',
+      provider: 'claude-code',
+      state: 'off',
+      kind: 'continue',
+      restart: { midTurn: true, asking: true, background: [] },
+      resetsAt: null,
+      resumeAt: null,
+      keepsAwake: false,
+    };
+    const waits = vi.spyOn(limitWaits, 'listLimitWaits').mockReturnValue([wait]);
+    const request = { type: 'chat' as const, id: 'chat', subChatId: 'sub' };
+    await expect(readMobileChat(request)).resolves.toMatchObject({
+      error: 'Frink closed before you answered this question. Send a message to carry on.',
+    });
+    waits.mockReturnValue([{ ...wait, state: 'waiting', resumeAt: Date.now() + 60_000 }]);
+    await expect(readMobileChat(request)).resolves.toMatchObject({
+      error: expect.stringMatching(/^Frink closed before .*It carries on by itself in about/),
+    });
+  });
+
+  it('shows a subagent at work until it is done, though its step returned at once', async () => {
+    const step = { toolCallId: 'task', state: 'output-available', output: 'Started' };
+    const parts = [
+      { ...step, type: 'tool-Task' },
+      { ...step, type: 'tool-Read', toolCallId: 'read' },
+      { type: 'text', text: 'It looks around.' },
+    ];
+    fixture.history.mockResolvedValue({
+      messages: [{ id: 'a', role: 'assistant', parts }],
+      hasMore: false,
+    });
+    const statesOf = async () => {
+      const { messages } = await readMobileChat({ type: 'chat', id: 'chat', subChatId: 'sub' });
+      return messages[0].parts?.flatMap((part) => (part.type === 'tool' ? [part.state] : []));
+    };
+    const task = {
+      type: 'system' as const,
+      task_id: 'agent-1',
+      uuid: '00000000-0000-4000-8000-000000000000' as const,
+      session_id: 'session',
+    };
+    const started: SDKTaskStartedMessage = {
+      ...task,
+      subtype: 'task_started',
+      tool_use_id: 'task',
+      description: 'Look around',
+      task_type: 'local_agent',
+    };
+    const finished: SDKTaskNotificationMessage = {
+      ...task,
+      subtype: 'task_notification',
+      status: 'completed',
+      output_file: '/tmp/out',
+      summary: 'Done',
+    };
+    expect(await statesOf()).toEqual(['completed', 'completed']);
+    noteAgentActivityFrame('sub', started);
+    expect(await statesOf()).toEqual(['running', 'completed']);
+    noteAgentActivityFrame('sub', finished);
+    expect(await statesOf()).toEqual(['completed', 'completed']);
   });
 
   it('uses server-held question content and rejects a question whose hold expired', async () => {
@@ -643,16 +748,123 @@ describe('mobile chat actions', () => {
     ]);
   });
 
-  it('says when a reply began, once it is over', () => {
+  it('says when a reply began and how long it took, once it is over', () => {
     const parts = [{ type: 'text', text: 'Done.' }];
     const messages = mergeMobileTranscript(
       [
         { id: 'u', role: 'user', parts },
-        { id: 'a', role: 'assistant', parts, metadata: { startedAt: 1_700 } },
+        { id: 'a', role: 'assistant', parts, metadata: { startedAt: 1_700, durationMs: 130_000 } },
       ],
       { streams: [], terminals: [] },
     );
     expect(messages.map(({ at }) => at)).toEqual([undefined, 1_700]);
+    expect(messages.map(({ durationMs }) => durationMs)).toEqual([undefined, 130_000]);
+  });
+
+  it('leaves out what a subagent wrote and did inside its own card', () => {
+    const [message] = mergeMobileTranscript(
+      [
+        {
+          id: 'a',
+          role: 'assistant',
+          parts: [
+            { type: 'text', text: 'I will look.' },
+            { type: 'tool-Task', toolCallId: 'task', state: 'output-available' },
+            { type: SUBAGENT_TEXT_PART_TYPE, toolCallId: 'task:1', input: { text: 'Private' } },
+            { type: 'tool-Read', toolCallId: 'task:2', state: 'output-available' },
+            { type: 'tool-Bash', toolCallId: 'odd:id', state: 'output-available' },
+            { type: 'text', text: 'Found it.' },
+          ],
+        },
+      ],
+      { streams: [], terminals: [] },
+    );
+    expect(message).toEqual({
+      id: 'a',
+      role: 'assistant',
+      text: 'I will look.\nFound it.',
+      parts: [
+        { type: 'text', text: 'I will look.' },
+        { type: 'tool', id: 'task', name: 'Task', state: 'completed' },
+        { type: 'tool', id: 'odd:id', name: 'Bash', state: 'completed' },
+        { type: 'text', text: 'Found it.' },
+      ],
+    });
+  });
+
+  it('shows an approved plan as that, never as the words that start it', () => {
+    const parts = [{ type: 'text', text: PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT }];
+    expect(
+      mergeMobileTranscript([{ id: 'u', role: 'user', parts }], { streams: [], terminals: [] }),
+    ).toEqual([
+      {
+        id: 'u',
+        role: 'user',
+        text: 'Plan accepted',
+        parts: [{ type: 'text', text: 'Plan accepted' }],
+      },
+    ]);
+  });
+
+  describe('questions that no longer wait', () => {
+    const step = {
+      type: 'tool-AskUserQuestion',
+      toolCallId: 'q',
+      input: { questions: [question] },
+    };
+    const answeredOf = (change: { state: string; output?: unknown; errorText?: string }) => {
+      const [message] = mergeMobileTranscript(
+        [{ id: 'a', role: 'assistant', parts: [{ ...step, ...change }] }],
+        { streams: [], terminals: [] },
+      );
+      const [part] = message.parts ?? [];
+      return part.type === 'tool' ? part.answered : undefined;
+    };
+
+    it('say what was picked on the step that asked', () => {
+      const output = { questions: [question], answers: { 'Which branch?': 'main' } };
+      expect(answeredOf({ state: 'output-available', output })).toEqual({
+        outcome: 'answered',
+        questions: [{ label: 'Branch', answer: 'main' }],
+      });
+    });
+
+    it('say that they were skipped or ran out of time', () => {
+      const questions = [{ label: 'Branch', answer: '' }];
+      expect(answeredOf({ state: 'output-error', errorText: QUESTIONS_SKIPPED_MESSAGE })).toEqual({
+        outcome: 'skipped',
+        questions,
+      });
+      expect(answeredOf({ state: 'output-available', output: QUESTION_TIMED_OUT_RESULT })).toEqual({
+        outcome: 'timed_out',
+        questions,
+      });
+    });
+
+    it('stay a plain step while they wait, and when closed any other way', () => {
+      expect(answeredOf({ state: 'input-available' })).toBeUndefined();
+      expect(answeredOf({ state: 'output-available', output: 'Paused by user.' })).toBeUndefined();
+    });
+
+    it('come with the message that answers parked ones, beside its whole text', () => {
+      const text = 'Q: Which branch?\nA: main';
+      const answeredQuestions = [{ label: 'Branch', answer: 'main' }];
+      const [message] = mergeMobileTranscript(
+        [
+          {
+            id: 'u',
+            role: 'user',
+            parts: [{ type: 'text', text }],
+            metadata: { answeredQuestions },
+          },
+        ],
+        { streams: [], terminals: [] },
+      );
+      expect(message).toMatchObject({
+        text,
+        answered: { outcome: 'answered', questions: answeredQuestions },
+      });
+    });
   });
 
   it('preserves prose/tool ordering without exposing tool input, output or error payloads', () => {
@@ -844,6 +1056,26 @@ describe('mobile chat actions', () => {
       expect(JSON.stringify(messages)).not.toContain('private error');
     },
   );
+
+  it('keeps a reply’s texts apart, so that only the last is its answer', () => {
+    const step = { type: 'tool-Bash', toolCallId: 'call', state: 'output-available' };
+    const texts = ['Started it.', '<!--TASK_BUBBLE:{}-->All passed.'];
+    const [message] = mergeMobileTranscript(
+      [
+        {
+          id: 'a',
+          role: 'assistant',
+          parts: [step, ...texts.map((text) => ({ type: 'text', text }))],
+        },
+      ],
+      { streams: [], terminals: [] },
+    );
+    expect(message.text).toBe('Started it.\nAll passed.');
+    expect(message.parts?.slice(1)).toEqual([
+      { type: 'text', text: 'Started it.' },
+      { type: 'text', text: 'All passed.' },
+    ]);
+  });
 
   it('keeps display metadata out of prose when a marker spans adjacent text parts', () => {
     const messages = mergeMobileTranscript(
@@ -1089,7 +1321,12 @@ describe('mobile attachments', () => {
     const [message] = mergeMobileTranscript(history, { streams: [], terminals: [] });
 
     expect(message.parts).toEqual([
-      { type: 'attachment', kind: 'image', name: 'Screenshot · localhost:3000' },
+      {
+        type: 'attachment',
+        kind: 'image',
+        name: 'Screenshot · localhost:3000',
+        caption: 'localhost:3000/a',
+      },
     ]);
   });
 
@@ -1106,7 +1343,11 @@ describe('mobile attachments', () => {
         ],
       },
     ];
-    const [message] = mergeMobileTranscript(history, { streams: [], terminals: [] }, 'subchat0001');
+    const [message] = mergeMobileTranscript(
+      history,
+      { streams: [], terminals: [] },
+      { subChatId: 'subchat0001' },
+    );
 
     expect(message.parts).toHaveLength(2);
     expect(message.parts?.at(-1)).toEqual({

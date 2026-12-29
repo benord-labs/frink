@@ -1,3 +1,4 @@
+import { TASK_STATUS_PRIORITY } from '../../../../shared/lib/chat-status';
 import { getChatActiveState, SIDEBAR_TASK_PRESENTATION, type SidebarTaskStatus } from './constants';
 import type { ChatItem, CodebaseGroup } from './types';
 
@@ -103,16 +104,6 @@ export function bumpChatUpdatedAtInFolderMap(
   return next;
 }
 
-const STATUS_PRIORITY = new Map<SidebarTaskStatus, number>([
-  ['needs_attention', 5],
-  ['failed', 4],
-  ['done', 3],
-  ['plan_ready', 3],
-  ['cancelled', 3],
-  ['running', 2],
-  ['pending', 1],
-]);
-
 /** A flow chat's pinned task carries a terminal outcome that the flow_run is authoritative over. */
 const RUN_AUTHORITATIVE_TASK_STATUS = new Set(['done', 'failed']);
 
@@ -182,10 +173,10 @@ export function buildChatTaskStatusMap(
   for (const task of tasks) {
     if (!task.linkedChatId || !task.status) continue;
     const status = flowAwareStatus(task);
-    const nextPriority = STATUS_PRIORITY.get(status);
+    const nextPriority = TASK_STATUS_PRIORITY.get(status);
     if (nextPriority === undefined) continue;
     const current = map.get(task.linkedChatId);
-    const currentPriority = current ? (STATUS_PRIORITY.get(current) ?? 0) : 0;
+    const currentPriority = current ? (TASK_STATUS_PRIORITY.get(current) ?? 0) : 0;
     if (!current || nextPriority > currentPriority) {
       map.set(task.linkedChatId, status);
     }
@@ -200,7 +191,7 @@ export function buildChatTaskStatusMap(
 
 /**
  * Build chatId → the agent reason ({summary}) of the SAME task that wins the pill in
- * {@link buildChatTaskStatusMap} (highest STATUS_PRIORITY, with the same done→running flow-run
+ * {@link buildChatTaskStatusMap} (highest TASK_STATUS_PRIORITY, with the same done→running flow-run
  * substitution), so the pill tooltip shows the reason for the status it displays. Additive: read
  * alongside the status map, never mutating it. Only parked tasks (awaiting_input/blocked/partial)
  * carry a summary; for any other winner the reason is empty and the pill keeps its static label.
@@ -211,7 +202,7 @@ export function buildChatReasonMap(tasks: ActiveTaskLite[]): Map<string, ChatRea
   for (const task of tasks) {
     if (!task.linkedChatId || !task.status) continue;
     const status = flowAwareStatus(task);
-    const priority = STATUS_PRIORITY.get(status);
+    const priority = TASK_STATUS_PRIORITY.get(status);
     if (priority === undefined) continue;
     const current = winnerPriority.get(task.linkedChatId);
     if (current !== undefined && priority <= current) continue;

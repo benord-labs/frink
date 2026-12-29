@@ -7,8 +7,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from 'react-native';
-import { ChevronDown, ChevronRight, Plus, SearchX, SquarePen } from 'lucide-react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, View } from 'react-native';
+import { SearchX, SquarePen } from 'lucide-react-native';
+import { NO_CHATS } from '@frink/shared/lib/chat-status';
 import type { MobileChatSummary } from '@frink/shared/types/remote/mobile';
 import { useConnection, useResource } from '../../lib/connection';
 import { readLastChat } from '../../lib/last-chat';
@@ -30,8 +31,11 @@ import { NOT_READY } from '../NewChat/new-chat-options';
 import { AppsRow, CAN_OPEN } from './apps-row';
 import { BotRow } from './bot-row';
 import { ChatRow } from './chat-row';
-import { chatSections, recentSections, type ChatSection } from './chat-sections';
+import { listSections, nameMatcher } from './chat-sections';
+import { chatSignals, chatStatus } from './chat-status';
+import { ProjectHeader } from './project-header';
 import { tell } from '../../ui/tell';
+import { useClosedProjects } from './use-closed-projects';
 import { useDebounced } from './use-debounced';
 
 const VIEWS = [
@@ -39,6 +43,8 @@ const VIEWS = [
   { id: 'projects', label: 'Projects' },
 ] as const;
 const LIST_INSET = 12;
+/** The most chats a computer lists at once. Projects needs them all to say which have none. */
+const ALL_CHATS = 200;
 
 /** On launch, reopen the conversation that was on screen, once, unless something else opened. */
 function useReopenLastChat() {
@@ -123,25 +129,31 @@ function ChatList({
     setSearched(search);
     page.reset();
   }
+  const byProject = view === 'projects';
+  const limit = byProject ? ALL_CHATS : page.limit;
   const chats = useResource(
-    { type: 'chats', limit: page.limit, ...(search ? { query: search } : {}) },
-    { keep: true },
+    { type: 'chats', limit, ...(search ? { query: search } : {}) },
+    // The long list is a big answer, and the overview already brings what needs the person.
+    { keep: true, ...(byProject && { interval: 10_000 }) },
   );
+  const projects = useResource({ type: 'projects' }, { enabled: byProject, interval: 10_000 }).data;
   // An older computer says nothing of the bot, and its chat stays in the list.
-  const { bot, apps = [] } = useOverview().data ?? {};
+  const overview = useOverview().data;
+  const { bot, apps = [] } = overview ?? {};
+  const signals = useMemo(() => chatSignals(overview), [overview]);
   const botChatId = bot?.chatId;
-  const matches = (name: string) => name.toLowerCase().includes(search.trim().toLowerCase());
+  const matches = nameMatcher(search);
   const showsBot = !!bot && matches(bot.profile.name);
   const shownApps = CAN_OPEN ? apps.filter((app) => matches(app.name)) : [];
   const sections = useMemo(
-    () =>
-      (view === 'projects' ? chatSections : recentSections)(
-        // It has a row of its own above them.
-        (chats.data?.items ?? []).filter((chat) => chat.id !== botChatId),
-      ),
-    [chats.data, view, botChatId],
+    () => listSections(chats.data?.items, { byProject, botChatId, projects, search }),
+    [chats.data, projects, byProject, botChatId, search],
   );
-  const [collapsed, setCollapsed] = useState(new Set<string>());
+  const { closed, toggle } = useClosedProjects();
+  // A search looks inside closed projects too.
+  const isClosed = (key: string) => byProject && !search && closed.includes(key);
+  // An empty project may still have chats older than the list goes.
+  const emptyNote = chats.data?.hasMore ? 'No recent chats' : NO_CHATS;
   const { refresh } = chats;
   const open = useCallback(
     (chat: MobileChatSummary) => root.navigate('Chat', { id: chat.id }),
@@ -173,7 +185,7 @@ function ChatList({
       scrollEventThrottle={100}
       onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
         const nearEnd = contentOffset.y + layoutMeasurement.height * 1.6 >= contentSize.height;
-        const grow = nearEnd && chats.data?.hasMore && !chats.stale && !page.atMax;
+        const grow = nearEnd && chats.data?.hasMore && !chats.stale && limit < ALL_CHATS;
         if (!grow || grown.current === chats.data) return;
         grown.current = chats.data;
         page.more();
@@ -185,18 +197,14 @@ function ChatList({
       <AppsRow apps={shownApps} />
       {sections.map((section) => (
         <View key={section.key}>
-          {view === 'projects' ? (
+          {byProject ? (
             <ProjectHeader
               section={section}
-              collapsed={collapsed.has(section.key)}
-              onToggle={() =>
-                setCollapsed((current) => {
-                  const next = new Set(current);
-                  if (next.has(section.key)) next.delete(section.key);
-                  else next.add(section.key);
-                  return next;
-                })
-              }
+              collapsed={isClosed(section.key)}
+              emptyNote={chats.stale ? undefined : emptyNote}
+              onToggle={() => {
+                if (!search) toggle(section.key);
+              }}
               onCreate={
                 section.projectId
                   ? () => root.navigate('Chat', { projectId: section.projectId! })
@@ -213,11 +221,12 @@ function ChatList({
               {section.title}
             </Text>
           )}
-          {(view === 'recent' || !collapsed.has(section.key)) &&
+          {!isClosed(section.key) &&
             section.data.map((chat) => (
               <ChatRow
                 key={chat.id}
                 chat={chat}
+                status={chatStatus(chat, signals)}
                 onOpen={open}
                 onDelete={(chat) => void remove(chat)}
               />
@@ -236,7 +245,7 @@ function ChatList({
           />
         ) : (
           <EmptyState
-            title="No chats yet"
+            title={NO_CHATS}
             detail={
               ready ? 'Ask Frink to fix a bug, build a feature or look into a question.' : NOT_READY
             }
@@ -251,80 +260,14 @@ function ChatList({
         {chats.stale && sections.length > 0 && (
           <ActivityIndicator accessibilityLabel="Loading more chats" color={t.muted} />
         )}
-        {page.atMax && chats.data?.hasMore && (
+        {limit === ALL_CHATS && chats.data?.hasMore && (
           <Text
             variant="secondary"
             color="muted"
             style={{ textAlign: 'center' }}
-          >{`Showing your latest ${page.limit} chats.\nSearch to find older ones.`}</Text>
+          >{`Showing your latest ${limit} chats.\nSearch to find older ones.`}</Text>
         )}
       </View>
     </ScrollView>
-  );
-}
-
-function ProjectHeader({
-  section,
-  collapsed,
-  onToggle,
-  onCreate,
-  ready,
-}: {
-  section: ChatSection;
-  collapsed: boolean;
-  onToggle: () => void;
-  onCreate?: () => void;
-  ready: boolean;
-}) {
-  const t = useTheme();
-  const Chevron = collapsed ? ChevronRight : ChevronDown;
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 10,
-        paddingTop: space.sm,
-        gap: space.sm,
-      }}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${section.title}, project`}
-        accessibilityState={{ expanded: !collapsed }}
-        onPress={onToggle}
-        style={{
-          flex: 1,
-          minHeight: 44,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: space.sm,
-        }}
-      >
-        <Text variant="secondary" style={{ flexShrink: 1, fontWeight: '600' }}>
-          {section.title}
-        </Text>
-        <Chevron size={15} color={t.muted} />
-      </Pressable>
-      {onCreate && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`New chat in ${section.title}`}
-          accessibilityState={{ disabled: !ready }}
-          onPress={onCreate}
-          disabled={!ready}
-          style={({ pressed }) => ({
-            width: 44,
-            height: 44,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: pressed ? t.pressed : 'transparent',
-            opacity: ready ? 1 : 0.4,
-          })}
-        >
-          <Plus size={18} color={t.muted} />
-        </Pressable>
-      )}
-    </View>
   );
 }

@@ -3,6 +3,10 @@
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { app } from 'electron';
+import { changeSummary } from '../../../../../shared/lib/chat-artifacts/change-summary';
+import { cellLabel, orderCells } from '../../../../../shared/lib/chat-artifacts/contact-sheet';
+import { pageCaption } from '../../../../../shared/lib/chat-artifacts/page-caption';
+import { pictureCaption } from '../../../../../shared/lib/chat-artifacts/picture-caption';
 import {
   type ArtifactFile,
   type ChatArtifact,
@@ -40,33 +44,51 @@ export const pictureHost = {
   },
 };
 
-const chip = (name: string, picture?: string): Attachment => ({
+type Shown = { name: string; caption?: string; file: ArtifactFile };
+
+const chip = (name: string, picture?: string, caption?: string): Attachment => ({
   type: 'attachment',
   kind: 'image',
   name,
   ...(picture && { picture }),
+  ...(caption && { caption }),
 });
 
-/** What of an artifact is worth a look on a phone, by name; a recording is only named. */
-function shownFiles(artifact: ChatArtifact): Array<{ name: string; file?: ArtifactFile }> {
+/** What of an artifact is worth a look on a phone, with the desktop's words under it. Nothing of a
+ * recording, which the desktop does not draw either. */
+function shownFiles(artifact: ChatArtifact): Shown[] {
   const named = (what: string, url: string) => [what, pageHost(url)].filter(Boolean).join(' · ');
   switch (artifact.kind) {
-    case 'proof':
+    case 'proof': {
+      const { page, before, after } = artifact;
+      const change = `After · ${changeSummary(artifact)}`;
       return [
-        { name: named('Before', artifact.page.url), file: artifact.before },
-        { name: named('After', artifact.page.url), file: artifact.after },
+        { name: named('Before', page.url), caption: 'Before', file: before },
+        { name: named('After', page.url), caption: change, file: after },
       ];
+    }
     case 'contact-sheet':
-      return artifact.cells.map(({ width, theme, view }) => ({
-        name: named(`${width} px, ${theme}`, artifact.page.url),
-        file: view,
-      }));
+      return orderCells(artifact.cells).map((cell) => {
+        const caption = cellLabel(cell);
+        return { name: named(caption, artifact.page.url), caption, file: cell.view };
+      });
     case 'recording':
-      return [{ name: chatArtifactLabel(artifact) }];
+      return [];
     // Not a screenshot's `full`: a whole page shrunk to a phone cannot be read.
-    case 'screenshot':
+    case 'screenshot': {
+      const { url } = artifact.page;
+      // An address without a host may be a file's path.
+      const caption = pageHost(url) ? pageCaption(url) : undefined;
+      return [{ name: chatArtifactLabel(artifact), caption, file: artifact.view }];
+    }
     case 'picture':
-      return [{ name: chatArtifactLabel(artifact), file: artifact.view }];
+      return [
+        {
+          name: chatArtifactLabel(artifact),
+          caption: pictureCaption(artifact),
+          file: artifact.view,
+        },
+      ];
   }
 }
 
@@ -87,8 +109,8 @@ type SavedPart = { type?: unknown; data?: unknown; mimeType?: unknown };
 /** A part that is one or more pictures, as the phone's attachments; null for any other part. */
 export function projectPictures(part: SavedPart, at?: Place): Attachment[] | null {
   if (isChatArtifactPart(part))
-    return shownFiles(part.data).map(({ name, file }) =>
-      chip(name, file && at && madePicture(file, at.subChatId)),
+    return shownFiles(part.data).map(({ name, caption, file }) =>
+      chip(name, at && madePicture(file, at.subChatId), caption),
     );
   const drawn = drawnPicture(part);
   if (drawn)

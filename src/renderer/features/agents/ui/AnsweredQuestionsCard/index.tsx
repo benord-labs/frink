@@ -8,7 +8,10 @@
  * context and the pick is the news.
  */
 import { memo } from 'react';
-import type { AnsweredQuestion } from '../../../../../shared/lib/agent-questions/answered-questions';
+import {
+  type AnsweredQuestion,
+  answeredTitle,
+} from '../../../../../shared/lib/agent-questions/answered-questions';
 import { ChatMarkdownRenderer } from '../../../../components/chat-markdown-renderer';
 import { CircleQuestionMark } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
@@ -41,9 +44,7 @@ export const AnsweredQuestionsCard = memo(function AnsweredQuestionsCard({
     <div className={cn(agentsChatBubbleSurfaceClass(), 'overflow-hidden', className)}>
       <div className="flex items-center gap-1.5 pl-2.5 pr-2 h-7 border-b border-border">
         <CircleQuestionMark className="w-3.5 h-3.5 text-muted-foreground" />
-        <span className="text-xs text-muted-foreground">
-          {entries.length === 1 ? 'Answered' : `Answered · ${entries.length} questions`}
-        </span>
+        <span className="text-xs text-muted-foreground">{answeredTitle(entries.length)}</span>
       </div>
       <div className="flex flex-col gap-2 p-2.5">
         {entries.map((entry, index) => (

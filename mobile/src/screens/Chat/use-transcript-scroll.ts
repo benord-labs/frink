@@ -193,3 +193,5 @@ export function useTranscriptScroll(
     reset,
   };
 }
+
+export type Scrolling = ReturnType<typeof useTranscriptScroll>;

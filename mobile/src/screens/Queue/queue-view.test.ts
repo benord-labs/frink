@@ -159,6 +159,13 @@ describe('queueSections', () => {
     });
   });
 
+  it('says which sub-agent asks', () => {
+    const [asked] = overview.permissions;
+    const permissions = [{ ...asked, subAgentTitle: 'Clean lamp photo' }];
+    const [, permission] = section({ ...overview, permissions }, 'needsYou')!.rows;
+    expect(permission.detail).toBe('Sub-agent: Clean lamp photo');
+  });
+
   it('keeps line two to what the status word does not already say', () => {
     const [, , plan, failure] = section(overview, 'needsYou')!.rows;
     expect(plan.detail).toBe('Chat');

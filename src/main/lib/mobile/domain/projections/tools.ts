@@ -1,5 +1,6 @@
 import type { MobileMessagePart } from '../../../../../shared/types/remote/mobile';
 import { record, text } from '../context';
+import { answeredOfStep } from './answered';
 import { type AgentsByChat, agentOfStep } from './sub-agents';
 
 export type StreamStatus = 'active' | 'held' | 'settling' | 'settled' | 'error';
@@ -9,7 +10,11 @@ type ToolCall = {
   toolName?: unknown;
   toolCallId?: unknown;
   state?: unknown;
+  input?: unknown;
   output?: unknown;
+  result?: unknown;
+  error?: unknown;
+  errorText?: unknown;
 };
 type ToolState = Extract<MobileMessagePart, { type: 'tool' }>['state'];
 
@@ -29,22 +34,33 @@ function toolState(part: ToolCall, streamStatus?: StreamStatus): ToolState {
   return (streamStatus && unfinishedToolStates[streamStatus]) || 'unknown';
 }
 
+/** What a chat's steps are read with, besides the steps themselves. */
+export type StepsAround = {
+  status?: StreamStatus;
+  agents?: AgentsByChat;
+  /** The steps whose subagent still works, which goes on after the step itself is over. */
+  working?: ReadonlySet<string>;
+};
+
 export function projectTool(
   part: ToolCall,
   id: string,
-  streamStatus?: StreamStatus,
-  agents?: AgentsByChat,
+  { status, agents, working }: StepsAround = {},
 ): MobileMessagePart[] {
   const name = text(part.toolName, String(part.type).slice(5)).trim();
   if (!name) return [];
   const agent = agents && agentOfStep(name, part, agents);
+  const answered = answeredOfStep(name, part);
+  const state = toolState(part, status);
+  const isWorking = state !== 'failed' && working?.has(text(part.toolCallId));
   return [
     {
       type: 'tool',
       id: text(part.toolCallId).trim() || id,
       name,
-      state: toolState(part, streamStatus),
+      state: isWorking ? 'running' : state,
       ...(agent && { agent }),
+      ...(answered && { answered }),
     },
   ];
 }

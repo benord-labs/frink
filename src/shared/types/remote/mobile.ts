@@ -3,7 +3,7 @@ import { CODEX_SPEEDS, type CodexSpeed } from '../execution';
 import { type RecoveryKind, recoveryKindSchema } from '../flow-run/resume';
 import type { BotProfile } from '../bot';
 import type { AgentUserQuestion } from '../task-signal';
-import type { MobileToolPart } from './mobile-agent';
+import type { MobileAnswered, MobileAttachmentPart, MobileToolPart } from './mobile-agent';
 import type { MobileApp } from './mobile-app';
 import { type MobileBot, mobileBotRequests, type MobileBotResponses } from './mobile-bot';
 import type { MobilePickerModel } from './mobile-picker';
@@ -157,6 +157,8 @@ export type MobilePermission = {
   title: string;
   description: string;
   supported: boolean;
+  /** The title of the sub-agent that asks, when one does. */
+  subAgentTitle?: string;
 };
 export type MobileQueueItem = {
   id: string;
@@ -268,6 +270,8 @@ export type MobileChatSummary = MobileChat & {
   /** Last activity (messages, mode or session changes) in any of its conversations. */
   lastActiveAt: string;
   projectName: string | null;
+  /** A plan in it waits for the user's Approve. Older computers omit it. */
+  planOpen?: boolean;
 };
 export type MobileProject = { id: string; name: string; lastActiveAt: string | null };
 export type MobilePage<T> = { items: T[]; hasMore: boolean };
@@ -280,15 +284,7 @@ export type MobileTextRun = {
 export type MobileMessagePart =
   | { type: 'text'; text: string; runs?: MobileTextRun[] }
   | MobileToolPart
-  /** `text` is selected prose (a quote); `detail` is a code or diff selection's line range. */
-  | {
-      type: 'attachment';
-      kind: 'image' | 'file' | 'text';
-      name: string;
-      detail?: string;
-      /** What `chatPicture` takes to answer the picture itself. Older computers omit it. */
-      picture?: string;
-    }
+  | MobileAttachmentPart
   /** A message the user steered into the running turn. */
   | { type: 'steer'; text: string; runs?: MobileTextRun[] }
   /** A plan Frink wrote for review, as markdown. */
@@ -299,6 +295,10 @@ export type MobileMessage = {
   text: string;
   /** Epoch ms when a reply began, once it is over. */
   at?: number;
+  /** How long a reply took in ms, once it is over. */
+  durationMs?: number;
+  /** Set when the user's words answer questions the agent asked; `text` still says them in full. */
+  answered?: MobileAnswered;
   parts?: MobileMessagePart[];
 };
 export type MobileChatMode = (typeof MOBILE_CHAT_MODES)[number];

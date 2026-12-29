@@ -95,6 +95,8 @@ test('the model is chosen in the message box before the first message', async ({
   await page.getByRole('button', { name: 'Choose model' }).click();
   await pick(page, /^Model: /, 'Opus 4.8');
   await expect(page.getByRole('button', { name: 'Model: Opus 4.8' })).toBeVisible();
+  // Auto stands beside the mode, as in any chat.
+  await expect(page.getByRole('switch', { name: 'Auto', exact: true })).toBeVisible();
   expect(state.requests.filter((input) => input.type === 'updateComposer')).toEqual([
     expect.objectContaining(created),
   ]);

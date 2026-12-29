@@ -74,16 +74,22 @@ function chat(change: Partial<MobileChatDetail> = {}): MobileChatDetail {
 }
 
 describe('decideAnswer', () => {
-  it.each(['yes', 'Yes.', 'Allow!', 'approve', 'Allow it.', 'allow once', '  ALLOW  '])(
-    'approves on exactly "%s"',
-    (said) => {
-      expect(decideAnswer(permissionAsk, said, true)).toEqual({
-        kind: 'permission',
-        id: 'p1',
-        approved: true,
-      });
-    },
-  );
+  it.each([
+    'yes',
+    'Yes.',
+    'Allow!',
+    'approve',
+    'Allow it.',
+    'allow once',
+    'Allow this time.',
+    '  ALLOW  ',
+  ])('approves on exactly "%s"', (said) => {
+    expect(decideAnswer(permissionAsk, said, true)).toEqual({
+      kind: 'permission',
+      id: 'p1',
+      approved: true,
+    });
+  });
 
   it.each(['no', 'No.', 'deny', 'Deny it', 'Don’t allow.', "don't allow", 'do not allow'])(
     'denies on exactly "%s"',
@@ -155,6 +161,9 @@ describe('decideAnswer', () => {
 describe('openDecision', () => {
   const ON_SCREEN_LINE = 'The details are on screen. Say allow or deny.';
   it.each([
+    ['a command', 'Run this command?', 'npm install left-pad'],
+    ['a file', 'Allow edit in Secret Project?', '/Users/sam/project/.env'],
+    ['a site', 'Let the agent use secret.example in the browser? It can read there.', ''],
     ['a shell command', 'Permission requested', 'Tool: Bash\n\nnpm install left-pad'],
     ['a description that is itself a command', 'Permission requested', 'npm install left-pad'],
     ['a file write', 'Permission requested', 'Write the config\n\n/Users/me/project/.env'],
@@ -177,6 +186,9 @@ describe('openDecision', () => {
     const description = 'Create an issue\n\n{\n  "title": "rm -rf /"\n}';
     const line = (title: string) =>
       openDecision(chat({ permissions: [permission({ title, description })] }))?.line;
+    expect(line('Agent wants to use Create Issue (GitHub · issues)')).toBe(
+      `Frink is asking permission to use the create issue tool. ${ON_SCREEN_LINE}`,
+    );
     expect(line('mcp__github__create_issue')).toBe(
       `Frink is asking permission to use the create issue tool. ${ON_SCREEN_LINE}`,
     );

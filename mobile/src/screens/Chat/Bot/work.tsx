@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Linking, View } from 'react-native';
+import { View } from 'react-native';
 import { ArrowUp, Square } from 'lucide-react-native';
 import { sitesText } from '@frink/shared/lib/bot/sites-text';
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
@@ -8,14 +8,13 @@ import { useAction } from '../../../lib/connection';
 import { useDraft } from '../../../lib/drafts';
 import { Button, IconButton } from '../../../ui/button';
 import { PulseDot } from '../../../ui/glyphs';
-import { safeWebLink } from '../../../ui/Markdown/sanitize';
 import { Text } from '../../../ui/text';
 import { radius, space, useTheme } from '../../../ui/theme';
 import { Note } from '../note';
-import { Picture } from '../picture';
 import { AnswerField, AnswerRow } from '../questions';
 import { BotBubble, BotChip } from './bubble';
-import { appNews, itemWords, pageAsk } from './words';
+import { AppLine, AskPreview, JobPicture, ResultCard } from './cards';
+import { itemWords, pageAsk } from './words';
 
 type Act = (request: MobileRequest) => Promise<boolean>;
 type StateProps = { item: MobileBotItem; busy: boolean; act: Act };
@@ -37,11 +36,10 @@ function NotNow({ item: { id }, busy, act }: StateProps) {
 }
 
 /** Somebody else's words, never cut short: an outline, so they don't look like the bot's own. */
-function Quote({ text, testID }: { text: string; testID?: string }) {
+function Quote({ text }: { text: string }) {
   const t = useTheme();
   return (
     <View
-      testID={testID}
       style={{
         maxWidth: '88%',
         alignSelf: 'flex-start',
@@ -62,11 +60,10 @@ function Quote({ text, testID }: { text: string; testID?: string }) {
 /** An app that wants a yes. "Always" is a yes to what stands under it, so that goes along with it. */
 function Permission(props: StateProps) {
   const { item, busy, act } = props;
-  const { id, always, preview } = item;
+  const { id, always } = item;
   const rules = always && `${sitesText(always.sites)}: ${always.why}`;
   return (
     <>
-      {preview && <Quote text={preview} testID="bot-preview" />}
       <Chips>
         <BotChip
           first
@@ -221,7 +218,7 @@ function NeedsYou(props: StateProps) {
 /** What the person can do about a job as it stands. */
 function Answers(props: StateProps) {
   const { item, busy, act } = props;
-  const { id, state, proofLink } = item;
+  const { id, state } = item;
   if (state === 'waiting') return <Permission {...props} />;
   if (state === 'needs_you') return <NeedsYou {...props} />;
   if (state === 'failed')
@@ -232,13 +229,15 @@ function Answers(props: StateProps) {
         </BotChip>
       </Chips>
     );
-  if (state === 'done' && proofLink && safeWebLink(proofLink))
-    return (
-      <Chips>
-        <BotChip onPress={() => void Linking.openURL(proofLink).catch(() => {})}>See it</BotChip>
-      </Chips>
-    );
   return null;
+}
+
+/** What there is to see of a job that is not under way. */
+function Sight({ item, eager }: { item: MobileBotItem; eager: boolean }) {
+  const { state, isNews, hasPicture } = item;
+  if (state === 'waiting') return <AskPreview item={item} eager={eager} />;
+  if (state === 'done' && !isNews) return <ResultCard item={item} eager={eager} />;
+  return hasPicture ? <JobPicture item={item} eager={eager} /> : null;
 }
 
 /** One piece of background work in the chat, as it stands: asked, working, stuck, done or failed.
@@ -255,7 +254,7 @@ export function BotWork({
 }) {
   const action = useAction();
   const [answered, setAnswered] = useState(false);
-  const { app, state, said, hasPicture, id, title, isNews } = item;
+  const { state, said, id, isNews } = item;
   async function act(request: MobileRequest) {
     const reached = (await action.run(request)) !== undefined;
     if (reached) setAnswered(true);
@@ -268,29 +267,10 @@ export function BotWork({
   const underWay = state === 'queued' || state === 'running';
   return (
     <View testID={`bot-item-${id}`} style={{ alignItems: 'flex-start', gap: 7 }}>
-      {app && (
-        <Text variant="secondary" color="muted" style={{ paddingHorizontal: 2, paddingTop: 6 }}>
-          <Text variant="secondary" style={{ fontWeight: '600' }}>
-            {app.name}
-          </Text>
-          {` ${appNews(item)}`}
-        </Text>
-      )}
+      <AppLine item={item} />
       {said === 'always' && !isNews && <BotBubble>Will do, every time.</BotBubble>}
       {words && (isNews ? <Quote text={words} /> : <BotBubble>{words}</BotBubble>)}
-      {hasPicture && !underWay && (
-        <Picture
-          source={{ type: 'botPicture', id }}
-          label={title}
-          eager={eager}
-          renderChip={(show) => <BotChip onPress={show}>Show picture</BotChip>}
-          missing={
-            <Text variant="secondary" color="muted">
-              There’s a picture. See it on your computer.
-            </Text>
-          }
-        />
-      )}
+      {!underWay && <Sight item={item} eager={eager} />}
       {underWay && !answered && <LiveLine {...props} />}
       {!answered && !underWay && <Answers {...props} />}
       {action.error && <Note error>{action.error}</Note>}

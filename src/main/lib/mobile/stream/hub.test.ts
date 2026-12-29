@@ -96,6 +96,30 @@ describe('mobile stream hub', () => {
     ]);
   });
 
+  it('says that a subagent is done, which no other word of the chat may tell', async () => {
+    open('phone');
+    const step = { type: 'tool', id: 'task', name: 'Task' } as const;
+    current.messages[0].parts = [{ ...step, state: 'running' }];
+    const watched = await hub.watch('phone', read);
+    current.messages[0].parts = [{ ...step, state: 'completed' }];
+    chunk('socket:agent-activity-changed');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(opsFor(watched?.sub)).toEqual([
+      [expect.objectContaining({ op: 'parts', parts: current.messages[0].parts })],
+    ]);
+  });
+
+  it('says that a usage limit stopped the chat, which is known only after its turn ended', async () => {
+    open('phone');
+    const watched = await hub.watch('phone', read);
+    current.error = 'Claude usage limit reached.';
+    chunk('limit-waits:changed');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(opsFor(watched?.sub)).toEqual([
+      [expect.objectContaining({ op: 'state', error: current.error })],
+    ]);
+  });
+
   it('turns 50 stream chunks inside one flush into a single append', async () => {
     open('phone');
     const watched = await hub.watch('phone', read);

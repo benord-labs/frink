@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { ArrowDown, History, MessageSquare } from 'lucide-react-native';
-import type { MobileChatDetail } from '@frink/shared/types/remote/mobile';
+import type { MobileActivity, MobileChatDetail } from '@frink/shared/types/remote/mobile';
 import type { PendingMessage } from '../../lib/chat/pending';
 import { EmptyState } from '../../ui/list';
 import { GlassSurface } from '../../ui/material';
@@ -11,39 +11,14 @@ import { BotTranscript } from './Bot/transcript';
 import type { BotChat } from './Bot/use-bot-chat';
 import { Message } from './Message';
 import { newestPictures } from './Message/parts';
+import { Decisions, Measured } from './Decision';
 import { Note } from './note';
-import { PermissionForm, QuestionForm } from './questions';
 import type { useChatHistory } from './use-chat-history';
-import type { useTranscriptScroll } from './use-transcript-scroll';
+import type { Scrolling } from './use-transcript-scroll';
 
-type Scrolling = ReturnType<typeof useTranscriptScroll>;
 type History = ReturnType<typeof useChatHistory>;
 /** Pictures of a chat fetched unasked. */
 const EAGER_PICTURES = 3;
-
-/** Wraps a transcript item so the scroll keeper can measure it and settle after it lays out. */
-function Measured({
-  testID,
-  register,
-  scrolling,
-  children,
-}: {
-  testID?: string;
-  register: (view: View | null) => void;
-  scrolling: Scrolling;
-  children: ReactNode;
-}) {
-  return (
-    <View
-      testID={testID}
-      collapsable={false}
-      ref={register}
-      onLayout={() => void scrolling.restorePosition()}
-    >
-      {children}
-    </View>
-  );
-}
 
 function EarlierButton({ history, onPress }: { history: History; onPress: () => void }) {
   const t = useTheme();
@@ -78,44 +53,6 @@ function EarlierButton({ history, onPress }: { history: History; onPress: () => 
   );
 }
 
-/** What the chat waits for the reader to answer. */
-function Decisions({
-  data: { questions, permissions },
-  name,
-  scrolling,
-  onAnswered,
-}: {
-  data: MobileChatDetail;
-  name: string | undefined;
-  scrolling: Scrolling;
-  onAnswered: () => void;
-}) {
-  return (
-    <>
-      {questions.map((question) => (
-        <Measured
-          key={question.id}
-          testID={`decision-question-${question.id}`}
-          register={(view) => scrolling.registerDecision('question', question.id, view)}
-          scrolling={scrolling}
-        >
-          <QuestionForm prompt={question} name={name} onAnswered={onAnswered} />
-        </Measured>
-      ))}
-      {permissions.map((permission) => (
-        <Measured
-          key={permission.requestId}
-          testID={`decision-permission-${permission.requestId}`}
-          register={(view) => scrolling.registerDecision('permission', permission.requestId, view)}
-          scrolling={scrolling}
-        >
-          <PermissionForm prompt={permission} name={name} onAnswered={onAnswered} />
-        </Measured>
-      ))}
-    </>
-  );
-}
-
 const planOf = ({ pendingPlanId, chat, subChatId }: MobileChatDetail, onDecided: () => void) =>
   pendingPlanId ? { id: pendingPlanId, chatId: chat.id, subChatId, onDecided } : undefined;
 
@@ -147,6 +84,10 @@ export function Transcript({
 }) {
   const empty = !bot && !messages.length && !data.questions.length && !data.permissions.length;
   const latestReply = messages.findLast((message) => message.role !== 'user')?.id;
+  // Only the newest reply is being written, whatever this phone still sends after it.
+  const newest = messages.findLast(({ pending }) => !pending)?.id;
+  const activityOf = ({ id }: PendingMessage): MobileActivity =>
+    id === newest ? data.activity : 'idle';
   const plan = planOf(data, onAnswered);
   const pictures = {
     chatId: data.chat.id,
@@ -186,6 +127,7 @@ export function Transcript({
           bot={bot}
           messages={messages}
           pictures={pictures}
+          activityOf={activityOf}
           running={data.activity === 'running'}
           hasOlder={data.hasMore && !history.done}
           renderMessage={measured}
@@ -208,6 +150,7 @@ export function Transcript({
             message.id,
             <Message
               message={message}
+              activity={activityOf(message)}
               latest={message.id === latestReply}
               plan={plan}
               pictures={pictures}

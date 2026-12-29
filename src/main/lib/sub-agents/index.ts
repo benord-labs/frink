@@ -6,6 +6,7 @@ import { subAgentChanged, watchSubAgentAsks } from './changes';
 import { subAgentHost } from './host';
 import { markStopped, onTurnSent, onTurnSteered } from './jobs';
 import { subAgentOf } from './lookup';
+import { CUT_OFF } from './problems';
 import { notYours, ownRow, type SubAgentCaller, type SubAgentRefusal } from './read';
 import { isUntold, wakeParent } from './wake';
 
@@ -17,7 +18,6 @@ export type { SubAgentCaller, SubAgentRefusal } from './read';
 export { followUp, startSubAgent } from './start';
 export { listSubAgents, parentOfChat, subAgentOfChat } from './view';
 
-const CUT_OFF = 'Frink closed in the middle of the job, so part of it may be done already.';
 /** News older than this is left for the owner to find. */
 const NEWS_MS = 24 * 60 * 60_000;
 

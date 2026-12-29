@@ -1,7 +1,7 @@
 import { memo, useMemo } from 'react';
+import { vendorPluginMcpTitle } from '../../../../shared/integrations/vendor-plugin-owner';
 import { friendlyMcpName } from '../../../../shared/lib/mcp-tool-name';
 import { escapeRuleContent, parseRule } from '../../../../shared/lib/rule-parser';
-import { vendorPluginMcpTitle } from '../../dialogs/settings-tabs/AgentsMcpTab/constants';
 import type { PromptData } from '../../../../shared/types/permissions';
 import { browserRuleLabel } from '../../../lib/browser/page-labels';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select';

@@ -1,4 +1,5 @@
 import { type CSSProperties, useState } from 'react';
+import { changeSummary } from '../../../../../shared/lib/chat-artifacts/change-summary';
 import type { ArtifactFile, ChatArtifact } from '../../../../../shared/types/chat-artifacts';
 import type { ReadImageFile } from '../../../../lib/code-editor/files/use-read-image-file';
 import { ImagePlaceholder } from '../../ui/AgentImageGenerationTool/ImagePlaceholder';
@@ -19,14 +20,6 @@ function regionStyle(region: Region, frame: ArtifactFile): CSSProperties {
     width: pct(region.w, frame.width),
     height: pct(region.h, frame.height),
   };
-}
-
-function changeSummary(artifact: ProofData): string {
-  const { before, after } = artifact;
-  if (before.width !== after.width || before.height !== after.height) return 'Screen size changed';
-  if (artifact.regions.length === 0) return 'No visible change';
-  const pct = artifact.changedPct;
-  return `${pct < 1 ? '<1' : Math.round(pct)}% changed`;
 }
 
 /** Before and after in one frame: the slider wipes between them and boxes mark what changed. */

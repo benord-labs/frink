@@ -102,6 +102,7 @@ export function Attachments({
             key={`${source.type === 'file' ? source.uri : source.picture}-${index}`}
             source={source}
             label={item.name}
+            caption={item.caption}
             eager={source.type === 'file' || eager.has(source.picture)}
             renderChip={(show) => <AttachmentChip item={item} onShow={show} />}
             missing={plain}

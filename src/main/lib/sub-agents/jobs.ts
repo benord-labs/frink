@@ -17,15 +17,13 @@ import type { MessageSendPayload } from '../socket/client';
 import { subAgentChanged } from './changes';
 import { SUB_AGENT_TIMING, subAgentHost } from './host';
 import { subAgentOf } from './lookup';
+import { NO_ANSWER, TOO_LONG } from './problems';
 import { isUntold, wakeParent } from './wake';
 
 const PROBLEM_CHARS = 600;
 /** Enough to reach the message that started the turn, past the reply it may already have. */
 const ROWS_BACK = 5;
 const IDLE_LOOKS = 2;
-
-const NO_ANSWER = 'It stopped before it was done.';
-const TOO_LONG = 'It took over an hour, so Frink stopped it. What it changed so far stays.';
 
 /** What a row says while a new job runs. */
 export const newJob = (startedAt: number) => ({

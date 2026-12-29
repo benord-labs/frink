@@ -23,8 +23,9 @@ test('the model and mode are menus on the composer; rarer settings are saved fro
   const state = await openApp(page, { data: { chat: conversation() } });
   await openChat(page);
   await expect(page.getByRole('button', { name: 'Mode: Agent', exact: true })).toBeVisible();
-  // No toggles beside the box: Auto, Thinking and the account live in the model's settings.
-  await expect(page.getByRole('switch')).toHaveCount(0);
+  // Auto is the one switch beside the box; Thinking and the account live in the model's settings.
+  await expect(page.getByRole('switch')).toHaveCount(1);
+  await expect(page.getByRole('switch', { name: 'Auto', exact: true })).toHaveText('Auto on');
   await page.screenshot({ path: 'test-results/composer-idle-dark.png' });
 
   await openModelSheet(page, 'Sonnet');
@@ -147,13 +148,17 @@ test('an attached file uploads straight away and rides the next send by id', asy
   await expect(page.getByTestId('composer-attachment')).toHaveCount(0);
 });
 
-test('while Frink works the composer is text-only: no attach, no controls', async ({ page }) => {
-  await openApp(page, { data: { chat: conversation({}, 'running') } });
+test('while Frink works the settings stay for the next turn, but no attach', async ({ page }) => {
+  const state = await openApp(page, { data: { chat: conversation({}, 'running') } });
   await openChat(page);
   await expect(messageBox(page)).toBeEditable();
   await expect(messageBox(page)).toHaveAttribute('placeholder', 'Guide Frink while it works');
   await expect(page.getByRole('button', { name: 'Attach', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Mode: Agent', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Model: Sonnet', exact: true })).toBeVisible();
+  await page.screenshot({ path: 'test-results/composer-running-dark.png' });
+  await page.getByRole('button', { name: 'Mode: Agent', exact: true }).click();
+  await page.getByRole('radio', { name: 'Plan', exact: true }).click();
+  await expect.poll(() => requestsOf(state, 'setMode').at(-1)).toMatchObject({ mode: 'plan' });
   // Stop turns into Send in the same place as soon as there is text.
   await messageBox(page).fill('Check the logs too');
   await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
@@ -174,4 +179,71 @@ test('without the native speech modules the composer has no microphone or voice 
   await expect
     .poll(() => requestsOf(state, 'sendMessage').at(-1))
     .toMatchObject({ text: 'Typed, not spoken' });
+});
+
+test('Auto shows its state and is changed with one tap', async ({ page }) => {
+  const state = await openApp(page, { data: { chat: conversation() } });
+  await openChat(page);
+  const auto = page.getByRole('switch', { name: 'Auto', exact: true });
+  await expect(auto).toBeChecked();
+  await auto.click();
+  await expect(auto).toHaveText('Auto off');
+  await expect(auto).not.toBeChecked();
+  expect(requestsOf(state, 'updateComposer').at(-1)).toMatchObject({
+    chatId: 'chat-1',
+    patch: { autoMode: false },
+  });
+});
+
+test('Auto that cannot be used says why', async ({ page }) => {
+  const reason = 'The selected provider or model does not support Auto Mode.';
+  const composer = { ...composerFixture(), autoUnavailableReason: reason };
+  const state = await openApp(page, { data: { chat: conversation(), composer } });
+  await openChat(page);
+  const auto = page.getByRole('switch', { name: 'Auto', exact: true });
+  await expect(auto).toHaveText('Auto unavailable');
+  await expect(auto).not.toBeChecked();
+  const said: string[] = [];
+  page.on('dialog', (dialog) => {
+    said.push(dialog.message());
+    void dialog.accept();
+  });
+  await auto.click();
+  await expect.poll(() => said).toEqual([`Auto unavailable\n\n${reason}`]);
+  expect(requestsOf(state, 'updateComposer')).toEqual([]);
+});
+
+test('a login without Plan or Debug offers only Agent', async ({ page }) => {
+  const { account, ...rest } = composerFixture();
+  // An older computer may still say Debug is there.
+  const composer = { ...rest, account: account && { ...account, type: 'codex' } };
+  await openApp(page, { data: { chat: conversation(), composer } });
+  await openChat(page);
+  await page.getByRole('button', { name: 'Mode: Agent', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Agent', exact: true })).toBeVisible();
+  await expect(page.getByRole('radio')).toHaveCount(1);
+});
+
+test('a picked photo shows as itself, and can be taken out again', async ({ page }) => {
+  await openApp(page, { data: { chat: conversation() } });
+  await openChat(page);
+  await page.getByRole('button', { name: 'Attach', exact: true }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('radio', { name: 'Files', exact: true }).click();
+  const photo = await page.screenshot({ clip: { x: 0, y: 0, width: 120, height: 120 } });
+  await (
+    await chooser
+  ).setFiles([
+    { name: 'shelf.png', mimeType: 'image/png', buffer: photo },
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('ship it') },
+  ]);
+  const items = page.getByTestId('composer-attachment');
+  await expect(items).toHaveCount(2);
+  await expect(items.first().locator('img')).toHaveAttribute('src', /^(blob|data):/);
+  await expect(items.first()).toHaveText('');
+  await expect(items.last()).toHaveText('notes.txt');
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
+  await page.screenshot({ path: 'test-results/composer-photo-dark.png' });
+  await page.getByRole('button', { name: 'Remove shelf.png', exact: true }).click();
+  await expect(items).toHaveCount(1);
 });

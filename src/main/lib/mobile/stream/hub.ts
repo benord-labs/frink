@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import log from 'electron-log';
 import type { MobileEnvelope } from '../../../../shared/types/remote/mobile-envelope';
 import type { MobileChatDetail, MobileChatEvent } from '../../../../shared/types/remote/mobile';
+import { LIMIT_WAITS_CHANGED } from '../../../../shared/types/limit-wait';
 import { SUB_AGENTS_CHANGED } from '../../../../shared/types/sub-agents';
 import type { LiveChatEvent } from '../../socket/streaming/live-stream/events';
 import { chatOps } from './diff';
@@ -30,6 +31,10 @@ const WATCHED_CHANNELS = new Set([
   'socket:wake-hold-changed',
   'socket:sub-chat-mode-changed',
   'socket:task-signal-persisted',
+  // Recorded just after the turn it stopped has ended.
+  LIMIT_WAITS_CHANGED,
+  // A subagent can end after the step that started it, and with no other word of it.
+  'socket:agent-activity-changed',
   // Names no conversation, so every watch looks whether one of its own sub-agents changed.
   SUB_AGENTS_CHANGED,
 ]);

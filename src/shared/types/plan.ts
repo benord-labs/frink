@@ -233,6 +233,9 @@ export function findApprovablePlan(
   return null;
 }
 
+/** What the message that starts an approved plan shows as, in place of its words to the agent. */
+export const PLAN_ACCEPTED_LABEL = 'Plan accepted';
+
 export function isPlanApprovalTriggerText(text: string): boolean {
   const normalized = text.trim().toLowerCase();
   return normalized === PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT.toLowerCase();

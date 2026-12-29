@@ -14,13 +14,13 @@ import {
   type KeyboardEventName,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { formatWorkingLabel } from '@frink/shared/lib/elapsed-time/format-elapsed-time';
 import type { MobileActivity } from '@frink/shared/types/remote/mobile';
 import { mergeTranscript } from '../../lib/chat/pending';
 import { useChatStream } from '../../lib/chat/use-chat-stream';
 import { useResource } from '../../lib/connection';
 import { useAlertAnswer } from '../../lib/notifications/alert-open';
 import { voiceModeSupported } from '../../lib/voice/mode/use-voice-mode';
-import { duration } from '../../lib/status';
 import { closeDeletedChat } from '../../navigation/after-chat-deletion';
 import { useRootNavigation, type DecisionTarget, type RootRoutes } from '../../navigation/routes';
 import { confirmProviderSwitch } from '../../ui/confirm';
@@ -135,7 +135,8 @@ function ChatHeader({
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [since]);
-  const elapsed = since === null ? '' : duration(new Date(since).toISOString(), now);
+  // Opened midway, the start is unknown, so it says no time rather than a wrong one.
+  const elapsed = formatWorkingLabel(since === null ? 0 : now - since);
   useChatHeader({ ...title, elapsed }, onDelete);
   return null;
 }
@@ -233,6 +234,7 @@ function ChatView({
           kind,
           project,
           activity: data?.activity,
+          isWaiting: !!data && data.questions.length + data.permissions.length > 0,
           bot,
         }}
         since={clock.since}

@@ -7,7 +7,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { NARRATION_PART_TYPES, SUBAGENT_TEXT_PART_TYPE } from '../../../../shared/subagent-parts';
 import { TextShimmer } from '../../../components/ui/text-shimmer';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip';
-import { formatElapsedTime } from '../../../lib/agent-chat/elapsed-time/format-elapsed-time';
+import { formatElapsedTime } from '../../../../shared/lib/elapsed-time/format-elapsed-time';
+import { STEP_WORDS } from '../../../../shared/lib/work-log/step-words';
 import { isFlowPatchToolType } from '../../../lib/flows/flow-change-tool';
 import { toolCallAgentAtomFamily } from '../../../lib/agent-chat/agents/agents-atoms';
 import { cn } from '../../../lib/utils';
@@ -180,7 +181,7 @@ export function AgentTaskTool({
     if (recorded?.stopped) return 'Agent stopped';
     if (isInterrupted && !part.output) return 'Agent interrupted';
     if (part.errorText) return 'Agent failed';
-    return isPending ? 'Agent working' : 'Agent finished';
+    return isPending ? STEP_WORDS.Agent.running : STEP_WORDS.Agent.done;
   };
 
   return (

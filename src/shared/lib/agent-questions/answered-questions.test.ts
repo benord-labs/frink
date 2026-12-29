@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   type AnsweredQuestion,
+  answeredEntries,
+  answeredTitle,
   buildAnswerMessage,
   readAnsweredQuestions,
   toAnsweredQuestions,
@@ -28,6 +30,22 @@ describe('toAnsweredQuestions', () => {
     expect(toAnsweredQuestions([q('a', 'Path')], { a: '  Now  ' })).toEqual([
       { label: 'Path', answer: 'Now' },
     ]);
+  });
+});
+
+describe('an answered card', () => {
+  it('labels its rows by heading, or by the whole question once the headings are lost', () => {
+    expect(answeredEntries([q('a', 'Path')], { a: 'Now' })).toEqual([
+      { label: 'Path', answer: 'Now' },
+    ]);
+    expect(answeredEntries([], { 'Which way?': 'Now' })).toEqual([
+      { label: 'Which way?', answer: 'Now' },
+    ]);
+  });
+
+  it('counts its questions only when there are several', () => {
+    expect(answeredTitle(1)).toBe('Answered');
+    expect(answeredTitle(2)).toBe('Answered · 2 questions');
   });
 });
 

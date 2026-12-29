@@ -1,5 +1,8 @@
-import { PLUGIN_DEFINITIONS } from '../../../../../shared/integrations/plugins';
-import { vendorPluginMcpServerName } from '../../../../../shared/lib/mcp-tool-name';
+import {
+  type McpOwner,
+  type PluginServers,
+  vendorPluginMcpOwner,
+} from '../../../../../shared/integrations/vendor-plugin-owner';
 
 /** One row of the MCP list: the server as the settings UI shows it. */
 export type McpServer = {
@@ -32,47 +35,12 @@ export function getStatusText(status: string): string {
   return STATUS_TEXT_MAP.get(status) || status;
 }
 
-/** The part of a catalog plugin that names its servers. */
-type PluginServers = {
-  id: string;
-  name: string;
-  contents: { mcpServers: ReadonlyArray<{ id: string }> };
-};
-
-/** `title` names the row; `name` is the plugin alone. */
-type McpOwner = { id: string; name: string; title: string };
-
 /** The plugin that owns an MCP row, or null when it is the user's own server. */
 export function pluginMcpOwner(
   serverName: string,
   config: { managedBy?: string },
-  plugins: ReadonlyArray<PluginServers> = PLUGIN_DEFINITIONS,
+  plugins?: ReadonlyArray<PluginServers>,
 ): McpOwner | null {
   if (config.managedBy !== 'vendor_plugin') return null;
   return vendorPluginMcpOwner(serverName, plugins);
-}
-
-/** Exact catalog-name lookup for presentation only; a matching name confers no trust. */
-export function vendorPluginMcpTitle(
-  serverName: string,
-  plugins: ReadonlyArray<PluginServers> = PLUGIN_DEFINITIONS,
-): string | null {
-  return vendorPluginMcpOwner(serverName, plugins)?.title ?? null;
-}
-
-function vendorPluginMcpOwner(
-  serverName: string,
-  plugins: ReadonlyArray<PluginServers>,
-): McpOwner | null {
-  for (const plugin of plugins) {
-    for (const server of plugin.contents.mcpServers) {
-      if (vendorPluginMcpServerName(plugin.id, server.id) !== serverName) continue;
-      // "PostHog" is what the user installed; a server id only earns a place
-      // when one plugin ships several and the name alone stops being unique.
-      const title =
-        plugin.contents.mcpServers.length > 1 ? `${plugin.name} · ${server.id}` : plugin.name;
-      return { id: plugin.id, name: plugin.name, title };
-    }
-  }
-  return null;
 }

@@ -350,6 +350,14 @@ export function isLiveCommand(subChatId: string, taskId: string): boolean {
   );
 }
 
+/** The main agent's tool calls whose agent still works, also once the call itself has returned. */
+export function workingAgentCalls(subChatId: string): ReadonlySet<string> {
+  const working = readAgentActivity(subChatId).agents.filter(
+    ({ kind, status }) => kind === 'agent' && isLive(status),
+  );
+  return new Set(working.flatMap(({ toolCallId }) => toolCallId ?? []));
+}
+
 /** Agents a hook can reach: the ones that run inside this chat's own session. */
 const MESSAGEABLE: ReadonlySet<string> = new Set(['agent', 'workflow-agent']);
 

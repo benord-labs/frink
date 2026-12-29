@@ -1,4 +1,5 @@
 import type { MobileActivity, MobileChatDetail } from '@frink/shared/types/remote/mobile';
+import { runStatus } from '../../lib/status';
 
 /**
  * What the composer's trailing button does right now.
@@ -85,4 +86,23 @@ export function showsComposer(data: MobileChatDetail): boolean {
     data.activity !== 'idle' ||
     (!data.questions.length && !data.permissions.length && !data.pendingPlanId)
   );
+}
+
+type HeaderState = { words: string; color: 'accent' | 'attention' | 'secondary' };
+
+/** What the chat's header says it does. An open question comes first: the turn may run, but it
+ * waits. `elapsed` is what a running turn says, clock included. */
+export function headerState({
+  activity,
+  elapsed,
+  isWaiting,
+}: {
+  activity: MobileActivity | undefined;
+  elapsed: string;
+  isWaiting?: boolean;
+}): HeaderState | null {
+  if (isWaiting) return { words: runStatus('awaiting_input').word, color: 'attention' };
+  if (activity === 'running') return { words: elapsed, color: 'accent' };
+  if (activity === 'background') return { words: 'Background', color: 'secondary' };
+  return null;
 }

@@ -16,7 +16,8 @@ import {
   liveRunLabel,
   runLeadIns,
 } from '../../../../lib/agent-chat/work-log/run-label';
-import { summarizeWorkRun } from '../../../../lib/agent-chat/work-log/summarize-work-run';
+import { STEP_WORDS } from '../../../../../shared/lib/work-log/step-words';
+import { summarizeWorkRun } from '../../../../../shared/lib/work-log/summarize-work-run';
 import { agentActivityAtomFamily } from '../../../../lib/stores/active-transport-registry';
 import { useBotColour } from '../../../../lib/bot/bot-chat';
 import { BotDoing } from '../../bot-chat/BotReply';
@@ -69,9 +70,9 @@ function registryEntry(part: MessagePart) {
 
 /** File tools' card titles name only the file; the live line also needs the verb. */
 const LIVE_FILE_VERBS = new Map([
-  ['tool-Edit', 'Editing'],
-  ['tool-NotebookEdit', 'Editing'],
-  ['tool-Write', 'Writing'],
+  ['tool-Edit', STEP_WORDS.Edit.running],
+  ['tool-NotebookEdit', STEP_WORDS.Edit.running],
+  ['tool-Write', STEP_WORDS.Write.running],
 ]);
 
 /** The step in flight: its own description when the agent wrote one, else the registry title its

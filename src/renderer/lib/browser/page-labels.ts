@@ -1,4 +1,5 @@
 import { isLoopbackHost } from '../../../shared/lib/browser/origin';
+import { pageCaption } from '../../../shared/lib/chat-artifacts/page-caption';
 import { parseRule } from '../../../shared/lib/rule-parser';
 import {
   BROWSER_VIEWPORT_PRESETS,
@@ -13,7 +14,6 @@ import {
   type EmulationState,
 } from '../../../shared/types/browser';
 import { pageHost } from '../../../shared/types/chat-artifacts';
-import { pageCaption } from '../chat-artifacts';
 
 /** Pages per chat; main refuses a seventh. */
 export const MAX_BROWSER_PAGES = 6;

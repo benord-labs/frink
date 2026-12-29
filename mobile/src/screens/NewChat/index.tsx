@@ -20,7 +20,7 @@ import {
   useSharedInto,
 } from '../Chat/Composer';
 import { ChipButton } from '../Chat/Composer/chip';
-import { ModeMenu, ModelMenus } from '../Chat/Composer/controls';
+import { AutoSwitch, ModeMenu, ModelMenus } from '../Chat/Composer/controls';
 import { MenuChip } from '../Chat/Composer/menu';
 import { Sheet } from '../Chat/Composer/sheet';
 import { useExecutionReady, useKeyboardShown } from '../Chat/environment';
@@ -197,6 +197,7 @@ export function NewChat({ requestedProjectId }: { requestedProjectId?: string })
                   <ModeMenu
                     mode={settings.composer?.mode ?? choice.mode}
                     debugAvailable={!!settings.composer?.debugAvailable}
+                    accountType={settings.composer?.account?.type}
                     // A made chat takes its mode as a saved setting, which needs its settings read.
                     disabled={busy || (!!created && !settings.composer)}
                     onMode={(mode) => {
@@ -204,6 +205,13 @@ export function NewChat({ requestedProjectId }: { requestedProjectId?: string })
                       if (mode !== 'debug') choose({ ...choice, mode });
                     }}
                   />
+                  {created && settings.composer && (
+                    <AutoSwitch
+                      composer={settings.composer}
+                      disabled={busy}
+                      onUpdate={(patch) => settings.change({ type: 'updateComposer', patch })}
+                    />
+                  )}
                 </>
               }
             />

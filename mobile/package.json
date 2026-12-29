@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@expo/ui": "~57.0.14",
+    "@iconify-icons/ri": "2.0.0",
     "@iconify-icons/simple-icons": "2.0.4",
     "@iconify-icons/vscode-icons": "2.0.6",
     "@react-navigation/bottom-tabs": "7.19.0",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
-import { appNews, itemWords, pageAsk } from './words';
+import { appNews, itemWords, pageAsk, resultLink } from './words';
 
 const ITEM: MobileBotItem = {
   id: 'job-1',
@@ -75,4 +75,11 @@ describe('pageAsk', () => {
     expect(pageAsk({ state: 'waiting', ask: 'permission' })).toBeNull();
     expect(pageAsk({ state: 'done', ask: null })).toBeNull();
   });
+});
+
+it('links to a result only where it is a web page', () => {
+  const proofLink = 'https://market.example/lamps/1';
+  expect(resultLink({ proofLink })).toBe(proofLink);
+  expect(resultLink({ proofLink: 'file:///srv/stockroom/lamp.png' })).toBeNull();
+  expect(resultLink({ proofLink: null })).toBeNull();
 });

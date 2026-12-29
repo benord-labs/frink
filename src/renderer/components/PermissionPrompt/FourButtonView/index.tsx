@@ -1,5 +1,6 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { askedProject } from '../../../../shared/lib/permissions/question';
 import { PATH_TOOLS, type PromptData } from '../../../../shared/types/permissions';
 import type { ApprovalDecision, PermissionRequest } from '../../../hooks/usePermissionPrompts';
 import { cn } from '../../../lib/utils';
@@ -41,8 +42,7 @@ export const FourButtonView = memo(function FourButtonView({
   const prompt = request.prompt;
   const isFileOpTool = PATH_TOOLS.has(prompt.tool);
   const isBash = request.operation === 'bash';
-  const trimmedProjectName = request.projectName?.trim() ?? '';
-  const projectDisplayName = trimmedProjectName ? trimmedProjectName : 'this project';
+  const projectDisplayName = askedProject(request.projectName);
   const hasProject = !!request.projectPath;
   const isPathInCurrentProject = prompt.pathLocation === 'in-current-project';
   const canPersistFileOp = isFileOpTool && hasProject && isPathInCurrentProject;
@@ -119,7 +119,6 @@ export const FourButtonView = memo(function FourButtonView({
       <PromptBody
         prompt={prompt}
         isBash={isBash}
-        isFileOpTool={isFileOpTool}
         isPathInCurrentProject={isPathInCurrentProject}
         projectDisplayName={projectDisplayName}
         requestPath={request.path}

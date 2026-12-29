@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
 import {
   ArrowUp,
@@ -14,9 +14,13 @@ import type { MobilePermission, MobileQuestion } from '@frink/shared/types/remot
 import { useAction } from '../../lib/connection';
 import { useDraft } from '../../lib/drafts';
 import { Button, IconButton } from '../../ui/button';
+import { Markdown } from '../../ui/Markdown';
 import { Text } from '../../ui/text';
 import { radius, space, type as ramp, useTheme } from '../../ui/theme';
+import { type Answers, answersFor, type Asked, withChoice, withWords } from './Decision/answers';
 import { bareInput } from './Composer';
+import { Fold } from './Decision/fold';
+import { InlineMarkdown } from './Decision/inline-markdown';
 import { Note } from './note';
 
 /** "#RRGGBB" at an opacity, so a state colour can tint a rim without a second palette entry. */
@@ -54,7 +58,7 @@ export function DecisionCard({
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
         <Icon size={14} color={tint} strokeWidth={2.2} />
-        <Text variant="label" color={settled ? 'muted' : 'attention'}>
+        <Text variant="label" color={settled ? 'muted' : 'attention'} style={{ flexShrink: 1 }}>
           {eyebrow}
         </Text>
       </View>
@@ -63,26 +67,17 @@ export function DecisionCard({
   );
 }
 
-const CLAMP_LINES = 4;
-const LONG_PROMPT = 180;
+/** About five lines of a question, and seven of a command. */
+const QUESTION_HEIGHT = 130;
+const DETAIL_HEIGHT = 144;
 
-/** The question itself: body-sized, and a long one folds to four lines with Show more. */
-function PromptText({ children }: { children: string }) {
-  const [open, setOpen] = useState(false);
-  const long = children.length > LONG_PROMPT;
+/** What is asked, as the agent wrote it. */
+function QuestionText({ children }: { children: string }) {
+  const t = useTheme();
   return (
-    <View style={{ gap: space.xs }}>
-      <Text variant="row" numberOfLines={long && !open ? CLAMP_LINES : undefined}>
-        {children}
-      </Text>
-      {long && (
-        <Pressable accessibilityRole="button" onPress={() => setOpen(!open)} hitSlop={8}>
-          <Text variant="secondary" color="accent" style={{ fontWeight: '600' }}>
-            {open ? 'Show less' : 'Show more'}
-          </Text>
-        </Pressable>
-      )}
-    </View>
+    <Fold height={QUESTION_HEIGHT} fade={t.solidCard}>
+      <Markdown content={children} />
+    </Fold>
   );
 }
 
@@ -116,13 +111,7 @@ export function AnswerField(props: TextInputProps) {
   );
 }
 
-type Option = MobileQuestion['questions'][number]['options'][number];
-type Answers = { choices: Record<string, string[]>; custom: Record<string, string>; reply: string };
-
-function toggleChoice(current: string[], label: string, multiSelect: boolean, selected: boolean) {
-  if (!multiSelect) return [label];
-  return selected ? current.filter((choice) => choice !== label) : [...current, label];
-}
+type Option = Asked['options'][number];
 
 function choiceIcon(multiSelect: boolean, selected: boolean) {
   if (multiSelect) return selected ? SquareCheck : Square;
@@ -166,26 +155,72 @@ function OptionRow({
         <Icon size={18} color={selected ? t.accent : t.muted} strokeWidth={2} />
       </View>
       <View style={{ flex: 1, gap: 1 }}>
-        <Text variant="secondary" style={{ fontWeight: '600' }}>
+        <InlineMarkdown variant="secondary" style={{ fontWeight: '600' }}>
           {option.label}
-        </Text>
+        </InlineMarkdown>
         {!!option.description && (
-          <Text variant="secondary" color="muted" numberOfLines={2}>
+          <InlineMarkdown variant="secondary" color="muted">
             {option.description}
-          </Text>
+          </InlineMarkdown>
         )}
       </View>
     </Pressable>
   );
 }
 
-function answersFor(prompt: MobileQuestion, { choices, custom, reply }: Answers) {
-  if (!prompt.questions.length) return { reply: reply.trim() };
-  return Object.fromEntries(
-    prompt.questions.map((q) => [
-      q.question,
-      [...(choices[q.question] ?? []), custom[q.question]?.trim()].filter(Boolean).join(', '),
-    ]),
+/** One question under its heading, with its options and room for an answer of your own. */
+function OneQuestion({
+  asked,
+  answers,
+  onChange,
+  disabled,
+  send,
+}: {
+  asked: Asked;
+  answers: Answers;
+  onChange: (answers: Answers) => void;
+  disabled: boolean;
+  send: ReactNode;
+}) {
+  const { question, header, multiSelect, options } = asked;
+  return (
+    <View style={{ gap: space.sm }}>
+      <View style={{ gap: 2 }}>
+        {!!header && (
+          <Text variant="label" color="muted">
+            {header}
+          </Text>
+        )}
+        <QuestionText>{question}</QuestionText>
+      </View>
+      {multiSelect && (
+        <Text variant="secondary" color="muted">
+          Choose any that apply.
+        </Text>
+      )}
+      <View style={{ gap: 2, marginHorizontal: -4 }}>
+        {options.map((option) => (
+          <OptionRow
+            key={option.label}
+            option={option}
+            multiSelect={multiSelect}
+            selected={answers.choices[question]?.includes(option.label) ?? false}
+            disabled={disabled}
+            onToggle={(selected) => onChange(withChoice(answers, asked, option.label, selected))}
+          />
+        ))}
+      </View>
+      <AnswerRow send={send}>
+        <AnswerField
+          accessibilityLabel={`Custom answer: ${question}`}
+          placeholder="Or write your own"
+          value={answers.custom[question] ?? ''}
+          onChangeText={(words) => onChange(withWords(answers, asked, words))}
+          multiline
+          editable={!disabled}
+        />
+      </AnswerRow>
+    </View>
   );
 }
 
@@ -204,7 +239,7 @@ export function QuestionForm({
     JSON.stringify(['question', prompt.chatId, prompt.subChatId, prompt.source, prompt.id]),
     { choices: {}, custom: {}, reply: '' },
   );
-  const { choices, custom, reply } = draft.value;
+  const { reply } = draft.value;
   const action = useAction();
   const answers = answersFor(prompt, draft.value);
   async function submit() {
@@ -238,7 +273,7 @@ export function QuestionForm({
     <DecisionCard icon={CircleQuestionMark} eyebrow={`${name} needs your answer`}>
       {!prompt.questions.length && (
         <>
-          <PromptText>{prompt.title}</PromptText>
+          <QuestionText>{prompt.title}</QuestionText>
           <AnswerRow send={send}>
             <AnswerField
               accessibilityLabel="Reply to your agent"
@@ -252,51 +287,14 @@ export function QuestionForm({
         </>
       )}
       {prompt.questions.map((q, index) => (
-        <View key={q.question} style={{ gap: space.sm }}>
-          <PromptText>{q.question}</PromptText>
-          {q.multiSelect && (
-            <Text variant="secondary" color="muted">
-              Choose any that apply.
-            </Text>
-          )}
-          <View style={{ gap: 2, marginHorizontal: -4 }}>
-            {q.options.map((option) => (
-              <OptionRow
-                key={option.label}
-                option={option}
-                multiSelect={q.multiSelect}
-                selected={choices[q.question]?.includes(option.label) ?? false}
-                disabled={action.busy}
-                onToggle={(selected) =>
-                  draft.update({
-                    ...draft.value,
-                    choices: {
-                      ...choices,
-                      [q.question]: toggleChoice(
-                        choices[q.question] ?? [],
-                        option.label,
-                        q.multiSelect,
-                        selected,
-                      ),
-                    },
-                  })
-                }
-              />
-            ))}
-          </View>
-          <AnswerRow send={index === last ? send : null}>
-            <AnswerField
-              accessibilityLabel={`Custom answer: ${q.question}`}
-              placeholder="Or write your own"
-              value={custom[q.question] ?? ''}
-              onChangeText={(value) =>
-                draft.update({ ...draft.value, custom: { ...custom, [q.question]: value } })
-              }
-              multiline
-              editable={!action.busy}
-            />
-          </AnswerRow>
-        </View>
+        <OneQuestion
+          key={q.question}
+          asked={q}
+          answers={draft.value}
+          onChange={draft.update}
+          disabled={action.busy}
+          send={index === last ? send : null}
+        />
       ))}
       {action.error && <Note error>{action.error}</Note>}
     </DecisionCard>
@@ -325,6 +323,7 @@ export function PermissionForm({
   onAnswered: () => void;
 }) {
   const t = useTheme();
+  const { subAgentTitle } = prompt;
   const action = useAction();
   async function respond(approved: boolean) {
     if (
@@ -339,9 +338,12 @@ export function PermissionForm({
       onAnswered();
   }
   return (
-    <DecisionCard icon={ShieldAlert} eyebrow={`${name} is asking permission`}>
+    <DecisionCard
+      icon={ShieldAlert}
+      eyebrow={subAgentTitle ? `Sub-agent: ${subAgentTitle}` : `${name} is asking permission`}
+    >
       <View style={{ gap: space.sm }}>
-        <PromptText>{prompt.title}</PromptText>
+        <Text variant="row">{prompt.title}</Text>
         {!!prompt.description && (
           <View
             style={{
@@ -351,9 +353,11 @@ export function PermissionForm({
               paddingVertical: 10,
             }}
           >
-            <Text variant="mono" color="secondary" selectable numberOfLines={4}>
-              {prompt.description}
-            </Text>
+            <Fold height={DETAIL_HEIGHT}>
+              <Text variant="mono" color="secondary" selectable>
+                {prompt.description}
+              </Text>
+            </Fold>
           </View>
         )}
       </View>
@@ -369,7 +373,7 @@ export function PermissionForm({
             Deny
           </Button>
           <Button small busy={action.busy} onPress={() => void respond(true)}>
-            Allow once
+            Allow this time
           </Button>
         </View>
       ) : (

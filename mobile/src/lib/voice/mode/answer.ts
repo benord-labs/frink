@@ -4,6 +4,7 @@ import type {
   MobileQuestion,
   MobileRequest,
 } from '@frink/shared/types/remote/mobile';
+import { toolOfMcpQuestion } from '@frink/shared/lib/permissions/mcp-question';
 import { spokenText } from '@frink/shared/lib/voice/spoken-text';
 
 /** What a spoken answer may settle: a permission, or a question with one list of choices. */
@@ -19,7 +20,7 @@ export type Answer =
   | { kind: 'question'; id: string; question: string; label: string };
 
 export const ON_SCREEN = 'Please answer on screen.';
-const APPROVE = new Set(['yes', 'allow', 'approve', 'allow it', 'allow once']);
+const APPROVE = new Set(['yes', 'allow', 'approve', 'allow it', 'allow once', 'allow this time']);
 const DENY = new Set(['no', 'deny', 'deny it', 'dont allow', 'do not allow']);
 const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 /** Spoken details stop here; the rest stays on screen. */
@@ -70,9 +71,13 @@ function capped(text: string): string {
   return `${flat.slice(0, cut > 0 ? cut : DETAIL_CAP)}… The rest is on screen.`;
 }
 
-/** The words of an add-on tool's own name, as the card's title shows it, e.g. "create issue". */
+/** The words of an add-on tool's own name, as the card's title shows it, e.g. "create issue". An older
+ * computer puts the tool's full name there. */
 function toolWords(title: string): string | null {
-  const name = /^mcp__.+__([A-Za-z0-9_-]+)$/.exec(title)?.[1] ?? '';
+  const asked = toolOfMcpQuestion(title) ?? '';
+  const name = /^[A-Za-z0-9 ]+$/.test(asked)
+    ? asked
+    : (/^mcp__.+__([A-Za-z0-9_-]+)$/.exec(title)?.[1] ?? '');
   const words = name
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .split(/[\s_-]+/)

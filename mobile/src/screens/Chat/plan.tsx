@@ -1,58 +1,23 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { ArrowUp, ClipboardList } from 'lucide-react-native';
+import { ArrowUp, ChevronDown, ChevronUp, ClipboardList } from 'lucide-react-native';
+import { APPROVE_PLAN_LABEL, PLAN_READY_TITLE } from '@frink/shared/lib/plan-words';
 import { useAction } from '../../lib/connection';
 import { useDraft } from '../../lib/drafts';
 import { Button, IconButton } from '../../ui/button';
 import { Markdown } from '../../ui/Markdown';
-import { backgroundImage } from '../../ui/material';
-import { Text } from '../../ui/text';
 import { space, useTheme } from '../../ui/theme';
+import { Fold } from './Decision/fold';
+import { InlineMarkdown } from './Decision/inline-markdown';
+import { headline } from './Decision/inline-runs';
 import { Note } from './note';
 import { AnswerField, AnswerRow, DecisionCard } from './questions';
 
 /** The plan waiting for review, and where its decision goes. */
 export type PendingPlan = { id: string; chatId: string; subChatId: string; onDecided: () => void };
 
-// Taller plans fold to about ten lines until the reader asks for the rest.
-const FOLDED_HEIGHT = 250;
-
-function FoldedMarkdown({ text }: { text: string }) {
-  const t = useTheme();
-  const [open, setOpen] = useState(false);
-  const [height, setHeight] = useState(0);
-  const long = height > FOLDED_HEIGHT;
-  return (
-    <View style={{ gap: space.xs }}>
-      <View style={{ maxHeight: open ? undefined : FOLDED_HEIGHT, overflow: 'hidden' }}>
-        <View onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
-          <Markdown content={text} />
-        </View>
-        {long && !open && (
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: 64,
-              // The card's own fill, fading in over the cut-off lines.
-              ...backgroundImage(`linear-gradient(180deg, ${t.solidCard}00, ${t.solidCard})`),
-            }}
-          />
-        )}
-      </View>
-      {long && (
-        <Pressable accessibilityRole="button" onPress={() => setOpen(!open)} hitSlop={8}>
-          <Text variant="secondary" color="accent" style={{ fontWeight: '600' }}>
-            {open ? 'Show less' : 'Show more'}
-          </Text>
-        </Pressable>
-      )}
-    </View>
-  );
-}
+/** About ten lines of a plan. */
+const PLAN_HEIGHT = 250;
 
 /** Approve starts the build, as in the desktop app; Send back replies with a note and Frink replans. */
 function PlanDecision({ plan }: { plan: PendingPlan }) {
@@ -109,7 +74,7 @@ function PlanDecision({ plan }: { plan: PendingPlan }) {
         </Button>
         {!writing && (
           <Button small disabled={action.busy} busy={action.busy} onPress={() => void decide(true)}>
-            Approve
+            {APPROVE_PLAN_LABEL}
           </Button>
         )}
       </View>
@@ -117,16 +82,47 @@ function PlanDecision({ plan }: { plan: PendingPlan }) {
   );
 }
 
+/** A plan that no longer waits, closed until it is asked for. */
+function SettledPlan({ text }: { text: string }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const Chevron = open ? ChevronUp : ChevronDown;
+  return (
+    <DecisionCard icon={ClipboardList} eyebrow="Plan" settled>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={open ? 'Hide the plan' : 'Show the plan'}
+        accessibilityState={{ expanded: open }}
+        aria-expanded={open}
+        onPress={() => setOpen(!open)}
+        hitSlop={12}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+      >
+        <InlineMarkdown
+          variant="secondary"
+          color="secondary"
+          numberOfLines={1}
+          style={{ flex: 1, minWidth: 0 }}
+        >
+          {headline(text)}
+        </InlineMarkdown>
+        <Chevron size={16} color={t.muted} strokeWidth={2} />
+      </Pressable>
+      {open && <Markdown content={text} />}
+    </DecisionCard>
+  );
+}
+
 /** A plan Frink wrote. The one waiting for review carries its decision; earlier ones just read. */
 export function PlanCard({ text, pending }: { text: string; pending?: PendingPlan }) {
+  const t = useTheme();
+  if (!pending) return <SettledPlan text={text} />;
   return (
-    <DecisionCard
-      icon={ClipboardList}
-      eyebrow={pending ? 'Plan ready for your review' : 'Plan'}
-      settled={!pending}
-    >
-      <FoldedMarkdown text={text} />
-      {pending && <PlanDecision plan={pending} />}
+    <DecisionCard icon={ClipboardList} eyebrow={PLAN_READY_TITLE}>
+      <Fold height={PLAN_HEIGHT} fade={t.solidCard}>
+        <Markdown content={text} />
+      </Fold>
+      <PlanDecision plan={pending} />
     </DecisionCard>
   );
 }

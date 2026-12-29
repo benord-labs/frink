@@ -2,7 +2,8 @@ import * as Clipboard from 'expo-clipboard';
 import { useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { Check, Copy, CornerDownRight } from 'lucide-react-native';
-import type { MobileTextRun } from '@frink/shared/types/remote/mobile';
+import { formatWorkedLabel } from '@frink/shared/lib/elapsed-time/format-elapsed-time';
+import type { MobileActivity, MobileTextRun } from '@frink/shared/types/remote/mobile';
 import type { PendingMessage } from '../../../lib/chat/pending';
 import { GlassSurface } from '../../../ui/material';
 import { Markdown } from '../../../ui/Markdown';
@@ -11,10 +12,14 @@ import { radius, space, useTheme } from '../../../ui/theme';
 import { Note } from '../note';
 import { PlanCard, type PendingPlan } from '../plan';
 import { AgentRow } from './agent-row';
+import { AnsweredCard } from './answered-card';
 import { Attachments, type ChatPictures } from './attachments';
+import { Disclosure } from './disclosure';
+import { OwnFold } from './fold';
 import { MentionText } from './mention-text';
-import { attachmentsOf, contentGroups, copyText, type Group } from './parts';
+import { attachmentsOf, contentGroups, copyText, type Group, type Work } from './parts';
 import { ToolRun } from './tool-run';
+import { useAnswerStart } from './use-answer-start';
 
 /** The phone's own words: a right-aligned bubble on the shared glass material. */
 function Bubble({ children, compact = false }: { children: ReactNode; compact?: boolean }) {
@@ -101,22 +106,48 @@ function CopyAction({ text }: { text: string }) {
   );
 }
 
-function AssistantGroup({
-  messageId,
-  group,
-  plan,
-  pictures,
-}: {
-  messageId: string;
+/** What a finished reply did before its answer, behind one line: "Worked for 2m 10s". */
+function WorkFold({ work, label }: { work: Work; label: string }) {
+  return (
+    <Disclosure label={label}>
+      <View style={{ gap: space.sm }}>
+        {work.groups.map((group, index) =>
+          group.type === 'tools' ? (
+            <ToolRun key={index} tools={group.tools} />
+          ) : (
+            group.type === 'text' && <Markdown key={index} content={group.text} />
+          ),
+        )}
+      </View>
+    </Disclosure>
+  );
+}
+
+type GroupProps = {
+  message: PendingMessage;
+  activity: MobileActivity;
   group: Group;
+  /** Nothing follows it in the message. */
+  isLast: boolean;
   plan?: PendingPlan;
   pictures: ChatPictures;
-}) {
+};
+
+function AssistantGroup({ message, activity, group, isLast, plan, pictures }: GroupProps) {
   if (group.type === 'pictures')
     return (
-      <Attachments messageId={messageId} items={group.items} end={false} pictures={pictures} />
+      <Attachments messageId={message.id} items={group.items} end={false} pictures={pictures} />
     );
-  if (group.type === 'tools') return <ToolRun tools={group.tools} />;
+  if (group.type === 'work')
+    return (
+      <WorkFold
+        work={group}
+        label={formatWorkedLabel(message.durationMs, activity === 'background')}
+      />
+    );
+  if (group.type === 'tools')
+    return <ToolRun tools={group.tools} isLive={isLast && activity === 'running'} />;
+  if (group.type === 'answered') return <AnsweredCard answered={group.answered} />;
   if (group.type === 'agent') return <AgentRow agent={group.agent} />;
   if (group.type === 'steer') return <SteerBubble text={group.text} runs={group.runs} />;
   if (group.type === 'plan')
@@ -164,59 +195,65 @@ export function PendingCaption({
   );
 }
 
-/** One message. Only the newest reply (`latest`) carries a Copy button, so a long chat isn't a
- *  column of repeated icons; earlier replies stay selectable. `plan` is the one awaiting review. */
-export function Message({
-  message,
-  latest = false,
-  plan,
-  pictures,
-  onRetry,
-  onDiscard,
-}: {
+type MessageProps = {
   message: PendingMessage;
+  /** What the chat does with this message now: idle for any but the newest reply. */
+  activity?: MobileActivity;
   latest?: boolean;
   plan?: PendingPlan;
   pictures: ChatPictures;
   onRetry?: (id: string) => void;
   onDiscard?: (id: string) => void;
-}) {
-  const groups = contentGroups(message);
-  const attachments = attachmentsOf(message);
-  const text = copyText(groups);
-  // Copy sits under the last prose or plan, not after trailing tool steps.
-  const lastText = latest
-    ? groups.findLastIndex((group) => group.type === 'text' || group.type === 'plan')
-    : -1;
-  if (message.role === 'user') {
-    const prose = groups.filter((group): group is Prose => group.type === 'text');
-    return (
-      <View testID={`message-${message.id}`} style={{ alignItems: 'flex-end', gap: 6 }}>
-        <View
-          style={{
-            alignSelf: 'stretch',
-            alignItems: 'flex-end',
-            gap: 6,
-            opacity: message.pending ? 0.6 : 1,
-          }}
-        >
-          <Attachments messageId={message.id} items={attachments} end pictures={pictures} />
-          {prose.length > 0 && (
-            <Bubble>
+};
+
+/** The user's words: what they attached, then their bubble or the questions they answered. */
+function OwnMessage({ message, pictures, onRetry, onDiscard }: MessageProps) {
+  const { answered } = message;
+  const prose = contentGroups(message).filter((group): group is Prose => group.type === 'text');
+  return (
+    <View testID={`message-${message.id}`} style={{ alignItems: 'flex-end', gap: 6 }}>
+      <View
+        style={{
+          alignSelf: 'stretch',
+          alignItems: answered ? 'stretch' : 'flex-end',
+          gap: 6,
+          opacity: message.pending ? 0.6 : 1,
+        }}
+      >
+        <Attachments
+          messageId={message.id}
+          items={attachmentsOf(message)}
+          end
+          pictures={pictures}
+        />
+        {answered && <AnsweredCard answered={answered} />}
+        {!answered && prose.length > 0 && (
+          <Bubble>
+            <OwnFold>
               <View style={{ gap: space.sm }}>
                 {prose.map((group, index) => (
                   <MentionText key={`${index}-${group.text}`} text={group.text} runs={group.runs} />
                 ))}
               </View>
-            </Bubble>
-          )}
-        </View>
-        {message.pending && (
-          <PendingCaption message={message} onRetry={onRetry} onDiscard={onDiscard} />
+            </OwnFold>
+          </Bubble>
         )}
       </View>
-    );
-  }
+      {message.pending && (
+        <PendingCaption message={message} onRetry={onRetry} onDiscard={onDiscard} />
+      )}
+    </View>
+  );
+}
+
+function Reply({ message, activity = 'idle', latest = false, plan, pictures }: MessageProps) {
+  const groups = contentGroups(message, useAnswerStart(message, activity));
+  // Copy sits under the last prose or plan, not after trailing tool steps.
+  const lastText = latest
+    ? groups.findLastIndex((group) => group.type === 'text' || group.type === 'plan')
+    : -1;
+  const answer =
+    groups[0]?.type === 'work' ? groups.findIndex((group) => group.type === 'text') : -1;
   return (
     <View testID={`message-${message.id}`} style={{ alignSelf: 'stretch', gap: space.sm }}>
       {message.role === 'system' && (
@@ -224,13 +261,36 @@ export function Message({
           System
         </Text>
       )}
-      <Attachments messageId={message.id} items={attachments} end={false} pictures={pictures} />
+      <Attachments
+        messageId={message.id}
+        items={attachmentsOf(message)}
+        end={false}
+        pictures={pictures}
+      />
       {groups.map((group, index) => (
         <View key={`${group.type}-${index}`} style={{ gap: space.xs }}>
-          <AssistantGroup messageId={message.id} group={group} plan={plan} pictures={pictures} />
-          {index === lastText && <CopyAction text={text} />}
+          {index === answer && (
+            <Text variant="label" color="muted" style={{ paddingTop: space.sm }}>
+              Response
+            </Text>
+          )}
+          <AssistantGroup
+            message={message}
+            activity={activity}
+            group={group}
+            isLast={index === groups.length - 1}
+            plan={plan}
+            pictures={pictures}
+          />
+          {index === lastText && <CopyAction text={copyText(groups)} />}
         </View>
       ))}
     </View>
   );
+}
+
+/** One message. Only the newest reply (`latest`) carries a Copy button, so a long chat isn't a
+ *  column of repeated icons; earlier replies stay selectable. `plan` is the one awaiting review. */
+export function Message(props: MessageProps) {
+  return props.message.role === 'user' ? <OwnMessage {...props} /> : <Reply {...props} />;
 }

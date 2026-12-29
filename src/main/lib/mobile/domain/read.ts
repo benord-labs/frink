@@ -17,6 +17,7 @@ import { listProjectsByRecentActivity } from '../../db/repos/projects';
 import { chats, projects, subChats, tasks } from '../../db/schema';
 import { notASubAgent } from '../../db/schema/sub-agents';
 import { getBatteryPercent } from '../../power';
+import { isPlanOpen } from '../../trpc/routers/chats/stats/plan-approval';
 import { chatsBySubChat, readAgentCounts } from '../live-activity/counts';
 import { listMobileApps } from '../apps';
 import { readMobileBot } from './bot';
@@ -158,7 +159,7 @@ export async function readMobileChats({
     .orderBy(({ lastActiveAt }) => [desc(lastActiveAt), desc(chats.id)])
     .limit(limit + 1);
   const page = rows.slice(0, limit);
-  const activity = await chatActivity(page.map((chat) => chat.id));
+  const { activity, openPlans } = await chatStates(page.map((chat) => chat.id));
   return {
     items: page.map((chat) => ({
       id: chat.id,
@@ -168,6 +169,8 @@ export async function readMobileChats({
       lastActiveAt: chat.lastActiveAt.toISOString(),
       activity: activity.get(chat.id) ?? 'idle',
       kind: chat.flowRunId ? 'flow' : 'chat',
+      // A Flow run approves its own plan.
+      ...(!chat.flowRunId && openPlans.has(chat.id) && { planOpen: true }),
     })),
     hasMore: rows.length > limit,
   };
@@ -175,20 +178,30 @@ export async function readMobileChats({
 
 const activityRank: Record<MobileActivity, number> = { idle: 0, background: 1, running: 2 };
 
-/** Each chat's busiest conversation, from the in-memory execution and stream registries. */
-async function chatActivity(chatIds: string[]): Promise<Map<string, MobileActivity>> {
-  const result = new Map<string, MobileActivity>();
-  if (!chatIds.length) return result;
-  const rows = await getDatabase()
-    .select({ id: subChats.id, chatId: subChats.chatId })
+/** Each chat's busiest conversation, from the in-memory execution and stream registries, and the
+ * chats where a plan waits for Approve. */
+async function chatStates(chatIds: string[]) {
+  const activity = new Map<string, MobileActivity>();
+  const openPlans = new Set<string>();
+  if (!chatIds.length) return { activity, openPlans };
+  const db = getDatabase();
+  const rows = await db
+    .select({
+      id: subChats.id,
+      chatId: subChats.chatId,
+      mode: subChats.mode,
+      updatedAt: subChats.updatedAt,
+    })
     .from(subChats)
     .where(inArray(subChats.chatId, chatIds));
-  for (const row of rows) {
-    const activity = subChatActivity(row.id);
-    if (activityRank[activity] > activityRank[result.get(row.chatId) ?? 'idle'])
-      result.set(row.chatId, activity);
+  for (const { id, chatId, mode, updatedAt } of rows) {
+    const current = subChatActivity(id);
+    if (activityRank[current] > activityRank[activity.get(chatId) ?? 'idle'])
+      activity.set(chatId, current);
+    if (mode === 'plan' && isPlanOpen(db, id, updatedAt?.getTime() ?? Date.now()))
+      openPlans.add(chatId);
   }
-  return result;
+  return { activity, openPlans };
 }
 
 export async function readMobileProjects(): Promise<MobileProject[]> {

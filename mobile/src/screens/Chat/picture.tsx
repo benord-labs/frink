@@ -15,8 +15,9 @@ import type { MobileRequest } from '@frink/shared/types/remote/mobile';
 import { useConnection } from '../../lib/connection';
 import { keptPicture, loadPicture, type Picture as Loaded } from '../../lib/pictures';
 import { IconButton } from '../../ui/button';
+import { Text } from '../../ui/text';
 import { radius, space, useTheme } from '../../ui/theme';
-import { frameOf } from './picture-frame';
+import { frameOf, type PictureFit } from './picture-frame';
 
 /** What to draw: a picture on the computer, or a file on this phone. */
 type PictureSource =
@@ -106,12 +107,17 @@ function usePicture(source: PictureSource, eager: boolean) {
 export function Picture({
   source,
   label,
+  caption,
+  fit = 'alone',
   eager,
   renderChip,
   missing,
 }: {
   source: PictureSource;
   label: string;
+  /** The words under it, once it shows. */
+  caption?: string;
+  fit?: PictureFit;
   eager: boolean;
   /** Stands here until it is asked for. */
   renderChip: (show: () => void) => ReactNode;
@@ -123,8 +129,9 @@ export function Picture({
   const [full, setFull] = useState(false);
   if (picture === null) return missing;
   if (!wanted) return renderChip(show);
+  const { frame, inner } = frameOf(picture?.ratio ?? USUAL_RATIO, fit);
   return (
-    <>
+    <View style={{ gap: 6, width: fit === 'card' ? '100%' : undefined }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Open the picture"
@@ -132,31 +139,41 @@ export function Picture({
         disabled={!picture}
         onPress={() => setFull(true)}
         style={({ pressed }) => ({
-          ...frameOf(picture?.ratio ?? USUAL_RATIO),
-          borderRadius: radius.lg,
+          ...frame,
+          borderRadius: fit === 'card' ? 0 : fit === 'tile' ? radius.md : radius.lg,
           overflow: 'hidden',
           // A white page would have no edge on a white chat.
-          borderWidth: 1,
+          borderWidth: fit === 'card' ? 0 : 1,
           borderColor: t.border,
           backgroundColor: t.fill,
-          alignItems: 'center',
-          justifyContent: 'center',
           opacity: pressed ? 0.85 : 1,
         })}
       >
-        {picture ? (
-          <Image
-            source={{ uri: picture.uri }}
-            onError={fail}
-            style={{ width: '100%', height: '100%' }}
-          />
-        ) : (
-          <ActivityIndicator color={t.muted} />
-        )}
+        <View style={[inner, { alignItems: 'center', justifyContent: 'center' }]}>
+          {picture ? (
+            <Image
+              source={{ uri: picture.uri }}
+              onError={fail}
+              style={{ width: '100%', height: '100%' }}
+            />
+          ) : (
+            <ActivityIndicator color={t.muted} />
+          )}
+        </View>
       </Pressable>
+      {!!caption && (
+        <Text
+          variant="label"
+          color="muted"
+          numberOfLines={2}
+          style={{ width: frame.width, fontWeight: '400' }}
+        >
+          {caption}
+        </Text>
+      )}
       {full && picture && (
         <FullPicture uri={picture.uri} label={label} onClose={() => setFull(false)} />
       )}
-    </>
+    </View>
   );
 }

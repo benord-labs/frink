@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { ChevronDown, ChevronRight } from 'lucide-react-native';
+import { View } from 'react-native';
+import { stepWords } from '@frink/shared/lib/work-log/step-words';
 import type { StatusGlyph as GlyphName, StatusTone } from '../../../lib/status';
 import { StatusGlyph } from '../../../ui/glyphs';
 import { Text } from '../../../ui/text';
 import { space, useTheme } from '../../../ui/theme';
-import { TOOL_STATE_WORD, toolLabel, toolRunSummary, type Tool } from './parts';
+import { Disclosure } from './disclosure';
+import { realSteps, STEP_ENDS, toolRunSummary, type Tool } from './parts';
 
 const GLYPH: Record<Tool['state'], { glyph: GlyphName; tone: StatusTone }> = {
   running: { glyph: 'live', tone: 'accent' },
@@ -14,64 +14,39 @@ const GLYPH: Record<Tool['state'], { glyph: GlyphName; tone: StatusTone }> = {
   interrupted: { glyph: 'cancelled', tone: 'quiet' },
   unknown: { glyph: 'never', tone: 'quiet' },
 };
-const SUMMARY_GLYPH = {
-  running: GLYPH.running,
-  done: GLYPH.completed,
-  failed: GLYPH.failed,
-  stopped: GLYPH.interrupted,
+const SUMMARY = {
+  running: { ...GLYPH.running, color: 'accent' },
+  done: { ...GLYPH.completed, color: 'muted' },
+  failed: { ...GLYPH.failed, color: 'danger' },
+  stopped: { ...GLYPH.interrupted, color: 'muted' },
 } as const;
 
-function ToolLine({ tool }: { tool: Tool }) {
+function ToolLine({ tool: { name, state } }: { tool: Tool }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 28 }}>
-      <StatusGlyph {...GLYPH[tool.state]} size={14} />
+      <StatusGlyph {...GLYPH[state]} size={14} />
       <Text variant="secondary" numberOfLines={1} style={{ flexShrink: 1 }}>
-        {toolLabel(tool.name)}
+        {stepWords(name, state !== 'running')}
       </Text>
-      <Text variant="secondary" color="muted">
-        {TOOL_STATE_WORD[tool.state]}
-      </Text>
+      {STEP_ENDS[state] && (
+        <Text variant="secondary" color="muted">
+          {STEP_ENDS[state]}
+        </Text>
+      )}
     </View>
   );
 }
 
-/** A run of tool steps as one quiet line ("Worked · 6 steps") that opens to the step list. */
-export function ToolRun({ tools }: { tools: Tool[] }) {
+/** A run of steps as one quiet line ("Ran 3 commands, read 2 files") that opens to the step list. A
+ * live one still belongs to a reply being written, and says what it does now. */
+export function ToolRun({ tools, isLive = false }: { tools: Tool[]; isLive?: boolean }) {
   const t = useTheme();
-  const [open, setOpen] = useState(false);
-  const summary = toolRunSummary(tools);
-  const Chevron = open ? ChevronDown : ChevronRight;
+  const { label, state } = toolRunSummary(tools, isLive);
+  const { color, ...glyph } = SUMMARY[state];
+  const steps = realSteps(tools);
   return (
-    <View style={{ gap: 2 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={summary.label}
-        accessibilityState={{ expanded: open }}
-        aria-expanded={open}
-        onPress={() => setOpen((value) => !value)}
-        hitSlop={{ top: 6, bottom: 6 }}
-        style={({ pressed }) => ({
-          alignSelf: 'flex-start',
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: space.sm,
-          minHeight: 32,
-          opacity: pressed ? 0.6 : 1,
-        })}
-      >
-        <StatusGlyph {...SUMMARY_GLYPH[summary.state]} size={15} />
-        <Text
-          variant="secondary"
-          color={
-            summary.state === 'running' ? 'accent' : summary.state === 'failed' ? 'danger' : 'muted'
-          }
-          style={{ fontWeight: '500' }}
-        >
-          {summary.label}
-        </Text>
-        <Chevron size={15} color={t.muted} strokeWidth={2} />
-      </Pressable>
-      {open && (
+    <Disclosure label={label} color={color} glyph={<StatusGlyph {...glyph} size={15} />}>
+      {steps.length > 0 && (
         <View
           style={{
             marginLeft: 7,
@@ -81,11 +56,11 @@ export function ToolRun({ tools }: { tools: Tool[] }) {
             paddingVertical: space.xs,
           }}
         >
-          {tools.map((tool) => (
+          {steps.map((tool) => (
             <ToolLine key={tool.id} tool={tool} />
           ))}
         </View>
       )}
-    </View>
+    </Disclosure>
   );
 }

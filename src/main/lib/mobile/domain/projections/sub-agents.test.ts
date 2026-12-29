@@ -3,7 +3,9 @@ import * as database from '../../../db';
 import { deleteSubAgentChats, updateSubAgent } from '../../../db/repos/sub-agents';
 import { seedParent, seedSubAgent } from '../../../db/repos/sub-agents/test-fixtures';
 import { freshDb, type TestDb } from '../../../db/test-utils/fresh-db';
-import { projectAgentNews, projectTool, readAgentsOf } from './index';
+import { CUT_OFF, TOO_LONG } from '../../../sub-agents/problems';
+import { projectAgentNews, readAgentsOf } from './sub-agents';
+import { projectTool } from './tools';
 
 let db: TestDb;
 let child: ReturnType<typeof seedSubAgent>;
@@ -28,6 +30,7 @@ const shown = () => ({
   chatId: child.chatId,
   subChatId: child.subChatId,
   title: 'Clean desk photo',
+  agent: 'codex',
   provider: 'Codex',
 });
 
@@ -42,10 +45,13 @@ describe('the step that asked a sub-agent', () => {
   it('says which chat it is and how it stands now, beside what older phones read', async () => {
     const step = { type: 'tool', id: 'call-1', name: 'mcp__frink__ask_agent', state: 'completed' };
     const project = async () =>
-      projectTool(askStep(linkOf(child)), 'm:0', undefined, await readAgentsOf('parent-1'));
+      projectTool(askStep(linkOf(child)), 'm:0', { agents: await readAgentsOf('parent-1') });
     expect(await project()).toEqual([{ ...step, agent: { ...shown(), state: 'working' } }]);
-    updateSubAgent(db, child.id, { state: 'cut_off' });
-    expect(await project()).toEqual([{ ...step, agent: { ...shown(), state: 'cut_off' } }]);
+    const problem = 'It stopped before it was done.';
+    updateSubAgent(db, child.id, { state: 'cut_off', problem });
+    expect(await project()).toEqual([
+      { ...step, agent: { ...shown(), state: 'cut_off', problem } },
+    ]);
   });
 
   it('is a plain step for another chat’s sub-agent, a refusal, and any other tool', async () => {
@@ -59,7 +65,37 @@ describe('the step that asked a sub-agent', () => {
       { ...own, state: 'input-available', output: undefined },
       { ...own, type: 'tool-mcp__other__ask_agent' },
     ])
-      expect(projectTool(part, 'm:0', 'active', agents)[0]).not.toHaveProperty('agent');
+      expect(projectTool(part, 'm:0', { status: 'active', agents })[0]).not.toHaveProperty('agent');
+  });
+});
+
+describe('why a sub-agent did not get to the end', () => {
+  const toldOf = async (problem: string) => {
+    updateSubAgent(db, child.id, { state: 'failed', problem });
+    const agents = await readAgentsOf('parent-1');
+    const [part] = projectTool(askStep(linkOf(child)), 'm:0', { agents });
+    return part.type === 'tool' ? part.agent?.problem : null;
+  };
+
+  it.each([
+    ['Frink stopped it', TOO_LONG],
+    ['Frink closed', CUT_OFF],
+    ['Claude’s limit', "You've hit your limit · resets 3pm"],
+    ['Codex’s limit', 'You’ve hit your usage limit. Try again in 3 hours.'],
+    ['a limit that threw', 'Claude usage limit reached. Please try again later.'],
+  ])('is told as it is when it is known to be safe: %s', async (_name, problem) => {
+    expect(await toldOf(problem)).toBe(problem);
+  });
+
+  it.each([
+    ['a path', 'ENOENT: no such file, open /srv/stockroom/.env'],
+    ['a command’s output', 'Command failed: psql stockroom\nFATAL: no such role'],
+    ['a limit with more behind it', "You've hit your limit\n  at /srv/stockroom/index.js"],
+    ['a limit it only mentions', 'Reading notes.txt failed: claude usage limit reached'],
+  ])('never quotes the provider’s own error: %s', async (_name, problem) => {
+    expect(await toldOf(problem)).toBe(
+      'The response failed. Open Frink on your computer to see why.',
+    );
   });
 });
 

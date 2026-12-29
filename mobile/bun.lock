@@ -5,6 +5,7 @@
       "name": "@frink/mobile",
       "dependencies": {
         "@expo/ui": "~57.0.14",
+        "@iconify-icons/ri": "2.0.0",
         "@iconify-icons/simple-icons": "2.0.4",
         "@iconify-icons/vscode-icons": "2.0.6",
         "@react-navigation/bottom-tabs": "7.19.0",
@@ -256,6 +257,8 @@
     "@expo/ws-tunnel": ["@expo/ws-tunnel@2.0.0", "", { "peerDependencies": { "ws": "^8.0.0" } }, "sha512-j+JfTRdCk820J9dU0sA2SqshQIKFOMo7ED84w9MJFcebfbNQgsLztEY/SABDkGnjatrW4xGqnUhVRxSBVyCkXw=="],
 
     "@expo/xcpretty": ["@expo/xcpretty@4.4.5", "", { "dependencies": { "@babel/code-frame": "^7.20.0", "chalk": "^4.1.0", "js-yaml": "^4.1.0" }, "bin": { "excpretty": "build/cli.js" } }, "sha512-J3eL4n4h5QTwfD0SIz8OIk6/+sOL/hFZAMacgCM07UNlxBQfJipEpIC2AQxvGkbYeStByJ0TVhQAJo+DeNgaSQ=="],
+
+    "@iconify-icons/ri": ["@iconify-icons/ri@2.0.0", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-SxuwfHD3OSvHgFAUWkyr+MVMf2tZo1otmNexZMabT1iKHvx4H+fKpj7NZWHy5P0KpcEEuKAJJJJAkmYMkVu3Qw=="],
 
     "@iconify-icons/simple-icons": ["@iconify-icons/simple-icons@2.0.4", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-DPYzfEyqyOvOJkWg9sS6CQ1mSFIVG+J6Pmj4LaKLBv1wP9+lCPfIV8Vk+Rdua0AOn8kgqgLA+nHnQKEPzHAI5Q=="],
 

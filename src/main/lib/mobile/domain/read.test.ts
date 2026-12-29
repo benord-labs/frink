@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as database from '../../db';
-import { chats, projects, subChats, tasks } from '../../db/schema';
+import { chats, projects, subChatMessages, subChats, tasks } from '../../db/schema';
 import { seedFlowRun } from '../../db/test-utils/flow-fixtures';
 import { freshDb, type TestDb } from '../../db/test-utils/fresh-db';
 import { seedSubAgent } from '../../db/repos/sub-agents/test-fixtures';
@@ -180,6 +180,38 @@ describe('mobile chat list', () => {
       { id: 'task-chat', kind: 'chat', activity: 'idle' },
       { id: 'chat-a', kind: 'chat', activity: 'running' },
     ]);
+  });
+
+  it('marks a chat whose plan waits for Approve, but not a Flow step’s', async () => {
+    const { flowRunId } = await seedFlowRun(db, { nodes: [], edges: [] });
+    await db.insert(tasks).values({ id: 'step', description: 'Step', source: 'flow', flowRunId });
+    await db.insert(chats).values({ id: 'flow-chat', taskId: 'step', createdAt: at(1) });
+    await db.insert(subChats).values([
+      { id: 'sub-flow', chatId: 'flow-chat', mode: 'plan', updatedAt: at(10) },
+      { id: 'sub-b', chatId: 'chat-b', mode: 'plan', updatedAt: at(10) },
+      { id: 'sub-c2', chatId: 'chat-c', mode: 'plan', updatedAt: at(10) },
+    ]);
+    const plan = (subChatId: string, status: string) => ({
+      subChatId,
+      seq: 0,
+      message: JSON.stringify({
+        role: 'assistant',
+        parts: [
+          { type: 'tool-frink-plan', input: { planId: subChatId, summary: 'Count boxes', status } },
+        ],
+      }),
+    });
+    await db.insert(subChatMessages).values([
+      plan('sub-flow', 'awaiting_approval'),
+      plan('sub-b', 'awaiting_approval'),
+      plan('sub-c2', 'approved'),
+      // In Agent mode an old plan is no longer asked about.
+      plan('sub-a1', 'awaiting_approval'),
+    ]);
+    const { items } = await readMobileChats();
+    expect(items.filter((chat) => chat.planOpen).map((chat) => chat.id)).toEqual(['chat-b']);
+    // Older phones and quiet chats see no new field.
+    expect(items.find((chat) => chat.id === 'chat-a')).not.toHaveProperty('planOpen');
   });
 
   it('returns the newest 30 by default', async () => {

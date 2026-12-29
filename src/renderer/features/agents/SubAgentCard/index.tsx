@@ -2,10 +2,10 @@ import { Button } from '@benord-labs/frink-primitives';
 import type { ReactElement } from 'react';
 import { aiProviderMark } from '@/components/AiProviderMark';
 import { TextShimmer } from '@/components/ui/text-shimmer';
-import { SUB_AGENT_STATE_LABEL, subAgentName } from '@/lib/agent-chat/sub-agents/sub-agent-words';
 import { useBotColour } from '@/lib/bot/bot-chat';
 import { trpc } from '@/lib/trpc';
 import { cn } from '@/lib/utils';
+import { subAgentName, subAgentStateLine } from '../../../../shared/lib/sub-agent-words';
 import type { SubAgentLink, SubAgentView } from '../../../../shared/types/sub-agents';
 import { useOpenChatFrom } from '../hooks/use-open-chat-from';
 
@@ -14,20 +14,15 @@ const BOT_CARD_CLASS = 'mx-2 max-w-[340px] rounded-[19px] border-0 bg-accent px-
 
 /** How it stands now, and why when it did not get to the end. */
 function State({ state, problem }: Pick<SubAgentView, 'state' | 'problem'>): ReactElement {
-  const label = SUB_AGENT_STATE_LABEL[state];
+  const line = subAgentStateLine(state, problem);
   if (state === 'working') {
     return (
       <TextShimmer as="span" duration={1.2}>
-        {label}
+        {line}
       </TextShimmer>
     );
   }
-  const hasProblem = problem && state !== 'needs_permission';
-  return (
-    <span className={cn(state === 'failed' && 'text-destructive')}>
-      {hasProblem ? `${label}: ${problem}` : label}
-    </span>
-  );
+  return <span className={cn(state === 'failed' && 'text-destructive')}>{line}</span>;
 }
 
 type Props = {

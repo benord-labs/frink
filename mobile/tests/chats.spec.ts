@@ -1,7 +1,7 @@
 import { openTab } from './fixtures/navigation';
 import { expect, test, type Page } from '@playwright/test';
 import { openApp, type AppState } from './fixtures/app';
-import { chatsPage, NOW } from './fixtures/data';
+import { chatsPage, NOW, overviewFixture } from './fixtures/data';
 
 /** The computer's chats search: names or projects containing the query, then the window. */
 function searchChats(input: Record<string, unknown>) {
@@ -57,6 +57,109 @@ test('chats group by project with compact rows and a project-specific compose ac
   await expect(running).toBeVisible();
   await page.getByRole('button', { name: 'New chat in frink', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Project: frink', exact: true })).toBeVisible();
+});
+
+test('a row says who needs you, in the desktop’s words', async ({ page }) => {
+  const [question] = overviewFixture().questions;
+  // Running and waiting at once: the question is what matters.
+  const overview = {
+    ...overviewFixture(),
+    questions: [question, { ...question, chatId: 'chat-1' }],
+  };
+  const chats = chatsPage();
+  chats.items[7] = { ...chats.items[7], planOpen: true };
+  await openChats(page, {
+    data: { overview },
+    respond: (input) => (input.type === 'chats' ? chats : undefined),
+  });
+  const rows = [
+    ['chat-1', 'frink ·Waiting', 'Waiting for your response'],
+    ['chat-2', 'marketing-site ·Background', 'Background'],
+    ['chat-3', 'billing-api · Flow ·Fail', 'Task failed'],
+    ['chat-4', 'design-system ·Plan', 'Plan awaiting approval'],
+    ['chat-6', 'marketing-site ·Waiting', 'Waiting for your response'],
+    ['chat-8', 'design-system ·Plan', 'Plan awaiting approval'],
+  ];
+  for (const [id, words, spoken] of rows) {
+    const row = page.getByTestId(`chat-row-${id}`);
+    await expect(row).toContainText(words);
+    await expect(row).toHaveAccessibleName(new RegExp(`, ${spoken}$`));
+  }
+  await expect(page.getByTestId('chat-row-chat-7')).toContainText('billing-api · 3d');
+  await page.screenshot({ path: 'test-results/chats-states-dark.png' });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.screenshot({ path: 'test-results/chats-states-light.png' });
+});
+
+test.describe('projects', () => {
+  const projects = ['Stockroom', 'billing-api', 'frink', 'marketing-site', 'design-system'].map(
+    (name) => ({
+      // The fixture's chats belong to project-1 to project-4, in this order.
+      id: `project-${['frink', 'marketing-site', 'billing-api', 'design-system'].indexOf(name) + 1}`,
+      name,
+      lastActiveAt: null,
+    }),
+  );
+  const names = (page: Page) => page.getByRole('button', { name: /, project$/ });
+  const openProjects = (page: Page) =>
+    page.getByRole('tab', { name: 'Projects', exact: true }).click();
+
+  test('stand from A to Z, empty ones too, with General Chats last', async ({ page }) => {
+    const chats = chatsPage();
+    chats.items[0] = { ...chats.items[0], projectId: null, projectName: null };
+    const state = await openChats(page, {
+      data: { projects },
+      respond: (input) => (input.type === 'chats' ? { ...chats, hasMore: false } : undefined),
+    });
+    await openProjects(page);
+    await expect(names(page)).toHaveText([
+      'billing-api',
+      'design-system',
+      'frink',
+      'marketing-site',
+      'Stockroom',
+      'General Chats',
+    ]);
+    await expect(page.getByText('No chats yet', { exact: true })).toHaveCount(1);
+    await expect(
+      page.getByRole('button', { name: 'New chat in General Chats', exact: true }),
+    ).toHaveCount(0);
+    expect(requestsOf(state, 'chats').at(-1)?.limit).toBe(200);
+    await names(page).last().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: 'test-results/chats-projects-dark.png' });
+  });
+
+  test('without a chat in the latest 200 are not called empty', async ({ page }) => {
+    await openChats(page, {
+      data: { projects },
+      respond: (input) => (input.type === 'chats' ? longHistory(input) : undefined),
+    });
+    await openProjects(page);
+    await expect(page.getByText('No recent chats', { exact: true })).toHaveCount(1);
+    await expect(page.getByText('No chats yet', { exact: true })).toHaveCount(0);
+  });
+
+  test('stay closed after the app starts again, but a search looks inside', async ({ page }) => {
+    await openChats(page);
+    await openProjects(page);
+    const project = names(page).filter({ hasText: 'frink' });
+    const chat = page.getByTestId('chat-row-chat-1');
+    await project.click();
+    await expect(chat).toHaveCount(0);
+    await page.reload();
+    await openTab(page, 'Chats');
+    await openProjects(page);
+    await expect(project).toHaveAttribute('aria-expanded', 'false');
+    await expect(chat).toHaveCount(0);
+    await page.getByRole('textbox', { name: 'Search chats' }).fill('checkout');
+    await expect(chat).toBeVisible();
+    // Only the projects that match, or hold a chat that does.
+    await expect(names(page)).toHaveText(['frink']);
+    await page.getByRole('textbox', { name: 'Search chats' }).fill('');
+    await expect(chat).toHaveCount(0);
+    await project.click();
+    await expect(chat).toBeVisible();
+  });
 });
 
 test('search asks the computer once typing pauses, and says when nothing matches', async ({

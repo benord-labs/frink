@@ -1,8 +1,8 @@
+import { pageCaption } from '../../../shared/lib/chat-artifacts/page-caption';
 import { type PageIssues, requestOutcome } from '../../../shared/types/chat-artifacts';
 import {
   type BrowserComposerMessage,
   dataUrlToFile,
-  pageCaption,
   sendToComposer,
   useBrowserComposerInbox,
 } from '../chat-artifacts';

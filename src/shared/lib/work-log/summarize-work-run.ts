@@ -1,4 +1,4 @@
-import { isSubagentTaskPart, NARRATION_PART_TYPES } from '../../../../shared/subagent-parts';
+import { isSubagentTaskPart, NARRATION_PART_TYPES } from '../../subagent-parts';
 
 /** Only the input fields the summary reads: the file a read or an edit touched. */
 type SummaryPart = {

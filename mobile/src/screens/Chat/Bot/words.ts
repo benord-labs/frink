@@ -1,5 +1,6 @@
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
 import type { BotMood } from '../../../ui/BotCharacter';
+import { safeWebLink } from '../../../ui/Markdown/sanitize';
 
 export const MOOD_WORDS: Record<BotMood, string> = {
   idle: 'All ears',
@@ -22,6 +23,10 @@ const PAGE_ASKS: Record<NonNullable<MobileBotItem['ask']>, string | null> = {
 export const pageAsk = ({ state, ask }: Pick<MobileBotItem, 'state' | 'ask'>): string | null =>
   // A newer computer may ask in a way this app does not know.
   state === 'needs_you' && ask !== null ? (PAGE_ASKS[ask] ?? null) : null;
+
+/** Where to see what a job left behind; null for none, and for an address that is no web page. */
+export const resultLink = ({ proofLink }: Pick<MobileBotItem, 'proofLink'>): string | null =>
+  proofLink && safeWebLink(proofLink) ? proofLink : null;
 
 /** What follows the app's name, as on the desktop: "says you bought a lamp". */
 export function appNews({ title, says, state, isNews }: MobileBotItem): string {

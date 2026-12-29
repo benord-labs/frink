@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { MobileChatDetail } from '@frink/shared/types/remote/mobile';
+import type { MobileChatDetail, MobileMessagePart } from '@frink/shared/types/remote/mobile';
 import { UNKNOWN_REQUEST, openApp, type AppState } from './fixtures/app';
 import { botChat, openWithBot } from './fixtures/bot';
 import { changeChat, conversation, openChat, requestsOf } from './fixtures/chat';
@@ -73,6 +73,34 @@ test.describe('a picture in a chat', () => {
       chatId: 'chat-1',
       subChatId: 'sub-1',
     });
+  });
+
+  test('has its words under it, and a photo of yours has none', async ({ page }) => {
+    const under = (chip: MobileMessagePart, caption: string) => ({ ...chip, caption });
+    const messages = [
+      own('ask', 'Try both', pictureChip('Image', 'part:1:ask')),
+      reply(
+        'done',
+        under(pictureChip('Before · localhost:3000', 'made:before'), 'Before'),
+        under(pictureChip('After · localhost:3000', 'made:after'), 'After · 12% changed'),
+      ),
+    ];
+    await openApp(page, {
+      data: { chat: conversation({ messages }) },
+      respond: answers({ 'part:1:ask': TALL, 'made:before': SQUARE, 'made:after': SQUARE }),
+    });
+    await openChat(page);
+    const done = page.getByTestId('message-done');
+    await expect(done.locator('img')).toHaveCount(2);
+    const [picture, words] = await Promise.all([
+      done.getByRole('button').last().boundingBox(),
+      done.getByText('After · 12% changed', { exact: true }).boundingBox(),
+    ]);
+    expect(words!.y).toBeGreaterThan(picture!.y + picture!.height - 1);
+    await expect(done.getByText('Before', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('message-ask')).toHaveText('Try both');
+    await done.getByText('After · 12% changed').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: 'test-results/pictures-captions.png' });
   });
 
   test('is shared as it is, and a browser that cannot share says nothing', async ({ page }) => {

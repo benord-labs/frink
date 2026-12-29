@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
 import { UNKNOWN_REQUEST, openApp } from './fixtures/app';
-import { ASKS, botChat, botHome, botItem, openWithBot } from './fixtures/bot';
-import { chatsPage, NOW } from './fixtures/data';
+import { STOCKROOM } from './fixtures/apps';
+import { ASKS, botChat, botHome, botItem, LAMP, openWithBot } from './fixtures/bot';
+import { chatsPage, NOW, overviewFixture } from './fixtures/data';
 import { messageBox, requestsOf, scrollTranscript } from './fixtures/chat';
 import { openHistory } from './fixtures/navigation';
 
@@ -168,7 +169,16 @@ test.describe('what it asks', () => {
     const { state, bot } = await openBot(page, { home: asking });
     await expect(page.getByTestId('bot-preview')).toHaveText(ASKS.preview!);
     await expect(page.getByText('Stockroom says a lamp just came up for £12')).toBeVisible();
-    await expect(button(page, 'Open the picture')).toBeVisible();
+    // The picture is a tile beside the words it goes with.
+    const picture = button(page, 'Open the picture');
+    await expect(picture).toBeVisible();
+    const [tile, words] = await Promise.all([
+      picture.boundingBox(),
+      page.getByTestId('bot-preview').boundingBox(),
+    ]);
+    expect(tile).toMatchObject({ width: 80, height: 80 });
+    expect(words!.x).toBeGreaterThan(tile!.x + tile!.width);
+    expect(words!.y - tile!.y).toBeLessThan(20);
     await button(page, 'Yes').click();
     await expect
       .poll(() => requestsOf(state, 'botDecide'))
@@ -186,6 +196,24 @@ test.describe('what it asks', () => {
     await expect
       .poll(() => requestsOf(state, 'botStop'))
       .toEqual([{ type: 'botStop', id: 'job-ask' }]);
+  });
+
+  test('shows the icon of the app that asks', async ({ page }) => {
+    const { state } = await openBot(page, {
+      home: asking,
+      respond: (input) => {
+        if (input.type === 'overview')
+          return {
+            ...overviewFixture(),
+            bot: { ...asking, chatId: 'chat-bot' },
+            apps: [{ ...STOCKROOM, hasIcon: true }],
+          };
+        return input.type === 'appIcon' ? { image: LAMP } : undefined;
+      },
+    });
+    await expect(page.getByTestId('bot-item-job-ask').locator('img')).toHaveCount(2);
+    expect(requestsOf(state, 'appIcon')[0]).toEqual({ type: 'appIcon', id: 'stockroom' });
+    await shot(page, 'icon', 'dark');
   });
 
   test('sends with "always" exactly what stood under it', async ({ page }) => {
@@ -352,12 +380,23 @@ test.describe('how it went', () => {
       }),
     });
     await expect(page.getByText('It’s yours for £12.')).toBeVisible();
-    await expect(button(page, 'See it')).toBeVisible();
+    const card = page.getByTestId('bot-result-job-1');
+    await expect(card.getByText('Message the seller', { exact: true })).toBeVisible();
+    await expect(card.getByRole('link', { name: 'See it' })).toBeVisible();
     await button(page, 'Open the picture').click();
     await expect(button(page, 'Close picture')).toBeVisible();
     await button(page, 'Close picture').click();
     await expect(button(page, 'Close picture')).toHaveCount(0);
     expect(requestsOf(state, 'botPicture')).toHaveLength(1);
+  });
+
+  test('is a card with only a link too', async ({ page }) => {
+    await openBot(page, {
+      home: botHome({ items: [botItem({ proofLink: 'https://market.example/lamp' })] }),
+    });
+    const card = page.getByTestId('bot-result-job-1');
+    await expect(card).toHaveText(/Message the seller.*See it/);
+    await expect(card.getByRole('button')).toHaveCount(0);
   });
 
   test('says where a picture is that it cannot show', async ({ page }) => {
@@ -417,7 +456,8 @@ test.describe('how it went', () => {
       home: botHome({ items: [botItem({ summary: 'Done.', proofLink: 'javascript:alert(1)' })] }),
     });
     await expect(page.getByText('Done.')).toBeVisible();
-    await expect(button(page, 'See it')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'See it' })).toHaveCount(0);
+    await expect(page.getByTestId('bot-result-job-1')).toHaveCount(0);
   });
 });
 

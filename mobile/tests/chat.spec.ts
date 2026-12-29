@@ -3,7 +3,6 @@ import type {
   MobileChatDetail,
   MobileChatOp,
   MobileMessage,
-  MobileQuestion,
 } from '@frink/shared/types/remote/mobile';
 import { UNKNOWN_REQUEST, UNREACHABLE, held, openApp, type AppState } from './fixtures/app';
 import {
@@ -15,7 +14,6 @@ import {
   scrollTranscript,
 } from './fixtures/chat';
 import { overviewFixture } from './fixtures/data';
-import { openDestination } from './fixtures/navigation';
 
 const send = (page: import('@playwright/test').Page) =>
   page.getByRole('button', { name: 'Send message', exact: true });
@@ -51,10 +49,10 @@ test.describe('reading a chat', () => {
       await expect(messageBox(page)).toHaveAttribute('placeholder', 'Message Frink');
       await page.screenshot({ path: `test-results/chat-idle-${scheme}.png` });
       // Tool steps collapse to one line per run and open to the step list.
-      const run = page.getByRole('button', { name: 'Worked · 3 steps', exact: true });
+      const run = page.getByRole('button', { name: 'Searched code, ran 1 command', exact: true });
       await run.click();
       await expect(run).toHaveAttribute('aria-expanded', 'true');
-      await expect(page.getByText('Searching the code', { exact: true })).toBeVisible();
+      await expect(page.getByText('Searched code', { exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
@@ -65,12 +63,10 @@ test.describe('reading a chat', () => {
     await openApp(page, { data: { chat: conversation({}, 'running') } });
     await openChat(page);
     // Opened mid-turn: the phone never saw the start, so no made-up duration.
-    await expect(page.getByTestId('chat-subtitle')).toHaveText('frink·Running');
+    await expect(page.getByTestId('chat-subtitle')).toHaveText('frink·Working…');
     // The live state is in the header; the box itself only invites a steer.
     await expect(messageBox(page)).toHaveAttribute('placeholder', 'Guide Frink while it works');
-    await expect(
-      page.getByRole('button', { name: 'Working · Running a command', exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Running command', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Attach', exact: true })).toHaveCount(0);
   });
@@ -103,7 +99,7 @@ test.describe('reading a chat', () => {
       ]);
     expect(requestsOf(state, 'steerMessage')).toHaveLength(0);
     await expect(messageBox(page)).toHaveValue('');
-    await expect(page.getByTestId('chat-subtitle')).toHaveText('frink·Running');
+    await expect(page.getByTestId('chat-subtitle')).toHaveText('frink·Working…');
   });
 
   test('a Flow step waiting on background work only offers Stop run', async ({ page }) => {
@@ -183,7 +179,9 @@ test.describe('reading a chat', () => {
       'https://example.com/release',
     );
     await expect(page.getByRole('link', { name: 'Unsafe', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Stopped · 1 step', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Used 1 tool · Stopped', exact: true }),
+    ).toBeVisible();
     expect(
       await page
         .getByTestId('chat-transcript')
@@ -562,7 +560,7 @@ test.describe('sending and steering', () => {
     await send(page).click();
     await expect(messageBox(page)).toHaveAttribute('placeholder', 'Guide Frink while it works');
     await page.clock.fastForward(72_000);
-    await expect(page.getByTestId('chat-subtitle')).toHaveText(/frink·Running 1m 1\ds/);
+    await expect(page.getByTestId('chat-subtitle')).toHaveText(/frink·Working for 1m 1\ds/);
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
     await messageBox(page).fill('Use the existing waitForFrame helper');
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
@@ -689,7 +687,7 @@ test.describe('sending and steering', () => {
       data: { chat: conversation({ kind: 'flow' }, 'running') },
     });
     await openChat(page);
-    await expect(page.getByTestId('chat-subtitle')).toHaveText('Flow · frink·Running');
+    await expect(page.getByTestId('chat-subtitle')).toHaveText('Flow · frink·Working…');
     const stop = page.getByRole('button', { name: 'Stop run', exact: true });
     await expect(stop).toBeVisible();
     await page.screenshot({ path: 'test-results/chat-flow-running-dark.png' });
@@ -718,123 +716,6 @@ test.describe('sending and steering', () => {
     await expect(messageBox(page)).not.toBeEditable();
     await expect(send(page)).toBeDisabled();
     await expect(page.getByTestId('message-m2')).toBeVisible();
-  });
-});
-
-/** Opens the actual Queue decision, including a stale row whose question was already answered. */
-async function openQuestion(page: Page, state: AppState, question: MobileQuestion) {
-  state.data.overview = { ...overviewFixture(), queue: [], questions: [question], permissions: [] };
-  await page.clock.runFor(3500);
-  await openDestination(page, 'Queue');
-  await page.getByTestId(`queue-row-question:${question.id}`).click();
-  await expect(page.getByTestId('chat-transcript').filter({ visible: true })).toBeVisible();
-}
-
-test.describe('questions and permissions', () => {
-  const question: MobileQuestion = {
-    id: 'q1',
-    source: 'live',
-    chatId: 'chat-1',
-    subChatId: 'sub-1',
-    title: 'Why is the build slow on CI?',
-    questions: [
-      {
-        question: 'Should I switch the CI cache to the lockfile hash?',
-        header: 'CI cache',
-        multiSelect: false,
-        options: [
-          { label: 'Yes, switch it', description: 'Rebuilds the cache when dependencies change' },
-          { label: 'Keep the current key', description: 'No change to CI' },
-        ],
-      },
-    ],
-  };
-
-  for (const scheme of ['dark', 'light'] as const)
-    test(`a question is answered inline (${scheme})`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: scheme });
-      const state = await openApp(page, {
-        data: { chat: conversation({ questions: [question] }) },
-      });
-      await openQuestion(page, state, question);
-      const card = page.getByTestId('decision-question-q1');
-      // Opening from the Queue lands on the question itself, not the top of the transcript.
-      await expect(card).toBeInViewport({ ratio: 0.95 });
-      // An idle chat with an open question hides the composer: answering is the next step.
-      await expect(messageBox(page)).toHaveCount(0);
-      await card.getByRole('radio').filter({ hasText: 'Yes, switch it' }).click();
-      await page.screenshot({ path: `test-results/chat-question-${scheme}.png` });
-      state.data.chat = conversation();
-      await card.getByRole('button', { name: 'Send answer', exact: true }).click();
-      await expect(card).toHaveCount(0);
-      expect(requestsOf(state, 'answerQuestion')[0]).toMatchObject({
-        id: 'q1',
-        answers: { 'Should I switch the CI cache to the lockfile hash?': 'Yes, switch it' },
-      });
-      await expect(messageBox(page)).toBeVisible();
-    });
-
-  test('a prose question keeps an unfinished reply across visits', async ({ page }) => {
-    const prose = {
-      ...question,
-      source: 'parked' as const,
-      questions: [],
-      title: 'Which environment?',
-    };
-    const state = await openApp(page, { data: { chat: conversation({ questions: [prose] }) } });
-    await openQuestion(page, state, question);
-    const reply = page.getByRole('textbox', { name: 'Reply to your agent', exact: true });
-    await reply.fill('Run the staging smoke tests.');
-    await page.getByRole('link', { name: /back/i }).click();
-    await openQuestion(page, state, question);
-    await expect(reply).toHaveValue('Run the staging smoke tests.');
-    await page.getByRole('button', { name: 'Send answer', exact: true }).click();
-    await expect
-      .poll(() => requestsOf(state, 'answerQuestion')[0]?.answers)
-      .toEqual({
-        reply: 'Run the staging smoke tests.',
-      });
-  });
-
-  test('a question already answered on the computer says so', async ({ page }) => {
-    const state = await openApp(page, { data: { chat: conversation() } });
-    await openQuestion(page, state, { ...question, id: 'gone' });
-    await expect(
-      page.getByText('This was already answered on your computer. The chat is up to date.'),
-    ).toBeVisible();
-  });
-
-  test('a permission is allowed once from the phone', async ({ page }) => {
-    const state = await openApp(page, {
-      data: {
-        chat: conversation({
-          permissions: [
-            {
-              requestId: 'perm-1',
-              chatId: 'chat-1',
-              subChatId: 'sub-1',
-              title: 'Run database migration',
-              description: 'bun run db:migrate --env staging',
-              supported: true,
-            },
-          ],
-        }),
-      },
-    });
-    await openChat(page);
-    await page.screenshot({ path: 'test-results/chat-permission-dark.png' });
-    await page.getByRole('button', { name: 'Allow once', exact: true }).click();
-    await expect
-      .poll(() => requestsOf(state, 'respondPermission'))
-      .toEqual([
-        {
-          type: 'respondPermission',
-          requestId: 'perm-1',
-          chatId: 'chat-1',
-          subChatId: 'sub-1',
-          approved: true,
-        },
-      ]);
   });
 });
 

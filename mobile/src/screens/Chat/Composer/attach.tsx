@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, View } from 'react-native';
 import {
   Camera,
   CircleAlert,
@@ -94,18 +94,73 @@ export function AttachButton({
   );
 }
 
-function TrayItem({
-  item,
-  onRemove,
-  onRetry,
-}: {
-  item: ComposerAttachment;
-  onRemove: () => void;
-  onRetry: () => void;
-}) {
+type TrayItemProps = { item: ComposerAttachment; onRemove: () => void; onRetry: () => void };
+const THUMB = 60;
+
+/** A picked photo as itself, dimmed while it uploads; one that failed is tapped to try again. */
+function PhotoItem({ item, onRemove, onRetry }: TrayItemProps) {
   const t = useTheme();
   const failed = item.status === 'failed';
-  const Icon = failed ? CircleAlert : item.kind === 'image' ? ImageIcon : FileText;
+  return (
+    <View testID="composer-attachment" style={{ width: THUMB, height: THUMB }}>
+      <Pressable
+        accessibilityRole={failed ? 'button' : 'image'}
+        accessibilityLabel={failed ? `Retry ${item.name}. ${item.error ?? ''}` : item.name}
+        disabled={!failed}
+        onPress={onRetry}
+        style={{
+          flex: 1,
+          borderRadius: radius.md,
+          overflow: 'hidden',
+          borderWidth: 1,
+          borderColor: failed ? t.danger : t.border,
+          backgroundColor: t.fill,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Image
+          accessible={false}
+          source={{ uri: item.source.uri }}
+          style={{
+            position: 'absolute',
+            width: '100%',
+            height: '100%',
+            opacity: item.status === 'ready' ? 1 : 0.4,
+          }}
+        />
+        {item.status === 'uploading' && <ActivityIndicator size="small" color={t.text} />}
+        {failed && <CircleAlert size={20} color={t.danger} />}
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Remove ${item.name}`}
+        onPress={onRemove}
+        hitSlop={{ top: 10, right: 6, bottom: 8, left: 8 }}
+        style={({ pressed }) => ({
+          position: 'absolute',
+          top: 4,
+          right: 4,
+          width: 20,
+          height: 20,
+          borderRadius: 10,
+          alignItems: 'center',
+          justifyContent: 'center',
+          // Dark on any photo, in both appearances.
+          backgroundColor: 'rgba(0,0,0,0.65)',
+          opacity: pressed ? 0.6 : 1,
+        })}
+      >
+        <X size={12} color="#FFFFFF" strokeWidth={2.6} />
+      </Pressable>
+    </View>
+  );
+}
+
+function FileItem({ item, onRemove, onRetry }: TrayItemProps) {
+  const t = useTheme();
+  const failed = item.status === 'failed';
+  const Icon = failed ? CircleAlert : FileText;
   return (
     <View
       testID="composer-attachment"
@@ -152,15 +207,18 @@ function TrayItem({
 export function AttachmentTray({ attachments }: { attachments: Attachments }) {
   if (!attachments.items.length) return null;
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-      {attachments.items.map((item) => (
-        <TrayItem
-          key={item.key}
-          item={item}
-          onRemove={() => attachments.remove(item.key)}
-          onRetry={() => attachments.retry(item.key)}
-        />
-      ))}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+      {attachments.items.map((item) => {
+        const Item = item.source.kind === 'image' ? PhotoItem : FileItem;
+        return (
+          <Item
+            key={item.key}
+            item={item}
+            onRemove={() => attachments.remove(item.key)}
+            onRetry={() => attachments.retry(item.key)}
+          />
+        );
+      })}
     </View>
   );
 }

@@ -1,41 +1,91 @@
+import {
+  askedProject,
+  type PermissionKind,
+  permissionKind,
+  permissionQuestion,
+} from '../../../../shared/lib/permissions/question';
+import type { PromptData, SocketPermissionProjection } from '../../../../shared/types/permissions';
 import type { MobilePermission, MobileQuestion } from '../../../../shared/types/remote/mobile';
 import { agentUserQuestionsSchema } from '../../trpc/routers/frink-task-signal';
 import { listPendingQuestionProjections } from '../../claude/ask-user-question-approval';
+import { getDatabase } from '../../db';
+import { subAgentTitle } from '../../db/repos/sub-agents';
 import {
   listPendingMoveChatRequests,
   listPendingPermissionRequests,
 } from '../../socket/streaming/pending-permission';
 import { mobileCallers, record, text } from './context';
 
+/** More than this can't be reviewed on a phone. */
+const MAX_DETAIL = 12_000;
+
+/** What the words alone do not say, so the phone also gets all the tool was given. */
+const SHOWS_INPUT: ReadonlySet<PermissionKind> = new Set(['flow', 'mcp', 'tool']);
+
+/** What is asked, in the desktop's words, and the command, path or input it is about. */
+function permissionWords({
+  prompt,
+  path,
+  operation,
+  projectName,
+  reason,
+}: SocketPermissionProjection): Pick<MobilePermission, 'title' | 'description'> {
+  if (!prompt)
+    return {
+      title: 'Permission requested',
+      description: [reason, path].filter(Boolean).join('\n\n'),
+    };
+  const { tool, pathLocation, input } = prompt;
+  const kind = permissionKind(tool, operation === 'bash');
+  const project = pathLocation === 'in-current-project' ? askedProject(projectName) : null;
+  const question = permissionQuestion({ kind, tool, path, project });
+  // A site is already named in the question.
+  const about = kind === 'browser' ? '' : path;
+  return {
+    title: question.map(({ text: words }) => words).join(''),
+    description: SHOWS_INPUT.has(kind) ? inputText(input) : about,
+  };
+}
+
+/** Everything a tool was given, as JSON; empty when that is nothing. */
+function inputText(input: PromptData['input']): string {
+  const all = JSON.stringify(input ?? {}, null, 2);
+  return all === '{}' ? '' : all;
+}
+
+function mobilePermission(permission: SocketPermissionProjection): MobilePermission {
+  const { requestId, chatId, subChatId, prompt, type } = permission;
+  const { title, description } = permissionWords(permission);
+  const fits = description.length <= MAX_DETAIL;
+  return {
+    requestId,
+    chatId,
+    subChatId,
+    title,
+    description: fits
+      ? description
+      : 'This request is too large to review on mobile. Open Frink on your computer.',
+    // Rich registration and persistent Flow grants are reviewed on desktop in this MVP.
+    supported: fits && !prompt?.presentation && type !== 'flow_consent',
+  };
+}
+
+/** Every open request, for the phone. Nothing here waits: the live activity counts them at once. */
 export function mobilePermissions(): MobilePermission[] {
-  return [
-    ...listPendingPermissionRequests().map((permission) => {
-      const operation = permission.prompt
-        ? JSON.stringify(permission.prompt.input, null, 2)
-        : permission.path;
-      const description = [permission.reason, operation].filter(Boolean).join('\n\n');
-      const fits = description.length <= 12000;
-      return {
-        requestId: permission.requestId,
-        chatId: permission.chatId,
-        subChatId: permission.subChatId,
-        title: permission.toolName ?? 'Permission requested',
-        description: fits
-          ? description
-          : 'This request is too large to review on mobile. Open Frink on your computer.',
-        // Rich registration and persistent Flow grants are reviewed on desktop in this MVP.
-        supported: fits && !permission.prompt?.presentation && permission.type !== 'flow_consent',
-      };
-    }),
-    ...listPendingMoveChatRequests().map((permission) => ({
-      requestId: permission.requestId,
-      chatId: permission.chatId,
-      subChatId: permission.subChatId,
+  const moves = listPendingMoveChatRequests().map(
+    ({ requestId, chatId, subChatId, projectName }): MobilePermission => ({
+      requestId,
+      chatId,
+      subChatId,
       title: 'Move chat',
-      description: `Move to ${permission.projectName}. Review this on your computer.`,
+      description: `Move to ${projectName}. Review this on your computer.`,
       supported: false,
-    })),
-  ];
+    }),
+  );
+  return [...listPendingPermissionRequests().map(mobilePermission), ...moves].map((permission) => {
+    const title = subAgentTitle(getDatabase(), permission.chatId);
+    return title ? { ...permission, subAgentTitle: title } : permission;
+  });
 }
 
 export function parkedQuestion(

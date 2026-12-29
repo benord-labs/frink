@@ -3,6 +3,7 @@ import { useAtom } from 'jotai';
 import { useState } from 'react';
 import { ToggleLeft, ToggleRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { autoModeLabel } from '../../../../shared/lib/auto-mode-label';
 import {
   COMPOSER_CONTROL_CLASS,
   COMPOSER_CONTROL_LABEL_CLASS,
@@ -35,7 +36,7 @@ export function getAutoModeTogglePresentation({
       on,
       disabled: true,
       label: `Auto Mode unavailable — ${unavailableReason}`,
-      text: 'Auto unavailable',
+      text: autoModeLabel(on, available),
       className: 'text-muted-foreground/70',
     };
   }
@@ -45,7 +46,7 @@ export function getAutoModeTogglePresentation({
     label: on
       ? 'Auto Mode on — your provider reviews eligible approval requests'
       : 'Auto Mode off — eligible approval requests ask you',
-    text: on ? 'Auto on' : 'Auto off',
+    text: autoModeLabel(on, available),
     // The switch glyph carries the state; no filled background. Never a caution colour: Auto is
     // the safe review default, not Codex's "full access".
     className: on ? 'text-primary hover:text-primary' : 'text-muted-foreground',
