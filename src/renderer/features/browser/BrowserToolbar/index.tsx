@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Camera,
+  Maximize2,
+  Minimize2,
   PencilRuler,
   RotateCw,
   SquareMousePointer,
@@ -31,6 +33,8 @@ type BrowserToolbarProps = {
   /** Asks to leave edit mode; with changes pending the edit strip asks first. */
   onStopEditing: () => void;
   addressRef?: Ref<HTMLInputElement>;
+  fullScreen?: boolean;
+  onToggleFullScreen?: () => void;
 };
 
 /** Point at parts of the page; however picking ends, the picked parts go to the composer. */
@@ -72,6 +76,20 @@ function EditButton({ picker, onStop }: { picker: ElementPicker; onStop: () => v
   );
 }
 
+function FullScreenButton({
+  fullScreen = false,
+  onToggleFullScreen,
+}: Pick<BrowserToolbarProps, 'fullScreen' | 'onToggleFullScreen'>) {
+  return (
+    <BrowserIconButton
+      icon={fullScreen ? Minimize2 : Maximize2}
+      label={fullScreen ? 'Exit full screen' : 'Full screen'}
+      pressed={fullScreen}
+      onClick={onToggleFullScreen}
+    />
+  );
+}
+
 /** Back, forward, reload and the address field, then errors, pick, edit, camera and more. */
 export function BrowserToolbar({
   page,
@@ -83,10 +101,12 @@ export function BrowserToolbar({
   picker,
   onStopEditing,
   addressRef,
+  fullScreen,
+  onToggleFullScreen,
 }: BrowserToolbarProps) {
   const { pageId } = page;
   return (
-    <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border/30 px-1.5">
+    <div className="no-drag flex h-9 shrink-0 items-center gap-0.5 border-b border-border/30 px-1.5">
       <BrowserIconButton
         icon={ArrowLeft}
         label="Back"
@@ -123,6 +143,7 @@ export function BrowserToolbar({
         onClick={(event) => actions.capture(pageId, event.shiftKey)}
       />
       <BrowserMenu page={page} pageCount={pageCount} emulation={emulation} actions={actions} />
+      <FullScreenButton fullScreen={fullScreen} onToggleFullScreen={onToggleFullScreen} />
     </div>
   );
 }

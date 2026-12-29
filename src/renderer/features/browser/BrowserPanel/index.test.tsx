@@ -91,6 +91,36 @@ function renderToolbar(current: BrowserPageState, actions = fakeActions(), picke
 afterEach(cleanup);
 
 describe('BrowserToolbar', () => {
+  it('announces full screen and toggles it from the toolbar', () => {
+    const toggle = vi.fn();
+    const toolbar = (fullScreen: boolean) => (
+      <TooltipProvider>
+        <BrowserToolbar
+          page={page()}
+          pageCount={1}
+          emulation={{}}
+          devServers={[]}
+          recentUrls={[]}
+          actions={fakeActions()}
+          picker={fakePicker()}
+          onStopEditing={vi.fn()}
+          fullScreen={fullScreen}
+          onToggleFullScreen={toggle}
+        />
+      </TooltipProvider>
+    );
+    const { rerender } = render(toolbar(false));
+    const button = screen.getByRole('button', { name: 'Full screen' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(button);
+    expect(toggle).toHaveBeenCalledTimes(1);
+    rerender(toolbar(true));
+    expect(screen.getByRole('button', { name: 'Exit full screen' })).toBe(button);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button);
+    expect(toggle).toHaveBeenCalledTimes(2);
+  });
+
   it('offers Stop while loading and Reload once loaded', () => {
     const actions = renderToolbar(page({ loading: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Stop loading' }));

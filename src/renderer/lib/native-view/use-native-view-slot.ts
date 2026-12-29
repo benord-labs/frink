@@ -28,6 +28,7 @@ const OBSERVED_ATTRIBUTES = [
   'data-native-view-occluder',
   'open',
   'hidden',
+  'inert',
   'class',
   'style',
 ];
