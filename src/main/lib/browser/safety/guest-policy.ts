@@ -23,6 +23,7 @@ import {
   promptLine,
   type RememberedAnswers,
 } from './native-prompt';
+import { isUnseen } from './unseen';
 
 type Listenable = { on: EventEmitter['on'] };
 
@@ -285,8 +286,8 @@ function certificateErrorHandler(
       callback(true);
       return;
     }
-    // Only a page load asks; a sub-resource nobody accepted stays blocked.
-    if (!isMainFrame) {
+    // Only the load of a page someone sees asks; anything else nobody accepted stays blocked.
+    if (!isMainFrame || isUnseen(wc)) {
       callback(false);
       return;
     }

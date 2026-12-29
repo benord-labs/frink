@@ -18,6 +18,7 @@ import {
   installGuestPolicy,
   isNavigationAllowed,
 } from './guest-policy';
+import { markUnseen } from './unseen';
 
 type OpenHandler = (details: HandlerDetails) => WindowOpenHandlerResponse;
 type OpenHandlerSlot = { open?: OpenHandler };
@@ -386,6 +387,15 @@ describe('installBrowserCertificatePolicy', () => {
       (await certError('https://pinned.example', undefined, 'net::ERR_CERT_REVOKED')).trusted,
     ).toBe(false);
     expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks nothing for a page nobody sees, and keeps to what the owner accepted before', async () => {
+    const { certError, ask, browserPage } = certHarness(true);
+    await certError('https://staging.example/a');
+    markUnseen(browserPage);
+    expect((await certError('https://staging.example/b')).trusted).toBe(true);
+    expect((await certError('https://other.example')).trusted).toBe(false);
+    expect(ask).toHaveBeenCalledOnce();
   });
 
   it('never hands a browser page a client certificate', () => {

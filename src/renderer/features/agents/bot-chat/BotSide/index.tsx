@@ -98,6 +98,7 @@ function Pane({ chatId, profile, className, onClose }: PaneProps) {
         onInstructions={settings.changeInstructions}
         always={home?.always ?? []}
         onAskFirst={settings.askFirst}
+        onTurnAppOff={settings.turnAppOff}
         onProfile={settings.changeProfile}
         onPoke={wake}
         onClose={onClose}

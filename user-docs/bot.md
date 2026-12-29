@@ -51,6 +51,10 @@ An app you added can ask the bot to do something, such as post a listing. The bo
 
 Everything you said "always" to is one sentence under **Customize**, **Instructions**. Remove the sentence, or say "Ask me first for Stockroom", to be asked again. "Stop doing that for Stockroom" ends it.
 
+## When an app reads pages
+
+An app you added can also [read pages on sites you allowed](plugins.md#read-a-page-as-the-owner-sees-it), in Frink's browser and signed in as you. You see which sites when you add it. That is the app's own work, so it goes on while the bot is asleep. Each app that does is a line under **Customize**, **Instructions**, with the sites and the last time. Remove the line, or say "Stop doing that for Stockroom", to stop it, along with the jobs the app asks for. If you always allow its jobs, removing the line first only makes it ask before each one. "Let Stockroom read pages again" lets it go on, once you say yes to the sites.
+
 ## While it works
 
 Work shows in the chat as one line with a small picture of the page and **Stop**. When it is done you get a short answer, with a picture if there is something to see. **See it** opens the page. If it did not work, it says why, and **Try again** starts it over.

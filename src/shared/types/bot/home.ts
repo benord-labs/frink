@@ -87,8 +87,15 @@ export type BotLive = { doing: string; picture: PictureUrl | null };
 /** An answer to an app that asks. */
 export type BotSay = 'yes' | 'always' | 'no';
 
-/** An app that may start work by itself, and what the owner was shown when they said so. */
-export type BotAlways = AppBotRequest & { appId: string; name: string };
+/** An app that may start work or read pages by itself, and what the owner was shown. */
+export type BotAlways = AppBotRequest & {
+  appId: string;
+  name: string;
+  /** With `reads`: when it last read a page, in epoch ms; null if not since Frink opened. */
+  lastReadAt?: number | null;
+  /** With `reads`: it may read pages, but asks before each job if it has any. */
+  onlyReads?: boolean;
+};
 
 /** Background work, shown in the chat at its time. */
 export type BotItem = {
@@ -147,7 +154,7 @@ export type BotHome = BotSummary & {
   live: BotLive | null;
   /** The owner's standing instructions, one on a line. */
   instructions: string;
-  /** Apps that need no yes. */
+  /** Apps that need no yes, for their jobs or the pages they read. */
   always: BotAlways[];
   /** Oldest first: everything open, then the newest 50 that ended. */
   items: BotItem[];

@@ -8,10 +8,12 @@ import { isLocalMcpCaller } from '../browser/safety/local-caller';
 import { captureContained } from '../sentry';
 import { botHost } from './host';
 import { newsJson, tellNews } from './news';
+import { READ_BODY_MAX_BYTES, readForApp, readJson } from './read';
 import { BotRefusal, jobRequestJson, requestJob } from './requests';
 import { cancelJob } from './runner';
 import { type BotJobRow, getJob, readPaused } from './store';
 
+const NOTHING_HERE = 'There is nothing at this address.';
 const MAX_BODY_BYTES = 256 * 1024;
 
 type Answer = { status: number; body: object };
@@ -26,22 +28,26 @@ function setting(appId: string): Answer {
   return { status: 200, body: { mode, paused: readPaused(botHost.getDatabase()) } };
 }
 
-async function readBody(request: IncomingMessage): Promise<string> {
+async function readBody(request: IncomingMessage, maxBytes: number): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
     // SAFETY: a request without an encoding set yields buffers.
     const part = chunk as Buffer;
     size += part.length;
-    if (size <= MAX_BODY_BYTES) chunks.push(part);
+    if (size <= maxBytes) chunks.push(part);
   }
   // Read to its end first: a request left half read is cut off, and the app never hears why.
-  if (size > MAX_BODY_BYTES) throw new BotRefusal(400, 'The request is too large.');
+  if (size > maxBytes) throw new BotRefusal(400, 'The request is too large.');
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function readRequest<T>(request: IncomingMessage, schema: z.ZodType<T>): Promise<T> {
-  const parsed = schema.safeParse(await readBody(request));
+async function readRequest<T>(
+  request: IncomingMessage,
+  schema: z.ZodType<T>,
+  maxBytes = MAX_BODY_BYTES,
+): Promise<T> {
+  const parsed = schema.safeParse(await readBody(request, maxBytes));
   if (!parsed.success) throw new BotRefusal(400, z.prettifyError(parsed.error));
   return parsed.data;
 }
@@ -55,27 +61,48 @@ function ownJob(appId: string, id: string): BotJobRow {
   return job;
 }
 
-async function answer(request: IncomingMessage, appId: string): Promise<Answer> {
-  const [, root, id, action, ...rest] = (request.url ?? '').split('?')[0].split('/');
-  if (request.method === 'GET' && root === 'setting' && id === undefined) return setting(appId);
-  if (request.method === 'POST' && root === 'news' && id === undefined) {
-    const news = tellNews(appId, await readRequest(request, newsJson));
-    return { status: 202, body: { id: news.id } };
-  }
-  const route = root === 'jobs' && rest.length === 0 ? request.method : undefined;
-  if (route === 'POST' && id === undefined) {
+async function answerOnJobs(
+  request: IncomingMessage,
+  appId: string,
+  [id, action, ...rest]: string[],
+): Promise<Answer> {
+  const method = rest.length === 0 ? request.method : undefined;
+  if (method === 'POST' && id === undefined) {
     const job = await requestJob(appId, await readRequest(request, jobRequestJson));
     return { status: 202, body: { id: job.id } };
   }
-  if (route === 'GET' && id && action === undefined) return report(ownJob(appId, id));
-  if (route === 'POST' && id && action === 'cancel') {
+  if (method === 'GET' && id && action === undefined) return report(ownJob(appId, id));
+  if (method === 'POST' && id && action === 'cancel') {
     cancelJob(ownJob(appId, id).id);
     return report(ownJob(appId, id));
   }
-  throw new BotRefusal(404, 'There is nothing at this address.');
+  throw new BotRefusal(404, NOTHING_HERE);
 }
 
-async function handle(server: Server, request: IncomingMessage): Promise<Answer> {
+async function answer(request: IncomingMessage, appId: string, gone: AbortSignal): Promise<Answer> {
+  const [, root, ...rest] = (request.url ?? '').split('?')[0].split('/');
+  if (root === 'jobs') return answerOnJobs(request, appId, rest);
+  switch (rest.length === 0 && `${request.method} ${root}`) {
+    case 'GET setting':
+      return setting(appId);
+    case 'POST news': {
+      const news = tellNews(appId, await readRequest(request, newsJson));
+      return { status: 202, body: { id: news.id } };
+    }
+    case 'POST read': {
+      const read = await readRequest(request, readJson, READ_BODY_MAX_BYTES);
+      return { status: 200, body: await readForApp(appId, read, gone) };
+    }
+    default:
+      throw new BotRefusal(404, NOTHING_HERE);
+  }
+}
+
+async function handle(
+  server: Server,
+  request: IncomingMessage,
+  gone: AbortSignal,
+): Promise<Answer> {
   if (!isLocalMcpCaller(request.headers, server.address())) {
     return { status: 403, body: { error: 'Only programs on this computer may ask.' } };
   }
@@ -83,10 +110,11 @@ async function handle(server: Server, request: IncomingMessage): Promise<Answer>
   const appId = token === undefined ? null : appOfToken(token);
   if (appId === null) return { status: 401, body: { error: 'Send FRINK_APP_TOKEN as a bearer.' } };
   try {
-    return await answer(request, appId);
+    return await answer(request, appId, gone);
   } catch (error) {
     if (error instanceof BotRefusal) {
-      return { status: error.status, body: { error: error.message } };
+      const { status, message, more } = error;
+      return { status, body: { error: message, ...more } };
     }
     log.error('[bot] a request failed', error);
     captureContained(error, { surface: 'bot', stage: 'request' });
@@ -104,7 +132,9 @@ export type BotServer = { url: string; close: () => void };
 export function startBotServer(): Promise<BotServer> {
   return new Promise((resolve, reject) => {
     const server = createServer((request, response) => {
-      void handle(server, request).then((sent) => {
+      const gone = new AbortController();
+      response.once('close', () => gone.abort(new BotRefusal(502, 'Nobody waits for the answer.')));
+      void handle(server, request, gone.signal).then((sent) => {
         reply(response, sent);
         // The rest of a body nobody read.
         request.resume();

@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { sitesText } from '../../../../../shared/lib/bot/sites-text';
 import { BOT_MEMORY_MAX, type BotAlways } from '../../../../../shared/types/bot';
+import { pastTime } from '@/lib/bot/bot-when';
 import { BOT_ROW_CLASS } from '../BotRow';
 
 export type BotInstructionsProps = {
@@ -11,13 +12,50 @@ export type BotInstructionsProps = {
   onInstructions: (text: string) => void;
   /** Apps that need no yes, one sentence each. */
   always: BotAlways[];
-  /** Takes that back. */
+  /** Takes back that its jobs need no yes. */
   onAskFirst: (app: BotAlways) => void;
+  /** Ends the pages it reads too. */
+  onTurnAppOff: (app: BotAlways) => void;
 };
+
+/** The pages an app reads by itself. */
+function readsLine(verb: string, { reads = [], lastReadAt }: BotAlways): string {
+  const line = `${verb} ${sitesText(reads)}.`;
+  return lastReadAt ? `${line} Last: ${pastTime(lastReadAt, Date.now())}.` : line;
+}
+
+type RowProps = Pick<BotInstructionsProps, 'onAskFirst' | 'onTurnAppOff'> & { app: BotAlways };
+
+/** One app, and the way to take back what it may do. */
+function AppRow({ app, onAskFirst, onTurnAppOff }: RowProps): ReactElement {
+  const { name, sites, reads, onlyReads } = app;
+  return (
+    <li className={BOT_ROW_CLASS}>
+      <span className="min-w-0 flex-1 py-2 wrap-anywhere">
+        {onlyReads
+          ? readsLine(`${name} reads`, app)
+          : `Always do what ${name} asks on ${sitesText(sites)}.`}
+        {reads && !onlyReads && (
+          <span className="block text-xs text-muted-foreground">{readsLine('Reads', app)}</span>
+        )}
+      </span>
+      <Button
+        variant="ghost"
+        size="auto"
+        aria-label={onlyReads ? `Turn off ${name}` : `Ask me first for ${name}`}
+        title={onlyReads ? 'Turn off' : 'Ask me first'}
+        className="-mr-1 size-8 rounded-full p-0 text-muted-foreground hover:bg-foreground/10"
+        onClick={() => (onlyReads ? onTurnAppOff : onAskFirst)(app)}
+      >
+        <X className="size-4" strokeWidth={1.75} aria-hidden />
+      </Button>
+    </li>
+  );
+}
 
 /** Plain sentences it reads before every job. */
 export function BotInstructions(props: BotInstructionsProps): ReactElement {
-  const { instructions, onInstructions, always, onAskFirst } = props;
+  const { instructions, onInstructions, always, onAskFirst, onTurnAppOff } = props;
   return (
     <div className="flex h-full flex-col gap-2">
       <textarea
@@ -33,21 +71,7 @@ export function BotInstructions(props: BotInstructionsProps): ReactElement {
       {always.length > 0 && (
         <ul aria-label="Always">
           {always.map((app) => (
-            <li key={app.appId} className={BOT_ROW_CLASS}>
-              <span className="min-w-0 flex-1 py-2 wrap-anywhere">
-                {`Always do what ${app.name} asks on ${sitesText(app.sites)}.`}
-              </span>
-              <Button
-                variant="ghost"
-                size="auto"
-                aria-label={`Ask me first for ${app.name}`}
-                title="Ask me first"
-                className="-mr-1 size-8 rounded-full p-0 text-muted-foreground hover:bg-foreground/10"
-                onClick={() => onAskFirst(app)}
-              >
-                <X className="size-4" strokeWidth={1.75} aria-hidden />
-              </Button>
-            </li>
+            <AppRow key={app.appId} {...{ app, onAskFirst, onTurnAppOff }} />
           ))}
         </ul>
       )}

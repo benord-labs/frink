@@ -40,6 +40,10 @@ export class TestHost {
   agent: Agent = finishes;
   /** Where screenshots are kept. */
   shots = '/nowhere';
+  /** Reads pages for apps in place of the browser. */
+  reader: typeof botHost.readPage = async ({ url }) => ({ end: 'read', url, json: '[]' });
+  /** The computer goes to sleep. */
+  sleep: () => void = () => undefined;
   readonly notified: string[] = [];
   readonly closed: string[] = [];
   readonly turns = new Map<string, AbortController>();
@@ -67,6 +71,11 @@ export class TestHost {
       },
       turnError: () => null,
       closeBrowser: (chatId: string) => this.closed.push(chatId),
+      readPage: (request) => this.reader(request),
+      onSleep: (listener) => {
+        this.sleep = listener;
+        return () => undefined;
+      },
       notify: (title: string, body: string) => this.notified.push(`${title}: ${body}`),
       briefChanged: () => undefined,
     } satisfies Partial<typeof botHost>);

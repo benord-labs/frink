@@ -10,6 +10,7 @@ import {
   promptLine,
   type RememberedAnswers,
 } from './native-prompt';
+import { isUnseen } from './unseen';
 
 type Permission = Parameters<NonNullable<Parameters<Session['setPermissionCheckHandler']>[0]>>[1];
 
@@ -22,7 +23,7 @@ type PolicySession = Pick<
 > & {
   on(
     event: 'will-download',
-    listener: (event: Electron.Event, item: DownloadItem, webContents: WebContents) => void,
+    listener: (event: Electron.Event, item: DownloadItem, webContents: WebContents | null) => void,
   ): void;
 };
 
@@ -174,7 +175,8 @@ export function installBrowserSessionPolicy(
   policySessions.add(session);
   const answers: RememberedAnswers = new Map();
 
-  session.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+  session.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    if (isUnseen(webContents)) return callback(false);
     const origin = originOf(details.requestingUrl);
     const quick = quickAnswer(permission, origin, answers);
     if (quick !== 'ask' || origin === null) {
@@ -184,12 +186,15 @@ export function installBrowserSessionPolicy(
     void askForPermission(permission, origin, answers, deps.ask).then(callback);
   });
   session.setPermissionCheckHandler(
-    (_webContents, permission, requestingOrigin) =>
+    (webContents, permission, requestingOrigin) =>
+      !isUnseen(webContents) &&
       quickAnswer(permission, originOf(requestingOrigin), answers) === true,
   );
   session.setDevicePermissionHandler(() => false);
   session.setDisplayMediaRequestHandler((_request, callback) => callback({}));
-  session.on('will-download', (_event, item, webContents) =>
-    handleDownload(item, webContents, options, deps),
-  );
+  session.on('will-download', (event, item, webContents) => {
+    // Null once its page has closed, as the page of a read that failed has by then.
+    if (!webContents || isUnseen(webContents)) event.preventDefault();
+    else handleDownload(item, webContents, options, deps);
+  });
 }

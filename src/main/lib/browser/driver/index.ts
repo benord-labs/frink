@@ -1,6 +1,12 @@
 export { resolvePoint, type ActTarget, type ResolvedPoint } from './actionability';
 export { agentLease } from './agent-lease';
-export { BrowserCdp, PAGE_NAVIGATED, type PageBinding, PageNavigatedError } from './cdp-session';
+export {
+  BrowserCdp,
+  CdpProtocolError,
+  PAGE_NAVIGATED,
+  type PageBinding,
+  PageNavigatedError,
+} from './cdp-session';
 export { mainFrameOrigin } from './cdp-wire';
 export { BROWSER_OVERLAY_ATTRIBUTE } from './dom-hints';
 export { toPageIssues } from './page-log';

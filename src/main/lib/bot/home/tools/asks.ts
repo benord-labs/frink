@@ -51,32 +51,56 @@ export async function answer({ id, reply }: Input<'answer'>): Promise<string> {
   return 'Passed on.';
 }
 
+type AppBot = NonNullable<NonNullable<InstalledApp['local']>['bot']>;
+
+/** What an app the owner turned off would do again without a yes each time. */
+const readsAgain = ({ mode, reads }: AppBot): string[] =>
+  mode === 'off' && reads ? [`read pages on ${reads.join(', ')} by itself, signed in as them`] : [];
+
 /** Always is only for the sites and reason the owner was shown. */
 function assertAlways(app: InstalledApp | undefined): void {
   const bot = app?.local?.bot;
   if (!app || !bot || bot.mode === 'auto') return;
-  const { shown, key } = rulesFor(app.id, bot);
+  const { shown, key: rule } = rulesFor(app.id, bot);
+  const again = readsAgain(bot);
+  // An always from before the app was turned off, or for other pages, was no yes to reading these.
+  const key = [rule, ...again].join(':');
   if (saidTo(key) === 'always') return void spend(key);
   noteShown(key);
+  const could = [`start work by itself on ${shown.sites.join(', ')}`, ...again];
   throw new ToolRefusal(
-    `The owner has not said always to this. Tell them what it means: ${app.name} could start work by itself on ${shown.sites.join(', ')}. The reason it gives:\n${asData(shown.why)}\nCall this again once they reply with the word always.`,
+    `The owner has not said always to this. Tell them what it means: ${app.name} could ${could.join(', and ')}. The reason it gives:\n${asData(shown.why)}\nCall this again once they reply with the word always.`,
   );
 }
 
 type May = keyof typeof MODES;
 
-async function setWork(app: InstalledApp, may: May): Promise<string> {
+/** What a rule means for the pages an app reads by itself, which needs no yes each time. */
+const readsThen = (reads: string[], may: May): string =>
+  `It ${may === 'never' ? 'can no longer' : 'can'} read pages on ${reads.join(', ')} by itself.`;
+
+/** An app the owner turned off does nothing again until they said yes to that. Naming it is enough
+ * for one that asks before each job, but not for one that would read pages at once. */
+function assertOnAgain({ id, name }: InstalledApp, bot: AppBot): void {
+  if (bot.mode !== 'off') return;
+  if (!bot.reads && namesApp(saidLately(2).join('\n'), name)) return;
+  const work = bot.sites.length > 0 ? ['give you work'] : [];
+  const what = [...work, ...readsAgain(bot)].join(', and ');
+  needsYes(`ask:${id}:${what}`, `The owner turned ${name} off. Ask them if it may again ${what}.`);
+}
+
+async function setWork(app: InstalledApp, asked: May): Promise<string> {
   const { id, name } = app;
   const bot = app.local?.bot;
-  if (!bot || bot.sites.length === 0)
+  const givesWork = !!bot && bot.sites.length > 0;
+  if (!bot || (!givesWork && !bot.reads))
     return `${name} does not ask you for work, so there is nothing to change.`;
+  const may = asked === 'always' && !givesWork ? 'ask' : asked;
   if (may === 'always') assertAlways(app);
-  const isNamed = namesApp(saidLately(2).join('\n'), name);
-  if (may === 'ask' && bot.mode === 'off' && !isNamed) {
-    needsYes(`ask:${id}`, `The owner turned ${name} off. Ask them if it may give you work again.`);
-  }
+  if (may === 'ask') assertOnAgain(app, bot);
   await setAppBotMode(id, MODES[may], rulesFor(id, bot).shown);
-  return `Done: ${name} is set to ${may}.`;
+  const done = `Done: ${name} is set to ${may}.`;
+  return bot.reads ? `${done} ${readsThen(bot.reads, may)}` : done;
 }
 
 function toldBy(end: PromiseSettledResult<string | undefined>): string | undefined {

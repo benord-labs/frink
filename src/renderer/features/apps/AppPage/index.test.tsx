@@ -360,6 +360,20 @@ describe('an app Frink runs', () => {
     expect(screen.getByText(words)).toBeInTheDocument();
   });
 
+  it.each(['ask', 'off'] as const)(
+    'says what a yes to pages leaves of the rule (%s)',
+    async (botMode) => {
+      const commands = { setup: null, start: 'node new.js' };
+      const bot = { sites: [], why: 'Show you new listings', reads: ['https://www.example.com'] };
+      await renderPage(runBy({ phase: 'changed', commands, bot, botMode }));
+      expect(
+        screen.getByText('Read pages on www.example.com in your browser, signed in as you'),
+      ).toBeInTheDocument();
+      const off = screen.queryByText('You turned this off, and it stays off.');
+      expect(off !== null).toBe(botMode === 'off');
+    },
+  );
+
   it('says which news a yes leaves off', async () => {
     const commands = { setup: null, start: 'node new.js' };
     const tells = { bought: 'You bought a phone', sold: 'You sold a phone' };

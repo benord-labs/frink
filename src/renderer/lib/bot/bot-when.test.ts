@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comingWhen, pastWhen } from './bot-when';
+import { comingWhen, pastTime, pastWhen } from './bot-when';
 
 const at = (day: number, hour: number, minute = 0): number =>
   new Date(2026, 5, day, hour, minute).getTime();
@@ -24,5 +24,9 @@ describe('pastWhen', () => {
     expect(pastWhen(at(10, 8), NOW)).toMatch(/^(8am|0?8:00)$/);
     expect(pastWhen(at(8, 8), NOW)).toBe('Mon');
     expect(pastWhen(at(1, 8), NOW)).toMatch(/1/);
+  });
+
+  it('can name the time of what just happened too', () => {
+    expect(pastTime(NOW, NOW)).toMatch(/^(12pm|12:00)$/);
   });
 });

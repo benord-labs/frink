@@ -68,6 +68,8 @@ export const botRouter = router({
     .mutation(({ input }) => setPaused(input.paused)),
   /** Takes an app's "always" back, so it asks each time again. */
   askFirst: publicProcedure.input(byId).mutation(({ input }) => setAppBotMode(input.id, 'ask')),
+  /** Has an app give the bot no work and read no pages. */
+  turnAppOff: publicProcedure.input(byId).mutation(({ input }) => setAppBotMode(input.id, 'off')),
   /** Tries a job that failed again. */
   retry: publicProcedure.input(byId).mutation(({ input }) => retryJob(input.id)),
   cancel: publicProcedure.input(byId).mutation(({ input }) => cancelJob(input.id)),

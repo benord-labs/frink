@@ -44,13 +44,16 @@ export type BotRoutineInput = {
   isReminder: boolean;
 };
 
-/** What an app's file asks of the bot: to work on these sites, and to pass on its news. */
+/** What an app's file asks of the bot: to work on these sites, to pass on its news, and to have it
+ * read pages itself. */
 export type AppBotRequest = {
-  /** Empty when the app only tells things. */
+  /** Empty when the app gives the bot no work. */
   sites: string[];
   why: string;
   /** Each kind of news by its id, in the words the owner is shown: "You bought a phone". */
   tells?: Record<string, string>;
+  /** Sites whose pages the app may read with a script of its own, signed in as the owner. */
+  reads?: string[];
 };
 
 export const BOT_MEMORY_MAX = 4_000;

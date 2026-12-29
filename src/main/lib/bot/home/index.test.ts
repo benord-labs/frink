@@ -19,6 +19,7 @@ import { deleteRouter } from '../../trpc/routers/chats/delete';
 import { listRouter } from '../../trpc/routers/chats/list';
 import { startBot, stopBot } from '..';
 import { tellNews } from '../news';
+import { readForApp, resetReadsForTests } from '../read';
 import { type JobRequest, requestJob } from '../requests';
 import { checkRoutines } from '../routines';
 import { BOT_TIMING } from '../runner';
@@ -50,6 +51,7 @@ afterEach(async () => {
   setHomeTools(null);
   resetAppRunnerForTests();
   resetBotScopesForTests();
+  resetReadsForTests();
   vi.restoreAllMocks();
 });
 
@@ -574,6 +576,128 @@ describe('news of an app', () => {
     expect(await works('set_app', { app: 'diary', news: 'off' })).toMatch(
       'tells the owner nothing',
     );
+  });
+});
+
+describe('pages an app reads by itself', () => {
+  const never = { app: 'Stockroom', may: 'never' };
+
+  function addReads(sites = [SHOP], reads = ['https://www.example.com']): void {
+    host.addApp('ask');
+    const app = findApp('stockroom');
+    if (!app?.local?.bot) throw new Error('not added');
+    const bot = { ...app.local.bot, sites, reads };
+    saveApp({ ...app, local: { ...app.local, bot } });
+  }
+  const read = () =>
+    readForApp(
+      'stockroom',
+      { url: 'https://www.example.com/new', script: '1', timeoutMs: 1_000 },
+      new AbortController().signal,
+    );
+
+  beforeEach(async () => {
+    addReads();
+    await caller.home();
+  });
+
+  it('are listed, and stopped and let go on by what is said', async () => {
+    const listed = '"readsPagesItself":{"sites":["https://www.example.com"],"on":';
+    expect(await works('tasks')).toMatch(`${listed}true}`);
+    expect(await works('set_app', never)).toMatch('can no longer read pages');
+    expect(await works('tasks')).toMatch(`${listed}false}`);
+    await expect(read()).rejects.toThrow('turned the bot off');
+    await host.say('Let Stockroom read those pages again');
+    await refused('set_app', { ...never, may: 'ask' });
+    await host.say('yes');
+    expect(await works('set_app', { ...never, may: 'ask' })).toMatch('can read pages on');
+    await expect(read()).resolves.toMatchObject({ url: 'https://www.example.com/new' });
+  });
+
+  it('can be stopped for an app that gives no work, which has no always', async () => {
+    addReads([]);
+    await works('set_app', never);
+    expect(await appMode()).toBe('off');
+    await refused('set_app', { ...never, may: 'always' });
+    await host.say('yes');
+    expect(await works('set_app', { ...never, may: 'always' })).toMatch('is set to ask');
+    expect(await appMode()).toBe('ask');
+  });
+
+  it('are part of what the owner is asked before the app is on again', async () => {
+    const pages = 'read pages on https://www.example.com by itself, signed in as them';
+    await works('set_app', never);
+    const work = `if it may again give you work, and ${pages}.`;
+    expect(await refused('set_app', { ...never, may: 'ask' })).toMatch(work);
+    const always = `could start work by itself on ${SHOP}, and ${pages}.`;
+    expect(await refused('set_app', { ...never, may: 'always' })).toMatch(always);
+    addReads([]);
+    await works('set_app', never);
+    const only = await refused('set_app', { ...never, may: 'ask' });
+    expect(only).toMatch(`if it may again ${pages}.`);
+    expect(await appMode()).toBe('off');
+  });
+
+  it('need a new yes when the app was turned off after always was asked about', async () => {
+    const always = { ...never, may: 'always' };
+    expect(await refused('set_app', always)).not.toMatch('read pages');
+    await caller.turnAppOff({ id: 'stockroom' });
+    await host.say('always');
+    expect(await refused('set_app', always)).toMatch('read pages on https://www.example.com');
+    expect(await appMode()).toBe('off');
+    await host.say('always');
+    expect(await works('set_app', always)).toMatch('is set to always');
+    await expect(read()).resolves.toMatchObject({ url: 'https://www.example.com/new' });
+  });
+
+  it('stay off when the owner only named the app', async () => {
+    await works('set_app', never);
+    await host.say('Keep Stockroom off');
+    await host.say('thanks');
+    expect(await refused('set_app', { ...never, may: 'ask' })).toMatch('read pages on');
+    expect(await appMode()).toBe('off');
+  });
+
+  it.each([
+    ['ask', 'yes'],
+    ['always', 'always'],
+  ])('need a new yes for %s when the sites to read changed since', async (may, say) => {
+    await works('set_app', never);
+    await refused('set_app', { ...never, may });
+    addReads([SHOP], ['https://other.example']);
+    await setAppBotMode('stockroom', 'off');
+    await host.say(say);
+    const asked = await refused('set_app', { ...never, may });
+    expect(asked).toMatch('read pages on https://other.example by itself');
+    expect(await appMode()).toBe('off');
+    await host.say(say);
+    expect(await works('set_app', { ...never, may })).toMatch(`is set to ${may}`);
+  });
+
+  it('show by themselves for an app that is not always allowed, until it is turned off', async () => {
+    const row = { appId: 'stockroom', name: 'Stockroom', why: 'Post your listings' };
+    const reads = { reads: ['https://www.example.com'], lastReadAt: null, onlyReads: true };
+    expect((await caller.home()).always).toEqual([{ ...row, sites: [SHOP], ...reads }]);
+    addReads([]);
+    expect((await caller.home()).always).toEqual([{ ...row, sites: [], ...reads }]);
+    await caller.turnAppOff({ id: 'stockroom' });
+    expect((await caller.home()).always).toEqual([]);
+    await expect(read()).rejects.toThrow('turned the bot off');
+  });
+
+  it('show with what the owner always allows the app', async () => {
+    const shown = { sites: [SHOP], why: 'Post your listings' };
+    await setAppBotMode('stockroom', 'auto', shown);
+    const row = {
+      appId: 'stockroom',
+      name: 'Stockroom',
+      ...shown,
+      reads: ['https://www.example.com'],
+      onlyReads: false,
+    };
+    expect((await caller.home()).always).toEqual([{ ...row, lastReadAt: null }]);
+    await read();
+    expect((await caller.home()).always).toEqual([{ ...row, lastReadAt: host.now }]);
   });
 });
 

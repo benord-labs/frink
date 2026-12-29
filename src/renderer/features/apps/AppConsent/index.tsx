@@ -1,6 +1,7 @@
 import type { AppCommands } from '../../../../shared/types/apps';
 import { useAtomValue } from 'jotai';
 import { botChatAtom } from '@/lib/bot/bot-chat';
+import { sitesText } from '../../../../shared/lib/bot/sites-text';
 import { type AppBotRequest, BOT_PROFILE, type BotMode } from '../../../../shared/types/bot';
 
 function CommandLine({ label, command }: { label: string; command: string }) {
@@ -66,8 +67,24 @@ function BotNews({ name, botName, bot, muted }: BotRequestProps & { muted: strin
       {off.length > 0 && (
         <p className="text-muted-foreground">{`You turned this off, and it stays off: ${quoted(off)}.`}</p>
       )}
-      {bot.sites.length === 0 && bot.why && <p className="text-muted-foreground">{bot.why}</p>}
+      {bot.sites.length === 0 && !bot.reads && bot.why && (
+        <p className="text-muted-foreground">{bot.why}</p>
+      )}
     </div>
+  );
+}
+
+/** The sites the app reads by itself. On those its own script sees what the owner sees. */
+function PageReads({ name, bot, isOff }: Omit<BotRequestProps, 'botName'> & { isOff: boolean }) {
+  return (
+    <>
+      <h3 className="pt-1 text-sm font-medium text-foreground">What {name} will do by itself</h3>
+      <div className="space-y-1 text-sm text-foreground wrap-anywhere">
+        <p>{`Read pages on ${sitesText(bot.reads ?? [])} in your browser, signed in as you`}</p>
+        {bot.sites.length === 0 && bot.why && <p className="text-muted-foreground">{bot.why}</p>}
+        {isOff && <p className="text-muted-foreground">You turned this off, and it stays off.</p>}
+      </div>
+    </>
   );
 }
 
@@ -97,6 +114,7 @@ export function AppConsent({ name, commands, bot, botMode = 'ask', botMuted = []
         {name} runs on this computer with the same access you have, so only add apps you trust.
       </p>
       {asked && asked.bot.sites.length > 0 && <BotJobs {...asked} mode={botMode} />}
+      {asked?.bot.reads && <PageReads name={name} bot={asked.bot} isOff={botMode === 'off'} />}
       {asked?.bot.tells && <BotNews {...asked} muted={botMuted} />}
     </section>
   );
