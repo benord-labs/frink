@@ -1,6 +1,7 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { Bell, Check, CircleAlert, Clock, Eye, X } from 'lucide-react';
 import { type ReactElement, type ReactNode, useId, useState } from 'react';
+import { asksOf, askWords } from '../../../../../shared/lib/bot/queue';
 import type { BotItem, BotProfile, BotTask } from '../../../../../shared/types/bot';
 import { BOT_NEEDS_DOT_CLASS, botAccentStyle } from '@/lib/bot/bot-colours';
 import { comingWhen, pastWhen } from '@/lib/bot/bot-when';
@@ -48,8 +49,8 @@ function NowRow({ item, onOpen }: { item: BotItem; onOpen: () => void }) {
     <li>
       <BotRow
         icon={dot}
-        label={isAsking ? 'Waiting for you' : item.title}
-        quiet={isAsking ? item.title : item.state === 'queued' ? 'Next' : undefined}
+        label={isAsking ? askWords(item) : item.title}
+        quiet={isAsking ? item.app?.name : item.state === 'queued' ? 'Next' : undefined}
         onClick={onOpen}
       />
     </li>
@@ -169,10 +170,18 @@ export function BotActivity({
   if (items.length + tasks.length === 0) {
     return <p className="py-11 text-center text-sm text-muted-foreground">Nothing yet</p>;
   }
-  const open = items.filter((item) => !isOver(item));
+  const asks = asksOf(items);
+  const open = items.filter((item) => !isOver(item) && !asks.includes(item));
   const ended = { items, now, onOpenItem };
   return (
     <div style={botAccentStyle(colour)}>
+      {asks.length > 0 && (
+        <Group title="Waiting for you">
+          {asks.map((item) => (
+            <NowRow key={item.id} item={item} onOpen={() => onOpenItem(item)} />
+          ))}
+        </Group>
+      )}
       {open.length > 0 && (
         <Group title="Now">
           {open.map((item) => (

@@ -31,7 +31,7 @@ import {
   shownJobs,
 } from '../store';
 import { PROOF } from '../tools';
-import { askKey, requestOf, rulesFor } from './answers';
+import { askKey, pendingJobs as jobsAsking, requestOf, rulesFor } from './answers';
 import { isFromOwner, noteShown, wasShown } from './consent';
 import { homeHost } from './host';
 import { homeInstructions } from './prompt';
@@ -52,8 +52,6 @@ import { callHomeTool, HOME_TOOLS } from './tools';
 const LINE_MAX = 140;
 
 let stopNoting: (() => void) | null = null;
-
-const jobsAsking = (): BotJobRow[] => jobsIn(botHost.getDatabase(), ['waiting', 'needs_you']);
 
 /** Notes what is put to the owner as it appears, so a reply after it can be told from one before. */
 function noteAsks(): boolean {

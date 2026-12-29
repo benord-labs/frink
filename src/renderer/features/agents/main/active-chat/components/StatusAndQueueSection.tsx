@@ -1,6 +1,8 @@
 import { useAtomValue } from 'jotai';
 import { type ReactElement, useMemo } from 'react';
 import { useUncommittedFiles } from '../../../../../lib/agent-chat/use-uncommitted-files';
+import { botHomeAtom } from '@/lib/bot/bot-chat';
+import { asksOf } from '../../../../../../shared/lib/bot/queue';
 import { useBotQueue } from '../../../../../lib/bot/use-bot-queue';
 import { activeGoalAtom } from '../../../../../lib/commands/goal';
 import { wakeHeldAtomFamily } from '../../../../../lib/stores/active-transport-registry';
@@ -68,12 +70,15 @@ function useStackedCards({
   const waiting = useAtomValue(wakeHeldAtomFamily(subChatId)) !== null;
   const reading = useChatReading(subChatId);
   const botJobs = useBotQueue(parentChatId);
-  const queueAbove = botJobs.length + queue.length > 0;
+  const home = useAtomValue(botHomeAtom);
+  const botAsked = home?.chatId === parentChatId && asksOf(home?.items).length > 0;
+  const queueAbove = botAsked || botJobs.length + queue.length > 0;
   const cardAbove = queueAbove || uncommittedFiles.length > 0;
   const aboveReading = cardAbove || goal !== null;
   const stacked = aboveReading || reading !== null || undefined;
   return {
     botJobs,
+    botCardAbove: botAsked || botJobs.length > 0,
     uncommittedFiles,
     goal,
     waiting,
@@ -140,7 +145,7 @@ export function StatusAndQueueSection({
             inputHasContent={inputHasContent}
             isStreaming={isStreaming}
             steerSupported={steerSupported}
-            hasCardAbove={botJobs.length > 0}
+            hasCardAbove={cards.botCardAbove}
           />
         )}
         {/* Status card - bottom card, only while changed files are still uncommitted */}

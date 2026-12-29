@@ -1,17 +1,16 @@
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { View } from 'react-native';
-import { ArrowUp, Square } from 'lucide-react-native';
+import { Square } from 'lucide-react-native';
+import { askWords, asksOf, isLongAsk } from '@frink/shared/lib/bot/queue';
 import { sitesText } from '@frink/shared/lib/bot/sites-text';
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
 import type { MobileRequest } from '@frink/shared/types/remote/mobile';
 import { useAction } from '../../../lib/connection';
-import { useDraft } from '../../../lib/drafts';
-import { Button, IconButton } from '../../../ui/button';
+import { Button } from '../../../ui/button';
 import { PulseDot } from '../../../ui/glyphs';
 import { Text } from '../../../ui/text';
 import { radius, space, useTheme } from '../../../ui/theme';
 import { Note } from '../note';
-import { AnswerField, AnswerRow } from '../questions';
 import { BotBubble, BotChip } from './bubble';
 import { AppLine, AskPreview, JobPicture, ResultCard } from './cards';
 import { itemWords, pageAsk } from './words';
@@ -98,47 +97,6 @@ function Permission(props: StateProps) {
   );
 }
 
-/** A question, answered right here. */
-function Question(props: StateProps) {
-  const { item, busy, act } = props;
-  const draft = useDraft(JSON.stringify(['bot-answer', item.id, item.at]), '');
-  const text = draft.value.trim();
-  async function send() {
-    if (await act({ type: 'botAnswer', id: item.id, text })) draft.clear(draft.requestId);
-  }
-  return (
-    <>
-      <View style={{ alignSelf: 'stretch' }}>
-        <AnswerRow
-          send={
-            <IconButton
-              icon={ArrowUp}
-              label="Send answer"
-              tone="inverse"
-              size={36}
-              disabled={busy || !text}
-              onPress={() => void send()}
-            />
-          }
-        >
-          <AnswerField
-            accessibilityLabel={`Answer: ${itemWords(item)}`}
-            placeholder="Your answer"
-            value={draft.value}
-            onChangeText={draft.update}
-            editable={!busy}
-            maxLength={4000}
-            multiline
-          />
-        </AnswerRow>
-      </View>
-      <Chips>
-        <NotNow {...props} />
-      </Chips>
-    </>
-  );
-}
-
 /** The one line a job has while it works. */
 function LiveLine({ item: { id, state, doing }, busy, act }: StateProps) {
   const t = useTheme();
@@ -204,7 +162,6 @@ export function LiveWords({
 /** A job that cannot go on without the person: a page to deal with, or a question. */
 function NeedsYou(props: StateProps) {
   const page = pageAsk(props.item);
-  if (!page && props.item.ask === 'question') return <Question {...props} />;
   return (
     <>
       {page && <BotBubble>{page}</BotBubble>}
@@ -246,11 +203,13 @@ export function BotWork({
   item,
   eager,
   refresh,
+  folded = false,
 }: {
   item: MobileBotItem;
   /** Fetches its picture without being asked. */
   eager: boolean;
   refresh: () => void;
+  folded?: boolean;
 }) {
   const action = useAction();
   const [answered, setAnswered] = useState(false);
@@ -269,11 +228,43 @@ export function BotWork({
     <View testID={`bot-item-${id}`} style={{ alignItems: 'flex-start', gap: 7 }}>
       <AppLine item={item} />
       {said === 'always' && !isNews && <BotBubble>Will do, every time.</BotBubble>}
-      {words && (isNews ? <Quote text={words} /> : <BotBubble>{words}</BotBubble>)}
+      {words && (isNews ? <Quote text={words} /> : <WorkWords words={words} folded={folded} />)}
       {!underWay && <Sight item={item} eager={eager} />}
       {underWay && !answered && <LiveLine {...props} />}
       {!answered && !underWay && <Answers {...props} />}
       {action.error && <Note error>{action.error}</Note>}
     </View>
+  );
+}
+
+/** An ask behind the one on the message box: what it is about, with nothing to press yet. */
+function LaterAsk({ item }: { item: MobileBotItem }) {
+  return (
+    <View testID={`bot-item-${item.id}`} style={{ alignItems: 'flex-start', gap: 7 }}>
+      <AppLine item={item} />
+      <BotBubble>
+        <Text variant="row" numberOfLines={3}>{`Next: ${askWords(item)}`}</Text>
+      </BotBubble>
+    </View>
+  );
+}
+
+/** Its work in the chat itself. The first ask stands on the message box, so one here comes later. */
+export const TimelineWork = (props: ComponentProps<typeof BotWork>) =>
+  asksOf([props.item]).length > 0 ? <LaterAsk item={props.item} /> : <BotWork {...props} />;
+
+function WorkWords({ words, folded }: { words: string; folded: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <BotBubble>
+        <Text variant="row" numberOfLines={folded && !open ? 3 : undefined}>
+          {words}
+        </Text>
+      </BotBubble>
+      {folded && isLongAsk(words) && (
+        <BotChip onPress={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</BotChip>
+      )}
+    </>
   );
 }

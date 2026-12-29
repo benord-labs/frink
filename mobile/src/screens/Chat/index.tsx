@@ -209,7 +209,10 @@ function ChatView({
     draft,
     attachments,
     flowRun,
-    refresh: resource.refresh,
+    refresh: () => {
+      resource.refresh();
+      bot?.refresh();
+    },
     onSent: () => {
       if (data?.activity === 'idle') clock.started();
       scrolling.latest();
@@ -317,7 +320,7 @@ function ChatView({
               onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
               style={{ width: '100%', maxWidth: 720, alignSelf: 'center' }}
             >
-              {!!bot?.queue.length && <BotQueue bot={bot} />}
+              {bot && <BotQueue bot={bot} />}
               <Composer
                 activity={data.activity}
                 executionReady={executionReady}

@@ -1,4 +1,5 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
+import { askWords, isLongAsk } from '../../../../../shared/lib/bot/queue';
 import type { BotDecision, BotItem } from '../../../../../shared/types/bot';
 import { cn } from '@/lib/utils';
 import { BotAppLine } from '../BotAppLine';
@@ -30,6 +31,7 @@ type StateProps = BotWorkActions & {
   isBusy?: boolean;
   /** Another question is asked first: a message can only answer one. */
   isLater?: boolean;
+  folded?: boolean;
 };
 
 type Props = StateProps & {
@@ -37,12 +39,27 @@ type Props = StateProps & {
   isNew?: boolean;
 };
 
-/** An app that wants a yes. */
-function Permission({ item, isBusy, onDecide, onOpenPicture }: StateProps): ReactElement {
-  const { id, title, preview, always, picture } = item;
+function AskText({ item, folded }: Pick<StateProps, 'item' | 'folded'>): ReactElement {
+  const [open, setOpen] = useState(false);
+  const words = askWords(item);
   return (
     <>
-      <BotBubble>{`${title}. Shall I?`}</BotBubble>
+      <BotBubble>
+        <span className={folded && !open ? 'line-clamp-3' : undefined}>{words}</span>
+      </BotBubble>
+      {folded && isLongAsk(words) && (
+        <BotChip onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</BotChip>
+      )}
+    </>
+  );
+}
+
+/** An app that wants a yes. */
+function Permission({ item, isBusy, folded, onDecide, onOpenPicture }: StateProps): ReactElement {
+  const { id, preview, always, picture } = item;
+  return (
+    <>
+      <AskText key={item.id} item={item} folded={folded} />
       <BotPreview text={preview} picture={picture} onOpenPicture={() => onOpenPicture(item)} />
       <BotPermission
         always={always}
@@ -57,13 +74,12 @@ function Permission({ item, isBusy, onDecide, onOpenPicture }: StateProps): Reac
 
 /** A job that can't go on alone. A question is answered in the message box, as any other. */
 function NeedsYou(props: StateProps): ReactElement {
-  const { item, isBusy, isLater, onDecide, onDone, onOpenPage } = props;
-  const { id, title, ask, question } = item;
+  const { item, isBusy, folded, onDecide, onDone, onOpenPage } = props;
+  const { id, ask } = item;
   const onNo = (): void => onDecide({ id, say: 'no' });
-  if (isLater) return <BotBubble>{`I’ll ask about “${title}” next.`}</BotBubble>;
   return (
     <>
-      <BotBubble>{question ?? `I need you for “${title}”.`}</BotBubble>
+      <AskText key={item.id} item={item} folded={folded} />
       {ask === null || ask === 'permission' || ask === 'question' ? (
         <div className="py-1.5">
           <BotChip disabled={isBusy} onClick={onNo}>
@@ -119,6 +135,13 @@ function Failed({ item, isBusy, onRetry }: StateProps): ReactElement {
     </>
   );
 }
+
+/** An ask behind the one on the message box: what it is about, with nothing to press yet. */
+const Later = ({ item }: Pick<StateProps, 'item'>): ReactElement => (
+  <BotBubble>
+    <span className="line-clamp-3">{`Next: ${askWords(item)}`}</span>
+  </BotBubble>
+);
 
 function ItemState(props: StateProps): ReactElement {
   const { item, onStop } = props;
@@ -184,7 +207,7 @@ export function BotWork({ isNew = false, ...props }: Props): ReactElement {
         </BotAppLine>
       )}
       {said === 'always' && <BotBubble>Will do, every time.</BotBubble>}
-      <ItemState {...props} />
+      {props.isLater ? <Later item={props.item} /> : <ItemState {...props} />}
     </div>
   );
 }

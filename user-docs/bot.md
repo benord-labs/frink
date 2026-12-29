@@ -61,7 +61,9 @@ Work shows in the chat as one line with a small picture of the page and **Stop**
 
 Work it has not started yet stands in a queue on the message box, the next one first. Click the cross to remove one.
 
-When it needs you, Frink sends a notification. If it has a question, type the answer in the message box. It never types a password or gets past a check. Click **Sign in**, do it yourself on the page, then click **I'm done**. Never type a password into a chat.
+When it needs you, Frink sends a notification. What it needs stays just above the message box on your computer and iPhone. Longer questions expand with **Show more**. When several wait, **1 of 2** shows how many; answering or skipping the first brings up the next. Type your answer in the message box for the question shown there. Later questions show their own text in the chat. It never types a password or gets past a check. Click **Sign in**, do it yourself on the page, then click **I'm done**. Never type a password into a chat.
+
+A later job from the same app may find that an earlier question is already settled. It closes only that question and leaves a short **Already settled** note in the chat. It sends no answer and never resumes the older job. If it is unsure, the question stays open.
 
 [The brief](brief.md) also lists what needs you, and what failed in the last day.
 

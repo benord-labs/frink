@@ -22,6 +22,7 @@ import {
 } from '../../store';
 import { PROOF } from '../../tools';
 import { namesApp, namesSite, rulesOut } from '../avoid';
+import { pendingJobs } from '../answers';
 import { agreedTo, asksForLater, saidLately } from '../consent';
 import { lastNews, newsOfApp, newsWhen } from './news';
 import { appName, asData, findAppCalled, needsYes, ToolRefusal } from './refusal';
@@ -161,14 +162,12 @@ export function tasks(): string {
   };
   const theirs = {
     startOnNews: next.flatMap(({ id, whenSays }) => (whenSays ? [{ id, whenSays }] : [])),
-    waitingForTheOwner: open
-      .filter(({ state }) => isWaiting(state))
-      .map(({ id, sourceName, title, question, state }) => ({
-        id,
-        from: sourceName,
-        title,
-        asks: state === 'waiting' ? 'May I? (yes, always or no)' : question,
-      })),
+    waitingForTheOwner: pendingJobs().map(({ id, sourceName, title, question, state }) => ({
+      id,
+      from: sourceName,
+      title,
+      asks: state === 'waiting' ? 'May I? (yes, always or no)' : question,
+    })),
     runningOrNext: open
       .filter(({ state }) => !isWaiting(state))
       .map(({ id, title }) => ({ id, title })),

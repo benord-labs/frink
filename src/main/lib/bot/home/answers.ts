@@ -4,7 +4,13 @@ import { setAppBotMode } from '../../apps';
 import { findApp } from '../../apps/installed';
 import { botHost } from '../host';
 import { allowJob, answerJob, cancelJob, MOVED_ON } from '../runner';
-import { type BotJobRow, getJob } from '../store';
+import { type BotJobRow, getJob, jobsIn } from '../store';
+
+/** Matches the order of asks in the chat on the computer and phone. */
+export const pendingJobs = (): BotJobRow[] =>
+  jobsIn(botHost.getDatabase(), ['waiting', 'needs_you']).sort(
+    (a, b) => (a.startedAt ?? a.createdAt) - (b.startedAt ?? b.createdAt),
+  );
 
 /** One time a job needs the owner; it can ask again in its next turn. */
 export const askKey = ({ id, state, startedAt }: BotJobRow): string =>

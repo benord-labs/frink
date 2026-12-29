@@ -23,6 +23,13 @@ const DONE_MAX = 200;
 export const PROOF = '\nProof: ';
 
 const finishSchema = z.object({
+  settledQuestionIds: z
+    .array(z.string().min(1).max(64))
+    .max(100)
+    .optional()
+    .describe(
+      'Ids from the earlier open questions supplied for this turn that you saw are already settled. Judge by meaning and evidence; leave open when unsure. This only closes an old question, never answers it or carries out its job.',
+    ),
   ok: z.boolean().describe('True only when you saw that the job was done.'),
   summary: z
     .string()
@@ -106,7 +113,7 @@ function readOutcome(
     const { question, kind } = parsed.data;
     return { question: question.slice(0, SAID_MAX), ask: kind };
   }
-  const { ok, summary, proof, nothingNew = false, note = null } = parsed.data;
+  const { ok, summary, proof, nothingNew = false, note = null, settledQuestionIds } = parsed.data;
   if (canChange(scope) && summary.length > DONE_MAX) {
     return { refusal: 'That summary is too long. Say it in one short sentence.' };
   }
@@ -118,6 +125,7 @@ function readOutcome(
   const said = proof ? `${summary.slice(0, SAID_MAX)}${PROOF}${proof.slice(0, SAID_MAX)}` : summary;
   return {
     ok,
+    settledQuestionIds,
     summary: said.slice(0, 2 * SAID_MAX),
     nothingNew: ok && nothingNew,
     note: note && note.slice(0, SAID_MAX),

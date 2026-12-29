@@ -26,5 +26,20 @@ export function outsideQueue<T extends Pick<Job, 'id' | 'state'>>(
   items: T[],
   shownId: string | null,
 ): T[] {
-  return items.filter((item) => !isQueued(item) || item.id === shownId);
+  const [pinned] = asksOf(items);
+  return items.filter((item) => item !== pinned && (!isQueued(item) || item.id === shownId));
 }
+
+type Ask = Pick<BotItem, 'state' | 'question' | 'title'>;
+
+/** In the same order on the phone and computer; the first one stands on the message box. */
+export function asksOf<T extends Pick<Ask, 'state'>>(items: T[] = []): T[] {
+  return items.filter(({ state }) => state === 'waiting' || state === 'needs_you');
+}
+
+export function askWords({ state, question, title }: Ask): string {
+  return state === 'waiting' ? `${title}. Shall I?` : (question ?? `I need you for “${title}”.`);
+}
+
+/** Longer than a card shows at once, which is about three lines. */
+export const isLongAsk = (words: string): boolean => words.length > 150;

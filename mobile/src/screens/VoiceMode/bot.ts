@@ -8,7 +8,7 @@ type Work = Pick<MobileBotHome, 'items'>;
 
 const aloud = (text: string): string => spokenText(text, true).sentences.join(' ');
 
-/** The newest of its work that waits for the person, as its card shows it. */
+/** The first ask, matching the card above the message box. */
 export function waitingItem(home: Work | undefined): MobileBotItem | null {
   const id = home && waitsFor(home);
   return home?.items.find((item) => item.id === id) ?? null;

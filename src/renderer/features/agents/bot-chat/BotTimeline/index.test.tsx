@@ -12,6 +12,7 @@ import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 import type { BotItem } from '../../../../../shared/types/bot';
 import { syncMessagesWithStatusAtom } from '../../stores/message-store';
 import { BotTimeline, BotTurnDay, BotTurnWork } from '.';
+import { BotQueue } from '../BotQueue';
 
 const main = await vi.hoisted(async () => {
   const { installFakeMain } = await import('../../../../lib/test-utils/fake-main');
@@ -43,6 +44,7 @@ function renderChat(items: Partial<BotItem>[], chatId = 'bot-chat', hasOlder = f
       <BotTimeline chatId={chatId} subChatId="bot-sub" hasOlder={hasOlder}>
         {turn('u1', 'First message')}
         {turn('u2', 'Second message')}
+        <BotQueue chatId={chatId} jobs={[]} />
       </BotTimeline>
     </Provider>,
     async ({ path, input }) => {
@@ -81,8 +83,8 @@ afterEach(cleanup);
 it('puts background work between the messages it came between, under one line for the day', () => {
   answerTwice();
   const { container } = renderChat([
-    { id: 'a', at: NINE + HOUR, title: 'Between them' },
-    { id: 'b', at: NINE + 3 * HOUR, title: 'After both' },
+    { id: 'a', at: NINE + HOUR, state: 'done', summary: 'Between them' },
+    { id: 'b', at: NINE + 3 * HOUR, state: 'done', summary: 'After both' },
   ]);
   const text = container.textContent ?? '';
   const order = ['First message', 'Between them', 'Second message', 'After both'];
@@ -176,4 +178,21 @@ it('leaves every other chat as it is', () => {
   expect(screen.getByText('First message')).toBeVisible();
   expect(screen.queryByText(/Its own work/)).not.toBeInTheDocument();
   expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+});
+
+it('pins one full question and identifies the next by its text, even with the same title', () => {
+  const questions = ['Does the blue shop need it?', 'Does the red shop need it?'];
+  renderChat(
+    questions.map((question, n) => ({
+      id: `shop-${n}`,
+      title: 'Check the shop',
+      question,
+      state: 'needs_you',
+      ask: 'question',
+    })),
+  );
+  expect(screen.getAllByText(questions[0])).toHaveLength(1);
+  expect(screen.getByText(`Next: ${questions[1]}`)).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Waiting for you' })).toHaveTextContent(questions[0]);
+  expect(document.querySelector('[data-bot-item="shop-0"]')).toBeNull();
 });

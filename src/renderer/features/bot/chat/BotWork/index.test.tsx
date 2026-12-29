@@ -87,7 +87,7 @@ describe('BotWork', () => {
     expect(onDecide).toHaveBeenCalledExactlyOnceWith({ id: 'job-1', say: 'no' });
     cleanup();
     show(question, true);
-    expect(screen.queryByText('Which size?')).toBeNull();
+    expect(screen.getByText('Next: Which size?')).toBeTruthy();
     expect(screen.queryAllByRole('button')).toEqual([]);
   });
 
@@ -166,4 +166,29 @@ describe('BotWork', () => {
     show({ state: 'queued', said: 'always' });
     expect(screen.getByText('Will do, every time.')).toBeTruthy();
   });
+});
+
+it('folds a current question and expands it on request', () => {
+  const actions = {
+    onDecide: vi.fn(),
+    onDone: vi.fn(),
+    onStop: vi.fn(),
+    onRetry: vi.fn(),
+    onOpenPage: vi.fn(),
+    onOpenPicture: vi.fn(),
+    onOpenProof: vi.fn(),
+  };
+  const question = 'Which shop? '.repeat(60);
+  render(
+    <BotWork
+      item={{ ...BOT_ITEM, state: 'needs_you', ask: 'question', question }}
+      folded
+      {...actions}
+    />,
+  );
+  expect(screen.getByText(question.trim()).className).toBe('line-clamp-3');
+  press('Show more');
+  expect(screen.getByText(question.trim()).className).toBe('');
+  press('Show less');
+  expect(screen.getByText(question.trim()).className).toBe('line-clamp-3');
 });

@@ -282,12 +282,14 @@ test.describe('what it asks', () => {
       home: botHome({ items: [{ ...ASKS, state: 'needs_you', ask: 'question', question }] }),
     });
     await expect(page.getByText(question)).toBeVisible();
-    await expect(button(page, 'Send answer')).toBeDisabled();
-    await page.getByRole('textbox', { name: `Answer: ${question}` }).fill(' Saturday ');
-    await button(page, 'Send answer').click();
+    await expect(page.getByTestId('bot-current-ask')).toContainText(question);
+    await messageBox(page).fill('Saturday');
+    await button(page, 'Send message').click();
     await expect
-      .poll(() => requestsOf(state, 'botAnswer'))
-      .toEqual([{ type: 'botAnswer', id: 'job-ask', text: 'Saturday' }]);
+      .poll(() => requestsOf(state, 'sendMessage'))
+      .toMatchObject([{ type: 'sendMessage', text: 'Saturday' }]);
+    // The bot reads it first: it may be about something else.
+    expect(requestsOf(state, 'botAnswer')).toEqual([]);
   });
 
   test('sends the person to the computer for what needs its page', async ({ page }) => {
@@ -301,6 +303,35 @@ test.describe('what it asks', () => {
     await expect(button(page, 'Yes')).toHaveCount(0);
     await expect(page.getByRole('textbox', { name: /^Answer/ })).toHaveCount(0);
   });
+});
+
+test('advances same-title questions one at a time and shows later questions by their text', async ({
+  page,
+}) => {
+  const questions = ['Does the blue shop need it?', 'Does the red shop need it?'];
+  const items = questions.map((question, n) =>
+    botItem({
+      id: `shop-${n}`,
+      title: 'Check the shop',
+      state: 'needs_you',
+      ask: 'question',
+      question,
+    }),
+  );
+  const { state, bot } = await openBot(page, { home: botHome({ status: 'needs_you', items }) });
+  const current = page.getByTestId('bot-current-ask');
+  await expect(current).toContainText('1 of 2');
+  await expect(current).toContainText(questions[0]);
+  await expect(page.getByText(`Next: ${questions[1]}`)).toBeVisible();
+  await expect(page.getByTestId('bot-item-shop-0')).toHaveCount(1);
+  await expect(page.getByRole('textbox', { name: /^Answer:/ })).toHaveCount(0);
+  bot.home = botHome({ status: 'needs_you', items: [{ ...items[0], state: 'running' }, items[1]] });
+  await expect(current).toContainText(questions[1]);
+  await expect(current).not.toContainText('1 of 2');
+  await button(page, 'Not now').click();
+  await expect
+    .poll(() => requestsOf(state, 'botDecide'))
+    .toEqual([{ type: 'botDecide', id: 'shop-1', say: 'no' }]);
 });
 
 test.describe('what it opens on', () => {
@@ -323,16 +354,17 @@ test.describe('what it opens on', () => {
   const result = botItem({ at: began, summary: 'Found one for £12.' });
   const latest = (page: Page) => page.getByText('Sure, 39.');
 
-  test('is the question that waits, far above the newest message', async ({ page }) => {
+  test('keeps the question above the message box, even when it began far up the chat', async ({
+    page,
+  }) => {
     const { bot } = await openBot(page, {
       chat: long,
       home: botHome({ status: 'needs_you', items: [{ ...waits, hasPicture: false }] }),
     });
     await expect(page.getByText(question)).toBeInViewport();
-    await expect(latest(page)).not.toBeInViewport();
-    await expect(button(page, 'Latest')).toBeVisible();
+    await expect(latest(page)).toBeInViewport();
     // A tap there leaves it there, also when the chat grows.
-    const field = page.getByRole('textbox', { name: `Answer: ${question}` });
+    const field = messageBox(page);
     await field.click();
     bot.home = botHome({
       status: 'needs_you',
@@ -340,8 +372,7 @@ test.describe('what it opens on', () => {
     });
     await expect(page.getByText('Also done.')).toBeAttached(SLOW);
     await expect(field).toBeInViewport();
-    await button(page, 'Latest').click();
-    await expect(page.getByText('Also done.')).toBeInViewport();
+    await expect(page.getByTestId('bot-current-ask')).toBeInViewport();
     // And its face leads back to it.
     await page.getByTestId('bot-title').click();
     await expect(page.getByText(question)).toBeInViewport();

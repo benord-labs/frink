@@ -10,6 +10,7 @@ import { rulesOut } from './home/avoid';
 import { keepPicture } from './home/files';
 import { readProfile } from './home/store';
 import { botPrompt, jobMessage } from './prompt';
+import { type OpenQuestion, openQuestions, settleQuestions } from './questions';
 import { type BotOutcome, type BotScope, openBotScope } from './scope';
 import { PROOF } from './tools';
 import {
@@ -139,6 +140,14 @@ async function limitsOf({ apps, sites }: BotJobRow): Promise<Pick<BotScope, 'app
   return { apps: await Promise.all(reading), sites: { except } };
 }
 
+/** Closes the earlier questions the agent saw were settled, and the pages they were asked from. */
+function closeSettled(sourceId: string, given: OpenQuestion[], outcome: BotOutcome | null): void {
+  if (!outcome || 'question' in outcome) return;
+  const ids = outcome.settledQuestionIds ?? [];
+  const closed = settleQuestions(botHost.getDatabase(), sourceId, given, ids, botHost.now());
+  for (const { chatId } of closed) if (chatId) botHost.closeBrowser(chatId);
+}
+
 /** One turn of a job; null when the job was cancelled before it could start. */
 async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | null> {
   const db = botHost.getDatabase();
@@ -163,6 +172,7 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
   });
   if (!started) return null;
   botChanged();
+  const questions = openQuestions(db, job);
   const scope = openBotScope({
     ...chat,
     systemPrompt: botPrompt(readMemory(db)),
@@ -172,12 +182,13 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     keepPicture: () => keepPicture(chat),
   });
   try {
-    await botHost.send(chat, jobMessage({ ...job, apps: limits.apps }));
+    await botHost.send(chat, jobMessage({ ...job, apps: limits.apps }, questions));
     await untilTurnOver(scope, signal);
     if (!scope.outcome && signal.aborted) {
       // SAFETY: `stop` always aborts with the end as its reason.
       return signal.reason as JobEnd;
     }
+    if (!signal.aborted) closeSettled(job.sourceId, questions, scope.outcome);
     return endFrom(scope.outcome, chat.subChatId);
   } finally {
     scope.running = false;

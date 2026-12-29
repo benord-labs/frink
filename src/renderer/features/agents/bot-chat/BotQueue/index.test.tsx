@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { Provider } from 'jotai';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -66,4 +66,59 @@ it('shows what the bot does next, in order, and removes what the person crosses 
 
 it('shows nothing in any other chat', () => {
   expect(renderIn('chat-1').container).toBeEmptyDOMElement();
+});
+
+it('keeps the first same-title question on the message box, then shows the next', async () => {
+  renderIn('bot-chat');
+  const first = {
+    ...BOT_ITEM,
+    id: 'blue',
+    state: 'needs_you' as const,
+    ask: 'question' as const,
+    question: 'Does the blue shop need it?',
+  };
+  const second = { ...first, id: 'red', question: 'Does the red shop need it?' };
+  act(() => appStore.set(noteBotHomeAtom, { ...BOT_HOME, items: [first, second] }));
+  expect(screen.getByRole('region', { name: 'Waiting for you' })).toHaveTextContent(first.question);
+  expect(screen.getByText('1 of 2')).toBeVisible();
+  expect(screen.queryByText(second.question)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+  await vi.waitFor(() =>
+    expect(asked).toHaveBeenCalledWith('bot.decide', { id: first.id, say: 'no' }),
+  );
+  act(() =>
+    appStore.set(noteBotHomeAtom, {
+      ...BOT_HOME,
+      items: [{ ...first, state: 'cancelled' }, second],
+    }),
+  );
+  expect(screen.getByRole('region', { name: 'Waiting for you' })).toHaveTextContent(
+    second.question,
+  );
+  expect(screen.queryByText('1 of 2')).toBeNull();
+  act(() => appStore.set(noteBotHomeAtom, BOT_HOME));
+  expect(screen.queryByRole('region', { name: 'Waiting for you' })).toBeNull();
+});
+
+it('shows one card and one app name, however many questions of many apps wait', () => {
+  renderIn('bot-chat');
+  act(() =>
+    appStore.set(noteBotHomeAtom, {
+      ...BOT_HOME,
+      items: Array.from({ length: 40 }, (_, n) => ({
+        ...BOT_ITEM,
+        id: `shop-${n}`,
+        app: { id: `shop-${n}`, name: `Shop ${n}`, icon: null },
+        state: 'needs_you' as const,
+        ask: 'question' as const,
+        question: `Does shop ${n} need it?`,
+      })),
+    }),
+  );
+  const card = screen.getByRole('region', { name: 'Waiting for you' });
+  expect(card).toHaveTextContent('1 of 40');
+  expect(card).toHaveTextContent('Shop 0');
+  expect(card).toHaveTextContent('Does shop 0 need it?');
+  expect(card).not.toHaveTextContent('Shop 1');
+  expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
 });
