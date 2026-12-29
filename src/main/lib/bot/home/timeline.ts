@@ -41,7 +41,8 @@ async function toItem(job: BotJobRow): Promise<BotItem> {
   const { id, title, says, preview, said, state, question, startedAt, createdAt, subChatId } = job;
   return {
     id,
-    at: startedAt ?? createdAt,
+    // One that waits again after an answer began before, but has its turn by when it was asked for.
+    at: state === 'queued' ? createdAt : (startedAt ?? createdAt),
     app: appOf(job),
     title,
     isNews: isNews(job),
@@ -61,6 +62,8 @@ async function toItem(job: BotJobRow): Promise<BotItem> {
 
 /** The bot's background work, oldest first. News stands above the work that starts on it. */
 export async function readItems(): Promise<BotItem[]> {
-  const items = await Promise.all(shownJobs(botHost.getDatabase()).map(toItem));
+  // Turned round first, so that jobs of the same moment keep the order they are taken in.
+  const jobs = shownJobs(botHost.getDatabase()).toReversed();
+  const items = await Promise.all(jobs.map(toItem));
   return items.sort((a, b) => a.at - b.at || Number(b.isNews) - Number(a.isNews));
 }

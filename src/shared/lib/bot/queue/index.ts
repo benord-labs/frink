@@ -8,7 +8,7 @@ const isQueued = ({ state }: Pick<Job, 'state'>): boolean => state === 'queued';
 export type QueuedJob = { id: string; words: string };
 
 /** What the bot has yet to start, the next one first. */
-export function queueOf(items: Job[]): QueuedJob[] {
+export function queueOf(items: Job[] = []): QueuedJob[] {
   return items.filter(isQueued).map(({ id, app, title }) => {
     const words = app ? `${app.name}: ${title}` : title;
     return { id, words };

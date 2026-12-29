@@ -53,6 +53,8 @@ function renderIn(chatId: string) {
 it('shows what the bot does next, in order, and removes what the person crosses out', async () => {
   const { container } = renderIn('bot-chat');
   expect(screen.getByText(`2 in queue for ${BOT_HOME.profile.name}`)).toBeInTheDocument();
+  const name = `Collapse queue for ${BOT_HOME.profile.name}`;
+  expect(screen.getByRole('button', { name })).toBeInTheDocument();
   expect(container).not.toHaveTextContent('Going now');
   expect(container).toHaveTextContent(/Stockroom: List the red phone.*Look up the weather/);
   // It takes them in turn, so there is nothing to edit, send or move

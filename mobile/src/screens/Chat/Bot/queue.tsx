@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { ChevronDown, ChevronRight, X } from 'lucide-react-native';
-import { queueOf, queueTitle } from '@frink/shared/lib/bot/queue';
+import { queueTitle } from '@frink/shared/lib/bot/queue';
 import { useAction } from '../../../lib/connection';
 import { IconButton } from '../../../ui/button';
 import { Text } from '../../../ui/text';
@@ -9,13 +9,12 @@ import { radius, space, useTheme } from '../../../ui/theme';
 import { Note } from '../note';
 import type { BotChat } from './use-bot-chat';
 
-/** What the bot has not started yet, the next one first, on its message box as on the computer. */
+/** What the bot has not started yet, on its message box as on the computer. Leave it out when nothing
+ * waits: what went wrong with one queue then goes with it, and never shows under a later one. */
 export function BotQueue({ bot }: { bot: BotChat }) {
   const t = useTheme();
   const action = useAction();
   const [open, setOpen] = useState(true);
-  const jobs = queueOf(bot.home?.items ?? []);
-  if (jobs.length === 0) return null;
   return (
     <View
       testID="bot-queue"
@@ -46,13 +45,13 @@ export function BotQueue({ bot }: { bot: BotChat }) {
           <ChevronRight size={16} color={t.muted} />
         )}
         <Text variant="secondary" color="muted">
-          {queueTitle(jobs.length, bot.look.name)}
+          {queueTitle(bot.queue.length, bot.look.name)}
         </Text>
       </Pressable>
       {open && (
         // About three and a half rows, so it shows that there is more.
         <ScrollView style={{ maxHeight: 156, borderTopWidth: 1, borderColor: t.border }}>
-          {jobs.map(({ id, words }) => (
+          {bot.queue.map(({ id, words }) => (
             <View
               key={id}
               style={{

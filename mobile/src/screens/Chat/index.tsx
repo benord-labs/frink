@@ -317,7 +317,7 @@ function ChatView({
               onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
               style={{ width: '100%', maxWidth: 720, alignSelf: 'center' }}
             >
-              {bot && <BotQueue bot={bot} />}
+              {!!bot?.queue.length && <BotQueue bot={bot} />}
               <Composer
                 activity={data.activity}
                 executionReady={executionReady}

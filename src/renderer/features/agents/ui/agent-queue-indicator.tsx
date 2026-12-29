@@ -372,16 +372,9 @@ export const AgentQueueIndicator = memo(function AgentQueueIndicator({
       {/* Header - at top */}
       <Button
         variant="ghost"
-        tabIndex={0}
         onClick={() => setIsExpanded(!isExpanded)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setIsExpanded(!isExpanded);
-          }
-        }}
         aria-expanded={isExpanded}
-        aria-label={`${isExpanded ? 'Collapse' : 'Expand'} queue`}
+        aria-label={`${isExpanded ? 'Collapse' : 'Expand'} queue${owner ? ` for ${owner}` : ''}`}
         className="flex justify-between pr-1 pl-3 h-8 duration-150 focus:outline-hidden rounded-sm w-full text-left"
       >
         <div className="flex items-center gap-2 text-xs flex-1 min-w-0">
