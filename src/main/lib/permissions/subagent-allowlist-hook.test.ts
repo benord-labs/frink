@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as database from '../db';
+import { seedParent, seedSubAgent } from '../db/repos/sub-agents/test-fixtures';
+import { subAgents } from '../db/schema/sub-agents';
+import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import { createSubagentAllowlistHook, type SubagentHookInput } from './subagent-allowlist-hook';
 
 vi.mock('electron-log', () => ({ default: { info: vi.fn(), warn: vi.fn() } }));
@@ -19,6 +23,13 @@ vi.mock('../provider', async () => {
   };
 });
 
+let db: TestDb;
+beforeEach(() => {
+  db = freshDb();
+  vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+});
+afterEach(() => vi.restoreAllMocks());
+
 const askInput = (extra: Partial<SubagentHookInput> = {}): SubagentHookInput => ({
   hook_event_name: 'PreToolUse',
   tool_name: 'AskUserQuestion',
@@ -34,6 +45,7 @@ const makeHook = (markDenied = vi.fn()) => ({
     agents: {},
     project: { id: 'proj-1' },
     projectPath: '/repo',
+    subChatId: 'chat-1',
     markDenied,
   }),
 });
@@ -80,6 +92,21 @@ describe('createSubagentAllowlistHook — asking the user', () => {
     expect(markDenied).not.toHaveBeenCalled();
   });
 
+  it('refuses the question of a chat that another chat started, and says what to do instead', async () => {
+    seedParent(db, 'parent');
+    seedSubAgent(db, 'parent');
+    db.update(subAgents).set({ subChatId: 'chat-1' }).run();
+    const { hook, markDenied } = makeHook();
+    const own = { agent_id: undefined, agent_type: undefined };
+
+    const result = denial(await hook(askInput(own), 'tu-6'));
+
+    expect(result?.permissionDecision).toBe('deny');
+    expect(result?.permissionDecisionReason).toContain('put the question in your answer');
+    expect(markDenied).toHaveBeenCalledWith('tu-6', result?.permissionDecisionReason);
+    expect(await hook({ ...askInput(own), tool_name: 'Write' }, 'tu-7')).toEqual({});
+  });
+
   // The refusal is deliberately ordered ahead of the `project` guard: that one gates allowlist
   // lookup, and who may reach the user does not depend on it.
   it('refuses even with no project resolved', async () => {
@@ -88,6 +115,7 @@ describe('createSubagentAllowlistHook — asking the user', () => {
       agents: {},
       project: null,
       projectPath: '/repo',
+      subChatId: 'chat-1',
       markDenied,
     });
 
@@ -110,6 +138,7 @@ describe('createSubagentAllowlistHook — pinned tool allowlist', () => {
       agents: { 'correctness-reviewer': { tools: ['Read', 'Grep', 'Glob', 'Bash'] } },
       project: { id: 'proj-1' },
       projectPath: '/repo',
+      subChatId: 'chat-1',
       markDenied,
     }),
   });
@@ -138,6 +167,7 @@ describe('createSubagentAllowlistHook — pinned tool allowlist', () => {
       agents: { 'correctness-reviewer': { tools: [] } },
       project: { id: 'proj-1' },
       projectPath: '/repo',
+      subChatId: 'chat-1',
       markDenied,
     });
 
@@ -153,6 +183,7 @@ describe('createSubagentAllowlistHook — pinned tool allowlist', () => {
       agents: { 'correctness-reviewer': { tools: ['Read', 'Grep', 'mcp__codebase__*'] } },
       project: { id: 'proj-1' },
       projectPath: '/repo',
+      subChatId: 'chat-1',
       markDenied,
     });
 

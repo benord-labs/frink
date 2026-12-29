@@ -1,11 +1,13 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { getDatabase } from '../index';
 import { type Chat, chats, type NewChat, type SubChat, subChats } from '../schema';
 import { inChatLists, notABotChat } from '../schema/bot-jobs';
+import { notASubAgent } from '../schema/sub-agents';
 import { createId } from '../utils';
 import { copyChatLinks, settleLinksAfterMove } from './chat-linked-projects';
 import { assertProjectNotBeingDeleted } from './projects';
 import { getAiAccountType, getChatAiAccount, getNewChatAccountId } from './project-ai-accounts';
+import { unarchiveSubAgentChats } from './sub-agents';
 import { copyTranscript } from './sub-chat-messages';
 import { createSubChat, listSubChatsByChat } from './sub-chats';
 import {
@@ -68,7 +70,7 @@ export async function listAllArchivedChats(db: Db): Promise<Chat[]> {
   return db
     .select()
     .from(chats)
-    .where(and(isNotNull(chats.archivedAt), notABotChat))
+    .where(and(isNotNull(chats.archivedAt), notABotChat, notASubAgent))
     .orderBy(desc(chats.archivedAt), desc(chats.id));
 }
 
@@ -105,7 +107,7 @@ export async function hasOtherChatsSharingWorktree(
   const [row] = await db
     .select({ count: sql<number>`count(*)` })
     .from(chats)
-    .where(and(eq(chats.worktreePath, worktreePath), sql`${chats.id} != ${excludeChatId}`));
+    .where(and(eq(chats.worktreePath, worktreePath), ne(chats.id, excludeChatId), notASubAgent));
   return Number(row?.count ?? 0) > 0;
 }
 
@@ -113,7 +115,7 @@ export async function findChatByWorktree(db: Db, worktreePath: string): Promise<
   const [row] = await db
     .select()
     .from(chats)
-    .where(and(eq(chats.worktreePath, worktreePath), isNull(chats.archivedAt)))
+    .where(and(eq(chats.worktreePath, worktreePath), isNull(chats.archivedAt), notASubAgent))
     .orderBy(desc(chats.updatedAt))
     .limit(1);
   return row ?? null;
@@ -312,11 +314,14 @@ export function archiveChat(db: Db, id: string): ArchiveChatResult {
 }
 
 export async function unarchiveChat(db: Db, id: string): Promise<Chat | null> {
-  const [own] = await db
+  const own = db
     .select()
     .from(chats)
-    .where(and(eq(chats.id, id), notABotChat));
-  return own ? updateChat(db, id, { archivedAt: null }) : null;
+    .where(and(eq(chats.id, id), notABotChat))
+    .get();
+  if (!own) return null;
+  unarchiveSubAgentChats(db, id);
+  return updateChat(db, id, { archivedAt: null });
 }
 
 /**

@@ -2,7 +2,7 @@ import { and, between, eq, isNotNull } from 'drizzle-orm';
 import { TERMINAL_TOOL_PART_STATES } from '../../../shared/types/assistant-message';
 import { MAX_AUTO_CARRY_ONS } from '../../../shared/types/limit-wait';
 import { limitWaits, openTurns } from '../db/schema/limit-waits';
-import { carriesOn } from './record';
+import { carriesOn, chatToCarryOn } from './record';
 import {
   carryOnEnabled,
   chatOfTab,
@@ -54,11 +54,11 @@ function quickDeaths(
 }
 
 /** The wait a chat cut off by Frink closing starts with, or null when it is not Frink's to carry
- * on: gone, archived, moved on, run by a task, or already waiting for its usage limit. */
+ * on: gone, archived, moved on, run by a task or another chat, or waiting for its usage limit. */
 function cutOffWait(db: Db, turn: OpenTurnRow, now: number): LimitWaitRow | null {
   const { subChatId, messageId, asking } = turn;
-  const chat = chatOfTab(db, subChatId);
-  if (!chat || chat.archivedAt || chat.taskId) return null;
+  const chat = chatToCarryOn(db, subChatId);
+  if (!chat || chat.archivedAt) return null;
   const messages = lastTurnMessages(db, subChatId);
   const afterId = turnAnchor(messages, messageId);
   const held = getWaitRow(db, subChatId);

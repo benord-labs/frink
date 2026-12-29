@@ -161,7 +161,9 @@ const UserBubbleComponent = ({
 
 const toolRegistry: IsolatedChatToolRegistry = {};
 
-function renderGroup(messageText: string) {
+type SentMetadata = { source: string; job?: string; subAgent?: Record<string, string> };
+
+function renderGroup(messageText: string, metadata?: SentMetadata) {
   cleanup();
   atomValues.clear();
   atomValues.set('show-message-json', false);
@@ -169,6 +171,7 @@ function renderGroup(messageText: string) {
     id: 'user-1',
     role: 'user',
     parts: [{ type: 'text', text: messageText }],
+    metadata,
   });
   atomValues.set('assistant-ids:sub-1:user-1', []);
   atomValues.set('is-last-user:sub-1:user-1', true);
@@ -217,6 +220,35 @@ describe('IsolatedMessageGroup plan-approval masking', () => {
     renderGroup('Build plan');
     expect(screen.getByText('Build plan')).toBeInTheDocument();
     expect(screen.queryByText('Plan accepted')).not.toBeInTheDocument();
+  });
+});
+
+describe('IsolatedMessageGroup news of a sub-agent', () => {
+  afterEach(cleanup);
+
+  const link = { id: 's1', chatId: 'c1', agent: 'codex', title: 'Clean desk photo' };
+
+  it.each([
+    ['done', 'Codex finished: Clean desk photo'],
+    ['failed', 'Codex couldn’t finish: Clean desk photo'],
+    ['cut_off', 'Codex was cut off: Clean desk photo'],
+  ])('shows one line in place of the message when it is %s', (state, line) => {
+    renderGroup('Call check_agent.', { source: 'sub-agent', subAgent: { ...link, state } });
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.queryByTestId('user-bubble')).not.toBeInTheDocument();
+  });
+
+  it('shows the job an agent gave without the instructions Frink put before it', () => {
+    renderGroup('You are a sub-agent in Frink. The job: Put it on a clean desk.', {
+      source: 'sub-agent',
+      job: 'Put it on a clean desk.',
+    });
+    expect(screen.getByTestId('user-bubble').textContent).toBe('Put it on a clean desk.');
+  });
+
+  it('shows what an agent wrote to its sub-agent as a message', () => {
+    renderGroup('Put it on a clean desk.', { source: 'sub-agent' });
+    expect(screen.getByTestId('user-bubble')).toHaveTextContent('Put it on a clean desk.');
   });
 });
 

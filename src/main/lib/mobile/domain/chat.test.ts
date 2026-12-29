@@ -76,6 +76,7 @@ import { BOT_PROFILE } from '../../../../shared/types/bot';
 import * as database from '../../db';
 import { setPreference } from '../../db/repos/composer-settings';
 import { BOT_HOME_KEY } from '../../db/schema/bot-jobs';
+import { seedParent, seedSubAgent } from '../../db/repos/sub-agents/test-fixtures';
 import { freshDb } from '../../db/test-utils/fresh-db';
 import { mobileRequestSchema } from '../../../../shared/types/remote/mobile';
 import {
@@ -203,6 +204,40 @@ describe('mobile chat actions', () => {
     expect(await readMobileChat({ type: 'chat', id: 'bot-chat' })).toMatchObject({
       bot: BOT_PROFILE,
     });
+  });
+
+  it('shows a sub-agent where it was asked, and its news in place of the words that woke it', async () => {
+    const { chatId, subChatId } = seedParent(db, 'asker');
+    const child = seedSubAgent(db, chatId);
+    const link = { id: child.id, chatId: child.chatId, agent: 'codex', model: null, title: 'Desk' };
+    const chat = { id: chatId, name: 'Asker', subChats: [{ id: subChatId, mode: 'agent' }] };
+    fixture.requireChat.mockResolvedValueOnce({ chat, subChat: chat.subChats[0] });
+    const ask = {
+      type: 'tool-mcp__frink__ask_agent',
+      toolCallId: 'ask',
+      state: 'output-available',
+      output: JSON.stringify(link),
+    };
+    const wake = {
+      id: 'wake',
+      role: 'user',
+      parts: [{ type: 'text', text: 'Call check_agent.' }],
+      metadata: { source: 'sub-agent', subAgent: { ...link, state: 'done' } },
+    };
+    fixture.history.mockResolvedValue({ messages: [wake], hasMore: false });
+    const reply = { assistantMessageId: 'a', status: 'active', parts: [ask] };
+    fixture.seed.mockReturnValue({ streams: [reply], terminals: [] });
+    const { messages } = await readMobileChat({ type: 'chat', id: chatId });
+    expect(messages).toMatchObject([
+      {
+        id: 'wake',
+        role: 'assistant',
+        text: '',
+        parts: [{ agent: { state: 'done', isNews: true } }],
+      },
+      { id: 'a', parts: [{ id: 'ask', agent: { chatId: child.chatId, state: 'working' } }] },
+    ]);
+    expect(JSON.stringify(messages)).not.toContain('check_agent');
   });
 
   it('reads the transcript and the driving task once per chat read', async () => {
@@ -542,6 +577,26 @@ describe('mobile chat actions', () => {
     ).toEqual([
       { id: 'visible', role: 'assistant', text: 'Done', parts: [{ type: 'text', text: 'Done' }] },
     ]);
+  });
+
+  it('shows the job of a sub-agent without the instructions Frink put before it', () => {
+    const [message] = mergeMobileTranscript(
+      [
+        {
+          id: 'job',
+          role: 'user',
+          parts: [{ type: 'text', text: 'You are a sub-agent in Frink. The job: Clean it.' }],
+          metadata: { source: 'sub-agent', job: 'Clean it.' },
+        },
+      ],
+      { streams: [], terminals: [] },
+    );
+    expect(message).toEqual({
+      id: 'job',
+      role: 'user',
+      text: 'Clean it.',
+      parts: [{ type: 'text', text: 'Clean it.' }],
+    });
   });
 
   it('rejects permissions with stale or mismatched identity and supports only one-time responses', async () => {

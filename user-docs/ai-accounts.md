@@ -15,7 +15,7 @@ Every AI account belongs to this computer — Claude and OpenAI sign-ins and API
 
 OpenAI chats don't have Plan or Debug mode yet, so Frink doesn't offer them there.
 
-Helper agents are off for now in OpenAI chats. Frink doesn't offer them to Codex until it can check what they run.
+Codex's own helper agents are off for now in OpenAI chats. Frink doesn't offer them to Codex until it can check what they run. An OpenAI chat can still [ask another agent](#asking-another-agent) through Frink.
 
 If Codex settings managed on your computer or by your organisation switch helper agents, or another feature Frink keeps off, back on, Frink won't start the OpenAI chat. It tells you which setting to ask whoever manages Codex to change.
 
@@ -145,17 +145,22 @@ Reconnecting an account never creates a duplicate: Frink updates the existing ro
 
 Settings → AI providers → **Models** lists the models of each connected provider, with a switch to show or hide each one in the model picker. The newest model of each kind is listed first; older versions sit behind **Show N older models**. Each provider keeps at least one model on.
 
-## Pictures and second opinions from Codex
+## Asking another agent
 
-Claude can't make pictures, but Codex on a ChatGPT sign-in can. If you have both, a Claude chat can hand Codex one job and carry on with the answer. The bot can too. Ask in your own words: "Put this lamp on a clean table, and keep every scratch", or "Ask Codex what it thinks of this plan".
+An agent in Frink can give a job to another one, on any provider you are signed in to, and carry on by itself. The bot can too. The other one is called a sub-agent. Ask in your own words: "Ask Codex what it thinks of this plan", "Have Claude write the tests while you do the page", or "Put this lamp on a clean table, and keep every scratch". Claude can't make pictures, but Codex on a ChatGPT sign-in can.
 
-- **It takes a minute or so**, and is stopped after 5. If Frink asks you to allow a file, answer within 4 minutes. **Stop** in the chat stops it too.
-- **Drop a picture into the chat, or name a saved file.** In a project chat, a saved file must be in the project folder; in a general chat or the bot's, in Documents, Desktop or Downloads.
-- **Codex gets that job** and the files that go with it, not your chat or your Codex memories. Codex always reads your own general instructions for it (`AGENTS.md`) too, but the helper is told not to follow or repeat them. It can't run commands, change files or use your connections. It can be given the same files the agent may [attach to a page](browser.md), as PNG, JPEG, WebP, GIF or text. On a Mac, iPhone photos (HEIC) work too.
-- **Your original is never changed.** The new picture shows in the chat, and the agent can upload it to a site. On your phone you can open it there and share it.
-- **It uses Codex's own sign-in**: your ChatGPT plan, or an API key if that is what Codex has, which OpenAI bills for. If you reach your plan's picture limit, the chat says when it resets.
+- **Open it at any time.** The chat shows a card with who was asked and how it is going. **Open** shows the sub-agent's whole conversation, where you can read along, answer a permission, stop it or write to it. It isn't in your chat lists: you get to it from the card.
+- **The agent is told when the job is over**, reads the answer and carries on. It can then give the same sub-agent a next job.
+- **It works where the chat works**: the same project, worktree and linked projects, so both can change the same files. Only the bot can choose a project for it.
+- **It may do no more than the chat may.** It follows the same permission rules and the chat's Auto setting, and asks you when it needs a yes.
+- **It gets the job and the files that go with it**, not your chat. A saved file must be in the project folder, or in Documents, Desktop or Downloads in a general chat or the bot's. At most 5 files of 20 MB each. On a Mac, iPhone photos (HEIC) are handed over as JPEG.
+- **Your original picture is never changed.** The new one shows in the chat that asked, and the agent can upload it to a site.
+- **Up to 3 work for one chat at once**, and 6 in all of Frink. One turn may take 60 minutes. A sub-agent can't start others.
+- **It uses that provider's own login**, so its work counts towards that plan. If you reach your plan's picture limit, the chat says when it resets.
 
-In Plan mode, the agent puts the job in its plan instead.
+**Stop** in the chat stops its sub-agents too. Archiving or deleting the chat does the same to them.
+
+In Plan mode, the agent puts the job in its plan instead. Flows don't use sub-agents. A Cursor chat can't start one, but Cursor can be asked.
 
 ## Usage
 

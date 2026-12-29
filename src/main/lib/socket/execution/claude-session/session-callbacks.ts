@@ -119,9 +119,7 @@ export function buildClaudeSessionCallbacks(
   };
   const stopHook = createClaudeStopHook(activeTurn, scope.subChatId, session);
   const allowlistOnlyHook = createSubagentAllowlistHook({
-    agents: scope.agents,
-    project: scope.project,
-    projectPath: scope.projectPath,
+    ...scope,
     markDenied: (id, reason) => activeTurn()?.deniedToolIdsWithMessages.set(id, reason),
   });
   const userPromptSubmitReminderHook = async (input: UserPromptSubmitHookInput) => {

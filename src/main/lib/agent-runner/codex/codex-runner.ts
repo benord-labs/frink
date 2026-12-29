@@ -133,8 +133,8 @@ export type CodexRunnerParams = {
   hasOpenPermission?: () => boolean;
   /** Delegate eligible approval requests to Codex's provider-owned AI reviewer. */
   autoReview?: boolean;
-  /** A one-off helper: no shell, file or skill tools, and these pictures sent with the prompt. */
-  helper?: { pictures: string[] };
+  /** Paths of the pictures in this message, sent as pictures so that Codex can edit them. */
+  pictures?: string[];
   /** Frink's permission gate; see {@link CodexApprovalCheck}. */
   checkApproval: CodexApprovalCheck;
 };
@@ -204,8 +204,7 @@ async function startFreshThread(
     ephemeral: true,
     ...(developerInstructions && { developerInstructions }),
     approvalPolicy: CODEX_APPROVAL_POLICY,
-    sandbox: params.helper ? 'read-only' : CODEX_SANDBOX_MODE,
-    ...(params.helper && { environments: [] }),
+    sandbox: CODEX_SANDBOX_MODE,
     approvalsReviewer: params.autoReview ? CODEX_AUTO_REVIEWER : CODEX_USER_REVIEWER,
     ...(params.threadConfig && { config: params.threadConfig }),
   });
@@ -223,14 +222,14 @@ async function startTurn(
   threadId: string,
   prompt: string,
 ): Promise<string> {
-  const { model, effort, serviceTier, helper } = params;
+  const { model, effort, serviceTier, pictures = [] } = params;
   const rule = provenanceRule.beginTurn(client, threadId, Boolean(params.messageProvenance));
   const additionalContext = codexTurnContext(params, rule.carriesRule);
   const turn = await client.sendRequest<TurnStartResponse>('turn/start', {
     threadId,
     input: [
       { type: 'text', text: prompt },
-      ...(helper?.pictures ?? []).map((path) => ({ type: 'localImage', path, detail: 'original' })),
+      ...pictures.map((path) => ({ type: 'localImage', path, detail: 'original' })),
     ],
     ...(additionalContext && { additionalContext }),
     ...(model && { model }),
@@ -394,15 +393,14 @@ async function* codexTurnChunks(
       ...params,
       threadConfig: binding.threadConfig,
       configRevision: `${binding.revision}:${skillRoots.revision}`,
-      staged:
-        params.sessionKey && !params.helper
-          ? {
-              subChatId: params.sessionKey,
-              cwd,
-              mcpServers: binding.serverNames,
-              skillRoots: skillRoots.extraSkillRoots,
-            }
-          : undefined,
+      staged: params.sessionKey
+        ? {
+            subChatId: params.sessionKey,
+            cwd,
+            mcpServers: binding.serverNames,
+            skillRoots: skillRoots.extraSkillRoots,
+          }
+        : undefined,
     };
   } catch (err) {
     yield { type: 'error', errorText: errorText(err) };
@@ -457,7 +455,7 @@ async function* codexTurnChunks(
     if (abortController.signal.aborted) return;
     // Connection-level close/error are multi-listener: register up front so a crash
     // ends THIS turn even if the thread subscription isn't wired yet.
-    closeDisposers = registerCloseHandlers(client, stream.queue);
+    closeDisposers = registerCloseHandlers(client, stream);
     const opened = await openTurn(client, runtimeParams, stream, fileChangeCache, commandOutputs);
     identity.threadId = opened.threadId;
     identity.turnId = opened.turnId;
@@ -484,6 +482,8 @@ async function* codexTurnChunks(
     yield* drainCodexTurnChunks(stream.queue, abortController.signal);
   } catch (err) {
     if (!abortController.signal.aborted) {
+      // First, or the end of an open thought would follow the error as if the turn went on.
+      yield* stream.close();
       yield { type: 'error', errorText: errorText(err) };
     }
   } finally {

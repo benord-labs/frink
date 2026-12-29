@@ -84,6 +84,7 @@ vi.mock('../../../lib/stores/use-wake-hold-sync', () => ({
     mocks.deferred.set(subChatId, fire),
 }));
 
+import { noteSubAgentChat } from '../../../lib/agent-chat/sub-agents/sub-agent-chats';
 import { soundNotificationsEnabledAtom } from '../../../lib/atoms';
 import {
   wakeHeldAtomFamily,
@@ -264,6 +265,15 @@ describe('onFinish — a held turn defers its completion effects to the wait-ove
     announceTurnEnd({ chatId: 'chat-1', subChatId: 'sub-1' });
     expect(mocks.playSound).toHaveBeenCalledExactlyOnceWith('turnComplete');
     expect(unseenWrites()).toHaveLength(1);
+  });
+
+  it('says nothing about a sub-agent’s turn, which its parent is told of', () => {
+    noteSubAgentChat('sub-agent-chat');
+    const { options, notifyComplete } = buildChat({ chatId: 'sub-agent-chat' });
+    options.onFinish();
+    expect(mocks.playSound).not.toHaveBeenCalled();
+    expect(notifyComplete).not.toHaveBeenCalled();
+    expect(unseenWrites()).toHaveLength(0);
   });
 
   it('stays silent at the wait-over of a flow-driven chat', () => {

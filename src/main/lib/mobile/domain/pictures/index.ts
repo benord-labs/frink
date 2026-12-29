@@ -18,6 +18,8 @@ import { getDatabase } from '../../../db';
 import { readTranscriptMessage } from '../../../db/repos/sub-chat-messages';
 import type { MessagePart } from '../../../socket/client';
 import { extractImagePartsFromMessage } from '../../../socket/streaming/image-parts';
+import { getLiveStreamSeed } from '../../../socket/streaming/live-stream';
+import { drawnPicture, readDrawn } from './drawn';
 import { pictureForPhone } from './for-phone';
 
 type Attachment = Extract<MobileMessagePart, { type: 'attachment' }>;
@@ -29,6 +31,13 @@ export const pictureHost = {
   userData: () => app.getPath('userData'),
   message: (subChatId: string, messageId: string): { parts?: unknown } | null =>
     readTranscriptMessage(getDatabase(), subChatId, messageId),
+  /** The same reply while it is still being written, and so not saved yet. */
+  liveParts: (subChatId: string, messageId: string): unknown[] => {
+    const { streams, terminals } = getLiveStreamSeed(subChatId);
+    return [...streams, ...terminals]
+      .filter(({ assistantMessageId }) => assistantMessageId === messageId)
+      .flatMap(({ parts }) => parts ?? []);
+  },
 };
 
 const chip = (name: string, picture?: string): Attachment => ({
@@ -81,6 +90,9 @@ export function projectPictures(part: SavedPart, at?: Place): Attachment[] | nul
     return shownFiles(part.data).map(({ name, file }) =>
       chip(name, file && at && madePicture(file, at.subChatId)),
     );
+  const drawn = drawnPicture(part);
+  if (drawn)
+    return [chip('Picture', at && `drawn:${encodeURIComponent(drawn.step)}:${at.messageId}`)];
   const isFile = part.type === 'file' && String(part.mimeType).startsWith('image/');
   if (part.type !== 'data-image' && !isFile) return null;
   return [chip('Image', at && `part:${at.index}:${at.messageId}`)];
@@ -110,12 +122,29 @@ async function readSent(subChatId: string, name: string): Promise<Buffer | null>
   return isSubChatPastedPath(path, subChatId, root) ? readInside(root, path) : null;
 }
 
+function savedParts(subChatId: string, messageId: string): unknown[] {
+  const parts = pictureHost.message(subChatId, messageId)?.parts;
+  return Array.isArray(parts) ? parts : [];
+}
+
+/** `place` is `<step>:<message id>`. The path is the step's own, never what the phone sent. */
+async function readStep(subChatId: string, place: string): Promise<Buffer | null> {
+  const split = place.indexOf(':');
+  const step = decodeURIComponent(place.slice(0, split));
+  const messageId = place.slice(split + 1);
+  const parts = [
+    ...savedParts(subChatId, messageId),
+    ...pictureHost.liveParts(subChatId, messageId),
+  ];
+  const drawn = parts.map(drawnPicture).find((picture) => picture?.step === step);
+  return drawn ? readDrawn(drawn.path) : null;
+}
+
 /** `place` is `<index>:<message id>`. */
 async function readPart(subChatId: string, place: string): Promise<Buffer | null> {
   const split = place.indexOf(':');
-  const parts = pictureHost.message(subChatId, place.slice(split + 1))?.parts;
   // SAFETY: a stored part is JSON, and what is read of it is checked.
-  const part = (Array.isArray(parts) ? parts : [])[Number(place.slice(0, split))] as
+  const part = savedParts(subChatId, place.slice(split + 1))[Number(place.slice(0, split))] as
     | MessagePart
     | undefined;
   const [image] = extractImagePartsFromMessage(part && [part]);
@@ -126,6 +155,7 @@ const READERS = new Map([
   ['made', readMade],
   ['sent', readSent],
   ['part', readPart],
+  ['drawn', readStep],
 ]);
 
 /** The picture behind a reference as a data URL, or null. `reference` is whatever a phone sent, so

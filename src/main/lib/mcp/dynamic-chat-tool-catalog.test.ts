@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentRuntime } from '../../../shared/lib/ai-providers';
 import { getRuntimeBaseTools } from './dynamic-chat-tool-catalog';
 
 function hasTaskSignal(taskSignalEnabled: boolean): boolean {
@@ -19,11 +18,18 @@ describe('getRuntimeBaseTools', () => {
     }
   });
 
-  it('offers ask_agent to a chat that has another provider to ask', () => {
-    const offered = (runtime?: AgentRuntime) =>
-      getRuntimeBaseTools(true, runtime).some((tool) => tool.name === 'ask_agent');
-    expect(offered('claude')).toBe(true);
-    expect(offered()).toBe(true);
-    expect(offered('codex')).toBe(false);
+  it('gives a sub-agent no way to start others, move away or ask for a secret', () => {
+    const offered = (forSubAgent: boolean) =>
+      getRuntimeBaseTools(true, forSubAgent).map(({ name }) => name);
+    const kept = offered(true);
+    expect(kept).toEqual(expect.arrayContaining(['searchProjects', 'frink_navigation_context']));
+    expect(offered(false).filter((name) => !kept.includes(name))).toEqual([
+      'frink_request_secret',
+      'list_agents',
+      'ask_agent',
+      'check_agent',
+      'stop_agent',
+      'requestSwitchProject',
+    ]);
   });
 });

@@ -30,6 +30,8 @@ type PermissionPromptProps = {
   onDeny: (requestId: string) => void;
   /** 1-indexed pane number (only shown when split view has >= 2 panes) */
   paneNumber?: number;
+  /** What the sub-agent that asks is called; absent when an ordinary chat asks. */
+  subAgentTitle?: string;
   /** Queue position info (shown when multiple requests are pending) */
   queueInfo?: QueueInfo;
   /** Callback to cycle to the next queued request */
@@ -106,21 +108,37 @@ const PermissionHeader = memo(function PermissionHeader({
   );
 });
 
+/** The colours of the pane that asks; the ordinary ones outside split view. */
+function paneStyleOf(paneNumber: number | undefined) {
+  if (paneNumber === undefined || paneNumber <= 0) return { linkAccentClass: 'text-primary' };
+  const paneIdx = paneNumber - 1;
+  const { badgeClassName, primaryCtaClassName } = getPanePermissionChrome(paneIdx);
+  const linkAccentClass = getPaneColor(paneIdx).badgeText;
+  return { badgeClassName, primaryCtaClassName, linkAccentClass };
+}
+
+/** Which sub-agent asks; nothing when an ordinary chat does. */
+function SubAgentLine({ title }: { title: string | undefined }) {
+  if (!title) return null;
+  return (
+    <p className="truncate text-xs text-muted-foreground" title={title}>
+      Sub-agent: {title}
+    </p>
+  );
+}
+
 export const PermissionPrompt = memo(function PermissionPrompt({
   request,
   onApprove,
   onDeny,
   paneNumber,
+  subAgentTitle,
   queueInfo,
   onNext,
   onPrevious,
   className,
 }: PermissionPromptProps) {
-  const paneIdx = paneNumber !== undefined && paneNumber > 0 ? paneNumber - 1 : undefined;
-  const paneChrome = paneIdx !== undefined ? getPanePermissionChrome(paneIdx) : null;
-  const primaryCtaClassName = paneChrome?.primaryCtaClassName;
-  const paneLinkAccentClass =
-    paneIdx !== undefined ? getPaneColor(paneIdx).badgeText : 'text-primary';
+  const { badgeClassName, primaryCtaClassName, linkAccentClass } = paneStyleOf(paneNumber);
 
   const handleDeny = useCallback(() => onDeny(request.requestId), [onDeny, request.requestId]);
   const handleSimpleApprove = useCallback(
@@ -147,11 +165,12 @@ export const PermissionPrompt = memo(function PermissionPrompt({
     >
       <PermissionHeader
         paneNumber={paneNumber}
-        paneBadgeClassName={paneChrome?.badgeClassName}
+        paneBadgeClassName={badgeClassName}
         queueInfo={queueInfo}
         onNext={onNext}
         onPrevious={onPrevious}
       />
+      <SubAgentLine title={subAgentTitle} />
       {request.flowConsent ? (
         <FlowConsentView
           flowConsent={request.flowConsent}
@@ -173,7 +192,7 @@ export const PermissionPrompt = memo(function PermissionPrompt({
           onApprove={handleFourButtonApprove}
           onDeny={handleDeny}
           primaryCtaClassName={primaryCtaClassName}
-          paneLinkAccentClass={paneLinkAccentClass}
+          paneLinkAccentClass={linkAccentClass}
         />
       )}
     </div>

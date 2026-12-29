@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
-import { constants } from 'node:fs';
-import { mkdtemp, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -12,12 +11,13 @@ import { subChatArtifactsDir, writeArtifactFile } from '../../chat-artifacts/sto
 import { pastedDirFor } from '../../claude/pasted-files';
 import { detectImage } from '../../claude/pasted-files/image-signature';
 import { createId } from '../../db/utils';
+import { readPlainFile } from '../../fs-helpers';
 import { checkUpload } from '../browser-tools/act-tools';
 import { type BrowserToolContext, CARD_NOT_SHOWN, checkFileRead } from '../browser-tools/runtime';
 import { type McpToolResult, toolResult } from '../tool-result';
 import { SHOW_PICTURES, showPicturesSchema } from './definition';
 
-export { SHOW_PICTURES, SHOW_PICTURES_HINT } from './definition';
+export { SHOW_PICTURES } from './definition';
 
 const MAX_FILE_BYTES = 60_000_000;
 /** Within what the chat reads back; a bigger one is shown as a smaller copy. */
@@ -60,23 +60,6 @@ export type ShowPicturesDeps = typeof DEFAULT_DEPS;
 
 type Shown = { bytes: Buffer; mime: 'image/png' | 'image/jpeg' };
 
-// Without the last one, opening a pipe waits for somebody to write to it.
-const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-
-/** The bytes at `file`, a real path that was allowed; null when it is no file, or too big. A link
- * put there or in place of a folder on the way since then is refused. */
-async function readPicture(file: string): Promise<Buffer | null> {
-  const handle = await open(file, READ_FLAGS);
-  try {
-    const [info, now] = [await handle.stat(), await stat(file)];
-    if ((await realpath(file)) !== file || info.ino !== now.ino)
-      throw new Error('it changed while it was being checked. Try again.');
-    return info.isFile() && info.size <= MAX_FILE_BYTES ? await handle.readFile() : null;
-  } finally {
-    await handle.close();
-  }
-}
-
 /** The picture as the chat and the phone can draw it; null when `bytes` are no picture. */
 async function drawable(file: string, bytes: Buffer, deps: ShowPicturesDeps) {
   const mime = detectImage(bytes);
@@ -112,7 +95,7 @@ async function showOne(
 ): Promise<string | null> {
   const name = path.basename(file);
   try {
-    const bytes = await readPicture(file);
+    const bytes = await readPlainFile(file, MAX_FILE_BYTES, { isReal: true });
     if (!bytes) return `${name} is not a file, or is too big to show.`;
     const picture = await drawable(file, bytes, deps);
     const artifact = picture && (await keep(ctx.subChatId, picture, caption));

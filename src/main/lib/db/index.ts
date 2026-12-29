@@ -103,6 +103,7 @@ export function initDatabase() {
     ensureLimitWaitsTable(sqlite);
     ensureOpenTurnsTable(sqlite);
     ensureBotJobsTable(sqlite);
+    ensureSubAgentsTable(sqlite);
 
     // One-shot sweep: classify legacy OAuth-snapshot rows vs API-key rows.
     // Idempotent (guarded by user_version). Aborts safely on no-keyring / decrypt errors.
@@ -339,6 +340,34 @@ export function ensureBotJobsTable(dbInstance: NodeSqliteDatabase): void {
   for (const column of ['says', 'preview', 'said']) {
     if (!hasColumn.get(column)) dbInstance.exec(`ALTER TABLE bot_jobs ADD COLUMN ${column} text`);
   }
+}
+
+/** Mirrors migration 0123 for the same risk; every chat list reads it. */
+export function ensureSubAgentsTable(dbInstance: NodeSqliteDatabase): void {
+  dbInstance.exec(`
+    CREATE TABLE IF NOT EXISTS sub_agents (
+      id text PRIMARY KEY NOT NULL,
+      chat_id text NOT NULL,
+      sub_chat_id text NOT NULL,
+      parent_chat_id text NOT NULL,
+      parent_sub_chat_id text NOT NULL,
+      state text NOT NULL,
+      problem text,
+      from_seq integer DEFAULT 0 NOT NULL,
+      told_at integer,
+      wakes integer DEFAULT 0 NOT NULL,
+      pictures_shown integer DEFAULT false NOT NULL,
+      started_at integer NOT NULL,
+      ended_at integer,
+      FOREIGN KEY (chat_id) REFERENCES chats(id) ON UPDATE no action ON DELETE cascade,
+      FOREIGN KEY (parent_chat_id) REFERENCES chats(id) ON UPDATE no action ON DELETE cascade,
+      FOREIGN KEY (parent_sub_chat_id) REFERENCES sub_chats(id) ON UPDATE no action ON DELETE cascade
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS sub_agents_chat_id_unique ON sub_agents (chat_id);
+    CREATE INDEX IF NOT EXISTS sub_agents_tab_idx ON sub_agents (sub_chat_id);
+    CREATE INDEX IF NOT EXISTS sub_agents_parent_idx ON sub_agents (parent_chat_id);
+    CREATE INDEX IF NOT EXISTS sub_agents_parent_tab_idx ON sub_agents (parent_sub_chat_id);
+  `);
 }
 
 /**

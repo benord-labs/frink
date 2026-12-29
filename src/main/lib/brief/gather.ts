@@ -1,4 +1,4 @@
-import { desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { answersOneShots } from '../../../shared/lib/ai-providers';
 import { limitWaitCopy } from '../../../shared/lib/limit-wait';
 import type { Brief, BriefLine, BriefRow } from '../../../shared/types/brief';
@@ -17,6 +17,7 @@ import { type NewestReply, newestReplies, readTranscriptTail } from '../db/repos
 import { listAwaitingApprovals } from '../db/repos/task-queries/work-queue-overview-filter';
 import { getTaskById } from '../db/repos/tasks';
 import { chats, projects, subChats } from '../db/schema';
+import { notASubAgent } from '../db/schema/sub-agents';
 import { parseSnapshot } from '../git/github/pr-watch';
 import { awaitsLimit, listLimitWaits } from '../limit-waits';
 import { subChatActivity } from '../mobile/domain/chat';
@@ -58,7 +59,8 @@ type Stored = Record<string, StoredRow>;
 /** Tabs stopped at their usage limit, by tab. */
 type Waits = Map<string, LimitWait>;
 
-/** Every tab of every chat that is not archived, newest first. */
+/** Every tab of every chat that is not archived, newest first. A sub-agent's news comes from its
+ * parent, so it has no tab here. */
 export function listOpenTabs(db: Db) {
   const home = readHome(db);
   return db
@@ -83,7 +85,7 @@ export function listOpenTabs(db: Db) {
     .from(subChats)
     .innerJoin(chats, eq(chats.id, subChats.chatId))
     .leftJoin(projects, eq(projects.id, chats.projectId))
-    .where(isNull(chats.archivedAt))
+    .where(and(isNull(chats.archivedAt), notASubAgent))
     .orderBy(desc(subChats.updatedAt))
     .all()
     .map((tab) => ({

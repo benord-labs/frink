@@ -3,6 +3,7 @@ import { integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core
 import type { BotAskKind, BotJobState, BotSay, BotSites } from '../../../../shared/types/bot';
 import { appPreferences } from './app-preferences';
 import { chats } from './index';
+import { notASubAgent } from './sub-agents';
 
 /** An app whose tools a job may use: the named ones, or every one it has. */
 export type BotJobApp = { appId: string; tools: string[] | null };
@@ -59,6 +60,6 @@ export const BOT_HOME_KEY = 'bot.home';
 
 const homeChatId = sql`(select json_extract(${appPreferences.value}, '$.chatId') from ${appPreferences} where ${appPreferences.key} = ${BOT_HOME_KEY})`;
 
-/** A `chats` filter for the chat lists: not archived, and not the bot's own chat, which has a place
- * of its own. */
-export const inChatLists = sql`(${chats.archivedAt} is null and ${chats.id} is not ${homeChatId})`;
+/** A `chats` filter for the chat lists: not archived, not a sub-agent, and not the bot's own chat,
+ * which has a place of its own. */
+export const inChatLists = sql`(${chats.archivedAt} is null and ${chats.id} is not ${homeChatId} and ${notASubAgent})`;

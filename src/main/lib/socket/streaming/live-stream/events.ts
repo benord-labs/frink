@@ -5,6 +5,11 @@ import { z } from 'zod';
 export type LiveChatEvent = { channel: string; subChatId: string | null };
 type LiveChatListener = (event: LiveChatEvent) => void;
 
+/** A message started a turn, whoever sent it. Only in this process: no window hears it. */
+export const TURN_SENT = 'turn:sent';
+/** The owner's words joined a running turn. Only in this process too. */
+export const TURN_STEERED = 'turn:steered';
+
 const payloadSchema = z.object({ subChatId: z.string().optional() });
 const emitter = new EventEmitter<{ chat: [LiveChatEvent] }>();
 

@@ -4,6 +4,7 @@ import {
   ensureChatLinkedProjectsTable,
   ensureLimitWaitsTable,
   ensureOpenTurnsTable,
+  ensureSubAgentsTable,
 } from './index';
 import type { NodeSqliteDatabase } from './node-sqlite-driver';
 import { botJobs } from './schema/bot-jobs';
@@ -27,6 +28,7 @@ describe('ensured tables', () => {
     ['limit_waits', ensureLimitWaitsTable, 2],
     ['open_turns', ensureOpenTurnsTable, 1],
     ['bot_jobs', ensureBotJobsTable, 3],
+    ['sub_agents', ensureSubAgentsTable, 5],
   ])('recreates a missing %s as migrated, and is safe to run twice', (table, ensure, indexes) => {
     const sqlite = freshDb().$client;
     const migrated = tableDefinition(sqlite, table);

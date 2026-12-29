@@ -1,3 +1,5 @@
+import { seedParent, seedSubAgent } from '../db/repos/sub-agents/test-fixtures';
+import { subAgents } from '../db/schema/sub-agents';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { appendUserMessage } from '../db/repos/sub-chats';
@@ -74,6 +76,15 @@ describe('settleWait', () => {
 
   it('leaves Flow steps to their own recovery', async () => {
     const { world, hit } = await limitedTab('tab', { taskId: 'task-1' });
+    await hit(NOW + HOUR);
+    expect(getWaitRow(world.db, 'tab')).toBeUndefined();
+  });
+
+  it('leaves a sub-agent to the chat that started it', async () => {
+    const { world, hit } = await limitedTab();
+    seedParent(world.db, 'parent');
+    const { id } = seedSubAgent(world.db, 'parent');
+    world.db.update(subAgents).set({ subChatId: 'tab' }).where(eq(subAgents.id, id)).run();
     await hit(NOW + HOUR);
     expect(getWaitRow(world.db, 'tab')).toBeUndefined();
   });

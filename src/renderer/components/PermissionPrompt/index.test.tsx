@@ -75,6 +75,17 @@ function makeMcpRequest(overrides: Partial<PermissionRequest> = {}): PermissionR
   };
 }
 
+describe('PermissionPrompt — who asks', () => {
+  it('names the sub-agent that asks, and nobody for an ordinary chat', () => {
+    const props = { request: makeBashRequest(), onApprove: vi.fn(), onDeny: vi.fn() };
+    const { rerender } = render(<PermissionPrompt {...props} subAgentTitle="Clean desk photo" />);
+    expect(screen.getByText('Sub-agent: Clean desk photo')).toBeTruthy();
+
+    rerender(<PermissionPrompt {...props} />);
+    expect(screen.queryByText(/^Sub-agent/)).toBeNull();
+  });
+});
+
 describe('PermissionPrompt — view-switch', () => {
   it('routes move-chat to SimpleApprovalView (no prompt → 2 buttons)', () => {
     const onApprove = vi.fn();

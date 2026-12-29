@@ -17,6 +17,8 @@ import { createNodeRun } from '../../../db/repos/node-runs';
 import { createTask, getTaskById, updateTaskStatus } from '../../../db/repos/tasks';
 import { seedCompletedNodeRun, seedFlowRun } from '../../../db/test-utils/flow-fixtures';
 import { freshDb, type TestDb } from '../../../db/test-utils/fresh-db';
+import { getSubAgent } from '../../../db/repos/sub-agents';
+import { seedParent, seedSubAgent } from '../../../db/repos/sub-agents/test-fixtures';
 import { getActiveFlowTaskForChat, setActiveFlowTaskForChat } from '../../../task-executor';
 
 const { h, trackWorkspaceDeletedMock } = vi.hoisted(() => ({
@@ -101,6 +103,38 @@ describe('deleteRouter (local-first)', () => {
       [sub.id, 'sub-live'],
       'chat deleted',
     );
+  });
+
+  it('stops the turns of its sub-agents and deletes their chats with it', async () => {
+    seedParent(db, 'parent');
+    const child = seedSubAgent(db, 'parent');
+
+    await caller().delete({ id: 'parent' });
+
+    expect(abortActiveExecutionsForSubChats).toHaveBeenCalledWith(
+      ['parent-1', child.subChatId],
+      'chat deleted',
+    );
+    expect(collectLiveSubChatIdsForChat).toHaveBeenCalledWith(child.chatId);
+    expect(await getChatById(db, 'parent')).toBeNull();
+    expect(await getChatById(db, child.chatId)).toBeNull();
+  });
+
+  it('leaves nothing of its sub-agents to wake it for before their turns are stopped', async () => {
+    seedParent(db, 'parent');
+    const working = seedSubAgent(db, 'parent');
+    const done = seedSubAgent(db, 'parent', {}, { state: 'done' });
+    const atStop: Array<ReturnType<typeof getSubAgent>> = [];
+    vi.mocked(abortActiveExecutionsForSubChats).mockImplementationOnce(() => {
+      atStop.push(getSubAgent(db, working.id), getSubAgent(db, done.id));
+    });
+
+    await caller().delete({ id: 'parent' });
+
+    expect(atStop).toMatchObject([
+      { state: 'stopped', endedAt: expect.any(Number) },
+      { state: 'done', toldAt: expect.any(Number) },
+    ]);
   });
 
   it('returns null when the chat is missing', async () => {

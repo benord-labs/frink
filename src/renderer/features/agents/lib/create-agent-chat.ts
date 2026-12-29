@@ -21,6 +21,7 @@ import type { UIMessage } from 'ai';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
 import { soundNotificationsEnabledAtom } from '../../../lib/atoms';
 import { playSound } from '../../../lib/audio/play-chime';
+import { isSubAgentChat } from '../../../lib/agent-chat/sub-agents/sub-agent-chats';
 import { appStore } from '../../../lib/jotai-store';
 import {
   wakeHeldAtomFamily,
@@ -121,6 +122,7 @@ type AnnouncedTurn = {
  * snapshots are stale). `failed`: its background wait died, so it plays the failure sound. */
 export function announceTurnEnd(turn: AnnouncedTurn, failed = false): void {
   const { chatId, subChatId } = turn;
+  if (isSubAgentChat(chatId)) return;
   const subStore = useAgentSubChatStore.getState();
   const effects = resolveCompletionEffects({
     chatId,
@@ -194,7 +196,7 @@ export function createAgentChat(params: CreateAgentChatParams): Chat<UIMessage> 
         selectedChatId: appStore.get(selectedAgentChatIdAtom),
         isWindowFocused: document.hasFocus(),
         wasManuallyAborted: agentChatStore.wasManuallyAborted(subChatId),
-        isFlowDriven: isFlowDrivenNow(chatId, subChatId),
+        isFlowDriven: isSubAgentChat(chatId) || isFlowDrivenNow(chatId, subChatId),
       });
       if (effects.notifyCompletion && appStore.get(soundNotificationsEnabledAtom)) {
         void playSound('failed');

@@ -5,12 +5,10 @@ import { BRIEF_CHANGED } from '../../../shared/types/brief';
 import { isAppRunning } from '../apps/runner';
 import { readOnlyTools } from '../apps/tools';
 import { disposeChatBrowser } from '../browser';
-import { extractTrailingUsageLimitText, type FinalPartLike } from '../claude/stream-classifiers';
 import { getDatabase } from '../db';
-import { readTranscriptTail } from '../db/repos/sub-chat-messages';
 import { broadcastToRenderer, sendMessage } from '../socket/client';
 import { getActiveExecution } from '../socket/streaming/execution-registry';
-import { getLiveStreamSeed } from '../socket/streaming/live-stream';
+import { turnError } from '../socket/streaming/live-stream/turn-error';
 
 type JobChat = { chatId: string; subChatId: string };
 
@@ -45,17 +43,7 @@ export const botHost = {
     const { abortActiveExecutionsForSubChats } = await import('../socket/executor');
     abortActiveExecutionsForSubChats([subChatId], 'bot job over');
   },
-  /** Why the last turn failed, when it did: its error, or the notice of a usage limit. */
-  turnError: (subChatId: string): string | null => {
-    const error = getLiveStreamSeed(subChatId).terminals.at(-1)?.error;
-    const reply = readTranscriptTail(getDatabase(), subChatId, 1)?.messages.at(-1);
-    // SAFETY: persisted parts are UI message parts, each an object whose `type` discriminates.
-    const parts = (reply?.parts ?? []) as FinalPartLike[];
-    // Frink's own notes, such as how the turn's goal stands, follow what the agent said.
-    return (
-      error ?? extractTrailingUsageLimitText(parts.filter(({ type }) => !type.startsWith('data-')))
-    );
-  },
+  turnError,
   closeBrowser: disposeChatBrowser,
   notify: (title: string, body: string): void => {
     shown = new Notification({ title, body });

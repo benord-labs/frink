@@ -9,6 +9,7 @@ import {
   listPendingMoveChatRequests,
   listPendingPermissionRequests,
 } from '../../socket/streaming/pending-permission';
+import { isSubAgent } from '../../sub-agents/lookup';
 import { mobileCallers, record, text } from '../domain/context';
 import { mobilePermissions } from '../domain/questions';
 
@@ -80,7 +81,7 @@ export async function readAgentCounts(): Promise<MobileAgentCounts> {
   const waiting = await readWaitingChats();
   const running = new Set(
     listActiveExecutionHeaders()
-      .filter((execution) => !botScope(execution.subChatId))
+      .filter(({ subChatId }) => !botScope(subChatId) && !isSubAgent(subChatId))
       .map((execution) => execution.chatId ?? execution.subChatId)
       .filter((chatId) => !waiting.has(chatId)),
   );

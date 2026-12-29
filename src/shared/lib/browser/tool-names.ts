@@ -30,7 +30,7 @@ const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
 const TOOL_NAMES: ReadonlySet<string> = new Set(BROWSER_TOOL_NAMES);
 
 /** Whether a call, by its wire name (mcp__frink__browser_open), is left to Claude's own Auto
- * reviewer in a Claude Auto turn: it can reach or change a site, or hand files to a helper. */
+ * reviewer in a Claude Auto turn: it can reach or change a site, or give another agent a job. */
 export function reviewedInAuto(fullName: string): boolean {
   if (fullName === frinkToolPartName('ask_agent')) return true;
   const toolName = parseMcpToolFullName(fullName)?.toolName ?? '';

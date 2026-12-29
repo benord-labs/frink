@@ -15,6 +15,7 @@ import {
   listPendingMoveChatRequests,
   listPendingPermissionRequests,
 } from '../../lib/socket/streaming/pending-permission';
+import { isSubAgent } from '../../lib/sub-agents/lookup';
 import { describeActivity, streamPartSchema } from './activity';
 import type { TrayApproval, TrayLive, TraySaved } from './model';
 
@@ -53,7 +54,8 @@ export function readTrayLive(canApprove: boolean): TrayLive {
         .slice(0, 1)
         .map(({ chatId }) => ({ chatId, subChatId })),
     ),
-    working,
+    // What a sub-agent needs from the owner is above; that it works is its parent's to tell.
+    working: working.filter(({ subChatId }) => !isSubAgent(subChatId)),
     canApprove,
   };
 }

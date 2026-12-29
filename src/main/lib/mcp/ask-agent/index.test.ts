@@ -3,11 +3,21 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readSubAgentLink } from '../../../../shared/lib/sub-agent-result';
+import type { SubAgentReading } from '../../../../shared/types/sub-agents';
+import { setHomeTools } from '../../bot/home/registry';
+import * as database from '../../db';
+import { getSubAgent, updateSubAgent } from '../../db/repos/sub-agents';
+import { seedParent, seedSubAgent } from '../../db/repos/sub-agents/test-fixtures';
+import { projects } from '../../db/schema';
+import { freshDb, type TestDb } from '../../db/test-utils/fresh-db';
+import type { startSubAgent } from '../../sub-agents';
 import { checkUpload } from '../browser-tools/act-tools';
 import type { BrowserToolContext } from '../browser-tools/runtime';
 import type { McpToolResult } from '../tool-result';
-import type { HelperAnswer, HelperJob } from './codex-helper';
-import { type AskAgentDeps, askAgent } from './index';
+import type { AgentToolDeps } from './ask';
+import type { AgentToolName } from './definition';
+import { callAgentTool } from './index';
 
 const electron = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => {
@@ -21,34 +31,80 @@ vi.mock('electron', () => {
     nativeImage: { createFromBuffer: () => image },
   };
 });
-const run = vi.hoisted(() => vi.fn<(job: HelperJob) => Promise<HelperAnswer>>());
-vi.mock('./codex-helper', () => ({ runCodexHelper: run }));
 
+type Engine = Awaited<ReturnType<AgentToolDeps['engine']>>;
+
+const LINK = {
+  id: 's1',
+  chatId: 'child',
+  agent: 'codex',
+  model: null,
+  title: 'Clean desk photo',
+};
+const READING: SubAgentReading = {
+  state: 'done',
+  answer: 'The lamp is on a desk.',
+  pictures: [],
+  files: [],
+  problem: null,
+  picturesShown: false,
+};
+
+const engine = {
+  startSubAgent: vi.fn<Engine['startSubAgent']>(),
+  followUp: vi.fn<Engine['followUp']>(),
+  readSubAgent: vi.fn<Engine['readSubAgent']>(),
+  stopSubAgent: vi.fn<Engine['stopSubAgent']>(),
+  listSubAgents: vi.fn<Engine['listSubAgents']>(),
+};
+const publish = vi.fn<AgentToolDeps['publish']>();
+const checkFileRead = vi.fn<AgentToolDeps['checkFileRead']>();
+
+let db: TestDb;
 let root: string;
 let project: string;
 let ctx: BrowserToolContext;
-const publish = vi.fn<AskAgentDeps['publish']>();
-const checkFileRead = vi.fn<AskAgentDeps['checkFileRead']>();
 
-const deps = (over: Partial<AskAgentDeps> = {}): AskAgentDeps => ({
+const deps = (over: Partial<AgentToolDeps> = {}): AgentToolDeps => ({
+  engine: async () => engine,
+  lookups: {
+    isSignedIn: async (id) => id !== 'copilot' && id !== 'cursor',
+    pickerRows: async (id) => {
+      if (id === 'opencode') return [];
+      if (id === 'codex') return [{ id: 'codex-sol-high', name: 'GPT Sol' }];
+      return [
+        { id: 'opus', name: 'Opus' },
+        { id: 'opus-high', name: 'Opus' },
+        { id: 'opus-high-ultra', name: 'Opus', ultra: true },
+      ];
+    },
+  },
   filesMs: 60_000,
-  limitMs: 60_000,
   artifactsDir: (id) => path.join(root, 'chat-artifacts', id),
   attachedDir: async (id) => path.join(root, 'attached', id),
   checkFileRead,
   publish,
   ...over,
 });
-const ask = (args: Record<string, unknown> = {}, over: Partial<AskAgentDeps> = {}) =>
-  askAgent({ agent: 'codex', task: 'Put it on a clean desk.', ...args }, ctx, deps(over));
-/** Settles once `signal` stops, also when it already has. */
-const stopped = (signal?: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    if (signal?.aborted) resolve();
-    signal?.addEventListener('abort', () => resolve());
-  });
+const call = (
+  name: AgentToolName,
+  args: Record<string, unknown> = {},
+  over: Partial<AgentToolDeps> = {},
+) => callAgentTool(name, args, ctx, deps(over));
+const ask = (args: Record<string, unknown> = {}, over: Partial<AgentToolDeps> = {}) =>
+  call('ask_agent', { task: 'Put it on a clean desk.', ...args }, over);
 const words = (result: McpToolResult) => result.content[0]?.text ?? '';
-const payload = (result: McpToolResult) => JSON.parse(words(result));
+const payload = (result: McpToolResult) => {
+  expect(result.isError, words(result)).toBe(false);
+  return JSON.parse(words(result));
+};
+const refused = async (asked: Promise<McpToolResult>) => {
+  const result = await asked;
+  expect(result.isError).toBe(true);
+  expect(engine.startSubAgent).not.toHaveBeenCalled();
+  expect(engine.followUp).not.toHaveBeenCalled();
+  return words(result);
+};
 
 async function file(name: string, data: string | Buffer = 'data'): Promise<string> {
   const full = path.join(project, name);
@@ -64,89 +120,228 @@ async function codexPicture(name = 'made.png'): Promise<string> {
 }
 
 beforeEach(async () => {
+  db = freshDb();
+  vi.spyOn(database, 'getDatabase').mockReturnValue(db);
   root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'ask-agent-')));
   project = path.join(root, 'stockroom');
   await mkdir(project);
   await mkdir(path.join(root, 'codex-home'));
   electron.userData = root;
-  ctx = {
-    executionId: 'e1',
-    chatId: 'c1',
-    subChatId: 'subchat000001',
-    projectPath: project,
-    mode: 'agent',
-    runtime: 'claude',
-  };
-  run.mockReset().mockResolvedValue({ text: 'Done.', pictures: [] });
+  const { chatId, subChatId } = seedParent(db, 'parentchat');
+  ctx = { executionId: 'e1', chatId, subChatId, projectPath: project, mode: 'agent' };
+  engine.startSubAgent.mockReset().mockResolvedValue(LINK);
+  engine.followUp.mockReset().mockResolvedValue(LINK);
+  engine.readSubAgent.mockReset().mockResolvedValue(READING);
+  engine.stopSubAgent.mockReset().mockResolvedValue({ state: 'stopped' });
+  engine.listSubAgents.mockReset().mockResolvedValue([]);
   publish.mockReset().mockReturnValue(true);
   checkFileRead.mockReset().mockResolvedValue(null);
 });
-afterEach(() => rm(root, { recursive: true, force: true }));
+afterEach(async () => {
+  setHomeTools(null);
+  vi.restoreAllMocks();
+  await rm(root, { recursive: true, force: true });
+});
 
 // A 1x1 PNG, for the computer's own converter to turn into an iPhone photo.
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
+describe('list_agents', () => {
+  it('names who can be asked, without Ultra models, and what this chat started', async () => {
+    const view = {
+      ...LINK,
+      subChatId: 'child-1',
+      parentChatId: 'parentchat',
+      parentSubChatId: 'parentchat-1',
+      problem: null,
+      startedAt: 1,
+      endedAt: null,
+    };
+    engine.listSubAgents.mockResolvedValue([{ ...view, state: 'needs_permission' }]);
+    const { agents, subAgents } = payload(await call('list_agents'));
+    expect(agents).toEqual([
+      { agent: 'claude-code', name: 'Claude Code', models: { Opus: ['opus', 'opus-high'] } },
+      { agent: 'codex', name: 'Codex', models: { 'GPT Sol': ['codex-sol-high'] } },
+      expect.objectContaining({ agent: 'opencode', models: {}, note: expect.any(String) }),
+    ]);
+    expect(engine.listSubAgents).toHaveBeenCalledWith('parentchat-1');
+    const { chatId: _chatId, ...shown } = LINK;
+    expect(subAgents).toEqual([{ ...shown, state: 'needs_permission' }]);
+  });
+});
+
 describe('ask_agent', () => {
-  it.runIf(process.platform === 'darwin')('hands over an iPhone photo as a JPEG copy', async () => {
+  it('starts a job and answers at once with the link its card opens', async () => {
+    const result = await ask({
+      agent: 'codex',
+      model: 'codex-sol-high',
+      title: 'Clean desk photo',
+    });
+    expect(engine.startSubAgent).toHaveBeenCalledWith(ctx, {
+      task: 'Put it on a clean desk.',
+      agent: 'codex',
+      model: 'codex-sol-high',
+      title: 'Clean desk photo',
+      files: [],
+      projectId: null,
+    });
+    expect(result.content).toHaveLength(1);
+    expect(payload(result)).toMatchObject({
+      state: 'working',
+      next: expect.stringMatching(/woken/),
+    });
+    expect(readSubAgentLink(result)).toEqual(LINK);
+    expect(readSubAgentLink(result.content)).toEqual(LINK);
+  });
+
+  it("asks this chat's own provider when none is named", async () => {
+    payload(await ask());
+    expect(engine.startSubAgent.mock.calls[0][1]).toMatchObject({
+      agent: 'claude-code',
+      model: null,
+    });
+  });
+
+  it.each([
+    ['a provider that is signed out', { agent: 'copilot' }, /not signed in.*claude-code, codex/],
+    [
+      'a model it does not have',
+      { agent: 'codex', model: 'opus' },
+      /no model opus.*codex-sol-high/,
+    ],
+    ['an Ultra model', { model: 'opus-high-ultra' }, /no model opus-high-ultra.*"opus-high"\]/],
+    ['a model Frink cannot know yet', { agent: 'opencode', model: 'x' }, /first chat on it/],
+    ['a project, outside the bot', { project_id: 'shop' }, /Only the bot's own chat/],
+    ['a provider Frink does not know', { agent: 'someone' }, /Invalid arguments/],
+    ['too many files', { files: ['/1', '/2', '/3', '/4', '/5', '/6'] }, /Invalid arguments/],
+    ['an unknown field', { worktree: 'new' }, /Invalid arguments/],
+  ])('refuses %s', async (_what, args, reason) => {
+    expect(await refused(ask(args))).toMatch(reason);
+  });
+
+  it('refuses in Plan mode, also when it began in the middle of the turn, and for follow-ups', async () => {
+    const { id } = seedSubAgent(db, 'parentchat', {}, { state: 'done' });
+    ctx.mode = 'plan';
+    expect(await refused(ask())).toMatch(/Plan mode/);
+    ctx = { ...ctx, mode: 'agent', isPlanPhase: () => true };
+    expect(await refused(ask())).toMatch(/Plan mode/);
+    expect(await refused(ask({ id }))).toMatch(/Plan mode/);
+    ctx.isPlanPhase = () => false;
+    payload(await ask());
+  });
+
+  it('refuses in a Flow, once the chat was stopped, and outside a turn', async () => {
+    expect(words(await callAgentTool('ask_agent', { task: 'x' }, null, deps()))).toMatch(/live/);
+    ctx.isFlowDrivenTurn = true;
+    expect(await refused(ask())).toMatch(/Flow/);
+    ctx = { ...ctx, isFlowDrivenTurn: false, abortSignal: AbortSignal.abort() };
+    expect(await refused(ask())).toMatch(/stopped/);
+  });
+
+  it("works in the project the bot names, from the bot's own chat", async () => {
+    db.insert(projects).values({ id: 'shop', name: 'Stockroom', path: project }).run();
+    const home = { prompt: () => '', heard: () => undefined, tools: [], call: () => null };
+    setHomeTools({ subChatId: ctx.subChatId, ...home });
+    expect(await refused(ask({ project_id: 'gone' }))).toMatch(/no project gone/);
+    payload(await ask({ project_id: 'shop' }));
+    expect(engine.startSubAgent.mock.calls[0][1]).toMatchObject({ projectId: 'shop' });
+  });
+
+  it('has three at work for a chat, and six in Frink', async () => {
+    for (const _ of [1, 2, 3]) seedSubAgent(db, 'parentchat');
+    expect(await refused(ask())).toMatch(/3 sub-agents already work/);
+    seedParent(db, 'other');
+    ctx = { ...ctx, chatId: 'other', subChatId: 'other-1' };
+    payload(await ask());
+    for (const _ of [1, 2]) seedSubAgent(db, 'other');
+    payload(await ask());
+    seedParent(db, 'third');
+    seedSubAgent(db, 'third');
+    engine.startSubAgent.mockClear();
+    expect(await refused(ask())).toMatch(/6 sub-agents already work/);
+  });
+
+  it('does not let several asked at once take the same last place', async () => {
+    seedSubAgent(db, 'parentchat');
+    engine.startSubAgent.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const { id, chatId } = seedSubAgent(db, 'parentchat');
+      return { ...LINK, id, chatId };
+    });
+    const asked = await Promise.all([ask(), ask(), ask()]);
+    expect(asked.filter(({ isError }) => isError)).toHaveLength(1);
+  });
+
+  it('passes on why the engine did not start it, and starts the next one all the same', async () => {
+    engine.startSubAgent.mockResolvedValueOnce({ refused: 'That login was removed.' });
+    expect(words(await ask())).toBe('That login was removed.');
+    engine.startSubAgent.mockRejectedValueOnce(new Error('no space left'));
+    expect(words(await ask())).toBe('That did not work: no space left');
+    payload(await ask());
+  });
+});
+
+describe('a follow-up', () => {
+  it('goes to a sub-agent this tab started, once its job is over', async () => {
+    const { id } = seedSubAgent(db, 'parentchat');
+    expect(await refused(ask({ id }))).toMatch(/still at work/);
+    updateSubAgent(db, id, { state: 'cut_off' });
+    payload(await ask({ id, task: 'Now without the shadow.' }));
+    const next = { id, task: 'Now without the shadow.', files: [] };
+    expect(engine.followUp).toHaveBeenCalledWith(ctx, next);
+    expect(engine.startSubAgent).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing about it, and never reaches another chat's", async () => {
+    const { id } = seedSubAgent(db, 'parentchat', {}, { state: 'done' });
+    expect(await refused(ask({ id, model: 'opus' }))).toMatch(/pass only `task` and `files`/);
+    seedParent(db, 'other');
+    ctx = { ...ctx, chatId: 'other', subChatId: 'other-1' };
+    expect(await refused(ask({ id }))).toMatch(/no sub-agent/);
+    for (const name of ['check_agent', 'stop_agent'] as const) {
+      expect(words(await call(name, { id }))).toMatch(/no sub-agent/);
+    }
+    expect(engine.readSubAgent).not.toHaveBeenCalled();
+    expect(engine.stopSubAgent).not.toHaveBeenCalled();
+  });
+});
+
+describe('the files of a job', () => {
+  /** What the engine finds at the paths it is given, while it starts the job. */
+  function readsWhatItGets() {
+    const seen: Array<{ file: string; data: Buffer }> = [];
+    const start: typeof startSubAgent = async (_caller, { files }) => {
+      for (const given of files) seen.push({ file: given, data: await readFile(given) });
+      return LINK;
+    };
+    engine.startSubAgent.mockImplementation(start);
+    return seen;
+  }
+
+  it('are handed over as copies under their own names, gone afterwards', async () => {
+    const seen = readsWhatItGets();
+    const photo = await file('phone.jpg', 'pixels');
+    const sheet = await file('prices.pdf', Buffer.from([0xff, 0xfe]));
+    payload(await ask({ files: [photo, sheet] }));
+    expect(seen.map(({ file: given }) => path.basename(given))).toEqual([
+      'phone.jpg',
+      'prices.pdf',
+    ]);
+    expect(seen[0].data.toString()).toBe('pixels');
+    expect(seen[0].file).not.toBe(photo);
+    await expect(readFile(seen[0].file)).rejects.toThrow('ENOENT');
+    expect(await readFile(photo, 'utf8')).toBe('pixels');
+  });
+
+  it.runIf(process.platform === 'darwin')('are a JPEG for an iPhone photo', async () => {
+    const seen = readsWhatItGets();
     const photo = path.join(project, 'IMG_0001.HEIC');
     const png = await file('photo.png', Buffer.from(PNG, 'base64'));
     execFileSync('/usr/bin/sips', ['-s', 'format', 'heic', png, '--out', photo]);
-    const before = await readFile(photo);
-    const seen: Array<{ picture: string; start: string }> = [];
-    run.mockImplementation(async ({ pictures: [picture] }) => {
-      seen.push({ picture, start: (await readFile(picture)).toString('hex', 0, 3) });
-      return { text: 'Done.', pictures: [] };
-    });
-    expect((await ask({ files: [photo] })).isError).toBe(false);
-    expect(seen).toEqual([{ picture: expect.stringMatching(/1\.jpg$/), start: 'ffd8ff' }]);
-    await expect(readFile(seen[0].picture)).rejects.toThrow('ENOENT');
-    expect(await readFile(photo)).toEqual(before);
-  });
-
-  it('hands over the task and files, and returns pictures the same chat can upload', async () => {
-    const photo = await file('phone.jpg');
-    const notes = await file('notes.txt', 'Crack in the top left corner.');
-    const made = await codexPicture();
-    let sent = '';
-    run.mockImplementation(async ({ pictures: [picture] }) => {
-      sent = await readFile(picture, 'utf8');
-      return { text: 'The phone is on a desk.', pictures: [made] };
-    });
-    const result = await ask({ files: [photo, notes] });
-
-    expect(run.mock.calls[0][0]).toMatchObject({
-      task: 'Put it on a clean desk.',
-      pictures: [expect.stringMatching(/1\.jpg$/)],
-      texts: [{ name: 'notes.txt', text: 'Crack in the top left corner.' }],
-    });
-    expect(sent).toBe('data');
-    expect(result.isError).toBe(false);
-    const { answer, pictures } = payload(result);
-    expect(answer).toBe('The phone is on a desk.');
-    expect(pictures).toHaveLength(1);
-    expect(await readFile(pictures[0], 'utf8')).toBe('pixels of made.png');
-    expect(result.content[1]).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
-    expect(publish).toHaveBeenCalledWith(
-      'e1',
-      'subchat000001',
-      expect.objectContaining({
-        kind: 'picture',
-        madeBy: 'Codex',
-        view: expect.objectContaining({ path: pictures[0], width: 640, height: 480 }),
-      }),
-    );
-    expect(await checkUpload(ctx, deps(), pictures)).toEqual({ paths: pictures });
-    expect(await checkUpload(ctx, deps(), [made])).toHaveProperty('refused');
-    expect(await readFile(photo, 'utf8')).toBe('data');
-  });
-
-  it('never writes over an earlier picture', async () => {
-    const made = await codexPicture();
-    run.mockResolvedValue({ text: 'Done.', pictures: [made] });
-    const [first] = payload(await ask()).pictures;
-    const [second] = payload(await ask()).pictures;
-    expect(first).not.toBe(second);
+    payload(await ask({ files: [photo] }));
+    expect(path.basename(seen[0].file)).toBe('IMG_0001.jpg');
+    expect(seen[0].data.toString('hex', 0, 3)).toBe('ffd8ff');
   });
 
   it.each([
@@ -156,24 +351,24 @@ describe('ask_agent', () => {
     [
       'a file outside the project',
       () => codexPicture(),
-      /outside this chat's project folder.*helper.*put a copy in the project folder/,
+      /outside this chat's project folder.*sub-agent.*put a copy in the project folder/,
     ],
-    ['a picture it cannot open', () => file('phone.heic', Buffer.from([0xff, 0xfe])), /PNG, JPEG/],
-  ])('refuses %s before it starts a helper', async (_what, make, reason) => {
-    const result = await ask({ files: [await make()] });
-    expect(result.isError).toBe(true);
-    expect(words(result)).toMatch(reason);
-    expect(run).not.toHaveBeenCalled();
+    [
+      'a file that is too big',
+      () => file('film.mov', Buffer.alloc(20 * 1024 * 1024 + 1)),
+      /too big.*20 MB/,
+    ],
+  ])('are refused when one is %s', async (_what, make, reason) => {
+    expect(await refused(ask({ files: [await make()] }))).toMatch(reason);
   });
 
-  it('sends nothing the chat may not read', async () => {
+  it('are refused when the chat may not read one', async () => {
     checkFileRead.mockResolvedValue('User denied permission');
-    const result = await ask({ files: [await file('phone.jpg')] });
-    expect(words(result)).toBe('User denied permission');
-    expect(run).not.toHaveBeenCalled();
+    const files = [await file('phone.jpg')];
+    expect(await refused(ask({ files }))).toBe('User denied permission');
   });
 
-  it('sends nothing that was put in the place of a file it may send', async () => {
+  it('are refused when another was put in the place of one that was allowed', async () => {
     const photo = await file('phone.jpg');
     const other = await codexPicture('private.jpg');
     checkFileRead.mockImplementation(async () => {
@@ -181,97 +376,110 @@ describe('ask_agent', () => {
       await symlink(other, photo);
       return null;
     });
-    expect((await ask({ files: [photo] })).isError).toBe(true);
-    expect(run).not.toHaveBeenCalled();
+    await refused(ask({ files: [photo] }));
   });
 
-  it('starts no helper when the files are allowed too late', async () => {
-    checkFileRead.mockImplementation(async (asked) => {
-      await stopped(asked.abortSignal);
+  it('are refused when they are allowed too late', async () => {
+    checkFileRead.mockImplementation(
+      ({ abortSignal }) =>
+        new Promise((resolve) => {
+          if (abortSignal?.aborted) resolve(null);
+          abortSignal?.addEventListener('abort', () => resolve(null));
+        }),
+    );
+    const files = [await file('phone.jpg')];
+    expect(await refused(ask({ files }, { filesMs: 5 }))).toMatch(/not allowed within 4 minutes/);
+  });
+
+  it('start nothing when the agent began to plan while the owner was asked', async () => {
+    checkFileRead.mockImplementation(async () => {
+      ctx.mode = 'plan';
       return null;
     });
-    const result = await ask({ files: [await file('phone.jpg')] }, { filesMs: 5 });
-    expect(result.isError).toBe(true);
-    expect(words(result)).toMatch(/not allowed within 4 minutes, so Codex was not asked/);
-    expect(run).not.toHaveBeenCalled();
+    expect(await refused(ask({ files: [await file('phone.jpg')] }))).toMatch(/Plan mode/);
+  });
+});
+
+describe('check_agent', () => {
+  it('waits as long as asked, and says to end the turn while the job goes on', async () => {
+    const { id } = seedSubAgent(db, 'parentchat');
+    engine.readSubAgent.mockResolvedValue({ ...READING, state: 'working', answer: '' });
+    const working = payload(await call('check_agent', { id, wait_seconds: 45 }));
+    expect(working).toMatchObject({
+      state: 'working',
+      next: expect.stringMatching(/End your turn/),
+    });
+    expect(engine.readSubAgent.mock.calls[0].slice(1)).toEqual([id, { waitSeconds: 45 }]);
+    engine.readSubAgent.mockResolvedValue({ ...READING, state: 'needs_permission', answer: '' });
+    const waiting = payload(await call('check_agent', { id }));
+    expect(waiting.next).toMatch(/owner to allow/);
+    expect((await call('check_agent', { id, wait_seconds: 46 })).isError).toBe(true);
   });
 
-  it('starts no helper in Plan mode, on its own provider, or outside a turn', async () => {
-    ctx.mode = 'plan';
-    expect(words(await ask())).toMatch(/Plan mode/);
-    ctx = { ...ctx, mode: 'agent', runtime: 'codex' };
-    expect(words(await ask())).toMatch(/already runs on Codex/);
-    expect(words(await askAgent({ agent: 'codex', task: 'x' }, null, deps()))).toMatch(/live chat/);
-    expect(words(await ask({ agent: 'someone' }))).toMatch(/Invalid arguments/);
-    expect(run).not.toHaveBeenCalled();
-  });
-
-  it('runs three at once for a chat, and frees a place when one ends', async () => {
-    const finish: Array<() => void> = [];
-    run.mockImplementation(
-      () => new Promise((resolve) => finish.push(() => resolve({ text: 'ok', pictures: [] }))),
-    );
-    const working = [ask(), ask(), ask()];
-    await vi.waitFor(() => expect(finish).toHaveLength(3));
-    expect(words(await ask())).toMatch(/3 helpers are already working/);
-    for (const done of finish) done();
-    await Promise.all(working);
-    run.mockResolvedValue({ text: 'ok', pictures: [] });
-    expect((await ask()).isError).toBe(false);
-  });
-
-  it('stops the helper with the chat', async () => {
-    const stop = new AbortController();
-    ctx.abortSignal = stop.signal;
-    run.mockImplementation(({ signal }) =>
-      stopped(signal).then(() => ({ text: '', pictures: [] })),
-    );
-    const asked = ask();
-    await vi.waitFor(() => expect(run).toHaveBeenCalled());
-    stop.abort();
-    expect(words(await asked)).toBe('Codex was stopped.');
-  });
-
-  it('gives up at the time limit, and keeps a picture made by then', async () => {
+  it('gives the answer and its pictures, shown once, where the chat can upload them', async () => {
+    const { id } = seedSubAgent(db, 'parentchat', {}, { state: 'done' });
     const made = await codexPicture();
-    const until = (pictures: string[]) => {
-      run.mockImplementation(({ signal }) => stopped(signal).then(() => ({ text: '', pictures })));
-    };
-    until([]);
-    expect(await ask({}, { limitMs: 5 })).toMatchObject({
-      isError: true,
-      content: [{ text: 'Codex did not finish in 5 minutes, so it was stopped.' }],
-    });
-    until([made]);
-    const late = await ask({}, { limitMs: 5 });
-    expect(payload(late)).toMatchObject({ note: expect.stringMatching(/did not finish/) });
-    expect(payload(late).pictures).toHaveLength(1);
+    const files = [path.join(project, 'notes.txt')];
+    engine.readSubAgent.mockResolvedValue({ ...READING, pictures: [made], files });
+    const first = await call('check_agent', { id });
+    const { answer, pictures, ...rest } = payload(first);
+    expect(answer).toBe('The lamp is on a desk.');
+    expect(rest).toEqual({ state: 'done', files });
+    expect(await readFile(pictures[0], 'utf8')).toBe('pixels of made.png');
+    expect(first.content[1]).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
+    const view = expect.objectContaining({ path: pictures[0], width: 640, height: 480 });
+    const card = expect.objectContaining({ kind: 'picture', madeBy: 'Codex', view });
+    expect(publish).toHaveBeenCalledExactlyOnceWith('e1', 'parentchat-1', card);
+    expect(await checkUpload(ctx, deps(), pictures)).toEqual({ paths: pictures });
+    expect(await checkUpload(ctx, deps(), [made])).toHaveProperty('refused');
+    expect(getSubAgent(db, id)?.picturesShown).toBe(true);
+
+    engine.readSubAgent.mockResolvedValue({ ...READING, pictures: [made], picturesShown: true });
+    const again = await call('check_agent', { id });
+    expect(payload(again).pictures).toEqual(pictures);
+    expect(again.content).toHaveLength(1);
+    expect(publish).toHaveBeenCalledOnce();
   });
 
-  it('says plainly what went wrong', async () => {
-    const limit = 'Image generation limit reached, resets 5 Jan, 10:00';
-    run.mockResolvedValue({ text: 'I could not make it.', pictures: [], problem: limit });
-    const failed = await ask();
-    expect(failed.isError).toBe(true);
-    expect(words(failed)).toBe(`${limit}\n\nI could not make it.`);
-
-    run.mockResolvedValue({ text: '', pictures: [] });
-    expect(words(await ask())).toBe('Codex ended without an answer or a picture.');
-
-    run.mockResolvedValue({ text: 'It looks fine.', pictures: [] });
-    expect(payload(await ask())).toEqual({
-      answer: 'It looks fine.',
-      pictures: [],
-      note: 'Codex made no picture.',
-    });
-
-    run.mockRejectedValue(new Error('no space left'));
-    expect(words(await ask())).toBe('The helper could not finish that: no space left');
+  it('says when a card did not appear, and shows the picture the next time', async () => {
+    const { id } = seedSubAgent(db, 'parentchat', {}, { state: 'done' });
+    engine.readSubAgent.mockResolvedValue({ ...READING, pictures: [await codexPicture()] });
+    publish.mockReturnValueOnce(false);
+    expect(payload(await call('check_agent', { id })).note).toMatch(/did not get this as a card/);
+    expect(getSubAgent(db, id)?.picturesShown).toBe(false);
+    expect(payload(await call('check_agent', { id }))).not.toHaveProperty('note');
+    expect(getSubAgent(db, id)?.picturesShown).toBe(true);
   });
 
-  it('tells the agent when the user did not get the card', async () => {
-    publish.mockReturnValue(false);
-    run.mockResolvedValue({ text: 'Done.', pictures: [await codexPicture()] });
-    expect(payload(await ask()).note).toMatch(/did not get this as a card/);
+  it('leaves the pictures of a next job that began meanwhile to be shown', async () => {
+    const { id } = seedSubAgent(db, 'parentchat', {}, { state: 'working' });
+    engine.readSubAgent.mockResolvedValue({ ...READING, pictures: [await codexPicture()] });
+    payload(await call('check_agent', { id }));
+    expect(getSubAgent(db, id)?.picturesShown).toBe(false);
+  });
+
+  it('gives what there is of a job that failed, without a picture that is gone', async () => {
+    const { id } = seedSubAgent(db, 'parentchat', {}, { state: 'failed' });
+    const problem = 'Image generation limit reached, resets 5 Jan, 10:00';
+    const pictures = [path.join(root, 'codex-home', 'gone.png'), await codexPicture()];
+    engine.readSubAgent.mockResolvedValue({ ...READING, state: 'failed', problem, pictures });
+    const read = payload(await call('check_agent', { id }));
+    expect(read).toMatchObject({
+      state: 'failed',
+      problem,
+      note: expect.stringMatching(/missing/),
+    });
+    expect(read.pictures).toHaveLength(1);
+    expect(getSubAgent(db, id)?.picturesShown).toBe(false);
+  });
+});
+
+describe('stop_agent', () => {
+  it('stops one, or says why not', async () => {
+    const { id } = seedSubAgent(db, 'parentchat');
+    expect(payload(await call('stop_agent', { id }))).toEqual({ state: 'stopped' });
+    expect(engine.stopSubAgent).toHaveBeenCalledWith(ctx, id);
+    engine.stopSubAgent.mockResolvedValue({ refused: 'It is not at work.' });
+    expect(words(await call('stop_agent', { id }))).toBe('It is not at work.');
   });
 });

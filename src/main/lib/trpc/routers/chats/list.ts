@@ -11,6 +11,7 @@ import {
   pageChatsForProjects,
 } from '../../../db/repos/chats';
 import { getBatchIdByChatId, listChatsByBatch } from '../../../db/repos/flow-runs';
+import { getSubAgentByChat } from '../../../db/repos/sub-agents';
 import { listSidebarActiveChats } from '../../../db/repos/task-queries/sidebar-active-chats';
 import { listSidebarBatchGroups } from '../../../flows/batch-summaries';
 import { publicProcedure, publicProcedureRaw, router } from '../../index';
@@ -66,12 +67,15 @@ export const listRouter = router({
   // sidebar's one source for row status pills and collapsed-folder activity.
   listActiveChats: publicProcedure.query(async () => listSidebarActiveChats(getDatabase())),
 
-  // The chats open in panes, so each keeps a sidebar row even when older than the loaded pages.
+  // The chats open in panes, so each keeps a sidebar row even when older than the loaded pages. A
+  // sub-agent has none: it is opened from its parent.
   listByIds: publicProcedure
     .input(z.object({ ids: z.array(z.string()).max(100) }))
     .query(async ({ input }) => {
-      const found = await Promise.all(input.ids.map((id) => getChatById(getDatabase(), id)));
-      const home = readHome(getDatabase());
+      const db = getDatabase();
+      const ids = input.ids.filter((id) => !getSubAgentByChat(db, id));
+      const found = await Promise.all(ids.map((id) => getChatById(db, id)));
+      const home = readHome(db);
       const live = found.flatMap((chat) =>
         chat && !chat.archivedAt && chat.id !== home?.chatId ? [chat] : [],
       );

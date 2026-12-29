@@ -25,6 +25,8 @@ export type RootRoutes = {
         bot?: true;
         /** The piece of the bot's work to open its chat on; null for the end of the chat. */
         botItem?: string | null;
+        /** Opened from the chat that asked it, which a relaunch reopens instead: no list leads here. */
+        isSubAgent?: true;
       }
     | undefined;
   /** What the agent changed in a chat's worktree. */

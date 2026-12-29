@@ -68,6 +68,7 @@ function rememberChat(navigation: Navigation, deviceId: string | undefined) {
   if (!deviceId || !route || ['Settings', 'Changes', 'App'].includes(route.name)) return;
   // Voice mode belongs to its chat, so a relaunch reopens that chat.
   const chat = route.name === 'Chat' || route.name === 'Voice' ? route.params : undefined;
+  if (chat && 'isSubAgent' in chat) return;
   void saveLastChat(deviceId, chat?.id ? { id: chat.id, subChatId: chat.subChatId } : null);
 }
 

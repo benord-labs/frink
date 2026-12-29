@@ -15,13 +15,14 @@ import {
 } from '../db/schema';
 import { prWatches } from '../db/schema/pr-watches';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
+import { seedSubAgent } from '../db/repos/sub-agents/test-fixtures';
 import * as limitWaits from '../limit-waits';
 import {
   _clearActiveExecutionsForTests,
   setActiveExecution,
 } from '../socket/streaming/execution-registry';
 import type { LimitWait } from '../../../shared/types/limit-wait';
-import { gatherBrief } from './gather';
+import { gatherBrief, listOpenTabs } from './gather';
 import { hashText, readStoredRows, saveClosedAt, storeRows } from './store';
 
 const HOUR = 3_600_000;
@@ -147,6 +148,13 @@ describe('gatherBrief', () => {
     ]);
     expect(older).toEqual([]);
     expect(keys((await gatherBrief(true)).older)).toEqual(['ask:old-1']);
+  });
+
+  it('has no tab for a sub-agent: its news comes from its parent', () => {
+    seedChat('a', ASK);
+    seedSubAgent(db, 'a', { projectId: 'p' });
+
+    expect(listOpenTabs(db)).toHaveLength(1);
   });
 
   it('drops an ask once its chat is running again or was archived', async () => {

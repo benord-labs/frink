@@ -8,8 +8,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Chat, Task } from '../../../db/schema';
 import type { getDatabase } from '../../../db';
+import { freshDb, type TestDb } from '../../../db/test-utils/fresh-db';
+import { getSubAgent } from '../../../db/repos/sub-agents';
+import { seedParent, seedSubAgent } from '../../../db/repos/sub-agents/test-fixtures';
 import { makeLocalChat, makeLocalSubChat, makeLocalTask } from './test-factories';
 
+let db: TestDb;
 const archiveChatLocalMock = vi.fn();
 /** What the archive transaction hands back: the archived row and the tasks it cancelled. */
 const archivedRow = (chat: Chat | null, cancelledPrevious: Task[] = []) => ({
@@ -25,7 +29,10 @@ const killByWorkspaceIdMock = vi.fn();
 const cancelFlowRunsForChatMock = vi.fn();
 const tearDownChatWorktreeMock = vi.fn();
 
-vi.mock('../../../db', () => ({ getDatabase: () => ({}) }));
+vi.mock('../../../db', async (orig) => ({
+  ...(await orig<typeof import('../../../db')>()),
+  getDatabase: () => db,
+}));
 vi.mock('../../../db/repos/chats', () => ({
   archiveChat: archiveChatLocalMock,
   unarchiveChat: unarchiveChatLocalMock,
@@ -36,7 +43,6 @@ vi.mock('../../../db/repos/sub-chats', () => ({
   // Inline factory so vi.resetAllMocks() in beforeEach can't strip the implementation.
   listSubChatsByChat: vi.fn(() => Promise.resolve([])),
 }));
-vi.mock('../../../db/schema', () => ({ projects: {} }));
 vi.mock('../../../analytics', () => ({ trackWorkspaceArchived: trackWorkspaceArchivedMock }));
 vi.mock('../../../socket/executor', () => ({
   clearCodexSession: clearCodexSessionMock,
@@ -62,6 +68,7 @@ describe('archiveRouter (local-first)', () => {
     // The router tracks running teardowns in module scope, so a fresh import per test stops a
     // still-pending entry from suppressing a later test's teardown.
     vi.resetModules();
+    db = freshDb();
     killByWorkspaceIdMock.mockResolvedValue({ killed: 0 });
   });
 
@@ -349,6 +356,71 @@ describe('archiveRouter (local-first)', () => {
       await flushTeardown();
 
       expect(tearDownChatWorktreeMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('sub-agents', () => {
+    it("stops a sub-agent's turn, flows, session and terminals with its parent's", async () => {
+      seedParent(db, 'c1');
+      const child = seedSubAgent(db, 'c1');
+      getChatByIdLocalMock.mockResolvedValue(makeLocalChat({ id: 'c1' }));
+      archiveChatLocalMock.mockReturnValue(archivedRow(makeLocalChat({ id: 'c1' })));
+      const { listSubChatsByChat } = await import('../../../db/repos/sub-chats');
+      vi.mocked(listSubChatsByChat).mockImplementation(async (_db, chatId) => [
+        makeLocalSubChat({ id: `tab-of-${chatId}`, chatId }),
+      ]);
+      const { archiveRouter } = await import('./archive');
+      const caller = archiveRouter.createCaller({ getWindow: () => null });
+      await caller.archive({ id: 'c1', deleteWorktree: false, killTerminals: true });
+
+      const { abortActiveExecutionsForSubChats } = await import('../../../socket/executor');
+      expect(abortActiveExecutionsForSubChats).toHaveBeenCalledWith(
+        ['tab-of-c1', `tab-of-${child.chatId}`],
+        'chat archived',
+      );
+      for (const stop of [cancelFlowRunsForChatMock, clearCodexSessionMock, killByWorkspaceIdMock])
+        expect(stop.mock.calls.flat()).toEqual(['c1', child.chatId]);
+    });
+
+    it.each(['archive', 'archiveBatch'] as const)(
+      'marks a sub-agent stopped before its turn is, also when %s fails later',
+      async (how) => {
+        seedParent(db, 'c1');
+        const child = seedSubAgent(db, 'c1');
+        getChatByIdLocalMock.mockResolvedValue(makeLocalChat({ id: 'c1' }));
+        archiveChatLocalMock.mockImplementation(() => {
+          throw new Error('database is locked');
+        });
+        const { abortActiveExecutionsForSubChats } = await import('../../../socket/executor');
+        const atStop: Array<string | undefined> = [];
+        vi.mocked(abortActiveExecutionsForSubChats).mockImplementation(() => {
+          atStop.push(getSubAgent(db, child.id)?.state);
+        });
+        const { archiveRouter } = await import('./archive');
+        const caller = archiveRouter.createCaller({ getWindow: () => null });
+
+        if (how === 'archive') await expect(caller.archive({ id: 'c1' })).rejects.toThrow();
+        else await caller.archiveBatch({ chatIds: ['c1'] });
+
+        expect(atStop).toEqual(['stopped']);
+      },
+    );
+
+    it('stops them in a batch too, and answers with the chats asked for only', async () => {
+      seedParent(db, 'c1');
+      const child = seedSubAgent(db, 'c1');
+      archiveChatLocalMock.mockImplementation((_, id) => archivedRow(makeLocalChat({ id })));
+      const executor = await import('../../../socket/executor');
+      vi.mocked(executor.collectLiveSubChatIdsForChat).mockImplementation((id) => [`${id}-live`]);
+      const { archiveRouter } = await import('./archive');
+      const caller = archiveRouter.createCaller({ getWindow: () => null });
+      const result = await caller.archiveBatch({ chatIds: ['c1', 'c2'] });
+
+      expect(result.map(({ id }) => id)).toEqual(['c1', 'c2']);
+      expect(executor.abortActiveExecutionsForSubChats).toHaveBeenCalledWith(
+        ['c1-live', 'c2-live', `${child.chatId}-live`],
+        'chat archived (batch)',
+      );
     });
   });
 

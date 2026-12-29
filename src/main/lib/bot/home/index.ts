@@ -10,7 +10,11 @@ import type {
 import { installedApps } from '../../apps/installed';
 import { clip, openingLine } from '../../brief/asks';
 import { isPast, noteSeen, pointOf, readPoints } from '../../brief/read-points';
-import { type NewestReply, newestReplies } from '../../db/repos/sub-chat-messages';
+import {
+  type NewestReply,
+  newestReplies,
+  readTranscriptMessage,
+} from '../../db/repos/sub-chat-messages';
 import { subChats } from '../../db/schema';
 import { botHost } from '../host';
 import { comingUp } from '../routines';
@@ -100,21 +104,26 @@ export function stopHome(): void {
   stopNoting = null;
 }
 
-type Reply = NewestReply & { at: number };
+/** `isOwn`: the owner wrote it, not Frink to wake the chat. */
+type Reply = NewestReply & { at: number; isOwn: boolean };
 
 function newestReply(home: BotChat | null): Reply | null {
   if (!home) return null;
   const db = botHost.getDatabase();
   const reply = newestReplies(db, [home.subChatId]).get(home.subChatId);
+  if (!reply) return null;
   const row = db.select().from(subChats).where(eq(subChats.id, home.subChatId)).get();
-  return reply ? { ...reply, at: row?.updatedAt?.getTime() ?? 0 } : null;
+  const message =
+    reply.role === 'user' && readTranscriptMessage(db, home.subChatId, reply.messageId);
+  const isOwn = message ? isFromOwner(message) : false;
+  return { ...reply, isOwn, at: row?.updatedAt?.getTime() ?? 0 };
 }
 
 const askLine = ({ state, sourceName, title, question }: BotJobRow): string =>
   state === 'waiting' ? `${sourceName} asks: ${title}` : (question ?? title);
 
-const replyLine = ({ role, text }: Reply): string =>
-  role === 'user' ? `You: ${openingLine(text)}` : openingLine(text);
+const replyLine = ({ isOwn, text }: Reply): string =>
+  isOwn ? `You: ${openingLine(text)}` : openingLine(text);
 
 /** What came of a job, or what an app told. */
 function endLine(job: BotJobRow): string {

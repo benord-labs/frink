@@ -10,6 +10,7 @@ import {
   updateChat as updateChatLocal,
 } from '../../../db/repos/chats';
 import { listSubChatsByChat as listSubChatsByChatLocal } from '../../../db/repos/sub-chats';
+import { forgetSubAgentWorktree, withSubAgentChats } from '../../../db/repos/sub-agents';
 import type { ArchiveChatResult } from '../../../db/repos/task-queries/chat-archive-tasks';
 import { cancelFlowRunsForChat } from '../../../flows';
 import { gitCache } from '../../../git/cache';
@@ -18,6 +19,7 @@ import {
   clearCodexSession,
   collectLiveSubChatIdsForChat,
 } from '../../../socket/executor';
+import { endSubAgentsOf } from '../../../sub-agents/changes';
 import { stopTaskSession } from '../../../tasks/abort-task-session';
 import { terminalManager } from '../../../terminal/manager';
 import { publicProcedure, router } from '../../index';
@@ -39,7 +41,13 @@ async function tearDownArchivedWorktree(db: Db, ref: ChatWorktreeRef): Promise<v
   const current = await getChatByIdLocal(db, ref.id).catch(() => null);
   if (!current?.archivedAt) return;
   const removed = await tearDownChatWorktree(db, ref);
-  if (removed) await updateChatLocal(db, ref.id, { worktreePath: null }).catch(() => {});
+  if (!removed || !ref.worktreePath) return;
+  try {
+    await updateChatLocal(db, ref.id, { worktreePath: null });
+    forgetSubAgentWorktree(db, ref.id, ref.worktreePath);
+  } catch (error) {
+    log.warn('[chats.archive] the removed worktree is still on its chat', error);
+  }
 }
 
 /**
@@ -58,6 +66,50 @@ function startArchivedWorktreeTeardown(db: Db, ref: ChatWorktreeRef): void {
     teardownsInFlight.delete(ref.id);
   });
   teardownsInFlight.set(ref.id, running);
+}
+
+type ArchivedWork = {
+  /** The chats and those of their sub-agents, which are archived with them. */
+  chatIds: string[];
+  subChatIds: string[];
+  /** False when a lookup failed: an idle session may be unlisted, so the worktree is kept. */
+  isListed: boolean;
+};
+
+/** What stops for these chats to be archived, with their sub-agents' jobs ended already. Live tabs
+ * come from memory, so a failed lookup still stops every running turn it can name. */
+async function listWorkOf(db: Db, archiving: string[]): Promise<ArchivedWork> {
+  let isListed = true;
+  const failed = <Thrown>(error: Thrown) => {
+    log.warn('[chats.archive] sub-chat lookup failed; aborting live turns only', error);
+    isListed = false;
+  };
+  let chatIds = archiving;
+  try {
+    chatIds = withSubAgentChats(db, archiving);
+    endSubAgentsOf(archiving);
+  } catch (error) {
+    failed(error);
+  }
+  const subChatIds = new Set<string>();
+  for (const chatId of chatIds) {
+    const tabs = await listSubChatsByChatLocal(db, chatId).catch(failed);
+    for (const { id } of tabs ?? []) subChatIds.add(id);
+    for (const id of collectLiveSubChatIdsForChat(chatId)) subChatIds.add(id);
+  }
+  return { chatIds, subChatIds: [...subChatIds], isListed };
+}
+
+async function cancelFlowRunsOf(chatIds: string[]): Promise<void> {
+  for (const id of chatIds) await cancelFlowRunsForChat(id);
+}
+
+function killTerminalsOf(chatIds: string[]): void {
+  for (const id of chatIds) {
+    terminalManager.killByWorkspaceId(id).catch(() => {
+      // Terminal kill failed; don't block archive
+    });
+  }
 }
 
 /** Sessions stop only after the archive commits, as the Work Queue's Cancel does. Throws on failure. */
@@ -94,32 +146,15 @@ export const archiveRouter = router({
       // Phase 1 ship-blocker fix (commits 6056c8 / 6112ec): abort active executions for
       // this chat's sub-chats BEFORE flipping archived_at + tearing down the worktree.
       // Otherwise the SDK keeps streaming + tool-calling against a worktree that's about
-      // to vanish. Mirrors the delete path.
-      // Null (not []) when the lookup fails: live turns still stop (found in memory), but idle
-      // sessions of unlisted sub-chats don't, so the worktree is kept.
-      let abortedSubChats = chat !== null;
-      let listedSubChatIds: string[] = [];
-      if (chat) {
-        const subChats = await listSubChatsByChatLocal(db, chat.id).catch((error) => {
-          log.warn('[chats.archive] listSubChatsByChat failed; aborting live turns only', error);
-          return null;
-        });
-        abortedSubChats = subChats !== null;
-        listedSubChatIds = (subChats ?? []).map((sc) => sc.id);
-      }
-      // Keyed on input.id, not the row: a failed chat read still archives below, so its live turns
-      // must stop too.
-      abortActiveExecutionsForSubChats(
-        [...new Set([...listedSubChatIds, ...collectLiveSubChatIdsForChat(input.id)])],
-        'chat archived',
-      );
-      if (chat) {
-        // Archiving removes the chat from view and can tear down its worktree — stop the
-        // flow runs it drives too, same as delete (else the run keeps going / the worktree
-        // is yanked from under a live flow agent).
-        await cancelFlowRunsForChat(chat.id);
-      }
-      clearCodexSession(input.id);
+      // to vanish. Mirrors the delete path. Keyed on input.id, not the row: a failed chat read
+      // still archives below, so its live turns must stop too.
+      const work = await listWorkOf(db, [input.id]);
+      abortActiveExecutionsForSubChats(work.subChatIds, 'chat archived');
+      // Archiving removes the chat from view and can tear down its worktree — stop the
+      // flow runs it drives too, same as delete (else the run keeps going / the worktree
+      // is yanked from under a live flow agent).
+      if (chat) await cancelFlowRunsOf(work.chatIds);
+      for (const id of work.chatIds) clearCodexSession(id);
 
       let archivedChat: ArchiveChatResult['chat'];
       try {
@@ -135,11 +170,7 @@ export const archiveRouter = router({
 
       trackWorkspaceArchived(input.id);
 
-      if (input.killTerminals) {
-        terminalManager.killByWorkspaceId(input.id).catch(() => {
-          // Terminal kill failed; don't block archive
-        });
-      }
+      if (input.killTerminals) killTerminalsOf(work.chatIds);
 
       // Optional worktree removal in background (only when the user opted to delete it; forked
       // chats are protected by the helper's tri-state sibling check + retrying removal). Terminals
@@ -147,7 +178,7 @@ export const archiveRouter = router({
       // agent is still streaming into it. Failures are reclaimed by the boot sweep.
       if (
         input.deleteWorktree &&
-        abortedSubChats &&
+        work.isListed &&
         chat?.worktreePath &&
         chat?.branch &&
         chat?.projectId
@@ -183,21 +214,10 @@ export const archiveRouter = router({
       const db = getDatabase();
 
       // Phase 1 ship-blocker fix: abort each chat's active executions before flipping
-      // archived_at, same reasoning as the single-chat path above (live ids survive a failed lookup).
-      const allSubChatIds = new Set<string>();
-      for (const chatId of chatIds) {
-        const subChats = await listSubChatsByChatLocal(db, chatId).catch((error) => {
-          log.warn('[chats.archiveBatch] listSubChatsByChat failed; aborting live turns only', {
-            chatId,
-            error,
-          });
-          return [];
-        });
-        for (const sc of subChats) allSubChatIds.add(sc.id);
-        for (const id of collectLiveSubChatIdsForChat(chatId)) allSubChatIds.add(id);
-      }
-      abortActiveExecutionsForSubChats([...allSubChatIds], 'chat archived (batch)');
-      for (const chatId of chatIds) await cancelFlowRunsForChat(chatId);
+      // archived_at, same reasoning as the single-chat path above.
+      const work = await listWorkOf(db, chatIds);
+      abortActiveExecutionsForSubChats(work.subChatIds, 'chat archived (batch)');
+      await cancelFlowRunsOf(work.chatIds);
 
       // Per chat, so one chat whose task can't be stopped doesn't hold back the rest.
       const archivedChats = chatIds.map((chatId) => {
@@ -215,12 +235,12 @@ export const archiveRouter = router({
         (chat): chat is NonNullable<typeof chat> => chat !== null,
       );
 
-      for (const id of chatIds) clearCodexSession(id);
+      for (const id of work.chatIds) clearCodexSession(id);
       // Same staleness the single-chat path clears: an archived chat's cached status/diff must not
       // outlive it in the sidebar.
       for (const chat of result) invalidateWorktreeCaches(chat.worktreePath);
 
-      Promise.all(chatIds.map((id) => terminalManager.killByWorkspaceId(id))).catch(() => {
+      Promise.all(work.chatIds.map((id) => terminalManager.killByWorkspaceId(id))).catch(() => {
         // Terminal kill failed
       });
 

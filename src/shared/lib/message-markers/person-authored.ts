@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isPlanApprovalTriggerText } from '../../types/plan';
+import { SUB_AGENT_SOURCE } from '../../types/sub-agents';
 import { TRIGGER_BUBBLE_MARKER } from '../trigger-bubble-marker';
 import { isHiddenWakeMessage } from './hidden-wake-marker';
 
@@ -10,9 +11,15 @@ export const FLOW_DISPATCH_SOURCE = 'flow-dispatch' as const;
 /** Marks a Work Queue task's opening message, in its `metadata`: the task's text came from outside. */
 export const WORK_QUEUE_SOURCE = 'work-queue' as const;
 
-/** A message `source` that a flow or the Work Queue stamped, never a person. */
+const MACHINE_SOURCES: ReadonlySet<string | undefined> = new Set([
+  FLOW_DISPATCH_SOURCE,
+  WORK_QUEUE_SOURCE,
+  SUB_AGENT_SOURCE,
+]);
+
+/** A message `source` that a flow, the Work Queue or another agent stamped, never a person. */
 export function isMachineSource(source: string | undefined): boolean {
-  return source === FLOW_DISPATCH_SOURCE || source === WORK_QUEUE_SOURCE;
+  return MACHINE_SOURCES.has(source);
 }
 
 /** What a stored user message's metadata says about who sent it; absent on a typed message. */

@@ -19,6 +19,7 @@ import type { BotJobState, BotNewsWhen, BotRoutineInput } from '../../../shared/
 import type { ChatMode } from '../../../shared/types/chat-mode';
 import { canRunBot } from '../../../shared/lib/ai-providers';
 import type { getDatabase } from '../db';
+import { insertChatWithTab } from '../db/repos/chat-with-tab';
 import { getPreference, setPreference } from '../db/repos/composer-settings';
 import { chats, claudeCodeCredentials, subChats } from '../db/schema';
 import { botJobs } from '../db/schema/bot-jobs';
@@ -260,17 +261,7 @@ export function insertBotChat(
   db: Db,
   chat: { name: string; accountId: string | null; archivedAt: Date | null },
 ): BotChat {
-  const { id: chatId } = db
-    .insert(chats)
-    .values({ ...chat, mode: 'agent', provider: 'claude-code' })
-    .returning({ id: chats.id })
-    .get();
-  const { id: subChatId } = db
-    .insert(subChats)
-    .values({ chatId, name: chat.name, mode: 'agent' })
-    .returning({ id: subChats.id })
-    .get();
-  return { chatId, subChatId };
+  return insertChatWithTab(db, { ...chat, provider: 'claude-code' });
 }
 
 /** The chat a job runs in, marked as the bot's by the job naming it. Archived from the start: no list

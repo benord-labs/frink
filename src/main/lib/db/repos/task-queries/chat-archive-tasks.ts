@@ -2,6 +2,7 @@
 import { and, eq, isNotNull, inArray, isNull, or } from 'drizzle-orm';
 import type { getDatabase } from '../../index';
 import { type Chat, chats, type Task, tasks } from '../../schema';
+import { archiveSubAgentChats } from '../sub-agents';
 import { cancelTaskDetailed } from '../tasks';
 import { isBotHome } from '../../../bot/home/store';
 import { chatLinkId } from './linked-flow-runs';
@@ -20,7 +21,7 @@ export type ArchiveChatResult = {
 
 /**
  * Cancel the chat's live manual tasks (linked by `chats.task_id` or `tasks.result.chatId`) and set
- * `archived_at` in one transaction. Flow tasks are left to their run's chat-scoped cancel.
+ * `archived_at`, on its sub-agents too, in one transaction. Flow tasks are left to their run's chat-scoped cancel.
  */
 export function archiveChatCancellingLinkedTasks(db: Db, chatId: string): ArchiveChatResult {
   if (isBotHome(db, chatId)) throw new Error("The bot's own chat can't be archived.");
@@ -52,9 +53,11 @@ export function archiveChatCancellingLinkedTasks(db: Db, chatId: string): Archiv
       if (task && previous) cancelledPrevious.push(previous);
     }
 
+    const now = new Date();
+    archiveSubAgentChats(db, chatId, now);
     const [chat] = db
       .update(chats)
-      .set({ archivedAt: new Date(), updatedAt: new Date() })
+      .set({ archivedAt: now, updatedAt: now })
       .where(eq(chats.id, chatId))
       .returning()
       .all();

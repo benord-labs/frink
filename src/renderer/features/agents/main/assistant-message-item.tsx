@@ -35,6 +35,7 @@ import { HtmlArtifactCard } from '../HtmlArtifactCard';
 import { cn } from '../../../lib/utils';
 import { FileLinkScope } from '../mentions/FileLinkBadge';
 import { PeerMessageQuote } from '../PeerMessageQuote';
+import { SubAgentCard } from '../SubAgentCard';
 import type { Message, MessagePart } from '../stores/message-store';
 import { AgentFlowRunTool } from '../ui/AgentFlowRunTool';
 import { AgentFlowTool } from '../ui/AgentFlowTool';
@@ -60,6 +61,7 @@ import {
 } from '../ui/agent-tool-registry';
 import { AgentWebFetchTool } from '../ui/agent-web-fetch-tool';
 import { AgentWebSearchCollapsible } from '../ui/agent-web-search-collapsible';
+import { subAgentOfStep } from '../ui/ask-agent-tool';
 import { ExplainButton } from '../ui/ExplainPanel/ExplainButton';
 import { ReadAloudButton } from '../ui/ReadAloudPlayer/ReadAloudButton';
 import {
@@ -117,6 +119,7 @@ const isHoistedFromCollapse = (part: MessagePart): boolean =>
   part.type === 'tool-ImageGeneration' ||
   part.type === 'tool-Steer' ||
   resolveRegistryKey(part.type) === FLOWS_RUN_TOOL ||
+  subAgentOfStep(part) !== null ||
   FlowPatch.isRootFlowPatchToolPart(part) ||
   isChatArtifactPart(part);
 
@@ -182,6 +185,18 @@ const AssistantMessageFooterRow = memo(function AssistantMessageFooterRow({
     </div>
   );
 });
+
+/** The card of a step that asked a sub-agent or changed a Flow; null for any other step. */
+function renderFrinkCard(
+  part: MessagePart,
+  key: number,
+  { chatId, chatStatus }: { chatId: string; chatStatus: string },
+) {
+  const subAgent = subAgentOfStep(part);
+  if (subAgent) return <SubAgentCard key={key} link={subAgent} chatId={chatId} />;
+  if (!FlowPatch.isFlowPatchToolType(part.type)) return null;
+  return <AgentFlowTool key={key} part={part} chatStatus={chatStatus} />;
+}
 
 export const AssistantMessageItem = memo(function AssistantMessageItem({
   message,
@@ -488,14 +503,13 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         );
       }
 
+      const frinkCard = renderFrinkCard(part, idx, { chatId, chatStatus: status });
+      if (frinkCard) return frinkCard;
+
       const resolvedType = resolveRegistryKey(part.type);
       const mcpInfo = parseMcpToolType(part.type);
       const isGenericFlowPatch =
         mcpInfo !== null && FlowPatch.isGenericFlowPatchTool(part.type, resolvedType);
-
-      if (FlowPatch.isFlowPatchToolType(part.type)) {
-        return <AgentFlowTool key={idx} part={part} chatStatus={status} />;
-      }
 
       if (resolvedType === FLOWS_RUN_TOOL) {
         return <AgentFlowRunTool key={idx} part={part} chatStatus={status} />;
@@ -540,6 +554,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
       isLastMessage,
       isLastAssistantMessage,
       isStreaming,
+      chatId,
       subChatId,
       todoScopeId,
       message.id,

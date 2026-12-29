@@ -43,6 +43,14 @@ describe('classifyMessageOrigin', () => {
     });
   });
 
+  it('never takes what another agent wrote for the owner’s words', () => {
+    const metadata = { source: 'sub-agent' as const };
+    expect(classify({ userMessage: { ...typed.userMessage, metadata } })).toEqual({
+      source: 'internal',
+      kind: 'message',
+    });
+  });
+
   it('requires the exact marker value, not a look-alike', () => {
     const lookalike = { sessionId: 'sess-1', source: 'flow-dispatch-ish' };
     expect(classify({ userMessage: { ...typed.userMessage, metadata: lookalike } })).toEqual({

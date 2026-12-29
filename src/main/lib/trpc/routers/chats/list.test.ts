@@ -42,7 +42,9 @@ vi.mock('../../../flows/batch-summaries', () => ({
   listSidebarBatchGroups: listSidebarBatchGroupsMock,
 }));
 
+import { getDatabase } from '../../../db';
 import * as chatsRepo from '../../../db/repos/chats';
+import { seedParent, seedSubAgent } from '../../../db/repos/sub-agents/test-fixtures';
 import { listRouter } from './list';
 
 type GetChatById = typeof import('../../../db/repos/chats').getChatById;
@@ -192,6 +194,19 @@ describe('listRouter.listByIds', () => {
       ['a', null],
       ['b', 'batch-1'],
     ]);
+  });
+
+  it('leaves out a sub-agent, so a remembered id brings none into the sidebar', async () => {
+    const db = getDatabase();
+    seedParent(db, 'parent');
+    const { chatId } = seedSubAgent(db, 'parent');
+    getChatByIdMock.mockImplementation(async (...[, id]: Parameters<GetChatById>) =>
+      makeLocalChat({ id }),
+    );
+
+    const rows = await caller().listByIds({ ids: ['parent', chatId] });
+
+    expect(rows.map((row) => row.id)).toEqual(['parent']);
   });
 });
 

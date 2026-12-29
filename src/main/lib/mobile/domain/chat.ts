@@ -35,6 +35,7 @@ import { getProjectById } from '../../db/repos/projects';
 import { readWakeHolds } from '../../socket/claude-wake-hold';
 import { sendMessage, sendPermissionResponse, sendStop } from '../../socket/client';
 import { ChatBusyError, DuplicateMessageError } from '../../socket/execution/send-admission';
+import { stopSubAgentsOf } from '../../sub-agents';
 import { getActiveExecution } from '../../socket/streaming/execution-registry';
 import { getLiveStreamSeed } from '../../socket/streaming/live-stream';
 import { listPendingPermissionRequests } from '../../socket/streaming/pending-permission';
@@ -50,9 +51,13 @@ import { mobilePermissions, mobileQuestions } from './questions';
 import { resolveMobileAttachments } from './attachments';
 import { projectPictures } from './pictures';
 import {
+  type AgentsByChat,
+  partsWithoutFrame,
+  projectAgentNews,
   projectMentions,
   projectMentionsAsText,
   projectTool,
+  readAgentsOf,
   type StreamStatus,
 } from './projections';
 
@@ -85,6 +90,7 @@ function messagePartProjection(
   role: string,
   streamStatus?: StreamStatus,
   subChatId?: string,
+  agents?: AgentsByChat,
 ): MobileMessagePart[] {
   const part = record(value);
   if (part.type === 'text') return textParts(text(part.text), role, subChatId);
@@ -102,19 +108,20 @@ function messagePartProjection(
     const steered = projectMentionsAsText(text(record(part.input).text));
     return steered.text ? [{ type: 'steer', ...steered }] : [];
   }
-  return projectTool(part, id, streamStatus);
+  return projectTool(part, id, streamStatus, agents);
 }
 
 function messageProjection(
   value: unknown,
   streamStatus?: StreamStatus,
   subChatId?: string,
+  agents?: AgentsByChat,
 ): MobileMessage | null {
   const message = record(value);
   if (typeof message.id !== 'string' || typeof message.role !== 'string') return null;
-  const raw = (Array.isArray(message.parts) ? message.parts : []).map(
-    record,
-  ) as CanonicalPlanPartLike[];
+  const news = projectAgentNews(message.id, message, agents);
+  if (news !== undefined) return news;
+  const raw = partsWithoutFrame(message) as CanonicalPlanPartLike[];
   // As desktop shows it: plan markdown the agent also wrote as prose appears once, in the plan.
   const rawParts = filterCanonicalPlanParts(raw, extractCanonicalPlanTextForFilter(raw));
   const status = record(message.metadata).interruptedBy ? 'settled' : streamStatus;
@@ -132,7 +139,7 @@ function messageProjection(
     const at = subChatId ? { subChatId, messageId, index: raw.indexOf(part) } : undefined;
     const projections =
       projectPictures(part, at) ??
-      messagePartProjection(part, `${messageId}:${index}`, role, status, subChatId);
+      messagePartProjection(part, `${messageId}:${index}`, role, status, subChatId, agents);
     for (const projected of projections) {
       const previous = parts.at(-1);
       if (projected.type === 'text' && previous?.type === 'text') appendText(previous, projected);
@@ -160,6 +167,7 @@ export function mergeMobileTranscript(
   history: unknown[],
   seed: ReturnType<typeof getLiveStreamSeed>,
   subChatId?: string,
+  agents?: AgentsByChat,
 ): MobileMessage[] {
   const messages = new Map<string, MobileMessage>();
   const statuses = new Map(
@@ -169,7 +177,7 @@ export function mergeMobileTranscript(
     ]),
   );
   for (const raw of history) {
-    const message = messageProjection(raw, statuses.get(text(record(raw).id)), subChatId);
+    const message = messageProjection(raw, statuses.get(text(record(raw).id)), subChatId, agents);
     if (message) messages.set(message.id, message);
   }
   for (const stream of [...seed.terminals, ...seed.streams]) {
@@ -179,6 +187,7 @@ export function mergeMobileTranscript(
       { id: stream.assistantMessageId, role: 'assistant', parts: stream.parts },
       stream.status,
       subChatId,
+      agents,
     );
     if (message) messages.set(message.id, message);
   }
@@ -236,6 +245,7 @@ export async function readMobileChat(
       history.messages,
       input.beforeMessageId ? { streams: [], terminals: [] } : seed,
       subChat.id,
+      await readAgentsOf(subChat.id),
     ),
     hasMore: history.hasMore,
     activity,
@@ -475,5 +485,6 @@ export async function stopMobileChat(input: Extract<MobileRequest, { type: 'stop
     throw new MobileApiError(409, 'This response changed. Refresh before stopping it.');
   if (run) await mobileCallers.flows.cancelRun({ runId: run.id });
   else sendStop({ chatId: input.chatId, subChatId: input.subChatId });
+  await stopSubAgentsOf([input.subChatId]);
   return { ok: true as const };
 }

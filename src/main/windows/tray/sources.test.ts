@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pendingToolApprovals } from '../../lib/claude/ask-user-question-approval';
 import * as database from '../../lib/db';
 import { chats, subChats } from '../../lib/db/schema';
-import { freshDb } from '../../lib/db/test-utils/fresh-db';
+import { freshDb, type TestDb } from '../../lib/db/test-utils/fresh-db';
+import { seedParent, seedSubAgent } from '../../lib/db/repos/sub-agents/test-fixtures';
 import {
   _clearActiveExecutionsForTests,
   setActiveExecution,
@@ -47,6 +48,27 @@ afterEach(() => {
 });
 
 describe('readTrayLive', () => {
+  let db: TestDb;
+  beforeEach(() => {
+    db = freshDb();
+    vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+  });
+
+  it('leaves a working sub-agent out, but not the permission it waits for', () => {
+    seedParent(db, 'parent');
+    const { chatId, subChatId } = seedSubAgent(db, 'parent');
+    startStream(chatId, subChatId, []);
+    void broker.request(
+      { chatId, subChatId, requestId: 'p1', type: 'file', path: '/a.ts', operation: 'write' },
+      null,
+    );
+
+    const live = readTrayLive(true);
+
+    expect(live.working).toEqual([]);
+    expect(live.permissions).toEqual([{ chatId, subChatId, requestId: 'p1' }]);
+  });
+
   it('reads running chats, pending requests and questions from the live registries', () => {
     startStream('reading', 'reading-1', [
       { type: 'tool-Read', input: { file_path: '/r/README.md' } },

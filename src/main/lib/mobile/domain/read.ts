@@ -15,6 +15,7 @@ import { listPendingQuestionSubChatIds } from '../../claude/ask-user-question-ap
 import { getDatabase } from '../../db';
 import { listProjectsByRecentActivity } from '../../db/repos/projects';
 import { chats, projects, subChats, tasks } from '../../db/schema';
+import { notASubAgent } from '../../db/schema/sub-agents';
 import { getBatteryPercent } from '../../power';
 import { chatsBySubChat, readAgentCounts } from '../live-activity/counts';
 import { listMobileApps } from '../apps';
@@ -150,6 +151,7 @@ export async function readMobileChats({
     .where(
       and(
         isNull(chats.archivedAt),
+        notASubAgent,
         query ? or(containsText(chats.name, query), containsText(projects.name, query)) : undefined,
       ),
     )

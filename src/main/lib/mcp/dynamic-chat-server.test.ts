@@ -2,6 +2,7 @@
    splitting requires a shared-fixture module which costs more than it saves. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMode } from '../../../shared/types/chat-mode';
+import * as lookup from '../sub-agents/lookup';
 import {
   registerDynamicChatChannelTests,
   registerDynamicChatFlowDispatchTests,
@@ -464,6 +465,11 @@ function requireMovePayload() {
   if (!payload) throw new Error('Expected agent:request-move-chat payload');
   return payload;
 }
+
+// The database is not there in this suite, so no chat in it is a sub-agent.
+beforeEach(() => {
+  vi.spyOn(lookup, 'isSubAgent').mockReturnValue(false);
+});
 
 describe('dynamic-chat-server requestSwitchProject', () => {
   beforeEach(() => {
@@ -2065,36 +2071,6 @@ registerDynamicChatChannelTests({
   getOrStartDynamicChatMcpUrl,
   listDynamicChatToolNames,
   setCurrentExecutionChat,
-});
-
-describe('debug mode tool visibility (edge cases H, J)', () => {
-  afterEach(() => {
-    clearCurrentExecutionChat();
-  });
-
-  it('debug mode gets the same tools as agent mode — no debug-specific tools (edge case H)', async () => {
-    const debugTools = await listDynamicChatToolNames(codexChannel('sub-dbg', 'debug'), 'debug:nosignal');
-    const agentTools = await listDynamicChatToolNames(codexChannel('sub-agt'), 'agent:nosignal');
-
-    expect(debugTools.sort()).toEqual(agentTools.sort());
-  });
-
-  it('Claude Code execution in debug mode gets same tools as agent mode (edge case H)', async () => {
-    const debugTools = await listDynamicChatToolNames(codexChannel('sub-dbg', 'debug'), 'debug:nosignal');
-    const agentTools = await listDynamicChatToolNames(codexChannel('sub-agt'), 'agent:nosignal');
-
-    expect(debugTools.sort()).toEqual(agentTools.sort());
-  });
-
-  it('BUG: no debug-specific MCP tools exist in any mode (edge case J)', async () => {
-    const tools = await listDynamicChatToolNames(codexChannel('sub-dbg', 'debug'), 'debug:nosignal');
-
-    // frink_read_debug_log and frink_clear_debug_log were planned (Phase 1d)
-    // but never implemented. The debug system prompt tells the agent about log
-    // reading/clearing, but no MCP tools back those capabilities.
-    expect(tools).not.toContain('frink_read_debug_log');
-    expect(tools).not.toContain('frink_clear_debug_log');
-  });
 });
 
 // searchProjects / fetchAllProjects read from the local SQLite projects repo. Pre-localization

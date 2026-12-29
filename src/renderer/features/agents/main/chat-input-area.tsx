@@ -433,7 +433,7 @@ export const ChatInputArea = memo(function ChatInputArea({
   }, [saveDraftWithAttachments]);
 
   // Editor submit handler - handles Enter key with queue logic
-  // If input is empty and queue has items, stop stream and send first from queue
+  // If input is empty and queue has items, send first from queue, which ends a running turn itself
   const handleEditorSubmit = useCallback(async () => {
     // Enter must wait like the send button does, or a file still copying misses the message.
     if (isUploading) return;
@@ -449,8 +449,6 @@ export const ChatInputArea = memo(function ChatInputArea({
       (diffTextContexts?.length ?? 0) > 0;
 
     if (!hasText && !hasAttachments && queueLength > 0 && onSendFromQueue && firstQueueItemId) {
-      // Input empty, queue has items - stop stream and send from queue
-      await onStop();
       onSendFromQueue(firstQueueItemId, false);
     } else {
       // getValue() automatically encodes command-highlight blocks with [/cmd:] delimiters
@@ -474,7 +472,6 @@ export const ChatInputArea = memo(function ChatInputArea({
     queueLength,
     onSendFromQueue,
     firstQueueItemId,
-    onStop,
     onSend,
   ]);
 
