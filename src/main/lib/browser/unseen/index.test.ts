@@ -13,7 +13,7 @@ import type {
 } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { browserDeps, getBrowserRegistry, type PageRequest, readPage } from '..';
+import { browserDeps, getBrowserRegistry, openUnseenPage, type PageRequest, readPage } from '..';
 import { chats } from '../../db/schema';
 import { freshDb, type TestDb } from '../../db/test-utils/fresh-db';
 import { makeLocalChat } from '../../trpc/routers/chats/test-factories';
@@ -62,6 +62,7 @@ class FakePage extends EventEmitter {
   readonly printed: string[] = [];
   readonly ran: string[] = [];
   muted = false;
+  frameRate: number | null = null;
   closed = false;
   private destroyed = false;
   openWindow: (details: Partial<HandlerDetails>) => WindowOpenHandlerResponse = () => ({
@@ -113,6 +114,7 @@ class FakePage extends EventEmitter {
         this.openWindow = (details) => handler(stub<HandlerDetails>(details));
       },
       setAudioMuted: (muted) => void (this.muted = muted),
+      setFrameRate: (rate) => void (this.frameRate = rate),
       loadURL: (url) => this.load(url),
       getURL: () => this.shown.url,
       getTitle: () => '',
@@ -436,6 +438,36 @@ describe('a read', () => {
     expect(event.preventDefault).toHaveBeenCalled();
     expect(FakePage.made).toHaveLength(made);
     await reading;
+  });
+});
+
+describe('a page that stays open', () => {
+  const ask = (script: string): PageRequest => ({
+    url: `${SITE}/inbox`,
+    script,
+    sites: [SITE],
+    timeoutMs: 5_000,
+    signal: new AbortController().signal,
+  });
+
+  it('is loaded once, and each script finds it as the last one left it', async () => {
+    const page = openUnseenPage();
+    await page.read(ask('globalThis.seen = 1'));
+    // Drawn only now and then, as nobody looks at it
+    expect(newest().frameRate).toBe(1);
+    expect(await page.read(ask('++globalThis.seen'))).toMatchObject({ end: 'read', json: '2' });
+    const loads = newest().sent.filter(({ method }) => method === 'Page.createIsolatedWorld');
+    expect(loads).toHaveLength(1);
+    page.close();
+  });
+
+  it('runs no script once it is on another site', async () => {
+    const page = openUnseenPage();
+    await page.read(ask('1'));
+    await newest().go(`${LOGIN}/start?token=abc`);
+    expect(await page.read(ask('location.href'))).toEqual({ end: 'left', url: `${LOGIN}/start` });
+    expect(newest().ran).not.toContain('location.href');
+    page.close();
   });
 });
 

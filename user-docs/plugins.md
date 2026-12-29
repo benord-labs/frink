@@ -194,6 +194,7 @@ const { url, result, left } = await answer.json(); // 200
 
 - `script` is JavaScript, up to 200 KB. The value of its last expression is the `result`; it has to be JSON, up to 1 MB. If it is a promise, Frink waits for it. To use `await`, wrap the script in `(async () => { … })()`.
 - `timeoutMs` is how long the page and the script may take together: 1,000 to 45,000, and 30,000 if you leave it out.
+- `keep: true` leaves the page open for your next read; see below.
 - The script starts once the page has loaded. It sees the page but not the variables of the page's own scripts. If a list fills in later, wait for it in the script, and scroll if the page needs that. The page is 1280 by 1600.
 - `url` is where the page ended. If that is another site, such as a sign-in page, the script does not run there and you get `{ url, left: true }`, with `url` cut off after its path. Tell the owner to open the site in Frink's browser and sign in.
 - A page that says "not found" still counts as loaded, so check for what you expect.
@@ -213,6 +214,13 @@ Anything else answers `{ error }`:
 | 504    | It took too long.                                                                                     |
 
 Leave 3 seconds between the end of one read and the start of the next, and read at most 200 pages an hour. Two apps can read at the same time; a third gets 429.
+
+**To notice changes at once, keep the page open.** Many sites update an open page by themselves: a new message appears in an inbox without a reload. Send `keep: true` and Frink leaves the page open, so your next read of the same `url` with `keep: true` runs its script on it without loading it again. Let the script wait for the change, up to `timeoutMs`, and ask again as soon as it answers. The answer has `kept: true`; without it, this Frink is too old and loads the page each time, so don't ask in a loop.
+
+- Only opening the page counts toward the 200 an hour and the 3 seconds. You can read other pages meanwhile.
+- One page per app. Another `url` closes the first.
+- Each script runs in the same place as the last one, so wrap it in `(() => { … })()`: a top-level `const` can't be declared twice.
+- Frink closes the page when a read fails or the page goes to another site, when you have not read it for a minute, and when the computer goes to sleep. After 6 hours it is opened anew. Your next read opens it again, so wait before you ask again after a failure.
 
 Reads go on while the bot is asleep, because they are the app's work and not the bot's. "Stop doing that for Stockroom" in the bot's chat stops them, and so does the owner's **Customize**, **Instructions** page there. They also end when the app stops, the computer goes to sleep or Frink quits. The page is silent, opens no windows, saves no files and gets no permissions. Frink does nothing about sign-ins or checks for robots, and does not hide what it is.
 

@@ -53,7 +53,7 @@ Everything you said "always" to is one sentence under **Customize**, **Instructi
 
 ## When an app reads pages
 
-An app you added can also [read pages on sites you allowed](plugins.md#read-a-page-as-the-owner-sees-it), in Frink's browser and signed in as you. You see which sites when you add it. That is the app's own work, so it goes on while the bot is asleep. Each app that does is a line under **Customize**, **Instructions**, with the sites and the last time. Remove the line, or say "Stop doing that for Stockroom", to stop it, along with the jobs the app asks for. If you always allow its jobs, removing the line first only makes it ask before each one. "Let Stockroom read pages again" lets it go on, once you say yes to the sites.
+An app you added can also [read pages on sites you allowed](plugins.md#read-a-page-as-the-owner-sees-it), in Frink's browser and signed in as you. You see which sites when you add it. An app may keep one page open to notice changes at once, such as a new message. That is the app's own work, so it goes on while the bot is asleep. Each app that does is a line under **Customize**, **Instructions**, with the sites and the last time. Remove the line, or say "Stop doing that for Stockroom", to stop it, along with the jobs the app asks for. If you always allow its jobs, removing the line first only makes it ask before each one. "Let Stockroom read pages again" lets it go on, once you say yes to the sites.
 
 ## While it works
 

@@ -23,7 +23,11 @@ function addApp(id = 'stockroom'): void {
 }
 
 const read = (id = 'stockroom', url = `${SITE}/new`, gone = new AbortController().signal) =>
-  readForApp(id, { url, script: '1', timeoutMs: 30_000 }, gone);
+  readForApp(id, { url, script: '1', timeoutMs: 30_000, keep: false }, gone);
+const readKept = (url = `${SITE}/inbox`, gone = new AbortController().signal) =>
+  readForApp('stockroom', { url, script: '1', timeoutMs: 30_000, keep: true }, gone);
+/** Whether each page an app kept is still open. */
+const open = () => host.keptPages.map(({ isOpen }) => isOpen);
 
 /** What the app is told instead of a page. */
 async function refusal(reading: Promise<object>) {
@@ -207,5 +211,89 @@ describe('a read that is on', () => {
     letGo();
     expect(await other).toMatchObject({ result: 1 });
     endReads('Nothing is on, so nothing ends.');
+  });
+});
+
+describe('a page an app keeps open', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is opened once however often it is read, and only that counts as a page', async () => {
+    expect(await readKept()).toEqual({ url: `${SITE}/inbox`, result: [], kept: true });
+    for (let n = 0; n < 300; n++) await readKept();
+    expect(open()).toEqual([true]);
+    for (let n = 0; n < 199; n++) {
+      host.now += 3_000;
+      await read();
+    }
+    host.now += 3_000;
+    expect((await refusal(read())).status).toBe(429);
+    await readKept();
+    expect(lastReadAt('stockroom')).toBe(host.now);
+  });
+
+  it('leaves the app free to read other pages meanwhile, but not that one', async () => {
+    const { letGo } = holdPages();
+    const waiting = readKept();
+    host.now += 3_000;
+    const other = read();
+    expect((await refusal(readKept())).status).toBe(409);
+    letGo();
+    expect(await Promise.all([waiting, other])).toMatchObject([{ result: 1 }, { result: 1 }]);
+  });
+
+  it('is one: another address takes its place, at the pace of any page', async () => {
+    await readKept();
+    host.now += 3_000;
+    await readKept(`${SITE}/orders`);
+    expect(open()).toEqual([false, true]);
+  });
+
+  it('closes when its app has not read it for a minute', async () => {
+    vi.useFakeTimers();
+    await readKept();
+    vi.advanceTimersByTime(59_000);
+    await readKept();
+    vi.advanceTimersByTime(59_000);
+    expect(open()).toEqual([true]);
+    vi.advanceTimersByTime(1_000);
+    expect(open()).toEqual([false]);
+  });
+
+  it('is opened anew after six hours', async () => {
+    await readKept();
+    host.now += 6 * HOUR_MS;
+    await readKept();
+    expect(open()).toEqual([false, true]);
+  });
+
+  it.each<[string, PageRead]>([
+    ['went to another site', { end: 'left', url: 'https://login.example.net/' }],
+    ['failed', { end: 'failed', at: 'script', why: 'Error: boom' }],
+  ])('closes when it %s', async (_how, read) => {
+    host.reader = async () => read;
+    await readKept().catch(() => undefined);
+    expect(open()).toEqual([false]);
+  });
+
+  it.each([
+    ['the owner turns the app off', () => setAppBotMode('stockroom', 'off')],
+    ['the computer goes to sleep', () => host.sleep()],
+    ['the app is removed', () => (deleteApp('stockroom'), appsChanged())],
+    ['Frink quits', () => stopBot()],
+  ])('closes when %s, whether or not it is being read', async (_when, act) => {
+    await readKept();
+    await act();
+    expect(open()).toEqual([false]);
+  });
+
+  it('closes when the app does not wait for its answer', async () => {
+    holdPages();
+    const gone = new AbortController();
+    const dropped = readKept(undefined, gone.signal);
+    gone.abort(new Error('hung up'));
+    await expect(dropped).rejects.toThrow('hung up');
+    expect(open()).toEqual([false]);
   });
 });

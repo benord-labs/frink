@@ -42,6 +42,8 @@ export class TestHost {
   shots = '/nowhere';
   /** Reads pages for apps in place of the browser. */
   reader: typeof botHost.readPage = async ({ url }) => ({ end: 'read', url, json: '[]' });
+  /** Every page kept open for apps, in order. */
+  readonly keptPages: Array<{ isOpen: boolean }> = [];
   /** The computer goes to sleep. */
   sleep: () => void = () => undefined;
   readonly notified: string[] = [];
@@ -72,6 +74,14 @@ export class TestHost {
       turnError: () => null,
       closeBrowser: (chatId: string) => this.closed.push(chatId),
       readPage: (request) => this.reader(request),
+      openPage: () => {
+        const page = { isOpen: true };
+        this.keptPages.push(page);
+        return {
+          read: (request) => this.reader(request),
+          close: () => void (page.isOpen = false),
+        };
+      },
       onSleep: (listener) => {
         this.sleep = listener;
         return () => undefined;

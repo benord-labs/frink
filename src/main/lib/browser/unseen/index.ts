@@ -14,6 +14,8 @@ const PREFERENCES: WebPreferences = {
   backgroundThrottling: false,
   disableDialogs: true,
 };
+/** Drawn this often a second once its first script is done: a page kept open for hours is only read. */
+const KEPT_FRAME_RATE = 1;
 const MOVED_ON = 'The page went to another address, or closed, while the script ran.';
 const CLOSED = 'The page closed itself or crashed.';
 
@@ -85,9 +87,8 @@ function elsewhere(wc: WebContents, sites: readonly string[]): PageRead | null {
   return !place || sites.includes(place.origin) ? null : { end: 'left', url: place.url };
 }
 
-async function read(wc: WebContents, request: PageRequest): Promise<PageRead> {
-  const { url, sites } = request;
-  const cdp = await prepare(wc);
+/** Opens the address. What came of it when no script can run there, null when one can. */
+async function load(wc: WebContents, { url, sites }: PageRequest): Promise<PageRead | null> {
   // A page that sends itself elsewhere before it is done also ends up as a problem here, so where
   // it is in the end decides.
   const problem = await wc.loadURL(url).then(
@@ -95,34 +96,59 @@ async function read(wc: WebContents, request: PageRequest): Promise<PageRead> {
     ({ message }: Error) => /^ERR_\w+/.exec(message)?.[0] ?? 'ERR_FAILED',
   );
   await settled(wc);
-  if (!sites.includes(mainFrameOrigin(wc) ?? '')) {
-    const why = `The page did not load${problem ? ` (${problem})` : ''}.`;
-    return elsewhere(wc, sites) ?? failed('load', why);
-  }
-  const ran = await runScript(cdp, request);
-  if (ran === 'gone') {
-    await settled(wc);
-    const url = placeOf(wc)?.url;
-    return elsewhere(wc, sites) ?? { ...failed('script', MOVED_ON), ...(url && { url }) };
-  }
-  return 'error' in ran ? failed('script', ran.error) : { end: 'read', ...ran };
+  if (sites.includes(mainFrameOrigin(wc) ?? '')) return null;
+  const why = `The page did not load${problem ? ` (${problem})` : ''}.`;
+  return elsewhere(wc, sites) ?? failed('load', why);
 }
 
-/** Loads a page nobody sees, runs a script on it and closes it, however that ends. */
-export async function readUnseenPage(request: PageRequest, deps: UnseenDeps): Promise<PageRead> {
-  request.signal.throwIfAborted();
-  const view = deps.createView(PREFERENCES);
-  const wc = view.webContents;
-  const { ended, stop } = watchEnd(wc, request);
-  try {
+/** A page nobody sees. The first read loads its address; later ones run on the page as it is. */
+export class UnseenPage {
+  // Held for as long as the page is: no window holds the view, and a view that is garbage takes its
+  // page with it.
+  private readonly view: BrowserView;
+  private cdp: BrowserCdp | null = null;
+  private world: string | null = null;
+
+  constructor(deps: UnseenDeps) {
+    this.view = deps.createView(PREFERENCES);
+    const wc = this.view.webContents;
     markUnseen(wc);
     deps.install(wc);
     wc.setAudioMuted(true);
-    return await Promise.race([read(wc, request), ended]);
-  } finally {
-    stop();
-    // Through the view, which has to be held until now: no window holds it, and a view that is
-    // garbage takes its page with it.
-    if (!view.webContents.isDestroyed()) view.webContents.close();
+  }
+
+  /** Once a read did not end in `read`, the page is of no more use. */
+  async read(request: PageRequest): Promise<PageRead> {
+    request.signal.throwIfAborted();
+    const { ended, stop } = watchEnd(this.view.webContents, request);
+    try {
+      return await Promise.race([this.run(request), ended]);
+    } finally {
+      stop();
+    }
+  }
+
+  close(): void {
+    if (!this.view.webContents.isDestroyed()) this.view.webContents.close();
+  }
+
+  private async run(request: PageRequest): Promise<PageRead> {
+    const wc = this.view.webContents;
+    if (!this.cdp) {
+      this.cdp = await prepare(wc);
+      const problem = await load(wc, request);
+      if (problem) return problem;
+    }
+    const { ran, world } = await runScript(this.cdp, request, this.world);
+    this.world = world;
+    if (ran === 'gone') {
+      await settled(wc);
+      const url = placeOf(wc)?.url;
+      return elsewhere(wc, request.sites) ?? { ...failed('script', MOVED_ON), ...(url && { url }) };
+    }
+    if ('error' in ran) return failed('script', ran.error);
+    // From here on it is drawn only now and then, in case it stays open
+    wc.setFrameRate(KEPT_FRAME_RATE);
+    return { end: 'read', ...ran };
   }
 }
