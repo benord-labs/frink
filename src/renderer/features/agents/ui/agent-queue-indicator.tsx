@@ -15,6 +15,7 @@ import { ArrowUp, ChevronDown, Navigation, Pencil, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { startsWithCommand } from '../../../../shared/commands/expand-slash-command';
+import { queueTitle } from '../../../../shared/lib/bot/queue';
 import { findMentionTokens } from '../../../../shared/lib/mentions/mention-grammar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip';
 import { cn } from '../../../lib/utils';
@@ -47,6 +48,7 @@ type QueueItemRowProps = {
   /** Steering only exists while a turn is running AND the runtime has a live input channel.
    * Anywhere else the button still sends — it just cannot claim to steer. */
   canSteer: boolean;
+  canReorder: boolean;
 };
 
 /** Claude never runs a steered command: it waits behind the live turn until that turn ends. */
@@ -66,11 +68,13 @@ const QueueItemRow = memo(function QueueItemRow({
   isEditing,
   inputHasContent,
   canSteer,
+  canReorder,
 }: QueueItemRowProps) {
-  // Drag is disabled on the row currently being edited.
+  // Drag is disabled on the row currently being edited, and in a queue with a fixed order.
+  const isFixed = isEditing || !canReorder;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
-    disabled: isEditing,
+    disabled: isFixed,
   });
 
   const style: React.CSSProperties = {
@@ -164,13 +168,12 @@ const QueueItemRow = memo(function QueueItemRow({
     <div
       ref={setNodeRef}
       style={style}
-      {...attributes}
-      {...listeners}
+      // On a row that never moves they would call it, and the buttons in it, disabled.
+      {...(canReorder && { ...attributes, ...listeners })}
       className={cn(
         'flex items-center gap-2 px-3 py-1.5 text-xs transition-colors select-none border-l-2',
-        isEditing
-          ? 'border-l-primary bg-primary/10 cursor-default'
-          : 'border-l-transparent hover:bg-muted/50 cursor-grab active:cursor-grabbing',
+        isEditing ? 'border-l-primary bg-primary/10' : 'border-l-transparent hover:bg-muted/50',
+        isFixed ? 'cursor-default' : 'cursor-grab active:cursor-grabbing',
       )}
     >
       <span className="truncate flex-1 min-w-0 text-foreground flex items-baseline gap-1">
@@ -306,6 +309,9 @@ type AgentQueueIndicatorProps = {
   /** Whether this chat's runtime has a live input channel to steer through. False for a provider
    * that spawns a fresh process per turn, so the button keeps its honest `Send now` wording. */
   steerSupported?: boolean;
+  /** Whose queue it is, when it is not the person's own messages. */
+  owner?: string;
+  hasCardAbove?: boolean;
 };
 
 export const AgentQueueIndicator = memo(function AgentQueueIndicator({
@@ -318,6 +324,8 @@ export const AgentQueueIndicator = memo(function AgentQueueIndicator({
   inputHasContent = false,
   isStreaming = false,
   steerSupported = true,
+  owner,
+  hasCardAbove = false,
 }: AgentQueueIndicatorProps) {
   // Load expanded state from localStorage
   const [isExpanded, setIsExpanded] = useState(() => {
@@ -356,21 +364,17 @@ export const AgentQueueIndicator = memo(function AgentQueueIndicator({
   return (
     <div
       data-stacked-card
-      className="border border-border glass-float overflow-hidden flex flex-col rounded-t-2xl border-b-0"
+      className={cn(
+        'border border-border glass-float overflow-hidden flex flex-col border-b-0',
+        !hasCardAbove && 'rounded-t-2xl',
+      )}
     >
       {/* Header - at top */}
       <Button
         variant="ghost"
-        tabIndex={0}
         onClick={() => setIsExpanded(!isExpanded)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setIsExpanded(!isExpanded);
-          }
-        }}
         aria-expanded={isExpanded}
-        aria-label={`${isExpanded ? 'Collapse' : 'Expand'} queue`}
+        aria-label={`${isExpanded ? 'Collapse' : 'Expand'} queue${owner ? ` for ${owner}` : ''}`}
         className="flex justify-between pr-1 pl-3 h-8 duration-150 focus:outline-hidden rounded-sm w-full text-left"
       >
         <div className="flex items-center gap-2 text-xs flex-1 min-w-0">
@@ -380,7 +384,7 @@ export const AgentQueueIndicator = memo(function AgentQueueIndicator({
               !isExpanded && '-rotate-90',
             )}
           />
-          <span className="text-xs text-muted-foreground">{queue.length} in queue</span>
+          <span className="text-xs text-muted-foreground">{queueTitle(queue.length, owner)}</span>
         </div>
       </Button>
 
@@ -410,6 +414,7 @@ export const AgentQueueIndicator = memo(function AgentQueueIndicator({
                       onEdit={onEditItem}
                       isEditing={editingItemId === item.id}
                       inputHasContent={inputHasContent}
+                      canReorder={onReorder !== undefined}
                       canSteer={isStreaming && steerSupported && !isCommandItem(item.message)}
                     />
                   ))}

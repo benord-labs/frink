@@ -1,6 +1,7 @@
 import { useIsFocused } from '@react-navigation/native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { queueOf } from '@frink/shared/lib/bot/queue';
 import { knownBotProfile } from '@frink/shared/types/bot';
 import type { MobileChatDetail } from '@frink/shared/types/remote/mobile';
 import type { MobileBotHome } from '@frink/shared/types/remote/mobile-bot';
@@ -120,6 +121,8 @@ export function useBotChat(
   };
   return {
     home,
+    /** What it has not started yet, the next one first. */
+    queue: queueOf(home?.items),
     look,
     mood: moodOf(status, chat?.activity === 'running', pleased),
     hops,

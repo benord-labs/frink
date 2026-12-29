@@ -22,6 +22,7 @@ import {
   weave,
   type Woven,
 } from '../../../../../shared/lib/bot/weave';
+import { outsideQueue } from '../../../../../shared/lib/bot/queue';
 import type { BotItem, BotProfile } from '../../../../../shared/types/bot';
 import { agentChatStore } from '../../stores/agent-chat-store';
 import {
@@ -177,7 +178,7 @@ function BotMessages({
   const items = home?.items ?? NO_ITEMS;
   const shownId = useAtomValue(botShownItemAtom);
   const woven = useMemo(() => {
-    const all = weave(turns, items);
+    const all = weave(turns, outsideQueue(items, shownId));
     return hasOlder ? liftOpen(all, shownId) : all;
   }, [turns, items, hasOlder, shownId]);
   const { renderItem, viewer } = useRenderItem(chatId, items);

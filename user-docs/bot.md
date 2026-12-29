@@ -59,6 +59,8 @@ An app you added can also [read pages on sites you allowed](plugins.md#read-a-pa
 
 Work shows in the chat as one line with a small picture of the page and **Stop**. When it is done you get a short answer, with a picture if there is something to see. **See it** opens the page. If it did not work, it says why, and **Try again** starts it over.
 
+Work it has not started yet stands in a queue on the message box, the next one first. Click the cross to remove one.
+
 When it needs you, Frink sends a notification. If it has a question, type the answer in the message box. It never types a password or gets past a check. Click **Sign in**, do it yourself on the page, then click **I'm done**. Never type a password into a chat.
 
 [The brief](brief.md) also lists what needs you, and what failed in the last day.

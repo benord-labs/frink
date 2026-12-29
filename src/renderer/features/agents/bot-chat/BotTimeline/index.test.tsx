@@ -102,6 +102,17 @@ it.each([
   await vi.waitFor(() => expect(asked).toHaveBeenCalledWith('bot.decide', decision));
 });
 
+it('leaves what it has not started to the queue, unless it is asked for from the pane', () => {
+  renderChat([
+    { id: 'a', state: 'running', title: 'Going now', app: null },
+    { id: 'b', state: 'queued', title: 'After that' },
+  ]);
+  expect(screen.getAllByRole('button', { name: 'Stop' })).toHaveLength(1);
+  expect(screen.queryByText('Up next')).toBeNull();
+  act(() => appStore.set(botShownItemAtom, 'b'));
+  expect(screen.getByText('Up next')).toBeInTheDocument();
+});
+
 it('opens the page to sign in on, then lets the job carry on', async () => {
   renderChat([
     {

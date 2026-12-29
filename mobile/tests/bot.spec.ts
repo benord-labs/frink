@@ -198,6 +198,30 @@ test.describe('what it asks', () => {
       .toEqual([{ type: 'botStop', id: 'job-ask' }]);
   });
 
+  test('keeps what it has not started in a queue on the message box', async ({ page }) => {
+    const queued = { ...ASKS, state: 'queued' as const, ask: null, always: null };
+    const { state, bot } = await openBot(page, {
+      home: botHome({
+        status: 'working',
+        items: [
+          { ...ASKS, state: 'running', ask: null, doing: 'Writing to the seller' },
+          { ...queued, id: 'job-2', title: 'List the red phone' },
+          { ...queued, id: 'job-3', title: 'List the green phone' },
+        ],
+      }),
+    });
+    const queue = page.getByTestId('bot-queue');
+    await expect(queue.getByText(/^2 in queue for /)).toBeVisible();
+    await expect(page.getByTestId('bot-item-job-2')).toHaveCount(0);
+    await shot(page, 'queue', 'dark');
+    await button(page, 'Remove from queue: Stockroom: List the red phone').click();
+    await expect
+      .poll(() => requestsOf(state, 'botStop'))
+      .toEqual([{ type: 'botStop', id: 'job-2' }]);
+    bot.home = botHome({ items: [] });
+    await expect(queue).toHaveCount(0);
+  });
+
   test('shows the icon of the app that asks', async ({ page }) => {
     const { state } = await openBot(page, {
       home: asking,

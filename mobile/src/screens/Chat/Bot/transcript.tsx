@@ -1,5 +1,6 @@
 import { useMemo, useRef, type ReactNode } from 'react';
 import { Animated, View } from 'react-native';
+import { outsideQueue } from '@frink/shared/lib/bot/queue';
 import { dayText, liftOpen, weave, type Woven } from '@frink/shared/lib/bot/weave';
 import type { MobileActivity } from '@frink/shared/types/remote/mobile';
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
@@ -198,7 +199,7 @@ export function BotTranscript({
   const { home, refresh, jump } = bot;
   const items = home?.items ?? NO_ITEMS;
   const turns = groupTurns(messages, useFirstSeen(messages, running));
-  const all = weave(turns, items);
+  const all = weave(turns, outsideQueue(items, jump?.id ?? null));
   const woven = hasOlder ? liftOpen(all, jump?.id ?? null) : all;
   const eager = useMemo(() => eagerWork(items), [items]);
   const entries = (list: Woven<MobileBotItem>[] = []) =>

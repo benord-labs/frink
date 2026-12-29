@@ -26,6 +26,8 @@ import { BOT_TIMING } from '../runner';
 import { botScope, judgeBotSite, judgeBotTool, resetBotScopesForTests } from '../scope';
 import { type AgentTurn, finishes, SHOP, TestHost, worksForever } from '../test-host';
 import { botToolList, type ToolCall } from '../tools';
+import { botHost } from '../host';
+import { moveJob } from '../store';
 import { countSignedIn } from './customize';
 import { serveBotPicture } from './files';
 import { homeHost } from './host';
@@ -354,6 +356,19 @@ describe('an app that asks', () => {
     await works('answer', { id, reply: 'always' });
     await reaches(id, 'done');
     expect((await ask({ key: 'phone-2' })).state).toBe('queued');
+  });
+
+  it('lists what waits in the order it is taken, also jobs of the same moment', async () => {
+    await caller.setPaused({ paused: true });
+    const first = await ask();
+    const second = await ask({ key: 'phone-2' });
+    for (const { id } of [second, first]) await caller.decide({ id, say: 'yes' });
+    const waiting = async () => (await items()).map(({ id }) => id);
+    expect(await waiting()).toEqual([first.id, second.id]);
+    // Answered after it began: it still goes first
+    const startedAt = host.now + HOUR_MS;
+    moveJob(botHost.getDatabase(), first.id, ['queued'], { state: 'queued', startedAt });
+    expect(await waiting()).toEqual([first.id, second.id]);
   });
 
   it('drops a job after a no, from the chat or a button', async () => {
