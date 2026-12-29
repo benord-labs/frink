@@ -133,6 +133,8 @@ export type CodexRunnerParams = {
   hasOpenPermission?: () => boolean;
   /** Delegate eligible approval requests to Codex's provider-owned AI reviewer. */
   autoReview?: boolean;
+  /** A one-off helper: no shell, file or skill tools, and these pictures sent with the prompt. */
+  helper?: { pictures: string[] };
   /** Frink's permission gate; see {@link CodexApprovalCheck}. */
   checkApproval: CodexApprovalCheck;
 };
@@ -202,7 +204,8 @@ async function startFreshThread(
     ephemeral: true,
     ...(developerInstructions && { developerInstructions }),
     approvalPolicy: CODEX_APPROVAL_POLICY,
-    sandbox: CODEX_SANDBOX_MODE,
+    sandbox: params.helper ? 'read-only' : CODEX_SANDBOX_MODE,
+    ...(params.helper && { environments: [] }),
     approvalsReviewer: params.autoReview ? CODEX_AUTO_REVIEWER : CODEX_USER_REVIEWER,
     ...(params.threadConfig && { config: params.threadConfig }),
   });
@@ -220,12 +223,15 @@ async function startTurn(
   threadId: string,
   prompt: string,
 ): Promise<string> {
-  const { model, effort, serviceTier } = params;
+  const { model, effort, serviceTier, helper } = params;
   const rule = provenanceRule.beginTurn(client, threadId, Boolean(params.messageProvenance));
   const additionalContext = codexTurnContext(params, rule.carriesRule);
   const turn = await client.sendRequest<TurnStartResponse>('turn/start', {
     threadId,
-    input: [{ type: 'text', text: prompt }],
+    input: [
+      { type: 'text', text: prompt },
+      ...(helper?.pictures ?? []).map((path) => ({ type: 'localImage', path, detail: 'original' })),
+    ],
     ...(additionalContext && { additionalContext }),
     ...(model && { model }),
     // effort + serviceTier live on TurnStartParams, not on thread/start|resume (v2 protocol).
@@ -388,14 +394,15 @@ async function* codexTurnChunks(
       ...params,
       threadConfig: binding.threadConfig,
       configRevision: `${binding.revision}:${skillRoots.revision}`,
-      staged: params.sessionKey
-        ? {
-            subChatId: params.sessionKey,
-            cwd,
-            mcpServers: binding.serverNames,
-            skillRoots: skillRoots.extraSkillRoots,
-          }
-        : undefined,
+      staged:
+        params.sessionKey && !params.helper
+          ? {
+              subChatId: params.sessionKey,
+              cwd,
+              mcpServers: binding.serverNames,
+              skillRoots: skillRoots.extraSkillRoots,
+            }
+          : undefined,
     };
   } catch (err) {
     yield { type: 'error', errorText: errorText(err) };

@@ -19,6 +19,7 @@ import { emitSteerMarker } from './emitter';
 import { queueComposerNotes, registerClaudeDelivery } from '../execution/message-provenance/claude';
 import { createMessageProvenance } from '../execution/message-provenance';
 import { codexComposerContext, projectComposerContext } from '../execution/prompt-prefix';
+import { withSavedPictures } from '../streaming/image-parts';
 
 /**
  * The steer's own trace in the transcript, rendered as a card INSIDE the running assistant message.
@@ -87,7 +88,8 @@ function steerClaudeTurn(subChatId: string, message: SteerMessage, notes: string
   // A steer is a bare push onto the queue the SDK is already draining. The CLI splices it into the
   // running turn at its next model invocation and still emits exactly ONE `result` for the whole
   // turn (verified against the CLI), so the turn loop needs no knowledge of this.
-  const input = buildClaudeUserMessage(message.text, message.imageParts ?? [], 'agent', {
+  const text = withSavedPictures(subChatId, message.text, message.imageParts);
+  const input = buildClaudeUserMessage(text, message.imageParts ?? [], 'agent', {
     uuid: randomUUID() as SDKUserMessage['uuid'],
     priority: 'next',
   });

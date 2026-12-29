@@ -59,6 +59,7 @@ describe('judgeBotTool', () => {
     'mcp__frink__browser_evaluate',
     'mcp__frink__frink_flows_run',
     'mcp__frink__requestSwitchProject',
+    'mcp__frink__ask_agent',
     'browser_act',
   ])('refuses %s', (tool) => {
     open();

@@ -5,6 +5,7 @@ describe('what a tool is doing, in plain words', () => {
   it.each([
     ['mcp__frink__tasks', undefined, 'Checking the plan'],
     ['mcp__frink__remember', undefined, 'Making a note'],
+    ['mcp__frink__ask_agent', undefined, 'Getting some help'],
     ['mcp__frink__browser_act', 'type', 'Filling in the form'],
     ['mcp__frink__browser_act', 'unheard_of', 'Using the page'],
     ['mcp__frink__searchProjects', undefined, 'Working on it'],

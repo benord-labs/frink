@@ -45,7 +45,8 @@ async function artifactsOf(subChatId: string): Promise<Artifact[]> {
   for (const name of names.sort()) {
     const path = join(root, subChatId, name);
     const [id, variant] = name.split('.');
-    if (!isSubChatArtifactPath(path, subChatId, root)) continue;
+    // One the owner sent is listed with its message.
+    if (variant === 'attached' || !isSubChatArtifactPath(path, subChatId, root)) continue;
     if (!best.has(id) || variant === 'full' || variant === 'after') best.set(id, name);
   }
   const found = [...best.values()].map(async (name) => {

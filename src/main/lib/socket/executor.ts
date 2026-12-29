@@ -171,7 +171,11 @@ export {
   _registerExecutionForTests,
 } from './streaming/execution-registry';
 
-import { extractImagePartsFromMessage, writeImagePartsToTempFiles } from './streaming/image-parts';
+import {
+  extractImagePartsFromMessage,
+  withSavedPictures,
+  writeImagePartsToTempFiles,
+} from './streaming/image-parts';
 import { recordLiveStreamStart } from './streaming/live-stream';
 import {
   hasPendingPermissionRequest,
@@ -1572,7 +1576,8 @@ export async function handleRemoteExecute(
       // A pre-warm of this chat lands first, so the claim below takes its CLI.
       await settlePrewarm(subChatId);
       flowResources.assertLive(abortController.signal, 'Claude');
-      const initialMessage = buildClaudeUserMessage(fullPrompt, imageParts, mode);
+      const promptWithPaths = withSavedPictures(subChatId, fullPrompt, imageParts);
+      const initialMessage = buildClaudeUserMessage(promptWithPaths, imageParts, mode);
       const selfStartedSession = selfStarted ? getClaudeSession(subChatId) : undefined;
       if (selfStartedSession) {
         ownedClaudeSession = selfStartedSession;

@@ -21,6 +21,8 @@ type ResolvedFrinkMcpServer = {
   /** Claude only. true: connected before turn 1 (capped at 5 s), its tools sent in full. false:
    * every tool waits behind tool search, even ones the server marks always-load. */
   alwaysLoad?: boolean;
+  /** Claude only: how long one tool call may take, in ms. It gives up after 60 s without it. */
+  timeout?: number;
   _oauth?: {
     accessToken: string;
     refreshToken?: string;
@@ -51,6 +53,8 @@ type Availability = {
 type GetCredentials = (name: string) => Promise<FrinkMcpCredentials | undefined>;
 type CheckAvailability = (name: string, config: FrinkMcpServerConfig) => Promise<Availability>;
 
+/** Frink's tools wait for people and helpers, so a call may outlast a helper's own limit. */
+const FRINK_TOOL_TIMEOUT_MS = 10 * 60 * 1000;
 const OAUTH_REFRESH_WINDOW_MS = 5 * 60 * 1000;
 const oauthRefreshes = new Map<string, Promise<FrinkMcpCredentials | undefined>>();
 type OAuthCredentials = NonNullable<FrinkMcpCredentials['oauth']>;
@@ -474,7 +478,7 @@ export async function resolveFrinkMcpServers({
     const configuredServers = { ...(servers ?? {}) };
     delete configuredServers[FRINK_MCP_KEY];
     servers = {
-      [FRINK_MCP_KEY]: { type: 'http', url: dynamicChatMcpUrl },
+      [FRINK_MCP_KEY]: { type: 'http', url: dynamicChatMcpUrl, timeout: FRINK_TOOL_TIMEOUT_MS },
       ...configuredServers,
     };
   }

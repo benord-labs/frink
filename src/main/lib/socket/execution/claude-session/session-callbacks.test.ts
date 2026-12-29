@@ -576,11 +576,17 @@ describe('a turn the CLI started on its own, before its execute attaches', () =>
 describe('browser calls in a Claude Auto turn', () => {
   const open = toolCall('mcp__frink__browser_open', { url: 'https://www.youtube.com' });
 
-  it('leaves a call that can reach a site to Claude’s Auto reviewer, without judging it', async () => {
+  it('leaves a call that can reach a site to Claude’s Auto reviewer, once no rule blocks it', async () => {
     const auto = gate(undefined, allowRule);
     auto.turn.autoReviewTools = true;
     expect(await auto.run(open)).toEqual({});
-    expect(auto.validate).not.toHaveBeenCalled();
+    const blocked = gate(undefined, () => ({ allowed: false, message: 'Blocked by a rule' }));
+    blocked.turn.autoReviewTools = true;
+    for (const call of [open, toolCall('mcp__frink__ask_agent', { agent: 'codex', task: 'Hi' })]) {
+      expect((await blocked.run(call)).hookSpecificOutput).toMatchObject({
+        permissionDecision: 'deny',
+      });
+    }
   });
 
   it('still allows reads, and every browser call outside Auto', async () => {

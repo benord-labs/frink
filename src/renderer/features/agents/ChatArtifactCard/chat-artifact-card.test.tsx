@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ArtifactFile, ChatArtifact } from '../../../../shared/types/chat-artifacts';
+import {
+  type ArtifactFile,
+  CHAT_ARTIFACT_PART_TYPE,
+  type ChatArtifact,
+  isChatArtifactPart,
+} from '../../../../shared/types/chat-artifacts';
 import type { ImageFileRead } from '../../../lib/code-editor/files/use-read-image-file';
 import { ChatArtifactCard } from './index';
 
@@ -146,6 +151,31 @@ describe('ChatArtifactCard', () => {
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Open 390 px · Dark' }));
     expect(screen.getByRole('dialog')).toBeDefined();
+  });
+
+  it('shows a picture a helper made, and who made it', () => {
+    readsAll();
+    const artifact: ChatArtifact = {
+      ...base,
+      kind: 'picture',
+      madeBy: 'Codex',
+      view: file('a1.picture.png'),
+    };
+    expect(isChatArtifactPart({ type: CHAT_ARTIFACT_PART_TYPE, data: artifact })).toBe(true);
+    render(<ChatArtifactCard artifact={artifact} useReadImage={readImage} />);
+    expect(screen.getByRole('figure', { name: 'Picture · Codex' })).toBeDefined();
+    expect(screen.getByRole('img', { name: 'Picture made by Codex' })).toBeDefined();
+    expect(screen.getByText('Made by Codex')).toBeDefined();
+  });
+
+  it('still needs a page for a card that shows one', () => {
+    const data = {
+      ...base,
+      kind: 'screenshot',
+      view: file('a.view.jpg'),
+      full: file('a.full.jpg'),
+    };
+    expect(isChatArtifactPart({ type: CHAT_ARTIFACT_PART_TYPE, data })).toBe(false);
   });
 
   it('renders nothing for the reserved recording kind', () => {

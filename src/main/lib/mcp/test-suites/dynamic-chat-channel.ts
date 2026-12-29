@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
 import { buildCodexDynamicChatMcpUrl } from '../../agent-runner/codex/spawn-args';
 import {
@@ -33,6 +34,51 @@ type ChannelHarness = Pick<
 
 const NO_CONTEXT = 'requires an active execution context';
 const signal = (summary: string) => ({ state: 'done', summary });
+
+type Run = (subChatId: string, runtime: ChannelRuntime, mode?: ChatMode) => string;
+
+function registerAskAgentTests(h: ChannelHarness, run: Run): void {
+  describe('dynamic-chat ask_agent, by the runtime behind the channel', () => {
+    afterEach(() => h.clearCurrentExecutionChat());
+
+    async function instructionsFor(channel: string): Promise<string> {
+      const url = new URL((await h.getOrStartDynamicChatMcpUrl()) ?? '');
+      url.searchParams.set('channel', channel);
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 'init', method: 'initialize', params: {} }),
+      });
+      const reply = z.object({ result: z.object({ instructions: z.string().optional() }) });
+      return reply.parse(await response.json()).result.instructions ?? '';
+    }
+
+    it('is offered to a Claude chat, and not to one that already runs on the only helper', async () => {
+      const claude = getChannelToken('sub-claude', 'claude');
+      run('sub-codex', 'codex');
+      const codex = getChannelToken('sub-codex', 'codex');
+
+      expect(await h.listDynamicChatToolNames(claude)).toContain('ask_agent');
+      expect(await h.listDynamicChatToolNames(codex)).not.toContain('ask_agent');
+      expect(await instructionsFor(claude)).toContain('ask_agent');
+      expect(await instructionsFor(codex)).not.toContain('ask_agent');
+    });
+
+    it("reaches the helper code with the chat's own mode", async () => {
+      h.bindChannelExecution('sub-plan', run('sub-plan', 'claude', 'plan'));
+      const args = { agent: 'codex', task: 'Put it on a clean desk.' };
+
+      const result = await h.callToolOverHttp(
+        'ask_agent',
+        args,
+        getChannelToken('sub-plan', 'claude'),
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toMatch(/Plan mode/);
+    });
+  });
+}
 
 export function registerDynamicChatChannelTests(h: ChannelHarness): void {
   /** A run of `runtime` for the sub-chat. Codex binds its channel here; Claude binds at attach. */
@@ -197,4 +243,6 @@ export function registerDynamicChatChannelTests(h: ChannelHarness): void {
       expect(url).toBe(`${baseUrl}/?channel=${channel}&toolset=${on ? 'signal' : 'nosignal'}`);
     });
   });
+
+  registerAskAgentTests(h, run);
 }
