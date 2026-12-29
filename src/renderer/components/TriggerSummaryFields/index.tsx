@@ -4,6 +4,7 @@
  */
 import type { ReactElement } from 'react';
 import type { TriggerSummaryChange, TriggerSummaryTone } from '../../../shared/lib/trigger-summary';
+import { useOpenLink } from '../../lib/browser/links/use-open-link';
 import { cn } from '../../lib/utils';
 
 const TRIGGER_BADGE_STYLES: Record<TriggerSummaryTone, string> = {
@@ -25,6 +26,7 @@ export function TriggerSummaryFieldRow({
   tone?: TriggerSummaryTone;
   href?: string;
 }): ReactElement {
+  const openLink = useOpenLink();
   const text = String(value);
   const valueClass = tone
     ? cn(
@@ -40,10 +42,10 @@ export function TriggerSummaryFieldRow({
           href={href}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={(event) => openLink(event, href)}
           className={cn(valueClass, 'hover:underline cursor-pointer')}
         >
           {text}
-          <span className="sr-only"> (opens in new tab)</span>
         </a>
       ) : (
         <span className={valueClass}>{text}</span>

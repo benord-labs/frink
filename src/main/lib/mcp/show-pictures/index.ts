@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -60,11 +60,17 @@ export type ShowPicturesDeps = typeof DEFAULT_DEPS;
 
 type Shown = { bytes: Buffer; mime: 'image/png' | 'image/jpeg' };
 
-/** The bytes at `file`, a real path that was allowed; a link put there since then is refused. */
+// Without the last one, opening a pipe waits for somebody to write to it.
+const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+/** The bytes at `file`, a real path that was allowed; null when it is no file, or too big. A link
+ * put there or in place of a folder on the way since then is refused. */
 async function readPicture(file: string): Promise<Buffer | null> {
-  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const handle = await open(file, READ_FLAGS);
   try {
-    const info = await handle.stat();
+    const [info, now] = [await handle.stat(), await stat(file)];
+    if ((await realpath(file)) !== file || info.ino !== now.ino)
+      throw new Error('it changed while it was being checked. Try again.');
     return info.isFile() && info.size <= MAX_FILE_BYTES ? await handle.readFile() : null;
   } finally {
     await handle.close();

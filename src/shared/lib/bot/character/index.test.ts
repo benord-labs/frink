@@ -17,6 +17,12 @@ describe('the ten colours', () => {
     const ink = luminance(channels(BOT_INK));
     expect((ground + 0.05) / (ink + 0.05)).toBeGreaterThanOrEqual(4.5);
   });
+
+  it.each(BOT_COLOURS)('%s keeps quieter words, at 85% of the ink, readable too', (colour) => {
+    const ground = channels(BOT_COLOUR_HEX[colour]);
+    const words = channels(BOT_INK).map((ink, at) => ink * 0.85 + (ground[at] ?? 0) * 0.15);
+    expect((luminance(ground) + 0.05) / (luminance(words) + 0.05)).toBeGreaterThanOrEqual(4.5);
+  });
 });
 
 it('draws every body and hat with numbers a path can hold', () => {

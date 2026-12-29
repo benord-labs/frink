@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -119,6 +120,28 @@ describe('show_pictures', () => {
     checkFileRead.mockResolvedValue('A rule blocks this file.');
     const blocked = await show([await file('a.jpg', JPEG)]);
     expect(blocked.content[0]?.text).toBe('A rule blocks this file.');
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('does not wait for a pipe', async () => {
+    const pipe = path.join(project, 'pipe.png');
+    execFileSync('mkfifo', [pipe]);
+    expect((await show([pipe])).content[0]?.text).toContain('pipe.png is not a file');
+  });
+
+  it('shows nothing from a folder that was swapped after the check', async () => {
+    const folder = path.join(project, 'photos');
+    const outside = path.join(root, 'outside');
+    await mkdir(folder);
+    await mkdir(outside);
+    await file('a.jpg', Buffer.concat([JPEG, Buffer.from('private')]), outside);
+    const photo = await file('a.jpg', JPEG, folder);
+    checkFileRead.mockImplementation(async () => {
+      await rename(folder, path.join(project, 'moved'));
+      await symlink(outside, folder);
+      return null;
+    });
+    expect((await show([photo])).content[0]?.text).toContain('changed while it was being checked');
     expect(publish).not.toHaveBeenCalled();
   });
 

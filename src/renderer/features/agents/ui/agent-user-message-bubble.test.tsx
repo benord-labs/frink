@@ -295,7 +295,7 @@ describe('AgentUserMessageBubble', () => {
       </BotColourContext.Provider>,
     );
     const toggle = screen.getByRole('button', { name: 'Show more' });
-    expect(toggle).toHaveClass('text-(--bot-ink)/75');
+    expect(toggle).toHaveClass('text-(--bot-ink)/85');
     expect(toggle.className).not.toContain('text-muted');
     inBotChat.unmount();
 

@@ -24,7 +24,7 @@ export function botAccentStyle(colour: BotColour): BotAccentStyle {
 export const BOT_ACCENT_CLASS = 'bg-(--bot-day) text-(--bot-ink) dark:bg-(--bot)';
 
 /** Quieter words on `BOT_ACCENT_CLASS`: the theme's grey does not show on the character's colour. */
-export const BOT_ACCENT_MUTED_CLASS = 'text-(--bot-ink)/75';
+export const BOT_ACCENT_MUTED_CLASS = 'text-(--bot-ink)/85';
 
 /** Something said in the bot's chat, by either side. */
 export const BOT_BUBBLE_CLASS =

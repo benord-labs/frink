@@ -54,6 +54,21 @@ describe('a link in a chat', () => {
     expect(openExternal).toHaveBeenCalledWith(href);
   });
 
+  it('opens it outside in a narrow window, which shows no browser beside a chat', () => {
+    vi.stubGlobal('innerWidth', 500);
+    fireEvent.click(linkIn('chat-1'));
+    expect(openExternal).toHaveBeenCalledWith(SITE);
+  });
+
+  it('still opens it inside in the bot’s chat there, where the browser fills the window', async () => {
+    vi.stubGlobal('innerWidth', 500);
+    appStore.set(botChatAtom, { chatId: 'bot-1', profile: BOT_PROFILE });
+    const inside = vi.spyOn(chatBrowser, 'openInChatBrowser').mockResolvedValue();
+    const link = linkIn('bot-1');
+    fireEvent.click(link);
+    await vi.waitFor(() => expect(inside).toHaveBeenCalledWith('bot-1', SITE));
+  });
+
   it('never opens an address the app does not allow', () => {
     fireEvent.click(linkIn('chat-1', 'file:///etc/hosts'));
     expect(openExternal).not.toHaveBeenCalled();
