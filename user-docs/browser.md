@@ -21,6 +21,8 @@ The panel button at the top right of a chat (**Show panel**) opens a side panel 
 - A blue dot on the panel button means the agent is using the browser. Opening the panel then shows the **Browser** tab.
 - The panel never squeezes the chat. It gets narrower to leave the chat room, and in a narrow window it covers the chat until you close it.
 
+Click a website link in a chat and it opens here, beside the chat. Hold **⌘** (Ctrl on Windows and Linux) as you click to use your own browser instead.
+
 When no page is open, the tab shows an address field and the dev servers running in the chat's folder. Click one to open it. Each opens at the exact address the server listens on, such as `127.0.0.1:5173` or `localhost:3000`, so you never get another program that uses the same port. You can also type an address, or a search.
 
 The toolbar has back, forward, reload, the address field, a red error count, **Pick elements**, **Edit the page**, **Screenshot** and a **⋯** menu. **⌘L / Ctrl+L** jumps to the address field and **⌘R / Ctrl+R** reloads the page.

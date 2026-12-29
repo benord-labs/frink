@@ -14,6 +14,7 @@ const TOOLS = new Map<string, string>([
   ['browser_screenshot', 'Taking a picture'],
   ['browser_act', 'Using the page'],
   ['ask_agent', 'Getting some help'],
+  ['show_pictures', 'Getting the picture'],
   ['change_look', 'Getting changed'],
   ['sleep', 'Getting sleepy'],
   ['remember', NOTING],

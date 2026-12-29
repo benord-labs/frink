@@ -168,6 +168,23 @@ describe('ChatArtifactCard', () => {
     expect(screen.getByText('Made by Codex')).toBeDefined();
   });
 
+  it('shows one of the user’s own pictures under its caption, or with none', () => {
+    readsAll();
+    const own: ChatArtifact = { ...base, kind: 'picture', view: file('a1.shown.jpg') };
+    expect(isChatArtifactPart({ type: CHAT_ARTIFACT_PART_TYPE, data: own })).toBe(true);
+    const { container, rerender } = render(
+      <ChatArtifactCard artifact={own} useReadImage={readImage} />,
+    );
+    expect(screen.getByRole('img', { name: 'Picture' })).toBeDefined();
+    expect(container.querySelector('figcaption')).toBeNull();
+
+    rerender(
+      <ChatArtifactCard artifact={{ ...own, caption: 'Before' }} useReadImage={readImage} />,
+    );
+    expect(screen.getByRole('figure', { name: 'Before' })).toBeDefined();
+    expect(container.querySelector('figcaption')?.textContent).toBe('Before');
+  });
+
   it('still needs a page for a card that shows one', () => {
     const data = {
       ...base,

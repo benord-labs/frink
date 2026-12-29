@@ -23,6 +23,9 @@ export function botAccentStyle(colour: BotColour): BotAccentStyle {
 /** The person's bubbles and the send button: the only things that take the character's colour. */
 export const BOT_ACCENT_CLASS = 'bg-(--bot-day) text-(--bot-ink) dark:bg-(--bot)';
 
+/** Quieter words on `BOT_ACCENT_CLASS`: the theme's grey does not show on the character's colour. */
+export const BOT_ACCENT_MUTED_CLASS = 'text-(--bot-ink)/75';
+
 /** Something said in the bot's chat, by either side. */
 export const BOT_BUBBLE_CLASS =
   'w-fit max-w-[min(82%,520px)] rounded-[19px] px-[15px] py-2 text-[14.5px] leading-[22px] whitespace-pre-wrap wrap-anywhere';

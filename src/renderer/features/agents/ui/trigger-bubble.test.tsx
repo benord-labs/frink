@@ -25,7 +25,7 @@ const summary: TriggerSummary = {
 };
 
 describe('TriggerBubble', () => {
-  it('opens its source in the chat’s own browser when shown inside a chat', () => {
+  it('opens its source in the chat’s own browser when shown inside a chat', async () => {
     const openInChatBrowser = vi.spyOn(chatBrowser, 'openInChatBrowser').mockResolvedValue();
     const link = 'https://github.com/o/r/pull/7';
     render(
@@ -37,7 +37,7 @@ describe('TriggerBubble', () => {
     fireEvent.click(screen.getByRole('button', { name: /GitHub/ }));
     fireEvent.click(screen.getByRole('link', { name: /Open in GitHub/ }));
 
-    expect(openInChatBrowser).toHaveBeenCalledWith('chat-1', link);
+    await vi.waitFor(() => expect(openInChatBrowser).toHaveBeenCalledWith('chat-1', link));
   });
 
   it('shows the summary fields, changes, and full prompt when expanded', () => {

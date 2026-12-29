@@ -1,6 +1,7 @@
 import type { AgentRuntime } from '../../../shared/lib/ai-providers';
 import { ASK_AGENT, ASK_AGENT_TOOL, hasHelper } from './ask-agent/definition';
 import { REQUEST_SECRET_TOOL } from './secret-request';
+import { SHOW_PICTURES_TOOL } from './show-pictures/definition';
 import { TASK_SIGNAL_TOOL } from '../trpc/routers/frink-task-signal';
 
 export const CODEX_TASK_STOP_GUARD_TOOL_NAME = 'frink_task_stop_guard';
@@ -26,6 +27,7 @@ const BASE_TOOLS = [
   TASK_SIGNAL_TOOL,
   REQUEST_SECRET_TOOL,
   ASK_AGENT_TOOL,
+  SHOW_PICTURES_TOOL,
   {
     name: 'requestSwitchProject',
     description:

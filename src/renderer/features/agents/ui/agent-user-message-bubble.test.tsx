@@ -8,6 +8,7 @@ import type { AnsweredQuestion } from '../../../../shared/lib/agent-questions/an
 import { buildHiddenWakeMessage } from '../../../../shared/lib/message-markers/hidden-wake-marker';
 import type { TriggerBubbleParseResult } from '../../../../shared/lib/trigger-bubble-marker';
 import type { TriggerSummary } from '../../../../shared/lib/trigger-summary';
+import { BotColourContext } from '../../../lib/bot/bot-chat';
 import { chatMarkdownModeAtom } from '../atoms';
 import { AgentUserMessageBubble } from './agent-user-message-bubble';
 
@@ -284,6 +285,22 @@ describe('AgentUserMessageBubble', () => {
     expect(card?.contains(toggle)).toBe(true);
     // Outside the text and its fade, so the fade never paints over the toggle.
     expect(text?.parentElement?.contains(toggle)).toBe(false);
+  });
+
+  it('writes Show more in the bubble’s own ink in the bot’s chat, and in the theme’s grey elsewhere', () => {
+    overflowDetectionMock.mockReturnValue(true);
+    const inBotChat = render(
+      <BotColourContext.Provider value="violet">
+        <AgentUserMessageBubble messageId="long" textContent="long" />
+      </BotColourContext.Provider>,
+    );
+    const toggle = screen.getByRole('button', { name: 'Show more' });
+    expect(toggle).toHaveClass('text-(--bot-ink)/75');
+    expect(toggle.className).not.toContain('text-muted');
+    inBotChat.unmount();
+
+    render(<AgentUserMessageBubble messageId="long" textContent="long" />);
+    expect(screen.getByRole('button', { name: 'Show more' }).className).not.toContain('--bot-ink');
   });
 
   it('opens a collapsed card, scrolled back to its start, when focus moves into its text', () => {

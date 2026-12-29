@@ -18,6 +18,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePRStatus } from '@/hooks/usePRStatus';
 import { diffPanelLayoutAtom } from '@/lib/atoms';
+import { useOpenLink } from '@/lib/browser/links/use-open-link';
 import { trpc } from '@/lib/trpc';
 import { getPrHandoffState } from '@/lib/utils/diff/diff-code-view-items';
 import { isAllowedShellOpenExternalUrl } from '../../../../shared/shell-external-url';
@@ -134,6 +135,7 @@ export function DiffPanelHeader({
     refetchInterval: 30_000,
   });
   const [layout, setLayout] = useAtom(diffPanelLayoutAtom);
+  const openLink = useOpenLink();
   const { data: gitStatus } = trpc.changes.getStatus.useQuery(
     { worktreePath },
     { staleTime: 30_000 },
@@ -154,6 +156,7 @@ export function DiffPanelHeader({
             href={pr.url}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(event) => openLink(event, pr.url)}
             className="shrink-0 rounded px-1 font-mono hover:bg-foreground/10"
           >
             #{pr.number}
