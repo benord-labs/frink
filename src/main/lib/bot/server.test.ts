@@ -6,13 +6,14 @@ import type { AppBotRequest } from '../../../shared/types/bot';
 import { setAppBotMode, setAppTells } from '../apps';
 import { appHost } from '../apps/host';
 import { findApp } from '../apps/installed';
-import { resetAppRunnerForTests, stopAllApps } from '../apps/runner';
+import { resetAppRunnerForTests, stopAllApps, stopApp } from '../apps/runner';
 import { TIMING as APP_TIMING } from '../apps/runner/attempt';
 import { makeAppFolder, nodeCommand, SERVER, STOCKROOM_FILE, writeAppFile } from '../apps/test-app';
 import { resetToolFiles } from '../apps/test-tool-files';
 import { appsRouter } from '../trpc/routers/apps';
 import { botRouter } from '../trpc/routers/bot';
 import { startBot } from '.';
+import { resetReadsForTests } from './read';
 import { BOT_TIMING } from './runner';
 import { resetBotScopesForTests } from './scope';
 import { SHOP, TestHost, worksForever } from './test-host';
@@ -23,6 +24,7 @@ const bot = botRouter.createCaller(context);
 const WAIT = { timeout: 20_000, interval: 20 };
 const BOT: AppBotRequest = { sites: [SHOP], why: 'Post your listings' };
 const TELLS_ONLY = { sites: [], why: 'Keep you posted', tells: { bought: 'You bought a phone' } };
+const READS_ONLY = { sites: [], why: 'Show you new listings', reads: [SHOP] };
 const COMMANDS = { setup: null, start: nodeCommand('server.mjs') };
 const JOB = {
   key: 'phone-1',
@@ -67,6 +69,7 @@ afterEach(async () => {
   await stopAllApps();
   resetAppRunnerForTests();
   resetBotScopesForTests();
+  resetReadsForTests();
 });
 
 const read = (folder: string, name: string) => {
@@ -240,6 +243,107 @@ it('takes news from a running app that may only tell, and never tells it twice',
   await setAppTells('stockroom', false);
   expect((await tell({ ...news, key: 'phone-2' })).status).toBe(403);
   expect(host.notified).toEqual(['Pip: Stockroom: You bought an iPhone 13']);
+}, 60_000);
+
+it('reads a page for a running app, and says why when it cannot', async () => {
+  const folder = await addApp(SERVER, READS_ONLY);
+  const page = { url: `${SHOP}/new`, script: 'document.title' };
+  const read = (body: Call['body']) => callAs(folder, { path: '/read', body });
+  host.reader = async ({ url }) => ({ end: 'read', url, json: '{"title":"New"}' });
+  expect(await read(page)).toEqual({
+    status: 200,
+    json: { url: page.url, result: { title: 'New' } },
+  });
+  expect(await read(page)).toEqual({
+    status: 429,
+    json: { error: expect.stringMatching('Wait 3 seconds'), retryAfterMs: 3_000 },
+  });
+  for (const wrong of [
+    { url: 'www.example.com' },
+    { script: '' },
+    { script: 'x'.repeat(200 * 1024 + 1) },
+    { timeoutMs: 999 },
+    { timeoutMs: 45_001 },
+  ]) {
+    expect((await read({ ...page, ...wrong })).status).toBe(400);
+  }
+  expect((await read({ ...page, url: 'https://m.shop.example/' })).status).toBe(403);
+  // The longest script fits, however much of it JSON has to escape.
+  host.now += 3_000;
+  expect((await read({ ...page, script: '"'.repeat(200 * 1024) })).status).toBe(200);
+  expect((await callAs(folder, { method: 'GET', path: '/read' })).status).toBe(404);
+  // It named no sites for the bot, so it gives it no work.
+  expect((await callAs(folder, { body: { ...JOB, sites: [] } })).status).toBe(403);
+}, 60_000);
+
+it('ends a read when nobody waits for it, and when its app stops', async () => {
+  const folder = await addApp(SERVER, READS_ONLY);
+  const { FRINK_BOT_URL, FRINK_APP_TOKEN } = read(folder, 'start-env.json');
+  const signals: AbortSignal[] = [];
+  host.reader = ({ signal }) => {
+    signals.push(signal);
+    return new Promise((_, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason)),
+    );
+  };
+  const start = (signal?: AbortSignal) =>
+    fetch(`${FRINK_BOT_URL}/read`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${FRINK_APP_TOKEN}` },
+      body: JSON.stringify({ url: SHOP, script: '1' }),
+      signal,
+    });
+  const hangUp = new AbortController();
+  const dropped = start(hangUp.signal);
+  await vi.waitFor(() => expect(signals).toHaveLength(1), WAIT);
+  hangUp.abort();
+  await expect(dropped).rejects.toThrow();
+  await vi.waitFor(() => expect(signals[0].aborted).toBe(true), WAIT);
+  host.now += 3_000;
+  const stopped = start();
+  await vi.waitFor(() => expect(signals).toHaveLength(2), WAIT);
+  await stopApp('stockroom');
+  expect(signals[1].aborted).toBe(true);
+  expect((await stopped).status).toBe(403);
+}, 60_000);
+
+it('asks the owner again when the sites it reads change, and keeps their always', async () => {
+  const before = { ...BOT, reads: [SHOP] };
+  const folder = await addApp(SERVER, before);
+  await setAppBotMode('stockroom', 'auto', BOT);
+  const wider = { ...before, reads: [SHOP, 'https://www.example.com'] };
+  writeAppFile(folder, { file: { ...STOCKROOM_FILE, bot: wider } });
+  await apps.start({ id: 'stockroom' });
+  await vi.waitFor(async () => {
+    const changed = { phase: 'changed', commands: COMMANDS, bot: wider, botMode: 'auto' };
+    expect((await apps.list())[0].local?.state).toEqual(changed);
+  }, WAIT);
+  const approve = (shown: AppBotRequest) =>
+    apps.approve({ id: 'stockroom', commands: COMMANDS, bot: shown });
+  await expect(approve(before)).rejects.toThrow('just changed');
+  expect(findApp('stockroom')?.local?.bot?.reads).toEqual([SHOP]);
+  await approve(wider);
+  expect(findApp('stockroom')?.local?.bot).toEqual({ ...wider, mode: 'auto' });
+}, 60_000);
+
+it('keeps an app that reads pages off after a yes to another reason or other sites', async () => {
+  const before = { ...BOT, reads: [SHOP] };
+  const folder = await addApp(SERVER, before);
+  await setAppBotMode('stockroom', 'off');
+  const changes = [
+    { ...before, why: 'Post all your listings' },
+    { ...before, sites: [SHOP, 'https://www.example.com'] },
+  ];
+  for (const changed of changes) {
+    writeAppFile(folder, { file: { ...STOCKROOM_FILE, bot: changed } });
+    await apps.start({ id: 'stockroom' });
+    await vi.waitFor(async () => {
+      const state = { phase: 'changed', commands: COMMANDS, bot: changed, botMode: 'off' };
+      expect((await apps.list())[0].local?.state).toEqual(state);
+    }, WAIT);
+    await apps.approve({ id: 'stockroom', commands: COMMANDS, bot: changed });
+    expect(findApp('stockroom')?.local?.bot).toEqual({ ...changed, mode: 'off' });
+  }
 }, 60_000);
 
 it('asks the owner again when what it tells changes, and keeps their always and what is off', async () => {

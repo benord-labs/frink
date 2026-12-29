@@ -20,12 +20,14 @@ import { isHumanInput, onGuestInput } from './control';
 import { agentLease, BrowserCdp } from './driver';
 import { reportExternalLink } from './page-status';
 import { appPartition, BROWSER_PARTITION, keepSignedIn } from './profile';
-import { BROWSER_SAFETY, installBrowserCertificatePolicy } from './safety';
+import { BROWSER_SAFETY, installBrowserCertificatePolicy, isUnseen } from './safety';
 import { savedTabsStore } from './saved-tabs';
 import type { BrowserGuestContext, BrowserPage, BrowserRegistry } from './types';
+import { type PageRead, type PageRequest, readUnseenPage } from './unseen';
 import { noteDownload, watchErrorBadge } from './watch';
 
 export type * from './types';
+export type { PageRead, PageRequest } from './unseen';
 
 function createView(webPreferences: Electron.WebPreferences): BrowserView {
   const view = new WebContentsView({ webPreferences });
@@ -71,18 +73,23 @@ function watchPageErrors(wc: WebContents, ctx: BrowserGuestContext): void {
   });
 }
 
-/** Sandboxed preferences, the session and guest policies, then the badge and shortcut hooks. */
-function installPage(wc: WebContents, ctx: BrowserGuestContext): void {
-  const contentsId = wc.id;
-  chatByContentsId.set(contentsId, ctx.chatId);
-  wc.once('destroyed', () => chatByContentsId.delete(contentsId));
-  profiles.add(wc.session);
-  BROWSER_SAFETY.installSessionPolicy(wc.session, {
+/** The policy of a profile, installed once by whichever page is the first to use it. */
+function installProfile(profile: Session): void {
+  profiles.add(profile);
+  BROWSER_SAFETY.installSessionPolicy(profile, {
     onDownload: (downloadingId) => {
       const chatId = chatByContentsId.get(downloadingId);
       return chatId ? (download) => noteDownload(chatId, download) : null;
     },
   });
+}
+
+/** Sandboxed preferences, the session and guest policies, then the badge and shortcut hooks. */
+function installPage(wc: WebContents, ctx: BrowserGuestContext): void {
+  const contentsId = wc.id;
+  chatByContentsId.set(contentsId, ctx.chatId);
+  wc.once('destroyed', () => chatByContentsId.delete(contentsId));
+  installProfile(wc.session);
   installGuestInput(wc, ctx.chatId, ctx.host);
   wc.on('input-event', (_event, input) => {
     const page = isHumanInput(input) && livePage(wc, ctx.chatId);
@@ -128,6 +135,27 @@ export function getBrowserRegistry(): BrowserRegistry {
   return registry;
 }
 
+/** Runs a script on a page of its own that nobody sees, signed in as the owner is in every chat. It
+ * is no chat's page, so it takes no place from theirs. */
+export function readPage(request: PageRequest): Promise<PageRead> {
+  return readUnseenPage(request, {
+    createView: (preferences) =>
+      browserDeps.createView({
+        ...BROWSER_SAFETY.webPreferences,
+        ...preferences,
+        partition: BROWSER_PARTITION,
+      }),
+    install: (wc) => {
+      installProfile(wc.session);
+      BROWSER_SAFETY.installGuestPolicy(wc, {
+        openPage: () => undefined,
+        mayOpenWindow: () => false,
+        host: () => null,
+      });
+    },
+  });
+}
+
 /** Registers the raw present/freeze IPC and shortcut forwarding for the main window. */
 export function registerBrowserIpc(host: () => BrowserWindow | null): void {
   getHost = host;
@@ -150,5 +178,5 @@ export async function keepBrowserSignedIn(): Promise<void> {
 /** App-level guest policy: certificate errors and client certificates for browser pages. */
 export function installBrowserAppPolicy(app: App): void {
   if (!LAUNCH_FLAGS.inAppBrowser) return;
-  installBrowserCertificatePolicy(app, isBrowserPageContents);
+  installBrowserCertificatePolicy(app, (wc) => isBrowserPageContents(wc) || isUnseen(wc));
 }

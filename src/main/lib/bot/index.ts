@@ -9,6 +9,7 @@ import { captureContained } from '../sentry';
 import { startHome, stopHome } from './home';
 import { readProfile } from './home/store';
 import { botHost } from './host';
+import { dropReads, endReads } from './read';
 import { checkRoutines, dropUntold, startOnNews } from './routines';
 import { applyRule, botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
 import { type BotServer, startBotServer } from './server';
@@ -54,13 +55,14 @@ async function botUrl(): Promise<string | null> {
   }
 }
 
-/** An app that was removed asks for nothing and tells nothing anymore, and one that came up may have
- * jobs waiting. */
+/** An app that was removed asks for nothing and tells nothing anymore, one that stopped reads no page,
+ * and one that came up may have jobs waiting. */
 function onApps(): void {
   for (const job of jobsIn(botHost.getDatabase(), OPEN_STATES)) {
     if (job.sourceKind === 'app' && !findApp(job.sourceId)) cancelJob(job.id);
   }
   dropUntold();
+  dropReads();
   startJobs();
   botChanged();
 }
@@ -78,6 +80,7 @@ function check(): void {
 export async function startBot(): Promise<void> {
   if (stopWaking) return;
   const unsubscribe = onAppsChanged(onApps);
+  const stopWatchingSleep = botHost.onSleep(() => endReads('The computer went to sleep.'));
   let checkedAt = botHost.now();
   let timer: NodeJS.Timeout;
   // Times are set to the minute, so it looks as each minute begins.
@@ -98,6 +101,7 @@ export async function startBot(): Promise<void> {
   stopWaking = () => {
     clearTimeout(timer);
     unsubscribe();
+    stopWatchingSleep();
   };
   // Frink may have closed right after the owner turned some news off.
   dropUntold();
@@ -111,6 +115,7 @@ export async function startBot(): Promise<void> {
 export async function stopBot(): Promise<void> {
   stopWaking?.();
   stopWaking = null;
+  endReads('Frink is quitting.');
   stopHome();
   const open = server;
   server = null;

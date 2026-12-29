@@ -5,7 +5,7 @@ import type {
   BotRoutineWhen,
   BotSites,
 } from '../../../../../shared/types/bot';
-import { installedApps, requireApp } from '../../../apps/installed';
+import { type InstalledApp, installedApps, requireApp } from '../../../apps/installed';
 import { botHost } from '../../host';
 import { assertFits, comingUp, deleteRoutine, saveRoutine } from '../../routines';
 import { cancelJob } from '../../runner';
@@ -139,6 +139,10 @@ export function stop({ id }: Input<'stop'>): string {
   return 'Stopped.';
 }
 
+/** The sites an app reads by itself, and whether the owner lets it. */
+const readsOfApp = ({ local }: InstalledApp) =>
+  local?.bot?.reads && { sites: local.bot.reads, on: local.bot.mode !== 'off' };
+
 const MAY: Record<BotMode, Input<'set_app'>['may']> = { auto: 'always', ask: 'ask', off: 'never' };
 
 export function tasks(): string {
@@ -177,6 +181,7 @@ export function tasks(): string {
       mayGiveYouWork: app.local?.bot?.sites.length
         ? MAY[app.local.bot.mode]
         : 'does not ask for any',
+      readsPagesItself: readsOfApp(app),
       tells: newsOfApp(app),
     })),
     newsAlreadyShown: lastNews(),

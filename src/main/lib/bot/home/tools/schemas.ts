@@ -74,7 +74,10 @@ export const schemas = {
   }),
   set_app: z.object({
     app: line(120),
-    may: z.enum(['always', 'ask', 'never']).optional().describe('Whether it may give you work.'),
+    may: z
+      .enum(['always', 'ask', 'never'])
+      .optional()
+      .describe('Whether it may give you work. never also stops the pages it reads by itself.'),
     news: z.enum(['on', 'off']).optional().describe('Whether the owner hears what it tells.'),
     event: line(32)
       .optional()

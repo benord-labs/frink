@@ -27,8 +27,10 @@ const DAY_IS_FULL = `Today's ${JOBS_A_DAY} jobs are done. Ask again tomorrow.`;
 /** Said to the app as it is. */
 export class BotRefusal extends Error {
   constructor(
-    readonly status: 400 | 403 | 404 | 429,
+    readonly status: 400 | 403 | 404 | 409 | 422 | 429 | 502 | 504,
     message: string,
+    /** When to ask again, for one that came too soon. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
   }
@@ -154,7 +156,7 @@ export async function requestJob(appId: string, request: JobRequest): Promise<Bo
   if (rule.sites.length === 0) {
     throw new BotRefusal(
       403,
-      'This app names no sites in its frink-app.json, so it may only tell.',
+      'This app names no sites in its frink-app.json, so it gives the bot no jobs.',
     );
   }
   const other = sites.find((site) => !rule.sites.includes(site));

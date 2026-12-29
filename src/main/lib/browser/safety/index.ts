@@ -13,6 +13,7 @@ export {
 } from './grant-gate';
 export { installBrowserCertificatePolicy } from './guest-policy';
 export { type BrowserDownload } from './session-policy';
+export { isUnseen, markUnseen } from './unseen';
 export {
   cleanApprovedText,
   cleanPageText,

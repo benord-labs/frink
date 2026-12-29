@@ -69,6 +69,7 @@ describe("reading an app folder's file", () => {
     sites?: string[];
     why?: string;
     tells?: Record<string, string> | null;
+    reads?: string[] | null;
   }
   const readBot = async (bot: BotSection) =>
     (await readPluginFolder(makeAppFolder({ file: { ...STOCKROOM_FILE, bot } })))?.bot;
@@ -85,6 +86,25 @@ describe("reading an app folder's file", () => {
     for (const none of [undefined, null, {}]) {
       expect(await readBot({ sites, why, tells: none })).toEqual({ sites, why });
     }
+  });
+
+  it('takes the sites an app reads, once each, without any other wish', async () => {
+    const why = 'Show you new listings';
+    const reads = ['https://www.example.com/new', 'https://www.example.com', 'http://shop.example'];
+    expect(await readBot({ reads, why })).toEqual({
+      sites: [],
+      why,
+      reads: ['https://www.example.com', 'http://shop.example'],
+    });
+    const sites = ['https://shop.example'];
+    for (const none of [undefined, null, []]) {
+      expect(await readBot({ sites, why, reads: none })).toEqual({ sites, why });
+    }
+    const many = Array.from({ length: 6 }, (_, n) => `https://${n}.example.com`);
+    for (const wrong of [[], many, ['www.example.com'], ['file:///etc/hosts']]) {
+      expect(await readBot({ reads: wrong, why })).toBeUndefined();
+    }
+    expect(await readBot({ reads })).toBeUndefined();
   });
 
   it.each([

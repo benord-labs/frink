@@ -63,6 +63,7 @@ export function useBotSettings() {
   const setProfile = trpc.bot.setProfile.useMutation({ onError });
   const deleteTask = trpc.bot.deleteRoutine.useMutation({ onError });
   const askFirst = trpc.bot.askFirst.useMutation({ onError });
+  const turnAppOff = trpc.bot.turnAppOff.useMutation({ onError });
   return {
     ...useInstructions(),
     changeProfile: (profile: BotProfile): void => {
@@ -71,5 +72,6 @@ export function useBotSettings() {
     },
     stopTask: ({ id }: BotTask): void => deleteTask.mutate({ id }),
     askFirst: ({ appId }: BotAlways): void => askFirst.mutate({ id: appId }),
+    turnAppOff: ({ appId }: BotAlways): void => turnAppOff.mutate({ id: appId }),
   };
 }

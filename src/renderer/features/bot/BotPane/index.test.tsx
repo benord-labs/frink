@@ -52,6 +52,7 @@ function Pane(props: Partial<PaneProps>) {
         onInstructions={() => {}}
         always={[]}
         onAskFirst={() => {}}
+        onTurnAppOff={() => {}}
         onProfile={setProfile}
         onClose={() => {}}
         {...props}
@@ -212,5 +213,30 @@ describe('BotPane', () => {
     expect(screen.getByText('Always do what Stockroom asks on shop.example.')).toBeTruthy();
     fireEvent.click(row('Ask me first for Stockroom'));
     expect(onAskFirst).toHaveBeenCalledExactlyOnceWith(app);
+  });
+
+  it('says there which pages an app reads by itself, and when it last did', () => {
+    const app = { appId: 'stockroom', name: 'Stockroom', sites: ['https://shop.example'], why: '' };
+    const reads = ['https://www.example.com'];
+    appStore.set(botPaneViewAtom, { tab: 'customize', slide: 'instructions', row: null });
+    const { rerender } = render(<Pane always={[{ ...app, reads, lastReadAt: null }]} />);
+    expect(screen.getByText('Reads www.example.com.')).toBeTruthy();
+    rerender(<Pane always={[{ ...app, reads, lastReadAt: Date.now() }]} />);
+    expect(screen.getByText('Reads www.example.com. Last: Now.')).toBeTruthy();
+  });
+
+  it('says only that of an app that may do no more, and turns it off there', () => {
+    const onTurnAppOff = vi.fn();
+    const onAskFirst = vi.fn();
+    const reads = ['https://www.example.com'];
+    const app = { appId: 'stockroom', name: 'Stockroom', sites: [], why: '', reads };
+    appStore.set(botPaneViewAtom, { tab: 'customize', slide: 'instructions', row: null });
+    const always = [{ ...app, lastReadAt: Date.now(), onlyReads: true }];
+    render(<Pane {...{ always, onAskFirst, onTurnAppOff }} />);
+    expect(screen.getByText('Stockroom reads www.example.com. Last: Now.')).toBeTruthy();
+    expect(screen.queryByText(/Always do what/)).toBeNull();
+    fireEvent.click(row('Turn off Stockroom'));
+    expect(onTurnAppOff).toHaveBeenCalledExactlyOnceWith(always[0]);
+    expect(onAskFirst).not.toHaveBeenCalled();
   });
 });

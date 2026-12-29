@@ -84,16 +84,27 @@ const tellsSchema = z
   .nullish()
   .transform((tells) => (tells && Object.keys(tells).length > 0 ? tells : undefined));
 
+/** Sites whose pages the app reads itself. None is the same as leaving it out. */
+const readsSchema = z
+  .array(siteSchema)
+  .max(5)
+  .nullish()
+  .transform((reads) => (reads && reads.length > 0 ? [...new Set(reads)] : undefined));
+
 const botFields = {
-  sites: z.array(siteSchema).max(20),
+  sites: z.array(siteSchema).max(20).default([]),
   why: plainLine(160).pipe(z.string().min(1)),
   tells: tellsSchema,
+  reads: readsSchema,
 };
 
 /** What an app's file asks of the bot. */
 export const appBotSchema = z
   .object(botFields)
-  .refine(({ sites, tells }) => sites.length > 0 || tells, 'Name a site, or something it tells.');
+  .refine(
+    ({ sites, tells, reads }) => sites.length > 0 || tells || reads,
+    'Name a site, something it tells, or a site it reads.',
+  );
 
 /** The news the owner turned off: some of it by id, or all, also what the app adds later. */
 type Muted = string[] | 'all';

@@ -134,6 +134,21 @@ describe('adding an app from a folder', () => {
     await waitFor(() => expect(inputsOf('apps.addFolder')).toEqual([{ folder, commands, bot }]));
   });
 
+  it('says which pages the app will read, as whom, and why', async () => {
+    const reads = ['https://www.example.com', 'http://shop.example.org'];
+    const bot = { sites: [], why: 'Show you new listings', reads };
+    const { inputsOf } = renderDialog({ found: [{ ...FOUND, bot }] });
+    fireEvent.click(await screen.findByRole('button', { name: /Stockroom/ }));
+    const line =
+      'Read pages on www.example.com, http://shop.example.org in your browser, signed in as you';
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.getByText(bot.why)).toBeInTheDocument();
+    expect(screen.queryByText(/work for it|before each job|stays off/)).not.toBeInTheDocument();
+    click('Add app');
+    const { folder, commands } = FOUND;
+    await waitFor(() => expect(inputsOf('apps.addFolder')).toEqual([{ folder, commands, bot }]));
+  });
+
   it('leaves out the setup line for an app that has none', async () => {
     renderDialog({ found: [{ ...FOUND, commands: { setup: null, start: 'node .' } }] });
     fireEvent.click(await screen.findByRole('button', { name: /Stockroom/ }));

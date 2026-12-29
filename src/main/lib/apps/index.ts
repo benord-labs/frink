@@ -51,8 +51,10 @@ const conflict = (message: string) => new TRPCError({ code: 'CONFLICT', message 
 const alreadyHave = (name: string) =>
   conflict(`You already have ${name}. Remove it first, then add it again.`);
 
-/** A yes to other sites was no yes to these, so the app asks before each job again. */
+/** A yes to other sites was no yes to these, so the app asks before each job again. One that reads
+ * pages stays off, as it would not ask before each of those. */
 function modeAfterYes(bot: AppBotRequest, allowed: LocalApp['local']['bot']): BotMode {
+  if (bot.reads && allowed?.mode === 'off') return 'off';
   return allowed && sameWork(bot, allowed) ? allowed.mode : 'ask';
 }
 
@@ -167,7 +169,7 @@ export async function addFolderApp(folder: string, shown: AppAsk): Promise<AppLi
   });
 }
 
-/** Allows the commands, bot sites and news now in the app's file, if they are the ones the user was
+/** Allows the commands, sites and news now in the app's file, if they are the ones the user was
  * shown, and starts it. */
 export async function approveChange(id: string, shown: AppAsk): Promise<void> {
   const folder = requireApp(id).local?.folder;

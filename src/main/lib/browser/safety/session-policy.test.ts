@@ -9,6 +9,7 @@ import {
   safeDownloadName,
   type SessionPolicyDeps,
 } from './session-policy';
+import { markUnseen } from './unseen';
 
 type RequestHandler = NonNullable<Parameters<Session['setPermissionRequestHandler']>[0]>;
 type CheckHandler = NonNullable<Parameters<Session['setPermissionCheckHandler']>[0]>;
@@ -47,13 +48,17 @@ function harness(answer = true, onDownload?: OnDownload) {
   // SAFETY: the handlers never read the requesting WebContents.
   const guest = {} as WebContents;
 
-  function request(permission: Permission, requestingUrl: string): Promise<boolean> {
+  function request(permission: Permission, requestingUrl: string, page = guest): Promise<boolean> {
     return new Promise((resolve) =>
-      handlers.request?.(guest, permission, resolve, { requestingUrl, isMainFrame: true }),
+      handlers.request?.(page, permission, resolve, { requestingUrl, isMainFrame: true }),
     );
   }
-  function check(permission: Permission, origin: string): boolean | undefined {
-    return handlers.check?.(null, permission, origin, { isMainFrame: true });
+  function check(
+    permission: Permission,
+    origin: string,
+    page: WebContents | null = null,
+  ): boolean | undefined {
+    return handlers.check?.(page, permission, origin, { isMainFrame: true });
   }
   return { session, deps, events, existing, downloads, request, check };
 }
@@ -96,6 +101,25 @@ describe('installBrowserSessionPolicy', () => {
     expect(await request('local-network-access', 'https://evil.example')).toBe(false);
     expect(check('loopback-network', 'http://127.0.0.1:3000')).toBe(true);
     expect(check('loopback-network', 'https://evil.example')).toBe(false);
+  });
+
+  it('gives a page nobody sees no permission, not even one the owner gave, and asks nothing', async () => {
+    const { request, check, deps, events } = harness();
+    await request('media', 'https://meet.example/room');
+    const page = stub<WebContents>({ id: 8 });
+    markUnseen(page);
+    for (const permission of ['media', 'geolocation', 'clipboard-sanitized-write'] as const) {
+      expect(await request(permission, 'https://meet.example/room', page)).toBe(false);
+      expect(check(permission, 'https://meet.example', page)).toBe(false);
+    }
+    expect(deps.ask).toHaveBeenCalledOnce();
+    // Its page may have closed by the time the download would start.
+    for (const from of [page, null]) {
+      const event = { preventDefault: vi.fn() };
+      events.emit('will-download', event, downloadItem('report.pdf').item, from);
+      expect(event.preventDefault).toHaveBeenCalledOnce();
+    }
+    expect(deps.makeDir).not.toHaveBeenCalled();
   });
 
   it('asks once per origin for camera, location and clipboard reads, then remembers', async () => {

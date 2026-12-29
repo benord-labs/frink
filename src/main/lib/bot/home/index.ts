@@ -17,6 +17,7 @@ import {
 } from '../../db/repos/sub-chat-messages';
 import { subChats } from '../../db/schema';
 import { botHost } from '../host';
+import { lastReadAt } from '../read';
 import { comingUp } from '../routines';
 import { botChanged, onBotChanged, startJobs } from '../runner';
 import {
@@ -182,10 +183,15 @@ async function liveReply(home: BotChat): Promise<BotLive | null> {
   return { doing, picture: await homeHost.look(home) };
 }
 
+/** What apps may do without a yes each time: the jobs they always may, and the pages they read. */
 const alwaysAllowed = (): BotAlways[] =>
-  installedApps().flatMap(({ id: appId, name, local }) =>
-    local?.bot?.mode === 'auto' ? [{ appId, name, ...rulesFor(appId, local.bot).shown }] : [],
-  );
+  installedApps().flatMap(({ id: appId, name, local }) => {
+    const { mode = 'off', reads } = local?.bot ?? {};
+    if (!local?.bot || mode === 'off' || (mode === 'ask' && !reads)) return [];
+    const row = { appId, name, ...rulesFor(appId, local.bot).shown };
+    if (!reads) return [row];
+    return [{ ...row, reads, lastReadAt: lastReadAt(appId), onlyReads: mode === 'ask' }];
+  });
 
 /** The bot's chat, made on first open, with its background work to weave in. */
 export async function readBotHome(): Promise<BotHome> {

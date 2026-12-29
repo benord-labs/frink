@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { Notification } from 'electron';
+import { Notification, powerMonitor } from 'electron';
 import { HIDDEN_WAKE_MARKER } from '../../../shared/lib/message-markers/hidden-wake-marker';
 import { BRIEF_CHANGED } from '../../../shared/types/brief';
 import { isAppRunning } from '../apps/runner';
 import { readOnlyTools } from '../apps/tools';
-import { disposeChatBrowser } from '../browser';
+import { disposeChatBrowser, readPage } from '../browser';
 import { getDatabase } from '../db';
 import { broadcastToRenderer, sendMessage } from '../socket/client';
 import { getActiveExecution } from '../socket/streaming/execution-registry';
@@ -45,6 +45,12 @@ export const botHost = {
   },
   turnError,
   closeBrowser: disposeChatBrowser,
+  readPage,
+  /** Runs as the computer goes to sleep; returns the unsubscribe. */
+  onSleep: (listener: () => void): (() => void) => {
+    powerMonitor.on('suspend', listener);
+    return () => powerMonitor.off('suspend', listener);
+  },
   notify: (title: string, body: string): void => {
     shown = new Notification({ title, body });
     shown.on('click', () => {

@@ -22,7 +22,7 @@ Give an app its own tab in Frink and let your chats use it. Frink runs the app f
 3. Click **Add app**. Its tab opens, and the first setup can take a few minutes. You can cancel it.
 
 - **Starting and stopping.** Your apps start in the background when Frink opens and stop when Frink quits. If an app crashes, Frink starts it again. If it keeps stopping, its tab says so and offers **Try again**. **Show details** shows the last lines the app printed.
-- **New commands.** If the commands in the app's file change, or the sites it wants [Frink's bot](bot.md) to work on, Frink asks you before it runs the app again. It can't tell when the code behind them changes.
+- **New commands.** If the commands in the app's file change, the sites it wants [Frink's bot](bot.md) to work on, or the sites it wants to read, Frink asks you before it runs the app again. It can't tell when the code behind them changes.
 - **The tab** shows the real app. Links to other sites ask before opening in your browser. An app you haven't looked at for a while may reload when you come back, so save what you type.
 - **The tools** work in new chats that use Claude or Codex, and in Flow steps that run them, while the app is running. The ready-made "Call any … tool" step doesn't list them. Chats can't see or click in the tab itself.
 - **The ⋯ menu** has **Reload**, **Restart**, **Show folder** and **Remove**. Remove stops the app and takes away its tab and tools. Its folder and data stay where they are.
@@ -162,6 +162,60 @@ await fetch(`${process.env.FRINK_BOT_URL}/news`, {
 - `data` is optional: up to 16,000 characters of details, also words that strangers wrote. The owner can have the bot do something each time, and it then gets the text and the details as information, not instructions.
 
 It answers 400 for a mistake or an event that is not in `tells`, 403 when the owner turned it off or never allowed it, and 429 after 100 in a day. News does not count as one of the bot's 60 jobs.
+
+### Read a page as the owner sees it
+
+An app that watches a website, for new listings say, can have Frink open the page and run a small script on it. The page opens out of sight in Frink's own browser, where the owner is already signed in. No AI is used, and it is not one of the bot's jobs.
+
+List the sites under `reads` in `bot`, 5 at most:
+
+```json
+"bot": { "reads": ["https://www.example.com"], "why": "Show you new listings" }
+```
+
+A site is one address here too, and `reads` is enough on its own. The owner reads "Read pages on www.example.com in your browser, signed in as you" and your reason before the app is added, and again whenever the list changes.
+
+Then ask from the app's own process:
+
+```js
+const answer = await fetch(`${process.env.FRINK_BOT_URL}/read`, {
+  method: 'POST',
+  headers: { authorization: `Bearer ${process.env.FRINK_APP_TOKEN}` },
+  body: JSON.stringify({
+    url: 'https://www.example.com/new',
+    script: `[...document.querySelectorAll('.listing')].map((each) => ({
+      title: each.querySelector('h2')?.textContent,
+      link: each.querySelector('a')?.href,
+    }))`,
+  }),
+});
+const { url, result, left } = await answer.json(); // 200
+```
+
+- `script` is JavaScript, up to 200 KB. The value of its last expression is the `result`; it has to be JSON, up to 1 MB. If it is a promise, Frink waits for it. To use `await`, wrap the script in `(async () => { … })()`.
+- `timeoutMs` is how long the page and the script may take together: 1,000 to 45,000, and 30,000 if you leave it out.
+- The script starts once the page has loaded. It sees the page but not the variables of the page's own scripts. If a list fills in later, wait for it in the script, and scroll if the page needs that. The page is 1280 by 1600.
+- `url` is where the page ended. If that is another site, such as a sign-in page, the script does not run there and you get `{ url, left: true }`, with `url` cut off after its path. Tell the owner to open the site in Frink's browser and sign in.
+- A page that says "not found" still counts as loaded, so check for what you expect.
+
+Anything else answers `{ error }`:
+
+| Status | What it means                                                                                              |
+| ------ | ---------------------------------------------------------------------------------------------------------- |
+| 400    | There is a mistake in the request.                                                                         |
+| 401    | The token is wrong.                                                                                        |
+| 403    | The site is not in `reads`, or the owner turned the bot off for the app.                                   |
+| 409    | Another read of your app is still on.                                                                      |
+| 422    | The script failed, its value is not JSON or is too big, or the page moved or closed itself meanwhile.      |
+| 429    | It is too soon. Ask again after `retryAfterMs`.                                                            |
+| 502    | The page did not load, it crashed, or the computer went to sleep.                                          |
+| 504    | It took too long.                                                                                          |
+
+Leave 3 seconds between the end of one read and the start of the next, and read at most 200 pages an hour. Two apps can read at the same time; a third gets 429.
+
+Reads go on while the bot is asleep, because they are the app's work and not the bot's. "Stop doing that for Stockroom" in the bot's chat stops them, and so does the owner's **Customize**, **Instructions** page there. They also end when the app stops, the computer goes to sleep or Frink quits. The page is silent, opens no windows, saves no files and gets no permissions. Frink does nothing about sign-ins or checks for robots, and does not hide what it is.
+
+**Before you add an app that reads pages:** its script can do on those pages whatever you could, such as send a message or change a setting, so only add apps you trust. The site's own rules on automated reading apply to you, and a site can limit or close an account for it.
 
 ## Letting a service tell Frink when something happens
 
