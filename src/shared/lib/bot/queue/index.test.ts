@@ -43,5 +43,6 @@ it('keeps same-title questions distinct, and shows the next once the first is an
   expect(askWords({ ...questions[0], state: 'waiting' })).toBe('Check the shop. Shall I?');
   expect(askWords({ ...questions[0], question: null })).toBe('I need you for “Check the shop”.');
   expect(asksOf()).toEqual([]);
-  expect([isLongAsk('Blue?'), isLongAsk('Blue? '.repeat(40))]).toEqual([false, true]);
+  const asked = ['Blue?', 'Blue? '.repeat(40), 'Which?\nRed\nBlue', 'Which?\nRed\nBlue\nGreen'];
+  expect(asked.map(isLongAsk)).toEqual([false, true, false, true]);
 });

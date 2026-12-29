@@ -255,14 +255,15 @@ export const TimelineWork = (props: ComponentProps<typeof BotWork>) =>
 
 function WorkWords({ words, folded }: { words: string; folded: boolean }) {
   const [open, setOpen] = useState(false);
+  const canFold = folded && isLongAsk(words);
   return (
     <>
       <BotBubble>
-        <Text variant="row" numberOfLines={folded && !open ? 3 : undefined}>
+        <Text variant="row" numberOfLines={canFold && !open ? 3 : undefined}>
           {words}
         </Text>
       </BotBubble>
-      {folded && isLongAsk(words) && (
+      {canFold && (
         <BotChip onPress={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</BotChip>
       )}
     </>

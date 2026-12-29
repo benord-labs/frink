@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { BotAskKind } from '../../../../shared/types/bot';
 import { startBot, stopBot, readBotHome } from '..';
+import { jobMessage } from '../prompt';
 import { requestJob } from '../requests';
 import { BOT_TIMING } from '../runner';
 import { resetBotScopesForTests } from '../scope';
@@ -61,6 +62,18 @@ it('offers only earlier open questions from the same app, even with identical ti
     [first, second].map(({ id, question, startedAt }) => ({ id, question, startedAt })),
   );
   expect(openQuestions(host.db, { ...current, sourceKind: 'routine' })).toEqual([]);
+});
+
+it('leaves out a question too long to be read whole, so it cannot be settled unseen', () => {
+  const current = question('current', { state: 'running', createdAt: host.now });
+  const first = question('first', { question: 'a'.repeat(7000) });
+  const tooLong = question('too long', { question: 'b'.repeat(7000) });
+  const last = question('last');
+  const offered = openQuestions(host.db, current);
+  expect(offered.map(({ id }) => id)).toEqual([first.id, last.id]);
+  expect(jobMessage({ ...current, apps: [] }, offered)).not.toContain('[truncated');
+  settleQuestions(host.db, current.sourceId, offered, [tooLong.id], host.now);
+  expect(getJob(host.db, tooLong.id)?.state).toBe('needs_you');
 });
 
 it('ignores unoffered ids and asks that have moved on, changed app or changed kind', () => {

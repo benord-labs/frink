@@ -122,3 +122,16 @@ it('shows one card and one app name, however many questions of many apps wait', 
   expect(card).not.toHaveTextContent('Shop 1');
   expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
 });
+
+it('keeps an opened picture on screen when the last ask is gone', () => {
+  renderIn('bot-chat');
+  const picture = 'frink-attachment://bot/job/job-1/0.png';
+  const ask = { ...BOT_ITEM, id: 'photo', state: 'waiting' as const, picture };
+  const shown = () => screen.queryAllByRole('img', { name: BOT_ITEM.title });
+  act(() => appStore.set(noteBotHomeAtom, { ...BOT_HOME, items: [ask] }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open the picture' }));
+  expect(shown()).toHaveLength(1);
+  act(() => appStore.set(noteBotHomeAtom, BOT_HOME));
+  expect(screen.queryByRole('region', { name: 'Waiting for you' })).toBeNull();
+  expect(shown()).toHaveLength(1);
+});

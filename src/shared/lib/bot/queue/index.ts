@@ -42,4 +42,5 @@ export function askWords({ state, question, title }: Ask): string {
 }
 
 /** Longer than a card shows at once, which is about three lines. */
-export const isLongAsk = (words: string): boolean => words.length > 150;
+export const isLongAsk = (words: string): boolean =>
+  words.length > 150 || words.split('\n').length > 3;

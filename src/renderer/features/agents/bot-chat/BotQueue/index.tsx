@@ -38,19 +38,20 @@ function Waiting({ chatId, items }: { chatId: string; items: BotItem[] }): React
   const asks = asksOf(items);
   const { renderItem, viewer } = useRenderItem(chatId, items);
   const item = asks[0];
-  if (!item) return null;
   return (
     <>
-      <section
-        aria-label="Waiting for you"
-        data-stacked-card
-        className="border border-border glass-float rounded-t-2xl border-b-0 px-3 py-2 max-h-[40vh] overflow-y-auto"
-      >
-        {asks.length > 1 && (
-          <p className="text-xs text-muted-foreground mb-1">{`1 of ${asks.length}`}</p>
-        )}
-        {renderItem(item, true)}
-      </section>
+      {item && (
+        <section
+          aria-label="Waiting for you"
+          data-stacked-card
+          className="border border-border glass-float rounded-t-2xl border-b-0 px-3 py-2 max-h-[40vh] overflow-y-auto"
+        >
+          {asks.length > 1 && (
+            <p className="text-xs text-muted-foreground mb-1">{`1 of ${asks.length}`}</p>
+          )}
+          {renderItem(item, true)}
+        </section>
+      )}
       {viewer}
     </>
   );

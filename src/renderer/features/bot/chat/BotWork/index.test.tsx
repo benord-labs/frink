@@ -12,7 +12,7 @@ const ALWAYS: AppBotRequest = {
   why: 'List what you add',
 };
 
-function show(item: Partial<BotItem>, isLater = false) {
+function show(item: Partial<BotItem>, isLater = false, folded = false) {
   const actions = {
     onDecide: vi.fn(),
     onDone: vi.fn(),
@@ -22,7 +22,9 @@ function show(item: Partial<BotItem>, isLater = false) {
     onOpenPicture: vi.fn(),
     onOpenProof: vi.fn(),
   };
-  render(<BotWork item={{ ...BOT_ITEM, ...item }} isLater={isLater} {...actions} />);
+  render(
+    <BotWork item={{ ...BOT_ITEM, ...item }} isLater={isLater} folded={folded} {...actions} />,
+  );
   return actions;
 }
 const press = (name: string): void => {
@@ -191,4 +193,14 @@ it('folds a current question and expands it on request', () => {
   expect(screen.getByText(question.trim()).className).toBe('');
   press('Show less');
   expect(screen.getByText(question.trim()).className).toBe('line-clamp-3');
+});
+
+it('shows a short question in full, and folds one of many short lines', () => {
+  const ask = (question: string) =>
+    show({ state: 'needs_you', ask: 'question', question }, false, true);
+  ask('Red or blue?');
+  expect(screen.getByText('Red or blue?').className).toBe('');
+  cleanup();
+  ask('Which?\nRed\nBlue\nGreen');
+  expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
 });

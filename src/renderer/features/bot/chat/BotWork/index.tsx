@@ -42,12 +42,13 @@ type Props = StateProps & {
 function AskText({ item, folded }: Pick<StateProps, 'item' | 'folded'>): ReactElement {
   const [open, setOpen] = useState(false);
   const words = askWords(item);
+  const canFold = folded && isLongAsk(words);
   return (
     <>
       <BotBubble>
-        <span className={folded && !open ? 'line-clamp-3' : undefined}>{words}</span>
+        <span className={canFold && !open ? 'line-clamp-3' : undefined}>{words}</span>
       </BotBubble>
-      {folded && isLongAsk(words) && (
+      {canFold && (
         <BotChip onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</BotChip>
       )}
     </>
