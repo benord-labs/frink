@@ -1,16 +1,11 @@
 import { useAtomValue, useSetAtom } from 'jotai';
-import { Plus } from 'lucide-react';
-import { lazy, type ReactElement, Suspense, useRef, useState } from 'react';
+import type { ReactElement } from 'react';
 import type { AppListItem } from '../../../../../../shared/types/apps';
 import { AppIcon } from '@/components/AppIcon';
 import { StatusDot } from '@/components/ui/status-dot';
 import { useApps } from '@/lib/apps/use-apps';
 import { activeAppIdAtom, activeOverlayAtom, openAppAtom } from '@/lib/atoms';
 import { SidebarNavRow } from '../../../components/SidebarNavRow';
-
-const AddAppDialog = lazy(() =>
-  import('@/features/apps').then((m) => ({ default: m.AddAppDialog })),
-);
 
 /** Marks an app that needs the user; one that is starting or running needs nothing. */
 function renderMark({ name, local }: AppListItem): ReactElement | undefined {
@@ -23,10 +18,8 @@ function renderMark({ name, local }: AppListItem): ReactElement | undefined {
   return undefined;
 }
 
-/** One tab per app the user added, then the way to add another. */
+/** One tab per app the user added. */
 export function AppNavRows(): ReactElement {
-  const [isAdding, setIsAdding] = useState(false);
-  const addRowRef = useRef<HTMLButtonElement>(null);
   const { data: apps = [] } = useApps();
   const isAppOpen = useAtomValue(activeOverlayAtom) === 'app';
   const activeId = useAtomValue(activeAppIdAtom);
@@ -48,23 +41,6 @@ export function AppNavRows(): ReactElement {
           />
         );
       })}
-      <SidebarNavRow
-        ref={addRowRef}
-        icon={<Plus />}
-        label="Add app"
-        onClick={() => setIsAdding(true)}
-      />
-      {isAdding && (
-        <Suspense fallback={null}>
-          <AddAppDialog
-            onClose={() => setIsAdding(false)}
-            onCancelAutoFocus={(event) => {
-              event.preventDefault();
-              addRowRef.current?.focus();
-            }}
-          />
-        </Suspense>
-      )}
     </>
   );
 }

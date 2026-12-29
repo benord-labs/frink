@@ -40,7 +40,7 @@ export const SETTINGS_NAV_SECTIONS: readonly SettingsNavSection[] = [
         id: 'preferences',
         label: 'Preferences',
         icon: Settings,
-        keywords: 'notifications sounds keep awake menu bar brief catch up privacy',
+        keywords: 'notifications sounds sidebar keep awake menu bar brief catch up privacy',
       },
       { id: 'usage', label: 'Usage', icon: Gauge, keywords: 'limits plan cost' },
       {

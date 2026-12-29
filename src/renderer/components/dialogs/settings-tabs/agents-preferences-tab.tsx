@@ -23,6 +23,7 @@ import { LimitCarryOnSetting } from './LimitCarryOnSetting';
 import { MenuBarStatusSetting } from './MenuBarStatusSetting';
 import { PrWatchSetting } from './PrWatchSetting';
 import { SettingsTabHeader } from './SettingsTabHeader';
+import { SidebarRowsSetting } from './SidebarRowsSetting';
 import { SETTINGS_TAB_PAGE_CLASS } from './settings-tab-surface';
 
 export function AgentsPreferencesTab() {
@@ -170,6 +171,8 @@ export function AgentsPreferencesTab() {
           </div>
         </SettingsCard>
       </SettingsSection>
+
+      <SidebarRowsSetting />
 
       <BriefSettings />
 

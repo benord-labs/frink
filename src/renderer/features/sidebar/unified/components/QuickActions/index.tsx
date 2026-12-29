@@ -1,6 +1,6 @@
 /**
  * SplitViewControls - contextual split-view tuning controls: cycle layout, reset pane sizes,
- * reset pane zoom. Rendered INLINE on the "Add Pane" row in SidebarNav, and each control appears
+ * reset pane zoom. Rendered INLINE beside New Chat in SidebarNav, and each control appears
  * only when it can do something: layout toggle once there are ≥2 panes, reset-sizes only when the
  * panes are unequal, reset-zoom only when a pane is zoomed. Single-pane → renders nothing.
  *

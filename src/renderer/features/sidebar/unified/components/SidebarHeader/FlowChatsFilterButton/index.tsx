@@ -1,15 +1,17 @@
 import { Button } from '@benord-labs/frink-primitives';
-import { useAtom } from 'jotai';
+import { useAtom, useAtomValue } from 'jotai';
 import { ListFilter } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { hideFlowChatsAtom } from '@/lib/atoms';
+import { hiddenSidebarRowsAtom, hideFlowChatsAtom } from '@/lib/atoms';
 import { cn } from '@/lib/utils';
 import { STRINGS } from '../../../constants';
 
-/** Toggles the saved Flow-chat filter; the icon stays tinted while Flow chats are hidden. */
-export function FlowChatsFilterButton(): ReactElement {
+/** Toggles the saved Flow-chat filter; the icon stays tinted while Flow chats are hidden. With the
+ * Flows row hidden its chats are too, so there is nothing to toggle. */
+export function FlowChatsFilterButton(): ReactElement | null {
   const [hideFlowChats, setHideFlowChats] = useAtom(hideFlowChatsAtom);
+  if (useAtomValue(hiddenSidebarRowsAtom).includes('flows')) return null;
   return (
     <Tooltip delayDuration={500}>
       <TooltipTrigger asChild>

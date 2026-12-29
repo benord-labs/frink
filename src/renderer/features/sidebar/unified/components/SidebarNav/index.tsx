@@ -1,9 +1,9 @@
 /**
  * SidebarNav - the sidebar's top navigation: a vertical list of borderless, labeled rows.
- * One list, two clusters — Actions (New Chat, the bot, New Folder, Split view) then flag-gated
- * Destinations (Flows, Work Queue) — separated by a divider only when destinations are present.
- * Split-view *tuning* controls (cycle layout / reset sizes / reset zoom) live in SplitViewControls
- * and render contextually beneath this nav, so the default view stays clean.
+ * New Chat with a small plus menu, the bot, which always shows, then the destinations, which can each
+ * be hidden, then the apps.
+ * Split-view *tuning* controls (cycle layout / reset sizes / reset zoom) live in SplitViewControls,
+ * which shows them beside New Chat only while they can act, so the default view stays clean.
  *
  * Presentational: split-view state arrives via props (the owning UnifiedSidebar reads the atoms),
  * so this stays free of cross-feature atom imports.
@@ -13,11 +13,11 @@ import { Badge } from '@benord-labs/frink-primitives';
 import {
   Blocks,
   ChevronDown,
-  FolderPlus,
   ListTodo,
   MessageSquare,
   Plus,
   RefreshCw,
+  SquarePen,
   Workflow,
 } from 'lucide-react';
 import { memo, type ReactElement, type RefObject } from 'react';
@@ -37,7 +37,9 @@ import { STRINGS, TIMING } from '../../constants';
 import { AppNavRows } from '../AppNavRows';
 import { BotNavRow } from '../BotNavRow';
 import { getPaneReplaceMenuItemKey } from '../QuickActions/get-pane-replace-menu-item-key';
-import { SplitViewNavRow } from './SplitViewNavRow';
+import { SplitViewControls } from '../QuickActions';
+import { AddMenu } from './AddMenu';
+import { HideableNavRow } from './HideableNavRow';
 
 /* ── Work Queue status indicator ───────────────────────────────────── */
 type WorkQueueCounts = {
@@ -135,10 +137,12 @@ function NewChatNavRow({
     if (!onViewChats()) return;
     requestAnimationFrame(() => returnFocusRef?.current?.focus());
   };
+  // Clears the buttons beside this row, and never holds the mouse on its way to them.
+  const tooltipOffset = isSplitActive ? 72 : 40;
 
   if (isTransientDestinationActive) {
     return (
-      <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
+      <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS} disableHoverableContent>
         <TooltipTrigger asChild>
           <SidebarNavRow
             icon={<MessageSquare />}
@@ -148,24 +152,26 @@ function NewChatNavRow({
             onClick={handleViewChats}
           />
         </TooltipTrigger>
-        <TooltipContent side="right">Return to chats</TooltipContent>
+        <TooltipContent side="right" sideOffset={tooltipOffset}>
+          Return to chats
+        </TooltipContent>
       </Tooltip>
     );
   }
 
   if (!isSplitActive) {
     return (
-      <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
+      <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS} disableHoverableContent>
         <TooltipTrigger asChild>
           <SidebarNavRow
-            icon={<Plus />}
+            icon={<SquarePen />}
             label={STRINGS.NEW_CHAT}
             emphasized
             aria-label={STRINGS.NEW_CHAT}
             onClick={onNewChat}
           />
         </TooltipTrigger>
-        <TooltipContent side="right">
+        <TooltipContent side="right" sideOffset={tooltipOffset}>
           Start a new chat <Kbd shortcutId="new-workspace" />
         </TooltipContent>
       </Tooltip>
@@ -176,11 +182,11 @@ function NewChatNavRow({
   // direct "new chat" action.
   return (
     <DropdownMenu>
-      <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
+      <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS} disableHoverableContent>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
             <SidebarNavRow
-              icon={<Plus />}
+              icon={<SquarePen />}
               label={STRINGS.NEW_CHAT}
               emphasized
               aria-label="New chat options"
@@ -188,7 +194,7 @@ function NewChatNavRow({
             />
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent side="right">
+        <TooltipContent side="right" sideOffset={tooltipOffset}>
           New chat options <Kbd shortcutId="new-workspace" />
         </TooltipContent>
       </Tooltip>
@@ -279,7 +285,10 @@ type SidebarNavProps = {
   openChatId?: string | null;
   onOpenChat: (chatId: string) => void;
   inboxTaskCount: number;
+  /** Every task waiting to be read, plans included. */
   pendingReviewCount: number;
+  /** Plans among them, which wait for a yes. */
+  planReadyCount?: number;
   runningTaskCount: number;
   needsAttentionTaskCount?: number;
   failedTaskCount?: number;
@@ -296,9 +305,11 @@ type DestinationNavRowsProps = {
   isFlowsActive: boolean;
   isWorkQueueActive: boolean;
   counts: WorkQueueCounts;
+  /** Something in the Work Queue failed or waits for the person. Finished work alone does not. */
+  workQueueNeedsYou: boolean;
 };
 
-/** The destination cluster: Flows and Work Queue are flag-gated, Plugins never is, so the divider is unconditional. */
+/** The destination cluster: Flows and Work Queue are flag-gated, and each row can be hidden. */
 function DestinationNavRows({
   showFlows,
   showWorkQueue,
@@ -310,68 +321,73 @@ function DestinationNavRows({
   isFlowsActive,
   isWorkQueueActive,
   counts,
+  workQueueNeedsYou,
 }: DestinationNavRowsProps): ReactElement {
   return (
     <>
-      <hr className="mx-1 my-1.5 border-t border-border/60" />
-
       {showFlows && (
-        <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
-          <TooltipTrigger asChild>
-            <SidebarNavRow
-              ref={flowsTriggerRef}
-              icon={<Workflow />}
-              label="Flows"
-              onClick={onFlows}
-              active={isFlowsActive}
-              aria-current={destinationAriaCurrent(isFlowsActive)}
-              aria-label="Flows"
-            />
-          </TooltipTrigger>
-          <TooltipContent side="right">
-            Flows
-            <Kbd shortcutId="open-flows" />
-          </TooltipContent>
-        </Tooltip>
+        <HideableNavRow row="flows">
+          <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
+            <TooltipTrigger asChild>
+              <SidebarNavRow
+                ref={flowsTriggerRef}
+                icon={<Workflow />}
+                label="Flows"
+                onClick={onFlows}
+                active={isFlowsActive}
+                aria-current={destinationAriaCurrent(isFlowsActive)}
+                aria-label="Flows"
+              />
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              Flows
+              <Kbd shortcutId="open-flows" />
+            </TooltipContent>
+          </Tooltip>
+        </HideableNavRow>
       )}
 
       {showWorkQueue && (
-        <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
-          <TooltipTrigger asChild>
-            <SidebarNavRow
-              ref={workQueueTriggerRef}
-              icon={<ListTodo />}
-              label="Work Queue"
-              trailing={workQueueIndicator(counts)}
-              onClick={onShowWorkQueue}
-              active={isWorkQueueActive}
-              aria-current={destinationAriaCurrent(isWorkQueueActive)}
-              aria-label={workQueueAriaLabel(counts)}
-            />
-          </TooltipTrigger>
-          <TooltipContent>
-            <div className="text-xs">
-              <div>Work Queue</div>
-              <div className="text-muted-foreground">{workQueueAriaLabel(counts)}</div>
-            </div>
-            <Kbd shortcutId="open-work-queue" />
-          </TooltipContent>
-        </Tooltip>
+        <HideableNavRow row="workqueue" needsYou={workQueueNeedsYou}>
+          <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
+            <TooltipTrigger asChild>
+              <SidebarNavRow
+                ref={workQueueTriggerRef}
+                icon={<ListTodo />}
+                label="Work Queue"
+                trailing={workQueueIndicator(counts)}
+                onClick={onShowWorkQueue}
+                active={isWorkQueueActive}
+                aria-current={destinationAriaCurrent(isWorkQueueActive)}
+                aria-label={workQueueAriaLabel(counts)}
+              />
+            </TooltipTrigger>
+            <TooltipContent>
+              <div className="text-xs">
+                <div>Work Queue</div>
+                <div className="text-muted-foreground">{workQueueAriaLabel(counts)}</div>
+              </div>
+              <Kbd shortcutId="open-work-queue" />
+            </TooltipContent>
+          </Tooltip>
+        </HideableNavRow>
       )}
 
       {/* Plugins lives as a Settings tab rather than its own destination, so this
           opens Settings on that tab instead of taking over the pane. */}
-      <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
-        <TooltipTrigger asChild>
-          <SidebarNavRow
-            icon={<Blocks />}
-            label="Plugins"
-            onClick={onPlugins}
-            aria-label="Plugins"
-          />
-        </TooltipTrigger>
-        <TooltipContent side="right">Plugins</TooltipContent>
-      </Tooltip>
+      <HideableNavRow row="plugins">
+        <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
+          <TooltipTrigger asChild>
+            <SidebarNavRow
+              icon={<Blocks />}
+              label="Plugins"
+              onClick={onPlugins}
+              aria-label="Plugins"
+            />
+          </TooltipTrigger>
+          <TooltipContent side="right">Plugins</TooltipContent>
+        </Tooltip>
+      </HideableNavRow>
     </>
   );
 }
@@ -404,6 +420,7 @@ function SidebarNavComponent({
   onOpenChat,
   inboxTaskCount,
   pendingReviewCount,
+  planReadyCount = 0,
   runningTaskCount,
   needsAttentionTaskCount = 0,
   failedTaskCount = 0,
@@ -424,36 +441,36 @@ function SidebarNavComponent({
   const returnFocusRef = isAppActive ? undefined : destinationRef;
 
   return (
-    <SidebarNavList aria-label="Primary">
-      <NewChatNavRow
-        onNewChat={onNewChat}
-        onViewChats={onViewChats}
-        returnFocusRef={returnFocusRef}
-        onAddNewChatPane={onAddNewChatPane}
-        onReplacePaneAt={onReplacePaneAt}
-        paneChatIds={paneChatIds}
-        paneLabels={paneLabels}
-        activePaneIndex={activePaneIndex}
-        isSplitActive={isSplitActive}
-        isTransientDestinationActive={isWorkQueueActive || isFlowsActive || isAppActive}
-        canAddSplitPane={canAddSplitPane}
-        hasEmptyPane={hasEmptyPane}
-      />
-
-      {LAUNCH_FLAGS.inAppBrowser && <BotNavRow openChatId={openChatId} onOpenChat={onOpenChat} />}
-
-      <SidebarNavRow icon={<FolderPlus />} label={STRINGS.NEW_FOLDER} onClick={onNewFolder} />
-
-      {onAddSplitPane && (
-        <SplitViewNavRow
-          onAddSplitPane={onAddSplitPane}
+    <SidebarNavList aria-label="Primary" tabIndex={-1} className="outline-hidden">
+      <div className="flex items-center gap-1">
+        <NewChatNavRow
+          onNewChat={onNewChat}
+          onViewChats={onViewChats}
+          returnFocusRef={returnFocusRef}
+          onAddNewChatPane={onAddNewChatPane}
+          onReplacePaneAt={onReplacePaneAt}
+          paneChatIds={paneChatIds}
+          paneLabels={paneLabels}
+          activePaneIndex={activePaneIndex}
           isSplitActive={isSplitActive}
+          isTransientDestinationActive={isWorkQueueActive || isFlowsActive || isAppActive}
           canAddSplitPane={canAddSplitPane}
+          hasEmptyPane={hasEmptyPane}
+        />
+        <SplitViewControls
           onCycleLayout={onCycleLayout}
           onResetPaneSizes={onResetPaneSizes}
           onResetPaneZoom={onResetPaneZoom}
         />
-      )}
+        <AddMenu
+          onNewFolder={onNewFolder}
+          onAddSplitPane={onAddSplitPane}
+          isSplitActive={isSplitActive}
+          canAddSplitPane={canAddSplitPane}
+        />
+      </div>
+
+      {LAUNCH_FLAGS.inAppBrowser && <BotNavRow openChatId={openChatId} onOpenChat={onOpenChat} />}
 
       <DestinationNavRows
         showFlows={showFlows}
@@ -466,6 +483,9 @@ function SidebarNavComponent({
         isFlowsActive={isFlowsActive}
         isWorkQueueActive={isWorkQueueActive}
         counts={counts}
+        workQueueNeedsYou={
+          inboxTaskCount + planReadyCount + needsAttentionTaskCount + failedTaskCount > 0
+        }
       />
       {LAUNCH_FLAGS.inAppBrowser && <AppNavRows />}
     </SidebarNavList>

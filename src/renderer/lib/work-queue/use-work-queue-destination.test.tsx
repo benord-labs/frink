@@ -73,6 +73,19 @@ describe('useWorkQueueDestination', () => {
     expect(input.fillActivePane).not.toHaveBeenCalled();
   });
 
+  it('gives the message box the keyboard when the sidebar has no Work Queue row', () => {
+    const chat = document.body.appendChild(document.createElement('section'));
+    chat.dataset.workQueueReturnTarget = '';
+    const composer = chat.appendChild(document.createElement('textarea'));
+    composer.dataset.chatInput = 'true';
+    const input = makeInput({ isMobile: false });
+    const { result } = renderHook(() => useWorkQueueDestination(input));
+
+    act(() => result.current.requestWorkQueueClose());
+
+    expect(document.activeElement).toBe(composer);
+  });
+
   it('does not restore focus while navigating from the Work Queue to a task chat', () => {
     const input = makeInput({ isMobile: true });
     const { result } = renderHook(() => useWorkQueueDestination(input));

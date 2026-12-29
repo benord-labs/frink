@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AppListItem, AppRunState } from '../../../../../../shared/types/apps';
@@ -75,30 +75,4 @@ it('reads the apps again when main says something changed', async () => {
   state = { phase: 'stopped', message: 'Stockroom keeps stopping.' };
   change();
   expect(await screen.findByRole('img', { name: "Stockroom isn't running" })).toBeInTheDocument();
-});
-
-it('opens the Add app step, and has the keyboard again when it is cancelled', async () => {
-  renderRows([]);
-  const row = screen.getByRole('button', { name: 'Add app' });
-  fireEvent.click(row);
-  fireEvent.keyDown(await screen.findByRole('dialog', { name: 'Add app' }), { key: 'Escape' });
-  await waitFor(() => expect(row).toHaveFocus());
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-});
-
-it('leaves the keyboard to the tab of an app that was added', async () => {
-  const commands = { setup: null, start: 'node .' };
-  const found = { folder: '/apps/notes', id: 'notes', name: 'Notes', description: '', commands };
-  renderWithTrpc(<AppNavRows />, async ({ path }) => {
-    if (path === 'apps.found') return [found];
-    return path === 'apps.addFolder' ? app('notes', 'Notes') : [];
-  });
-  const row = screen.getByRole('button', { name: 'Add app' });
-  fireEvent.click(row);
-  fireEvent.click(await screen.findByRole('button', { name: /Notes/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Add app' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  // The dialog hands the keyboard back just after it is gone.
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(document.body).toHaveFocus();
 });

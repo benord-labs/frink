@@ -17,7 +17,7 @@ Where a service has no sign-in path for chat tools (GitHub), Connect asks you to
 
 Give an app its own tab in Frink and let your chats use it. Frink runs the app for you, so there is no terminal, address or token to deal with.
 
-1. Click **Add app** in the sidebar. Frink lists the apps it finds in your projects. Pick one, or click **Choose a folder**.
+1. Click the **+** beside **New Chat** in the sidebar, then **Add app**. Frink lists the apps it finds in your projects. Pick one, or click **Choose a folder**.
 2. Check the name, the folder and the commands Frink will run. The app runs on this computer with the same access you have, so only add apps you trust.
 3. Click **Add app**. Its tab opens, and the first setup can take a few minutes. You can cancel it.
 
