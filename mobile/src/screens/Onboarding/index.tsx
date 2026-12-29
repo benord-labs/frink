@@ -6,6 +6,7 @@ import { pairComputer } from '../../lib/api';
 import { pairingOverlap, replacedComputer } from '../../lib/computers';
 import { useConnection } from '../../lib/connection';
 import { releaseAlerts } from '../../lib/notifications/registration';
+import { useWaitingShares } from '../../lib/share';
 import { Atmosphere } from '../../ui/material';
 import { space } from '../../ui/theme';
 import { ConfirmStep } from './ConfirmStep';
@@ -27,6 +28,7 @@ export function Onboarding({ link, onDone }: { link: string | null; onDone: () =
   // Over an existing connection this is a sheet, so it closes rather than steps back.
   const cancel = connection ? onDone : undefined;
   const insets = useSafeAreaInsets();
+  const holdsShare = useWaitingShares().length > 0 && !connection;
   const [code, setCode] = useState('');
   const [pasting, setPasting] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -131,6 +133,7 @@ export function Onboarding({ link, onDone }: { link: string | null; onDone: () =
           ) : (
             <ConnectStep
               disconnected={disconnected}
+              holdsShare={holdsShare}
               pasting={pasting}
               code={code}
               problem={pasted.ok ? null : pasted.problem}

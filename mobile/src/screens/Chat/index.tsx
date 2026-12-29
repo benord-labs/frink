@@ -31,7 +31,7 @@ import { GUTTER, space, useTheme } from '../../ui/theme';
 import { NewChat } from '../NewChat';
 import { useBotChat } from './Bot/use-bot-chat';
 import { chatPollInterval, decisionStillOpen, showsComposer } from './chat-state';
-import { Composer, useComposerAttachments, useComposerState } from './Composer';
+import { Composer, useComposerAttachments, useComposerState, useSharedInto } from './Composer';
 import { useExecutionReady, useKeyboardShown } from './environment';
 import { SubChatTabs, useChatHeader, type TitleInfo } from './header';
 import { LatestChip, Transcript } from './transcript';
@@ -221,6 +221,7 @@ function ChatView({
     scrolling.reset();
   }
   const composer = data && showsComposer(data);
+  const input = useSharedInto(bot && composer ? draft : null, attachments);
   const bottom = keyboard ? space.sm : Math.max(insets.bottom, space.sm);
   const note =
     actions.note ?? (composerState.error ? { text: composerState.error, error: true } : null);
@@ -326,6 +327,7 @@ function ChatView({
                 composer={bot ? undefined : composerState.composer}
                 name={bot?.look.name}
                 attachments={attachments}
+                input={input}
                 onUpdate={(patch) => composerState.change({ type: 'updateComposer', patch })}
                 onMode={(mode) => composerState.change({ type: 'setMode', mode })}
                 onAccount={(accountId) => {

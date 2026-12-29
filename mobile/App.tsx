@@ -1,8 +1,10 @@
+import { useEffect } from 'react';
 import { ActivityIndicator, Modal, View } from 'react-native';
 import { SafeAreaProvider } from './src/ui/safe-area';
 import { ConnectionProvider, useConnection } from './src/lib/connection';
 import { AlertOpenProvider } from './src/lib/notifications/alert-open';
 import { StartPairingProvider, usePairingLink } from './src/lib/pairing-link';
+import { watchShares } from './src/lib/share';
 import { Companion } from './src/navigation';
 import { Onboarding } from './src/screens/Onboarding';
 import { Atmosphere } from './src/ui/material';
@@ -12,6 +14,7 @@ function SessionContent() {
   const { connection, loading } = useConnection();
   const pairing = usePairingLink();
   const t = useTheme();
+  useEffect(watchShares, []);
   if (loading)
     return (
       <View style={{ flex: 1, justifyContent: 'center', backgroundColor: t.background }}>

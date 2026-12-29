@@ -1,5 +1,5 @@
 import { Image, View } from 'react-native';
-import { ClipboardPaste, ScanQrCode, Unplug, X } from 'lucide-react-native';
+import { ClipboardPaste, ScanQrCode, Share, Unplug, X } from 'lucide-react-native';
 import { Button, IconButton } from '../../../ui/button';
 import { Text } from '../../../ui/text';
 import { space, useTheme } from '../../../ui/theme';
@@ -15,6 +15,7 @@ const mark = require('../../../../assets/frink-mark.png');
  */
 export function ConnectStep({
   disconnected,
+  holdsShare,
   pasting,
   code,
   problem,
@@ -25,6 +26,8 @@ export function ConnectStep({
   onCancel,
 }: {
   disconnected: string | null;
+  /** Something shared from another app waits for a computer. */
+  holdsShare: boolean;
   pasting: boolean;
   code: string;
   problem: string | null;
@@ -65,6 +68,14 @@ export function ConnectStep({
           tone="attention"
           title="This iPhone was disconnected"
           detail={disconnected}
+        />
+      )}
+      {holdsShare && !pasting && (
+        <Notice
+          icon={Share}
+          tone="attention"
+          title="Connect your computer first"
+          detail="What you shared is kept, and goes in the chat once you’re connected."
         />
       )}
       {!pasting && <Checklist />}

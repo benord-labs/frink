@@ -141,6 +141,26 @@ it('retries a failed upload exactly once', async () => {
   expect(draw(target).ids).toEqual(['stored-1']);
 });
 
+it('uploads a few at a time, so a full message is not refused by the link', async () => {
+  const settle: ((stored: { id: string; kind: 'image' }) => void)[] = [];
+  render.upload.mockImplementation(() => new Promise((resolve) => settle.push(resolve)));
+  const picked = Array.from({ length: 10 }, (_, n) => ({
+    uri: `file:${n}`,
+    name: `${n}.jpg`,
+    kind: 'image' as const,
+  }));
+  draw(target);
+  draw(target).add(picked);
+  for (let done = 0; done < 10; done++) {
+    draw(target);
+    await flush();
+    expect(render.upload).toHaveBeenCalledTimes(Math.min(done + 3, 10));
+    settle[done]({ id: `stored-${done}`, kind: 'image' });
+    await flush();
+  }
+  expect(draw(target).ids).toHaveLength(10);
+});
+
 it('uploads a photo taken with the camera', async () => {
   const lamp = { uri: 'file:lamp', width: 800, height: 600, mimeType: 'image/jpeg' };
   cameraHost.mayUse = async () => true;

@@ -25,6 +25,7 @@ import { useTheme } from '../ui/theme';
 import { alertActions, showQueue } from './open-alert';
 import type { AppRoutes } from './routes';
 import { Tabs } from './tabs';
+import { useOpenShares } from './use-open-shares';
 
 const Stack = createNativeStackNavigator<AppRoutes>();
 const saveLastChat = lastChatSaver(appStore);
@@ -34,6 +35,7 @@ type Navigation = NavigationContainerRefWithCurrent<AppRoutes>;
 function NavigationEvents({ navigation }: { navigation: Navigation }) {
   useOpenAlertedChat(navigation);
   useOpenQueueLink(navigation);
+  useOpenShares(navigation);
   return null;
 }
 
