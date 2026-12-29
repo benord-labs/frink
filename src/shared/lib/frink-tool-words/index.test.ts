@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectedToolWords, frinkToolWords } from '.';
+import { connectedName, connectedToolWords, frinkToolWords } from '.';
 
 describe('what a tool is doing, in plain words', () => {
   it.each([
@@ -18,6 +18,12 @@ describe('what a tool is doing, in plain words', () => {
     ['Bash', undefined, null],
   ])('%s %s is %s', (tool, action, words) => {
     expect(connectedToolWords(tool, action)).toBe(words);
+  });
+
+  it('names the app or service behind a server', () => {
+    expect(connectedName('app_stockroom')).toBe('Stockroom');
+    expect(connectedName('plugin_notion_notion')).toBe('Notion');
+    expect(connectedName('github')).toBe('Github');
   });
 
   it("knows only Frink's own tools, whatever another server calls its tools", () => {

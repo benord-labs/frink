@@ -1,10 +1,12 @@
 import { CircleStop, Eye, List, ListTodo, MessageSquare, Play, Plus, Workflow } from 'lucide-react';
+import { STEP_WORDS } from '../../../../../shared/lib/work-log/step-words';
 import { TERMINAL_TOOL_PART_STATES } from '../../../../../shared/types/assistant-message';
 import type { MessagePart } from '../../stores/message-store';
 import {
   formatFlowIdForSubtitle,
   getNumberValue,
   getStringValue,
+  stepTitle,
   type ToolMeta,
 } from '../tool-registry-shared';
 
@@ -20,12 +22,6 @@ import {
  */
 const isPending = (part: MessagePart): boolean => !TERMINAL_TOOL_PART_STATES.has(part.state ?? '');
 
-/** Title that reads as an action in progress until the tool reports a result. */
-const phase =
-  (pending: string, done: string) =>
-  (part: MessagePart): string =>
-    isPending(part) ? pending : done;
-
 /** One truncated id, held back until the tool input has finished streaming in. */
 const idOf =
   (key: string) =>
@@ -37,7 +33,7 @@ const idOf =
 export const FLOWS_TOOL_ENTRIES: Record<string, ToolMeta> = {
   'tool-frink_flows_patch': {
     icon: Workflow,
-    title: phase('Patching Flow...', 'Patched Flow'),
+    title: stepTitle(STEP_WORDS.frink_flows_patch),
     subtitle: (part) => {
       const flowId = getStringValue(part.input, 'flowId');
       const ops = part.input?.operations;
@@ -51,13 +47,13 @@ export const FLOWS_TOOL_ENTRIES: Record<string, ToolMeta> = {
 
   'tool-frink_flows_list': {
     icon: List,
-    title: phase('Listing Flows...', 'Listed Flows'),
+    title: stepTitle(STEP_WORDS.frink_flows_list),
     variant: 'simple',
   },
 
   'tool-frink_flows_list_catalog': {
     icon: List,
-    title: phase('Listing Catalog...', 'Listed Catalog'),
+    title: stepTitle(STEP_WORDS.frink_flows_list_catalog),
     // The catalog kind is a plain word, not an id — shown as-is rather than truncated.
     subtitle: (part) =>
       part.state === 'input-streaming' ? '' : getStringValue(part.input, 'kind'),
@@ -66,14 +62,14 @@ export const FLOWS_TOOL_ENTRIES: Record<string, ToolMeta> = {
 
   'tool-frink_flows_get': {
     icon: Workflow,
-    title: phase('Getting Flow...', 'Got Flow'),
+    title: stepTitle(STEP_WORDS.frink_flows_get),
     subtitle: (part) => formatFlowIdForSubtitle(getStringValue(part.input, 'flowId')),
     variant: 'simple',
   },
 
   'tool-frink_flows_add_stage_runs': {
     icon: ListTodo,
-    title: phase('Adding stage runs...', 'Added stage runs'),
+    title: stepTitle(STEP_WORDS.frink_flows_add_stage_runs),
     subtitle: (part) => {
       if (part.state === 'input-streaming') return '';
       const batchId = getStringValue(part.input, 'batchId');
@@ -86,28 +82,28 @@ export const FLOWS_TOOL_ENTRIES: Record<string, ToolMeta> = {
 
   'tool-frink_flows_run': {
     icon: Play,
-    title: phase('Starting flow run...', 'Started flow run'),
+    title: stepTitle(STEP_WORDS.frink_flows_run),
     subtitle: (part) => formatFlowIdForSubtitle(getStringValue(part.input, 'flowId')),
     variant: 'simple',
   },
 
   'tool-frink_flows_get_run': {
     icon: Eye,
-    title: phase('Inspecting Run...', 'Inspected Run'),
+    title: stepTitle(STEP_WORDS.frink_flows_get_run),
     subtitle: idOf('runId'),
     variant: 'simple',
   },
 
   'tool-frink_flows_continue_run': {
     icon: Play,
-    title: phase('Continuing Run...', 'Continued Run'),
+    title: stepTitle(STEP_WORDS.frink_flows_continue_run),
     subtitle: idOf('runId'),
     variant: 'simple',
   },
 
   'tool-frink_flows_cancel_run': {
     icon: CircleStop,
-    title: phase('Cancelling Run...', 'Cancelled Run'),
+    title: stepTitle(STEP_WORDS.frink_flows_cancel_run),
     subtitle: idOf('runId'),
     variant: 'simple',
   },
@@ -118,7 +114,7 @@ export const FLOWS_TOOL_ENTRIES: Record<string, ToolMeta> = {
     title: (part) => {
       const batchId = getStringValue(part.input, 'batchId');
       if (!batchId) return isPending(part) ? 'Listing Runs...' : 'Listed Runs';
-      return isPending(part) ? 'Inspecting Batch...' : 'Inspected Batch';
+      return stepTitle(STEP_WORDS.frink_flows_get_batch)(part);
     },
     subtitle: (part) => {
       if (part.state === 'input-streaming') return '';
@@ -131,13 +127,13 @@ export const FLOWS_TOOL_ENTRIES: Record<string, ToolMeta> = {
 
   'tool-frink_register_node': {
     icon: Plus,
-    title: phase('Registering Node...', 'Registered Node'),
+    title: stepTitle(STEP_WORDS.frink_register_node),
     variant: 'simple',
   },
 
   'tool-frink_batch_message': {
     icon: MessageSquare,
-    title: phase('Sending Batch Message...', 'Sent Batch Message'),
+    title: stepTitle(STEP_WORDS.frink_batch_message),
     subtitle: (part) => {
       if (part.state === 'input-streaming') return '';
       const batchId = getStringValue(part.input, 'batchId');
@@ -150,14 +146,14 @@ export const FLOWS_TOOL_ENTRIES: Record<string, ToolMeta> = {
 
   'tool-frink_flows_define_stages': {
     icon: ListTodo,
-    title: phase('Defining Stages...', 'Defined Stages'),
+    title: stepTitle(STEP_WORDS.frink_flows_define_stages),
     subtitle: idOf('batchId'),
     variant: 'simple',
   },
 
   'tool-frink_flows_start_batch': {
     icon: Play,
-    title: phase('Starting batch...', 'Started batch'),
+    title: stepTitle(STEP_WORDS.frink_flows_start_batch),
     subtitle: idOf('batchId'),
     variant: 'simple',
   },

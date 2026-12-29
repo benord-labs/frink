@@ -66,6 +66,15 @@ export const getSubAgentByChat = (db: Db, chatId: string) =>
 export const getSubAgentByTab = (db: Db, subChatId: string) =>
   findSubAgent(db, eq(subAgents.subChatId, subChatId));
 
+/** What the sub-agent a chat is goes by; undefined for any other chat. */
+export const subAgentTitle = (db: Db, chatId: string): string | undefined =>
+  db
+    .select({ title: chats.name })
+    .from(subAgents)
+    .innerJoin(chats, eq(chats.id, subAgents.chatId))
+    .where(eq(subAgents.chatId, chatId))
+    .get()?.title ?? undefined;
+
 /** The sub-agents these tabs started, oldest first. */
 export function listSubAgentsOfTabs(db: Db, parentSubChatIds: string[]): SubAgentRow[] {
   return db

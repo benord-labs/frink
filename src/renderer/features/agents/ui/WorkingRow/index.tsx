@@ -1,6 +1,6 @@
 import { atom, useAtomValue } from 'jotai';
 import { memo, useCallback, useMemo, useState } from 'react';
-import { formatWorkingLabel } from '../../../../lib/agent-chat/elapsed-time/format-elapsed-time';
+import { formatWorkingLabel } from '../../../../../shared/lib/elapsed-time/format-elapsed-time';
 import { tickTextContent } from '../../../../lib/agent-chat/work-log/second-tick';
 import { providerRetryTextAtomFamily } from '../../../../lib/stores/active-transport-registry';
 import {

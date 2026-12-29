@@ -1,28 +1,15 @@
 import { buildAnswerMessage } from '../../../../shared/lib/agent-questions/answered-questions';
-import {
-  HIDDEN_WAKE_MARKER,
-  isHiddenWakeMessage,
-  stripHiddenWakeMarker,
-} from '../../../../shared/lib/message-markers/hidden-wake-marker';
-import { stripMessageMarkers } from '../../../../shared/lib/message-markers/strip-message-markers';
-import {
-  extractCanonicalPlanTextForFilter,
-  filterCanonicalPlanParts,
-  type CanonicalPlanPartLike,
-} from '../../../../shared/plan-parts-filter';
-import { SUBAGENT_TEXT_PART_TYPE } from '../../../../shared/subagent-parts';
+import { limitWaitCopy } from '../../../../shared/lib/limit-wait';
+import { HIDDEN_WAKE_MARKER } from '../../../../shared/lib/message-markers/hidden-wake-marker';
+import type { LimitWait } from '../../../../shared/types/limit-wait';
 import {
   type ApprovedPlanContext,
   findApprovablePlan,
-  isFrinkPlanMessagePartType,
   type PlanMessageLike,
-  stripPlanFrontmatter,
 } from '../../../../shared/types/plan';
 import type {
   MobileActivity,
   MobileChatDetail,
-  MobileMessage,
-  MobileMessagePart,
   MobileRequest,
 } from '../../../../shared/types/remote/mobile';
 import {
@@ -32,6 +19,8 @@ import {
 import { isBotHome, readProfile } from '../../bot/home/store';
 import { getDatabase } from '../../db';
 import { getProjectById } from '../../db/repos/projects';
+import { listLimitWaits } from '../../limit-waits';
+import { workingAgentCalls } from '../../socket/agent-activity';
 import { readWakeHolds } from '../../socket/claude-wake-hold';
 import { sendMessage, sendPermissionResponse, sendStop } from '../../socket/client';
 import { ChatBusyError, DuplicateMessageError } from '../../socket/execution/send-admission';
@@ -45,154 +34,10 @@ import {
   record,
   requireChat,
   requireExecutionReady,
-  text,
 } from './context';
 import { mobilePermissions, mobileQuestions } from './questions';
 import { resolveMobileAttachments } from './attachments';
-import { projectPictures } from './pictures';
-import {
-  type AgentsByChat,
-  partsWithoutFrame,
-  projectAgentNews,
-  projectMentions,
-  projectMentionsAsText,
-  projectTool,
-  readAgentsOf,
-  type StreamStatus,
-} from './projections';
-
-/** Text as the phone shows it. Mention tokens are the composer's, so only a user's text has them;
- * an agent that writes one is quoting it, and the desktop shows it as written too. */
-function textParts(body: string, role: string, subChatId?: string): MobileMessagePart[] {
-  // Markers go first, so the badge runs describe the text exactly as the phone shows it.
-  if (role === 'user')
-    return projectMentions(stripMessageMarkers(stripHiddenWakeMarker(body)), subChatId);
-  const trimmed = body.trim();
-  return trimmed ? [{ type: 'text', text: trimmed }] : [];
-}
-
-type TextPart = Extract<MobileMessagePart, { type: 'text' }>;
-
-/** Appends a part's text on a new line, keeping both parts' badge runs. */
-function appendText(into: TextPart, next: TextPart) {
-  if (into.runs || next.runs)
-    into.runs = [
-      ...(into.runs ?? [{ text: into.text }]),
-      { text: '\n' },
-      ...(next.runs ?? [{ text: next.text }]),
-    ];
-  into.text += `\n${next.text}`;
-}
-
-function messagePartProjection(
-  value: unknown,
-  id: string,
-  role: string,
-  streamStatus?: StreamStatus,
-  subChatId?: string,
-  agents?: AgentsByChat,
-): MobileMessagePart[] {
-  const part = record(value);
-  if (part.type === 'text') return textParts(text(part.text), role, subChatId);
-  if (part.type === SUBAGENT_TEXT_PART_TYPE)
-    return textParts(text(record(part.input).text), 'assistant');
-  if (typeof part.type !== 'string') return [];
-  if (isFrinkPlanMessagePartType(part.type)) {
-    const plan = record(part.input);
-    const body = stripPlanFrontmatter(text(plan.planText));
-    return body ? [{ type: 'plan', id: text(plan.planId) || id, text: body }] : [];
-  }
-  if (!part.type.startsWith('tool-')) return [];
-  // Keyed on the tool name, not state: the marker's state reads 'unknown' once its stream expires.
-  if (part.toolName === 'Steer') {
-    const steered = projectMentionsAsText(text(record(part.input).text));
-    return steered.text ? [{ type: 'steer', ...steered }] : [];
-  }
-  return projectTool(part, id, streamStatus, agents);
-}
-
-function messageProjection(
-  value: unknown,
-  streamStatus?: StreamStatus,
-  subChatId?: string,
-  agents?: AgentsByChat,
-): MobileMessage | null {
-  const message = record(value);
-  if (typeof message.id !== 'string' || typeof message.role !== 'string') return null;
-  const news = projectAgentNews(message.id, message, agents);
-  if (news !== undefined) return news;
-  const raw = partsWithoutFrame(message) as CanonicalPlanPartLike[];
-  // As desktop shows it: plan markdown the agent also wrote as prose appears once, in the plan.
-  const rawParts = filterCanonicalPlanParts(raw, extractCanonicalPlanTextForFilter(raw));
-  const status = record(message.metadata).interruptedBy ? 'settled' : streamStatus;
-  const { id: messageId, role } = message;
-  // The marker leads the message's first words; a user's projected text no longer carries it.
-  const firstWords = rawParts
-    .filter((part) => part.type === 'text')
-    .map((part) => text(record(part).text).trimStart())
-    .find(Boolean);
-  if (role === 'user' && isHiddenWakeMessage(firstWords ?? '')) return null;
-  const { startedAt } = record(message.metadata);
-  const parts: MobileMessagePart[] = [];
-  rawParts.forEach((part, index) => {
-    // The plan filter drops parts, so a picture is named by its place in the saved message.
-    const at = subChatId ? { subChatId, messageId, index: raw.indexOf(part) } : undefined;
-    const projections =
-      projectPictures(part, at) ??
-      messagePartProjection(part, `${messageId}:${index}`, role, status, subChatId, agents);
-    for (const projected of projections) {
-      const previous = parts.at(-1);
-      if (projected.type === 'text' && previous?.type === 'text') appendText(previous, projected);
-      else parts.push(projected);
-    }
-  });
-  const body = parts
-    .filter((part) => part.type === 'text')
-    .map((part) => part.text)
-    .join('\n');
-  return {
-    id: message.id,
-    role: message.role,
-    text: stripMessageMarkers(stripHiddenWakeMarker(body)),
-    parts: parts.map((part) =>
-      part.type === 'text' && role !== 'user'
-        ? { type: 'text', text: stripMessageMarkers(stripHiddenWakeMarker(part.text)) }
-        : part,
-    ),
-    ...(typeof startedAt === 'number' && { at: startedAt }),
-  };
-}
-
-export function mergeMobileTranscript(
-  history: unknown[],
-  seed: ReturnType<typeof getLiveStreamSeed>,
-  subChatId?: string,
-  agents?: AgentsByChat,
-): MobileMessage[] {
-  const messages = new Map<string, MobileMessage>();
-  const statuses = new Map(
-    [...seed.terminals, ...seed.streams].map((stream) => [
-      stream.assistantMessageId,
-      stream.status,
-    ]),
-  );
-  for (const raw of history) {
-    const message = messageProjection(raw, statuses.get(text(record(raw).id)), subChatId, agents);
-    if (message) messages.set(message.id, message);
-  }
-  for (const stream of [...seed.terminals, ...seed.streams]) {
-    if (!stream.parts?.length) continue;
-    if (stream.status !== 'active' && messages.has(stream.assistantMessageId)) continue;
-    const message = messageProjection(
-      { id: stream.assistantMessageId, role: 'assistant', parts: stream.parts },
-      stream.status,
-      subChatId,
-      agents,
-    );
-    if (message) messages.set(message.id, message);
-  }
-  return [...messages.values()];
-}
+import { mergeMobileTranscript, readAgentsOf, RESPONSE_FAILED } from './projections';
 
 /** A held stream is parked on background work; anything else live is a running response. */
 export function subChatActivity(subChatId: string): MobileActivity {
@@ -207,6 +52,29 @@ export function subChatActivity(subChatId: string): MobileActivity {
 export function subChatBusy(subChatId: string): boolean {
   const hold = readWakeHolds().get(subChatId);
   return subChatActivity(subChatId) !== 'idle' || (!!hold && !hold.pump.isEnded());
+}
+
+/** The desktop's line names its Continue button, which the phone's chat does not have. */
+const QUESTION_CUT_OFF =
+  'Frink closed before you answered this question. Send a message to carry on.';
+
+/** What a usage limit or a restart that stopped a chat says, as the desktop words it. */
+function waitLine(wait: LimitWait): string | undefined {
+  const carriesOn = wait.state === 'waiting' && wait.resumeAt !== null;
+  if (wait.restart?.asking && !carriesOn) return QUESTION_CUT_OFF;
+  return limitWaitCopy(wait, Date.now(), process.platform === 'darwin')?.line;
+}
+
+/** Why an idle chat stands still, when it does: the provider's limit as the desktop words it, else
+ * that its last reply failed. */
+function stoppedLine(
+  subChatId: string,
+  { terminals }: ReturnType<typeof getLiveStreamSeed>,
+): string | null {
+  const wait = listLimitWaits().find((entry) => entry.subChatId === subChatId);
+  const line = wait && waitLine(wait);
+  if (line) return line;
+  return terminals.at(-1)?.status === 'error' ? RESPONSE_FAILED : null;
 }
 
 export async function readMobileChat(
@@ -244,17 +112,17 @@ export async function readMobileChat(
     messages: mergeMobileTranscript(
       history.messages,
       input.beforeMessageId ? { streams: [], terminals: [] } : seed,
-      subChat.id,
-      await readAgentsOf(subChat.id),
+      {
+        subChatId: subChat.id,
+        agents: await readAgentsOf(subChat.id),
+        working: workingAgentCalls(subChat.id),
+      },
     ),
     hasMore: history.hasMore,
     activity,
     // A live run owns the conversation even before its own task exists, as the send check treats it.
     kind: run || task?.flowRunId ? 'flow' : 'chat',
-    error:
-      activity === 'idle' && seed.terminals.at(-1)?.status === 'error'
-        ? 'The response failed. Open Frink on your computer to see why.'
-        : null,
+    error: activity === 'idle' ? stoppedLine(subChat.id, seed) : null,
     questions: await mobileQuestions(chat.id, subChat.id, chat.taskId, { task }),
     permissions: mobilePermissions().filter(
       (entry) => entry.chatId === chat.id && entry.subChatId === subChat.id,

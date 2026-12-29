@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { cellLabel, orderCells } from '../../../../../shared/lib/chat-artifacts/contact-sheet';
 import type { ChatArtifact } from '../../../../../shared/types/chat-artifacts';
 import type { ReadImageFile } from '../../../../lib/code-editor/files/use-read-image-file';
 import { ImageFullscreen } from '../../ui/ImageFullscreen';
@@ -6,19 +7,6 @@ import { MissingArtifact } from '../MissingArtifact';
 
 type SheetData = Extract<ChatArtifact, { kind: 'contact-sheet' }>;
 type Cell = SheetData['cells'][number];
-
-const THEME_ORDER: Record<Cell['theme'], number> = { light: 0, dark: 1 };
-
-function cellLabel(cell: Cell): string {
-  return `${cell.width} px · ${cell.theme === 'dark' ? 'Dark' : 'Light'}`;
-}
-
-/** Rows by theme, columns by width, so each row reads narrow to wide. */
-function orderCells(cells: Cell[]): Cell[] {
-  return [...cells].sort(
-    (a, b) => THEME_ORDER[a.theme] - THEME_ORDER[b.theme] || a.width - b.width,
-  );
-}
 
 type CellProps = {
   cell: Cell;

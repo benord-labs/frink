@@ -2,7 +2,7 @@
  * it is on screen. Renders nothing for a command main has no output for. */
 
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
-import { formatElapsedTime } from '../../../lib/agent-chat/elapsed-time/format-elapsed-time';
+import { formatElapsedTime } from '../../../../shared/lib/elapsed-time/format-elapsed-time';
 import { trpc } from '../../../lib/trpc';
 
 const POLL_MS = 1000;

@@ -13,7 +13,7 @@ import {
 } from '../../../../shared/lib/agent-questions/answered-questions';
 import { TRIGGER_BUBBLE_MARKER } from '../../../../shared/lib/trigger-bubble-marker';
 import { coerceTriggerSummary, type TriggerSummary } from '../../../../shared/lib/trigger-summary';
-import { isPlanApprovalTriggerText } from '../../../../shared/types/plan';
+import { isPlanApprovalTriggerText, PLAN_ACCEPTED_LABEL } from '../../../../shared/types/plan';
 import { subAgentJobSchema, subAgentWakeSchema } from '../../../../shared/types/sub-agents';
 import {
   DropdownMenu,
@@ -398,7 +398,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
                   showRollback && 'pr-10',
                 )}
               >
-                Plan accepted
+                {PLAN_ACCEPTED_LABEL}
               </div>
             </div>
           ) : (

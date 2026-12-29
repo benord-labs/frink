@@ -1,6 +1,6 @@
-import { aiProvider } from '../../../../../shared/lib/ai-providers';
 import { frinkToolPartName } from '../../../../../shared/lib/mcp-tool-name';
 import { readSubAgentLink } from '../../../../../shared/lib/sub-agent-result';
+import { subAgentName } from '../../../../../shared/lib/sub-agent-words';
 import type { MobileMessage } from '../../../../../shared/types/remote/mobile';
 import type { MobileAgent } from '../../../../../shared/types/remote/mobile-agent';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../../../../../shared/types/sub-agents';
 import { listSubAgents } from '../../../sub-agents/view';
 import { record } from '../context';
+import { problemForPhone } from './problem';
 
 const ASK_AGENT = frinkToolPartName('ask_agent');
 
@@ -24,13 +25,11 @@ export async function readAgentsOf(subChatId: string): Promise<AgentsByChat> {
   return new Map((await listSubAgents(subChatId)).map((view) => [view.chatId, view]));
 }
 
-const forPhone = ({ chatId, subChatId, title, agent, state }: SubAgentView): MobileAgent => ({
-  chatId,
-  subChatId,
-  title,
-  provider: aiProvider(agent)?.longName ?? agent,
-  state,
-});
+const forPhone = (view: SubAgentView): MobileAgent => {
+  const { chatId, subChatId, title, agent, state, problem } = view;
+  const known = { chatId, subChatId, title, agent, provider: subAgentName(agent), state };
+  return problem ? { ...known, problem: problemForPhone(problem) } : known;
+};
 
 /** The sub-agent an `ask_agent` step started or wrote to, as it stands now. None for any other step,
  * and once its chat is deleted, as there is nothing left to open. */

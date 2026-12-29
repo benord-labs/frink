@@ -10,24 +10,10 @@
  * Generic over the part shape so it depends on no feature-internal types.
  */
 import { useEffect, useMemo, useRef } from 'react';
-
-type CollapsiblePart = { type?: string; text?: string; toolCallId?: string };
-
-/** Last text-after-tools index, or -1 while the message has no settled trailing text. */
-function findFinalTextIndex(parts: readonly CollapsiblePart[]): number {
-  let lastToolIndex = -1;
-  let lastTextIndex = -1;
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    // A nested part (composite "parent:child" id) renders inside a subagent card, never in the
-    // timeline, so it must not move the anchor: a subagent still working after the root answered
-    // would otherwise hold the whole turn open, un-collapsed, until it finished.
-    if (part.toolCallId?.includes(':')) continue;
-    if (part.type?.startsWith('tool-')) lastToolIndex = i;
-    if (part.type === 'text' && part.text?.trim()) lastTextIndex = i;
-  }
-  return lastToolIndex !== -1 && lastTextIndex > lastToolIndex ? lastTextIndex : -1;
-}
+import {
+  type CollapsiblePart,
+  findFinalTextIndex,
+} from '../../../../shared/lib/assistant-parts/final-text';
 
 export function useCollapseBoundary<P extends CollapsiblePart>(params: {
   messageId: string | undefined;

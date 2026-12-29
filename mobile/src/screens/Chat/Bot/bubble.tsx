@@ -2,9 +2,12 @@ import { isValidElement, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { BOT_INK } from '@frink/shared/lib/bot/character';
 import type { BotProfile } from '@frink/shared/types/bot';
+import type { MobileTextRun } from '@frink/shared/types/remote/mobile';
 import { accentFill } from '../../../ui/BotCharacter/colour';
 import { Text } from '../../../ui/text';
 import { radius, useTheme } from '../../../ui/theme';
+import { OwnFold } from '../Message/fold';
+import { MentionText } from '../Message/mention-text';
 
 const BUBBLE = { paddingHorizontal: 15, paddingVertical: 9, borderRadius: 20 } as const;
 
@@ -26,18 +29,20 @@ export function BotBubble({ children }: { children: ReactNode }) {
 
 /** Something the person says, in the bot's colour. */
 export function OwnBubble({
-  children,
+  text,
+  runs,
   colour,
 }: {
-  children: string;
+  text: string;
+  runs?: MobileTextRun[];
   colour: BotProfile['colour'];
 }) {
   const t = useTheme();
   return (
     <View style={{ ...BUBBLE, maxWidth: '84%', backgroundColor: accentFill(colour, t.dark) }}>
-      <Text variant="row" selectable style={{ fontWeight: '400', color: BOT_INK }}>
-        {children}
-      </Text>
+      <OwnFold variant="row" linkStyle={{ color: BOT_INK }}>
+        <MentionText variant="row" text={text} runs={runs} ink={BOT_INK} />
+      </OwnFold>
     </View>
   );
 }

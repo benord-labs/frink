@@ -17,20 +17,18 @@ import { Text } from '../../ui/text';
 import { GUTTER, radius, space, useTheme } from '../../ui/theme';
 import { needsYouCount } from '../Queue/queue-view';
 import { BotTitle, type BotTitleInfo } from './Bot/title';
+import { headerState } from './chat-state';
 import { Sheet } from './Composer/sheet';
-
-function activityWords(activity: MobileActivity, elapsed: string): string | null {
-  if (activity === 'running') return elapsed ? `Running ${elapsed}` : 'Running';
-  if (activity === 'background') return 'Background';
-  return null;
-}
 
 export type TitleInfo = {
   name: string;
   kind: 'chat' | 'flow' | undefined;
   project: string | undefined;
   activity: MobileActivity | undefined;
+  /** What a running turn says, clock included: "Working for 12s". */
   elapsed: string;
+  /** A question or permission in it is open. */
+  isWaiting?: boolean;
   /** The bot's own chat goes by its face. */
   bot?: BotTitleInfo | null;
 };
@@ -75,9 +73,9 @@ function Dot() {
 
 // Reason: Header states have browser tests; CRAP estimates zero without their coverage map.
 // fallow-ignore-next-line complexity
-function ChatSubtitle({ kind, project, activity, elapsed }: Omit<TitleInfo, 'name' | 'bot'>) {
+function ChatSubtitle({ kind, project, ...live }: Omit<TitleInfo, 'name' | 'bot'>) {
   const t = useTheme();
-  const state = activity ? activityWords(activity, elapsed) : null;
+  const state = headerState(live);
   const words = [kind === 'flow' && 'Flow', project].filter(Boolean);
   if (!words.length && !state) return null;
   return (
@@ -93,14 +91,10 @@ function ChatSubtitle({ kind, project, activity, elapsed }: Omit<TitleInfo, 'nam
         </Text>
       )}
       {words.length > 0 && state && <Dot />}
-      {activity === 'running' && <PulseDot color={t.accent} size={6} />}
+      {state?.color === 'accent' && <PulseDot color={t.accent} size={6} />}
       {state && (
-        <Text
-          variant="label"
-          color={activity === 'running' ? 'accent' : 'secondary'}
-          style={{ fontWeight: '500' }}
-        >
-          {state}
+        <Text variant="label" color={state.color} style={{ fontWeight: '500' }}>
+          {state.words}
         </Text>
       )}
     </View>
@@ -296,11 +290,11 @@ export function useChatHeader(title: TitleInfo, onDelete: (() => Promise<void>) 
   const deleteRef = useRef(onDelete);
   deleteRef.current = onDelete;
   const canDelete = !!onDelete;
-  const { name, kind, project, activity, elapsed, bot } = title;
+  const { name, kind, project, activity, elapsed, isWaiting, bot } = title;
   const { look, mood, hops } = bot ?? {};
   useLayoutEffect(() => {
-    store.set({ name, kind, project, activity, elapsed, bot, changes });
-  }, [store, name, kind, project, activity, elapsed, look, mood, hops, changes]);
+    store.set({ name, kind, project, activity, elapsed, isWaiting, bot, changes });
+  }, [store, name, kind, project, activity, elapsed, isWaiting, look, mood, hops, changes]);
   useLayoutEffect(() => {
     navigation.setOptions({ title: name });
   }, [navigation, name]);

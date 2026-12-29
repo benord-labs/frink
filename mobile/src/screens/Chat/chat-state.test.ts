@@ -6,6 +6,7 @@ import {
   chatPollInterval,
   composerMode,
   composerPlaceholder,
+  headerState,
 } from './chat-state';
 
 describe('composerMode', () => {
@@ -79,5 +80,24 @@ describe('actionEnabled', () => {
     expect(actionEnabled('send', { ...draft, text: 'Hi', uploading: true })).toBe(false);
     expect(actionEnabled('send', { ...draft, text: 'Hi', failed: true })).toBe(false);
     expect(actionEnabled('unavailable', { ...draft, text: 'Hi' })).toBe(false);
+  });
+});
+
+describe('headerState', () => {
+  const running = { activity: 'running' as const, elapsed: 'Working for 12s' };
+
+  it('says that the chat waits for you, whatever else it does', () => {
+    const waiting = { words: 'Waiting for you', color: 'attention' };
+    expect(headerState({ ...running, isWaiting: true })).toEqual(waiting);
+  });
+
+  it('says what a chat does, and nothing of one at rest', () => {
+    expect(headerState(running)).toEqual({ words: 'Working for 12s', color: 'accent' });
+    expect(headerState({ activity: 'background', elapsed: '' })).toEqual({
+      words: 'Background',
+      color: 'secondary',
+    });
+    expect(headerState({ activity: 'idle', elapsed: '' })).toBeNull();
+    expect(headerState({ activity: undefined, elapsed: '' })).toBeNull();
   });
 });

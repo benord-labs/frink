@@ -35,7 +35,6 @@ describe('PromptBody — Bash branch', () => {
       <PromptBody
         prompt={makePrompt({ tool: 'Bash' })}
         isBash={true}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="this project"
         requestPath="npm test"
@@ -51,7 +50,6 @@ describe('PromptBody — Bash branch', () => {
       <PromptBody
         prompt={makePrompt({ tool: 'Bash' })}
         isBash={true}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="this project"
         requestPath={longCommand}
@@ -69,7 +67,6 @@ describe('PromptBody — file-op branch', () => {
       <PromptBody
         prompt={makePrompt({ tool: 'Edit', pathLocation: 'in-current-project' })}
         isBash={false}
-        isFileOpTool={true}
         isPathInCurrentProject={true}
         projectDisplayName="frink"
         requestPath="/proj/src/foo.ts"
@@ -86,7 +83,6 @@ describe('PromptBody — file-op branch', () => {
       <PromptBody
         prompt={makePrompt({ tool: 'Read' })}
         isBash={false}
-        isFileOpTool={true}
         isPathInCurrentProject={false}
         projectDisplayName="frink"
         requestPath="/etc/hosts"
@@ -102,7 +98,6 @@ describe('PromptBody — MCP branch', () => {
       <PromptBody
         prompt={makePrompt({ tool: 'mcp__shortcut-frink__stories-list' })}
         isBash={false}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="this project"
         requestPath=""
@@ -118,7 +113,6 @@ describe('PromptBody — MCP branch', () => {
       <PromptBody
         prompt={makePrompt({ tool: 'mcp__neon__create_database' })}
         isBash={false}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="this project"
         requestPath=""
@@ -133,7 +127,6 @@ describe('PromptBody — MCP branch', () => {
       <PromptBody
         prompt={makePrompt({ tool: 'mcp__shortcut-frink__stories-list' })}
         isBash={false}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="this project"
         requestPath=""
@@ -153,7 +146,6 @@ describe('PromptBody — MCP branch', () => {
           presentation: makeRegistrationPresentation(),
         })}
         isBash={false}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="frink"
         requestPath="agent-controlled summary"
@@ -178,7 +170,6 @@ describe('PromptBody — MCP branch', () => {
           presentation: makeRegistrationPresentation(),
         })}
         isBash={false}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="frink"
         requestPath="agent-controlled summary"
@@ -203,7 +194,6 @@ describe('PromptBody — MCP branch', () => {
           presentation: malformedPresentation,
         })}
         isBash={false}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="frink"
         requestPath="agent-controlled summary"
@@ -244,7 +234,6 @@ describe('PromptBody — MCP branch', () => {
           },
         })}
         isBash={false}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="frink"
         requestPath=""
@@ -285,7 +274,6 @@ describe('PromptBody — MCP branch', () => {
           },
         })}
         isBash={false}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="frink"
         requestPath=""
@@ -312,7 +300,6 @@ describe('PromptBody — MCP branch', () => {
           },
         })}
         isBash={false}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="frink"
         requestPath=""
@@ -330,7 +317,6 @@ describe('PromptBody — browser grant branch', () => {
       <PromptBody
         prompt={makePrompt({ tool, input: { url: origin } })}
         isBash={false}
-        isFileOpTool={false}
         isPathInCurrentProject={false}
         projectDisplayName="frink"
         requestPath={origin}

@@ -32,7 +32,7 @@ import {
 } from '../chat-state';
 import { Note } from '../note';
 import { ACTION, AttachButton, AttachmentTray, type Attachments } from './attach';
-import { ModeMenu, ModelMenus, type ComposerPatch } from './controls';
+import { AutoSwitch, ModeMenu, ModelMenus, type ComposerPatch } from './controls';
 import { LINE, messageInputSizing } from './input-sizing';
 import { MicButton } from './mic';
 
@@ -185,7 +185,6 @@ export function Composer({
       uploading: attachments.uploading,
       failed: attachments.failed,
     });
-  const choosing = activity === 'idle' && executionReady;
   const dictationNote = dictation.notice ? { text: dictation.notice, error: false } : null;
   const shown =
     note ??
@@ -201,12 +200,16 @@ export function Composer({
   const context =
     below ??
     (composer && (
-      <ModeMenu
-        mode={composer.mode}
-        debugAvailable={composer.debugAvailable}
-        disabled={busy}
-        onMode={onMode}
-      />
+      <>
+        <ModeMenu
+          mode={composer.mode}
+          debugAvailable={composer.debugAvailable}
+          accountType={composer.account?.type}
+          disabled={busy}
+          onMode={onMode}
+        />
+        <AutoSwitch composer={composer} disabled={busy} onUpdate={onUpdate} />
+      </>
     ));
   // Context stays above the floating composer; the model and Send share its lower row.
   return (
@@ -216,7 +219,7 @@ export function Composer({
           <Note error={shown.error}>{shown.text}</Note>
         </View>
       )}
-      {choosing && context && (
+      {executionReady && context && (
         <View
           style={{
             flexDirection: 'row',
@@ -268,7 +271,7 @@ export function Composer({
               gap: space.md,
             }}
           >
-            {choosing && settings}
+            {executionReady && settings}
           </View>
           {onVoice && mode !== 'unavailable' && !value.trim() && (
             <IconButton icon={AudioLines} label="Voice mode" size={ACTION} onPress={onVoice} />

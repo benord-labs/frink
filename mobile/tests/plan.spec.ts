@@ -57,14 +57,16 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 
 test.describe('a plan waiting for review', () => {
   for (const scheme of ['dark', 'light'] as const)
-    test(`reads as a folded card with Approve and Send back (${scheme})`, async ({ page }) => {
+    test(`reads as a folded card with Approve & Run and Send back (${scheme})`, async ({
+      page,
+    }) => {
       await page.emulateMedia({ colorScheme: scheme });
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await openApp(page, { data: { chat: planChat() } });
       await openChat(page, { id: 'chat-4' });
-      await expect(card(page).getByText('Plan ready for your review')).toBeVisible();
-      await expect(button(page, 'Approve')).toBeVisible();
+      await expect(card(page).getByText('Plan ready for review')).toBeVisible();
+      await expect(button(page, 'Approve & Run')).toBeVisible();
       // Deciding is the next step, so the message box steps aside as it does for a question.
       await expect(messageBox(page)).toHaveCount(0);
       await expect(button(page, 'Show more')).toBeVisible();
@@ -78,10 +80,10 @@ test.describe('a plan waiting for review', () => {
       expect(errors).toEqual([]);
     });
 
-  test('Approve asks the computer to build this exact plan', async ({ page }) => {
+  test('Approve & Run asks the computer to build this exact plan', async ({ page }) => {
     const state = await openApp(page, { data: { chat: planChat() } });
     await openChat(page, { id: 'chat-4' });
-    await button(page, 'Approve').click();
+    await button(page, 'Approve & Run').click();
     await expect.poll(() => requestsOf(state, 'approvePlan').length).toBe(1);
     expect(requestsOf(state, 'approvePlan')[0]).toMatchObject({
       chatId: 'chat-4',
@@ -100,11 +102,11 @@ test.describe('a plan waiting for review', () => {
           : undefined,
     });
     await openChat(page, { id: 'chat-4' });
-    await button(page, 'Approve').click();
+    await button(page, 'Approve & Run').click();
     await expect(page.getByText('This plan changed. Refresh to see the latest one.')).toBeVisible();
     await button(page, 'Send back').click();
     // Writing a note leaves one way forward: send it, or cancel.
-    await expect(button(page, 'Approve')).toHaveCount(0);
+    await expect(button(page, 'Approve & Run')).toHaveCount(0);
     const note = page.getByRole('textbox', { name: 'What should change' });
     await note.fill('Retry for up to a day, not 30 minutes.');
     await page.screenshot({ path: 'test-results/sc4145-plan-send-back-dark.png' });
@@ -142,19 +144,24 @@ test.describe('a plan waiting for review', () => {
     expect(edited.requestId).not.toBe(first.requestId);
   });
 
-  test('a decided plan stays readable without actions, and the message box returns', async ({
+  test('a decided plan closes but stays readable, and the message box returns', async ({
     page,
   }) => {
     await openApp(page, { data: { chat: planChat(false) } });
     await openChat(page, { id: 'chat-4' });
     await expect(card(page).getByText('Plan', { exact: true })).toBeVisible();
-    await expect(button(page, 'Approve')).toHaveCount(0);
+    await expect(button(page, 'Approve & Run')).toHaveCount(0);
+    await expect(card(page).getByText('Retry failed Stripe webhooks')).toBeVisible();
+    await expect(card(page).getByText('Show retries on the admin dashboard.')).toHaveCount(0);
     // Copy covers the plan too, so it sits under the card rather than between prose and plan.
     const copyTop = (await button(page, 'Copy message').boundingBox())?.y ?? 0;
-    const showMoreTop = (await button(page, 'Show more').boundingBox())?.y ?? Infinity;
-    expect(copyTop).toBeGreaterThan(showMoreTop);
+    const planTop = (await button(page, 'Show the plan').boundingBox())?.y ?? Infinity;
+    expect(copyTop).toBeGreaterThan(planTop);
     await expect(messageBox(page)).toBeVisible();
-    await expect(button(page, 'Show more')).toBeVisible();
+    await page.screenshot({ path: 'test-results/sc4145-plan-closed-dark.png' });
+    await button(page, 'Show the plan').click();
+    await expect(card(page).getByText('Show retries on the admin dashboard.')).toBeVisible();
+    await expect(button(page, 'Hide the plan')).toBeVisible();
     await page.screenshot({ path: 'test-results/sc4145-plan-decided-dark.png' });
   });
 
@@ -163,7 +170,7 @@ test.describe('a plan waiting for review', () => {
     await openTab(page, 'Queue');
     await page.getByTestId('queue-row-task-plan').click();
     await expect.poll(() => requestsOf(state, 'chat').some((r) => r.id === 'chat-4')).toBe(true);
-    await expect(button(page, 'Approve')).toBeInViewport();
+    await expect(button(page, 'Approve & Run')).toBeInViewport();
     await page.screenshot({ path: 'test-results/sc4145-plan-from-queue-dark.png' });
   });
 });

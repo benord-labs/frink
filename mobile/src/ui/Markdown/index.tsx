@@ -104,7 +104,8 @@ export function Markdown({ content }: { content: string }) {
         allowFontScaling
         enableLinkPreview={false}
         enableTaskListItemToggle={false}
-        md4cFlags={{ latexMath: false }}
+        // A single line break holds, as on the computer.
+        md4cFlags={{ latexMath: false, hardSoftBreaks: true }}
         onLinkPress={(event) => void openLink(event)}
         onLinkLongPress={() => undefined}
         selectionColor={t.accent}

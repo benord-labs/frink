@@ -5,7 +5,7 @@ import {
   chatArtifactLabel,
   type PageRef,
 } from '../../../../shared/types/chat-artifacts';
-import { pageCaption } from '../../../lib/chat-artifacts/page-caption';
+import { pageCaption } from '../../../../shared/lib/chat-artifacts/page-caption';
 import type { ReadImageFile } from '../../../lib/code-editor/files/use-read-image-file';
 import { ArtifactIssues } from './ArtifactIssues';
 import { ContactSheetArtifact } from './ContactSheetArtifact';

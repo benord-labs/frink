@@ -2,6 +2,13 @@
  * Constants for Unified Sidebar
  */
 
+import {
+  CHAT_STATE_WORDS,
+  GENERAL_CHATS,
+  NO_CHATS,
+  TASK_STATUS_WORDS,
+} from '../../../../shared/lib/chat-status';
+
 export const STRINGS = {
   /** Sidebar header wordmark: keyboard/tap target for logo easter-egg and bounce. */
   FRINK_LOGO_INTERACTIVE: 'Frink, tap for effects',
@@ -14,7 +21,7 @@ export const STRINGS = {
   SPLIT_PANE: 'Split Pane',
   ADD_PANE: 'Add Pane',
   PROJECTS: 'Projects',
-  GENERAL_CHATS: 'General Chats',
+  GENERAL_CHATS,
   SETTINGS: 'Settings',
   ARCHIVE: 'Archive',
   DISCORD: 'Join our Discord',
@@ -22,7 +29,7 @@ export const STRINGS = {
   HIDE_FLOW_CHATS: 'Hide Flow chats',
   SHOW_FLOW_CHATS: 'Show Flow chats',
   NO_PROJECTS: 'No projects registered',
-  NO_CHATS: 'No chats yet',
+  NO_CHATS,
   UNTITLED_CHAT: 'Untitled chat',
   LOAD_PROJECT_PLACEHOLDER: 'Load a project to start chatting',
   DELETE_ALL_CHATS_IN_FOLDER: 'Delete all chats in this folder',
@@ -81,9 +88,7 @@ export const SIDEBAR_TASK_PRESENTATION: Record<SidebarTaskStatus, SidebarTaskPre
   // Text/icon use --status-warning-foreground (theme-split, AA both themes); the pale
   // --status-warning is dots/fills only — as text it reads ~1.2:1 on a light background.
   pending: {
-    label: 'Queued',
-    shortLabel: 'Queue',
-    ariaLabel: 'Task queued',
+    ...TASK_STATUS_WORDS.pending,
     textClassName: 'text-warning',
     dotClassName: 'bg-[hsl(var(--status-warning))]',
     bgClassName: 'bg-[hsl(var(--status-warning)/0.12)]',
@@ -91,18 +96,14 @@ export const SIDEBAR_TASK_PRESENTATION: Record<SidebarTaskStatus, SidebarTaskPre
   },
   // biome-ignore lint/style/useNamingConvention: DB enum value used as discriminator
   plan_ready: {
-    label: 'Plan ready',
-    shortLabel: 'Plan',
-    ariaLabel: 'Plan awaiting approval',
+    ...TASK_STATUS_WORDS.plan_ready,
     textClassName: 'text-info-fg',
     dotClassName: 'bg-info-fg',
     bgClassName: 'bg-info-fg/12',
     iconClassName: 'text-info-fg',
   },
   running: {
-    label: 'Running',
-    shortLabel: 'Running',
-    ariaLabel: 'Task running',
+    ...TASK_STATUS_WORDS.running,
     textClassName: 'text-[hsl(var(--primary))]',
     dotClassName: 'bg-[hsl(var(--primary))]',
     bgClassName: 'bg-[hsl(var(--primary)/0.12)]',
@@ -110,9 +111,7 @@ export const SIDEBAR_TASK_PRESENTATION: Record<SidebarTaskStatus, SidebarTaskPre
   },
   // biome-ignore lint/style/useNamingConvention: DB enum value used as discriminator
   needs_attention: {
-    label: 'Needs attention',
-    shortLabel: 'Attention',
-    ariaLabel: 'Task needs attention',
+    ...TASK_STATUS_WORDS.needs_attention,
     textClassName: 'text-warning',
     dotClassName: 'bg-[hsl(var(--status-warning))]',
     bgClassName: 'bg-[hsl(var(--status-warning)/0.12)]',
@@ -126,18 +125,14 @@ export const SIDEBAR_TASK_PRESENTATION: Record<SidebarTaskStatus, SidebarTaskPre
   // /0.1 fill, ~12.3:1 on dark --card — passes AA in every row state, so unlike `cancelled` below
   // this pill keeps its translucent fill (no opaque --card needed).
   done: {
-    label: 'Ready for review',
-    shortLabel: 'Review',
-    ariaLabel: 'Task ready for review',
+    ...TASK_STATUS_WORDS.done,
     textClassName: 'text-[hsl(var(--status-online-text))]',
     dotClassName: 'bg-[hsl(var(--status-online))]',
     bgClassName: 'bg-[hsl(var(--status-online)/0.1)]',
     iconClassName: 'text-[hsl(var(--status-online-text))]',
   },
   failed: {
-    label: 'Failed',
-    shortLabel: 'Fail',
-    ariaLabel: 'Task failed',
+    ...TASK_STATUS_WORDS.failed,
     textClassName: 'text-[hsl(var(--destructive))]',
     dotClassName: 'bg-[hsl(var(--destructive))]',
     bgClassName: 'bg-[hsl(var(--destructive)/0.12)]',
@@ -151,9 +146,7 @@ export const SIDEBAR_TASK_PRESENTATION: Record<SidebarTaskStatus, SidebarTaskPre
   // background regardless of row state → `--muted-foreground` on `--card` is ~4.83:1 light / ~5.11:1
   // dark (passes AA), in every row state.
   cancelled: {
-    label: 'Cancelled',
-    shortLabel: 'Cancelled',
-    ariaLabel: 'Flow run cancelled',
+    ...TASK_STATUS_WORDS.cancelled,
     textClassName: 'text-[hsl(var(--muted-foreground))]',
     dotClassName: 'bg-[hsl(var(--muted-foreground))]',
     bgClassName: 'bg-[hsl(var(--card))]',
@@ -178,8 +171,7 @@ type ChatStatePresentation = {
 
 export const CHAT_STATE_PRESENTATION: Record<ChatActiveState, ChatStatePresentation> = {
   loading: {
-    label: 'Running',
-    ariaLabel: 'Agent is running',
+    ...CHAT_STATE_WORDS.loading,
     iconClassName: 'text-[hsl(var(--primary))]',
     textClassName: 'text-[hsl(var(--primary))]',
     bgClassName: 'bg-[hsl(var(--primary)/0.12)]',
@@ -187,8 +179,7 @@ export const CHAT_STATE_PRESENTATION: Record<ChatActiveState, ChatStatePresentat
     showPill: false, // corner activity dot is enough — pills reserved for task/flow "Run"
   },
   pendingQuestion: {
-    label: 'Waiting',
-    ariaLabel: 'Waiting for your response',
+    ...CHAT_STATE_WORDS.pendingQuestion,
     // Attention state — uses the sanctioned amber --status-warning family (was a banned raw blue),
     // so the whole sidebar reads on one status palette: green=ready, amber=needs you, red=failed,
     // primary=running, muted=cancelled.
@@ -199,8 +190,7 @@ export const CHAT_STATE_PRESENTATION: Record<ChatActiveState, ChatStatePresentat
     showPill: true,
   },
   pendingPlan: {
-    label: 'Plan',
-    ariaLabel: 'Plan awaiting approval',
+    ...CHAT_STATE_WORDS.pendingPlan,
     // Info (cyan) is the one status hue the sidebar hadn't claimed, so it reads as its own state
     // rather than a second amber. --info-fg is the AA-safe text/icon step of that role and flips
     // per theme at the token layer, so no dark: variant is needed here.
@@ -211,8 +201,7 @@ export const CHAT_STATE_PRESENTATION: Record<ChatActiveState, ChatStatePresentat
     showPill: false,
   },
   unseenChanges: {
-    label: 'Updated',
-    ariaLabel: 'Has unseen changes',
+    ...CHAT_STATE_WORDS.unseenChanges,
     iconClassName: 'text-[hsl(var(--status-online-text))]',
     textClassName: 'text-[hsl(var(--status-online-text))]',
     bgClassName: 'bg-[hsl(var(--status-online)/0.1)]',

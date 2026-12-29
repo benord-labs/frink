@@ -18,6 +18,7 @@ import {
 import { useReadImageFile } from '../../../lib/code-editor/files/use-read-image-file';
 import { useBotColour } from '../../../lib/bot/bot-chat';
 import { useCollapseBoundary } from '../../../lib/agent-chat/collapse/use-collapse-boundary';
+import { buildNestedToolsMap } from '../../../../shared/lib/assistant-parts/nested-tools';
 import type { AgentActivity } from '../../../../shared/types/wake-hold/agent-activity';
 import { isLiveStatus } from '../../../lib/agent-chat/agents/agents-atoms';
 import { useRevealedMessage } from '../../../lib/agent-chat/agents/reveal-card';
@@ -73,7 +74,7 @@ import { MessageJsonDisplay } from '../ui/message-json-display';
 import { WorkedLabel } from '../ui/WorkedLabel';
 import { WorkLog } from '../ui/WorkLog';
 import { CollapsibleSteps } from '../CollapsibleSteps';
-import { buildNestedToolsMap, getAnswerText } from './active-chat/utils';
+import { getAnswerText } from './active-chat/utils';
 import { toAgentPlanToolPartFromFrinkPlan } from './assistant-message-item-plan-part';
 import { MemoizedTextPart } from './memoized-text-part';
 

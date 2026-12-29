@@ -29,12 +29,15 @@ import {
   isSubagentTaskPart,
   partLifecycleState,
   reRootAtProjectDir,
+  stepTitle,
   type ToolMeta,
 } from './tool-registry-shared';
 
 export { isSubagentTaskPart } from './tool-registry-shared';
 
 import { formatMcpToolName, parseMcpToolFullName } from '../../../../shared/lib/mcp-tool-name';
+import { PLAN_READY_TITLE } from '../../../../shared/lib/plan-words';
+import { STEP_WORDS } from '../../../../shared/lib/work-log/step-words';
 import { TERMINAL_TOOL_PART_STATES } from '../../../../shared/types/assistant-message';
 import { hasActiveTransport } from '../../../lib/stores/active-transport-registry';
 import type { MessagePart } from '../stores/message-store';
@@ -140,6 +143,12 @@ function getDisplayPath(filePath: string): string {
   return filePath;
 }
 
+/** The file a step works on, once its input has finished streaming in. */
+const filePathOf = (part: MessagePart): string =>
+  part.state === 'input-streaming' ? '' : getStringValue(part.input, 'file_path');
+const fileName = (part: MessagePart): string => filePathOf(part).split('/').pop() ?? '';
+const fileTooltip = (part: MessagePart): string => getDisplayPath(filePathOf(part));
+
 /** Format diff stats as colored HTML subtitle. */
 function formatDiffSubtitle(added: number, removed: number): string {
   return `<span class="text-[11px] text-[light-dark(#587C0B,#A3BE8C)]">+${added}</span> <span class="text-[11px] text-[light-dark(#AD0807,#AE5A62)]">-${removed}</span>`;
@@ -243,7 +252,7 @@ const agentToolRegistryDefinition = {
       const isPending = part.state !== 'output-available' && part.state !== 'output-error';
       const isInputStreaming = part.state === 'input-streaming';
       if (isInputStreaming) return 'Preparing search';
-      if (isPending) return 'Exploring files';
+      if (isPending) return STEP_WORDS.Glob.running;
 
       const numFiles = getNumberValue(part.output, 'numFiles');
       return numFiles > 0 ? `Found ${numFiles} files` : 'No files found';
@@ -272,10 +281,10 @@ const agentToolRegistryDefinition = {
       const isPending = part.state !== 'output-available' && part.state !== 'output-error';
       const isInputStreaming = part.state === 'input-streaming';
       if (isInputStreaming) return 'Preparing to list';
-      if (isPending) return 'Listing files';
+      if (isPending) return STEP_WORDS.LS.running;
 
       const numFiles = getNumberValue(part.output, 'numFiles');
-      return numFiles > 0 ? `Listed ${numFiles} files` : 'Listed files';
+      return numFiles > 0 ? `Listed ${numFiles} files` : STEP_WORDS.LS.done;
     },
     subtitle: (part) => {
       if (part.state === 'input-streaming') return '';
@@ -291,23 +300,12 @@ const agentToolRegistryDefinition = {
   'tool-Read': {
     icon: Eye,
     title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
       const isInputStreaming = part.state === 'input-streaming';
       if (isInputStreaming) return 'Preparing to read';
-      return isPending ? 'Reading' : 'Read';
+      return stepTitle(STEP_WORDS.Read)(part);
     },
-    subtitle: (part) => {
-      // Don't show subtitle while input is still streaming
-      if (part.state === 'input-streaming') return '';
-      const filePath = getStringValue(part.input, 'file_path');
-      if (!filePath) return ''; // Don't show "file" placeholder during streaming
-      return filePath.split('/').pop() || '';
-    },
-    tooltipContent: (part) => {
-      if (part.state === 'input-streaming') return '';
-      const filePath = getStringValue(part.input, 'file_path');
-      return getDisplayPath(filePath);
-    },
+    subtitle: fileName,
+    tooltipContent: fileTooltip,
     variant: 'simple',
   },
 
@@ -359,13 +357,7 @@ const agentToolRegistryDefinition = {
       if (isInputStreaming) return 'Preparing to create';
       return 'Create';
     },
-    subtitle: (part) => {
-      // Don't show subtitle while input is still streaming
-      if (part.state === 'input-streaming') return '';
-      const filePath = getStringValue(part.input, 'file_path');
-      if (!filePath) return ''; // Don't show "file" placeholder during streaming
-      return filePath.split('/').pop() || '';
-    },
+    subtitle: fileName,
     variant: 'simple',
   },
 
@@ -375,31 +367,18 @@ const agentToolRegistryDefinition = {
       const isInputStreaming = part.state === 'input-streaming';
       if (isInputStreaming) return 'Preparing to delete';
       if (getEditToolDenialState(part).permissionDenied) return 'Delete blocked';
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
-      // Reason: pre-existing clone; the icon-library swap only renamed identifiers inside it
-      // fallow-ignore-next-line code-duplication
-      return isPending ? 'Deleting' : 'Deleted';
+      return stepTitle(STEP_WORDS.Delete)(part);
     },
-    subtitle: (part) => {
-      if (part.state === 'input-streaming') return '';
-      const filePath = getStringValue(part.input, 'file_path');
-      if (!filePath) return '';
-      return filePath.split('/').pop() || '';
-    },
-    tooltipContent: (part) => {
-      if (part.state === 'input-streaming') return '';
-      const filePath = getStringValue(part.input, 'file_path');
-      return getDisplayPath(filePath);
-    },
+    subtitle: fileName,
+    tooltipContent: fileTooltip,
     variant: 'simple',
   },
 
   'tool-Bash': {
     icon: SquareTerminal,
     title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
       if (part.state === 'input-streaming') return 'Generating command';
-      return isPending ? 'Running command' : 'Ran command';
+      return stepTitle(STEP_WORDS.Bash)(part);
     },
     subtitle: (part) => (part.state === 'input-streaming' ? '' : bashCommandLabel(part.input)),
     subtitleLong: (part) => {
@@ -414,10 +393,9 @@ const agentToolRegistryDefinition = {
   'tool-WebFetch': {
     icon: Globe,
     title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
       const isInputStreaming = part.state === 'input-streaming';
       if (isInputStreaming) return 'Preparing fetch';
-      return isPending ? 'Fetching' : 'Fetched';
+      return stepTitle(STEP_WORDS.WebFetch)(part);
     },
     subtitle: (part) => {
       // Don't show subtitle while input is still streaming
@@ -435,10 +413,9 @@ const agentToolRegistryDefinition = {
   'tool-WebSearch': {
     icon: Search,
     title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
       const isInputStreaming = part.state === 'input-streaming';
       if (isInputStreaming) return 'Preparing search';
-      return isPending ? 'Searching web' : 'Searched web';
+      return stepTitle(STEP_WORDS.WebSearch)(part);
     },
     subtitle: (part) => {
       // Don't show subtitle while input is still streaming
@@ -451,9 +428,8 @@ const agentToolRegistryDefinition = {
   'tool-ToolSearch': {
     icon: Search,
     title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
       if (part.state === 'input-streaming') return 'Preparing search';
-      return isPending ? 'Searching tools' : 'Searched tools';
+      return stepTitle(STEP_WORDS.ToolSearch)(part);
     },
     subtitle: (part) => {
       if (part.state === 'input-streaming') return '';
@@ -474,9 +450,9 @@ const agentToolRegistryDefinition = {
       const isPending = part.state !== 'output-available' && part.state !== 'output-error';
       const action = getStringValue(part.input, 'action') || 'update';
       if (isPending) {
-        return action === 'add' ? 'Adding todo' : 'Updating todos';
+        return action === 'add' ? 'Adding todo' : STEP_WORDS.TodoWrite.running;
       }
-      return action === 'add' ? 'Added todo' : 'Updated todos';
+      return action === 'add' ? 'Added todo' : STEP_WORDS.TodoWrite.done;
     },
     subtitle: (part) => {
       const todos = getArrayValue<unknown>(part.input, 'todos');
@@ -489,10 +465,7 @@ const agentToolRegistryDefinition = {
   // Task management tools
   'tool-TaskCreate': {
     icon: Plus,
-    title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
-      return isPending ? 'Creating task' : 'Created task';
-    },
+    title: stepTitle(STEP_WORDS.TaskCreate),
     subtitle: (part) => {
       const subject = getStringValue(part.input, 'subject');
       return subject.length > 40 ? `${subject.slice(0, 37)}...` : subject;
@@ -509,12 +482,12 @@ const agentToolRegistryDefinition = {
         if (status === 'in_progress') return 'Starting task';
         if (status === 'completed') return 'Completing task';
         if (status === 'deleted') return 'Deleting task';
-        return 'Updating task';
+        return STEP_WORDS.TaskUpdate.running;
       }
       if (status === 'in_progress') return 'Started task';
       if (status === 'completed') return 'Completed task';
       if (status === 'deleted') return 'Deleted task';
-      return 'Updated task';
+      return STEP_WORDS.TaskUpdate.done;
     },
     subtitle: (part) => {
       const subject = getStringValue(part.input, 'subject');
@@ -529,10 +502,7 @@ const agentToolRegistryDefinition = {
 
   'tool-TaskGet': {
     icon: Eye,
-    title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
-      return isPending ? 'Getting task' : 'Got task';
-    },
+    title: stepTitle(STEP_WORDS.TaskGet),
     subtitle: (part) => {
       const taskId = getStringValue(part.input, 'taskId');
       return taskId ? `#${taskId}` : '';
@@ -545,7 +515,7 @@ const agentToolRegistryDefinition = {
     title: (part) => {
       const isPending = part.state !== 'output-available' && part.state !== 'output-error';
       const tasks = getArrayValue<unknown>(part.output, 'tasks');
-      if (isPending) return 'Listing tasks';
+      if (isPending) return STEP_WORDS.TaskList.running;
       return `Listed ${tasks.length} tasks`;
     },
     subtitle: () => '',
@@ -568,7 +538,7 @@ const agentToolRegistryDefinition = {
         if (action === 'complete') return 'Completing plan';
         return 'Updating plan';
       }
-      if (status === 'awaiting_approval') return 'Plan ready for review';
+      if (status === 'awaiting_approval') return PLAN_READY_TITLE;
       if (status === 'approved') return 'Plan approved';
       if (status === 'completed') return 'Plan completed';
       return action === 'create' ? 'Created plan' : 'Updated plan';
@@ -587,7 +557,7 @@ const agentToolRegistryDefinition = {
       const isPending = part.state !== 'output-available' && part.state !== 'output-error';
       const status = getStringValue(part.input, 'status');
       if (isPending) return 'Creating plan';
-      if (status === 'awaiting_approval') return 'Plan ready for review';
+      if (status === 'awaiting_approval') return PLAN_READY_TITLE;
       if (status === 'approved') return 'Plan approved';
       if (status === 'completed') return 'Plan completed';
       return 'Plan';
@@ -600,9 +570,8 @@ const agentToolRegistryDefinition = {
   'tool-NotebookEdit': {
     icon: FileCode2,
     title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
       if (getEditToolDenialState(part).permissionDenied) return 'Notebook edit blocked';
-      return isPending ? 'Editing notebook' : 'Edited notebook';
+      return stepTitle(STEP_WORDS.NotebookEdit)(part);
     },
     subtitle: (part) => {
       const filePath = getStringValue(part.input, 'file_path');
@@ -615,10 +584,7 @@ const agentToolRegistryDefinition = {
   // Shell management tools
   'tool-BashOutput': {
     icon: Terminal,
-    title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
-      return isPending ? 'Getting output' : 'Got output';
-    },
+    title: stepTitle(STEP_WORDS.BashOutput),
     subtitle: (part) => {
       const pid = part.input?.pid;
       return pid !== undefined && pid !== null ? `PID: ${pid}` : '';
@@ -628,10 +594,7 @@ const agentToolRegistryDefinition = {
 
   'tool-KillShell': {
     icon: XCircle,
-    title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
-      return isPending ? 'Stopping shell' : 'Stopped shell';
-    },
+    title: stepTitle(STEP_WORDS.KillShell),
     subtitle: (part) => {
       const pid = part.input?.pid;
       return pid !== undefined && pid !== null ? `PID: ${pid}` : '';
@@ -642,10 +605,7 @@ const agentToolRegistryDefinition = {
   // Memory MCP tool
   'tool-search_nodes': {
     icon: Search,
-    title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
-      return isPending ? 'Searching memory' : 'Searched memory';
-    },
+    title: stepTitle(STEP_WORDS.search_nodes),
     subtitle: (part) => {
       const query = getStringValue(part.input, 'query');
       return query.length > 40 ? `${query.slice(0, 37)}...` : query;
@@ -654,19 +614,13 @@ const agentToolRegistryDefinition = {
   },
   'tool-frink_navigation_context': {
     icon: GitBranch,
-    title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
-      return isPending ? 'Reading navigation context' : 'Read navigation context';
-    },
+    title: stepTitle(STEP_WORDS.frink_navigation_context),
     subtitle: () => 'Origin/current project + worktree trail',
     variant: 'simple',
   },
   'tool-requestSwitchProject': {
     icon: GitBranch,
-    title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
-      return isPending ? 'Requesting project switch' : 'Project switch requested';
-    },
+    title: stepTitle(STEP_WORDS.requestSwitchProject),
     subtitle: (part) => getStringValue(part.input, 'project_id'),
     variant: 'simple',
   },
@@ -674,10 +628,7 @@ const agentToolRegistryDefinition = {
   // MCP tools
   'tool-ListMcpResources': {
     icon: Server,
-    title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
-      return isPending ? 'Listing resources' : 'Listed resources';
-    },
+    title: stepTitle(STEP_WORDS.ListMcpResources),
     subtitle: (part) => {
       const server = getStringValue(part.input, 'server');
       return server;
@@ -687,10 +638,7 @@ const agentToolRegistryDefinition = {
 
   'tool-ReadMcpResource': {
     icon: Database,
-    title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
-      return isPending ? 'Reading resource' : 'Read resource';
-    },
+    title: stepTitle(STEP_WORDS.ReadMcpResource),
     subtitle: (part) => {
       const uri = getStringValue(part.input, 'uri');
       return uri.length > 30 ? `...${uri.slice(-27)}` : uri;
@@ -714,10 +662,7 @@ const agentToolRegistryDefinition = {
   // Extended Thinking
   'tool-Skill': {
     icon: Sparkles,
-    title: (part) => {
-      const isPending = part.state !== 'output-available' && part.state !== 'output-error';
-      return isPending ? 'Loading skill' : 'Loaded skill';
-    },
+    title: stepTitle(STEP_WORDS.Skill),
     subtitle: (part) => {
       if (part.state === 'input-streaming') return '';
       return getStringValue(part.input, 'skill');

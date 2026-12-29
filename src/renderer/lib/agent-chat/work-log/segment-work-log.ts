@@ -1,6 +1,8 @@
 /** A message's compact work log: consecutive tool steps fold into one run row, while text and
  * standalone parts (cards the user must see or act on) render on their own. */
 
+import { HIDDEN_STEPS } from '../../../../shared/lib/work-log/step-words';
+
 type WorkLogPart = { type: string; text?: string; toolCallId?: string };
 
 /** A part with its position in the message, which cards key their per-part state by. */
@@ -13,8 +15,7 @@ export type WorkLogSegment<P> =
 /** Bookkeeping parts with nothing to show, which therefore never break a run either. */
 const HIDDEN_PART_TYPES: ReadonlySet<string> = new Set([
   'step-start',
-  'tool-TaskOutput',
-  'tool-ExitPlanMode',
+  ...[...HIDDEN_STEPS].map((name) => `tool-${name}`),
 ]);
 
 function isHidden(part: WorkLogPart, nestedToolIds: ReadonlySet<string>): boolean {

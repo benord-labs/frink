@@ -56,6 +56,12 @@ export function frinkToolWords(fullName: string, action = ''): string | null {
 /** A plugin's server is `plugin_<plugin>_<server>`, and the plugin is the name people know. */
 const PLUGIN_SERVER = /^plugin_([^_]+)_/;
 
+/** The app or service behind a connected server, as people know it. */
+export function connectedName(serverName: string): string {
+  const name = PLUGIN_SERVER.exec(serverName)?.[1] ?? serverName;
+  return formatMcpToolName(name.replace(/^(app|claude_ai)_/, ''));
+}
+
 /** The same for any connected tool, which goes by the name of its app or service. */
 export function connectedToolWords(fullName: string, action = ''): string | null {
   const parsed = parseMcpToolFullName(fullName);
@@ -63,6 +69,5 @@ export function connectedToolWords(fullName: string, action = ''): string | null
   if (FRINK_OWNED_MCP_SERVERS.has(parsed.serverName)) {
     return frinkToolWords(fullName, action) ?? 'Working on it';
   }
-  const name = PLUGIN_SERVER.exec(parsed.serverName)?.[1] ?? parsed.serverName;
-  return `Checking ${formatMcpToolName(name.replace(/^(app|claude_ai)_/, ''))}`;
+  return `Checking ${connectedName(parsed.serverName)}`;
 }

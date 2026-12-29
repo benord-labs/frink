@@ -4,7 +4,7 @@ import type { MobileActivity } from '@frink/shared/types/remote/mobile';
 /**
  * How long the current turn has run. The computer doesn't send a start time, so the clock only
  * runs when this screen saw the turn start (a send from here, or idle turning into running);
- * a chat opened mid-turn says "Running" without a number rather than a wrong one.
+ * a chat opened mid-turn says "Working…" without a number rather than a wrong one.
  */
 export function useTurnClock(
   activity: MobileActivity | undefined,

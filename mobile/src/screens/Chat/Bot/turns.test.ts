@@ -1,7 +1,7 @@
 import type { BotJobState } from '@frink/shared/types/bot';
 import { describe, expect, it } from 'vitest';
 import type { PendingMessage } from '../../../lib/chat/pending';
-import { groupTurns, openOn } from './turns';
+import { eagerWork, groupTurns, openOn } from './turns';
 
 const message = (id: string, role: 'user' | 'assistant', at?: number): PendingMessage => ({
   id,
@@ -33,6 +33,27 @@ describe('groupTurns', () => {
     ]);
   });
 
+  it('starts a turn at a sub-agent’s news, as the bot answers that too', () => {
+    const agent = {
+      chatId: 'c1',
+      subChatId: 's1',
+      title: 'Clean lamp photo',
+      provider: 'Codex',
+      state: 'done',
+    } as const;
+    const step = { type: 'tool', id: 'ask', name: 'ask_agent', state: 'completed' } as const;
+    const asked = { ...message('a1', 'assistant', 10), parts: [{ ...step, agent }] };
+    const news = {
+      ...message('n1', 'assistant'),
+      parts: [{ ...step, agent: { ...agent, isNews: true } }],
+    };
+    const messages = [message('u1', 'user'), asked, news, message('a2', 'assistant', 90)];
+    expect(outline(groupTurns(messages, new Map()))).toEqual([
+      ['u1', 10, ['u1', 'a1']],
+      ['n1', 90, ['n1', 'a2']],
+    ]);
+  });
+
   it('places a reply still being written by when it was first seen', () => {
     const messages = [message('u1', 'user'), message('a1', 'assistant')];
     expect(groupTurns(messages, new Map([['u1', 50]]))[0].at).toBe(50);
@@ -56,4 +77,11 @@ describe('what the chat opens on', () => {
     expect(openOn({ items, news: null }, 'new')).toBe('new');
     expect(openOn({ items, news: 'new' }, null)).toBeNull();
   });
+});
+
+it('fetches unasked the pictures of what waits for a yes and of the newest results', () => {
+  const item = (id: string, state: BotJobState, hasPicture: boolean) => ({ id, state, hasPicture });
+  const results = ['r1', 'r2', 'r3', 'r4'].map((id) => item(id, 'done', true));
+  const items = [item('asks', 'waiting', false), ...results, item('plain', 'done', false)];
+  expect([...eagerWork(items)]).toEqual(['asks', 'r2', 'r3', 'r4']);
 });

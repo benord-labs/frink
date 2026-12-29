@@ -7,6 +7,7 @@ export {
   noteAgentRequest,
   queueAgentMessage,
   setAgentActivityChatResolver,
+  workingAgentCalls,
 } from './record';
 export { setAgentActivityPublisher } from './publish';
 export { readAgentTranscript } from './transcript';

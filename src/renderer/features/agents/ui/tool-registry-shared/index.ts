@@ -1,4 +1,5 @@
 import type React from 'react';
+import { TERMINAL_TOOL_PART_STATES } from '../../../../../shared/types/assistant-message';
 import type { MessagePart } from '../../stores/message-store';
 
 export { isSubagentTaskPart } from '../../../../../shared/subagent-parts';
@@ -24,6 +25,12 @@ export type ToolMeta = {
   tooltipContent?: (part: MessagePart) => string;
   variant: ToolVariant;
 };
+
+/** A title that reads as under way until the step reports a result, in the words the phone shares. */
+export const stepTitle =
+  ({ running, done }: { running: string; done: string }) =>
+  ({ state }: Pick<MessagePart, 'state'>): string =>
+    TERMINAL_TOOL_PART_STATES.has(state ?? '') ? done : running;
 
 /** Safely extract a string value from a tool part's input. */
 export function getStringValue(input: Record<string, unknown> | undefined, key: string): string {

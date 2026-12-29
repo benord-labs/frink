@@ -1,15 +1,12 @@
 import { useAtomValue } from 'jotai';
 import { memo } from 'react';
 import {
+  answeredEntries,
   QUESTION_TIMED_OUT_RESULT,
-  toAnsweredQuestions,
+  QUESTIONS_SKIPPED_MESSAGE,
 } from '../../../../shared/lib/agent-questions/answered-questions';
 import { TextShimmer } from '../../../components/ui/text-shimmer';
-import {
-  askUserQuestionResultsAtom,
-  pendingUserQuestionsAtom,
-  QUESTIONS_SKIPPED_MESSAGE,
-} from '../atoms';
+import { askUserQuestionResultsAtom, pendingUserQuestionsAtom } from '../atoms';
 import { AnsweredQuestionsCard } from './AnsweredQuestionsCard';
 import { areAskUserQuestionPropsEqual } from './agent-tool-utils';
 
@@ -116,16 +113,9 @@ export const AgentAskUserQuestionTool = memo(function AgentAskUserQuestionTool({
     );
   }
 
-  // Show completed state with card layout. Prefer `questions`, so rows are labelled by the short
-  // `header` exactly as the parked-answer card is. `input.questions` is optional on this tool part
-  // (a result can outlive a truncated input), so fall back to the answers map, whose keys are the
-  // full question text — a longer label, but never a missing one.
-  if (isCompleted && answers) {
-    const entries = questions.length
-      ? toAnsweredQuestions(questions, answers)
-      : Object.entries(answers).map(([label, answer]) => ({ label, answer }));
-    return <AnsweredQuestionsCard entries={entries} className="mx-2" />;
-  }
+  // Show completed state with card layout, labelled as the parked-answer card is.
+  if (isCompleted && answers)
+    return <AnsweredQuestionsCard entries={answeredEntries(questions, answers)} className="mx-2" />;
 
   // Show pending state
   const firstQuestion = questions[0]?.header || questions[0]?.question;

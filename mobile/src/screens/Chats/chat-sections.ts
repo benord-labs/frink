@@ -1,4 +1,6 @@
-import type { MobileChatSummary } from '@frink/shared/types/remote/mobile';
+import { GENERAL_CHATS } from '@frink/shared/lib/chat-status';
+import type { MobileChatSummary, MobileProject } from '@frink/shared/types/remote/mobile';
+
 export type ChatSection = {
   key: string;
   title: string;
@@ -6,23 +8,27 @@ export type ChatSection = {
   data: MobileChatSummary[];
 };
 
-/** Projects and their chats keep the server's newest-first order. */
-export function chatSections(chats: MobileChatSummary[]): ChatSection[] {
+/** Every project from A to Z, also one without a chat, then the chats that have none. Chats keep the
+ * server's newest-first order. */
+export function chatSections(
+  chats: MobileChatSummary[],
+  projects: Pick<MobileProject, 'id' | 'name'>[] = [],
+): ChatSection[] {
   const sections = new Map<string | null, ChatSection>();
-  for (const chat of chats) {
-    let section = sections.get(chat.projectId);
-    if (!section) {
-      section = {
-        key: JSON.stringify(chat.projectId),
-        title: chat.projectName ?? 'Other chats',
-        projectId: chat.projectId,
-        data: [],
-      };
-      sections.set(chat.projectId, section);
-    }
-    section.data.push(chat);
-  }
-  return [...sections.values()];
+  const sectionOf = (projectId: string | null, title: string) => {
+    const known = sections.get(projectId);
+    if (known) return known;
+    const section: ChatSection = { key: JSON.stringify(projectId), title, projectId, data: [] };
+    sections.set(projectId, section);
+    return section;
+  };
+  for (const { id, name } of projects) sectionOf(id, name);
+  for (const chat of chats)
+    sectionOf(chat.projectId, chat.projectName ?? GENERAL_CHATS).data.push(chat);
+  return [...sections.values()].sort(
+    (a, b) =>
+      Number(a.projectId === null) - Number(b.projectId === null) || a.title.localeCompare(b.title),
+  );
 }
 
 /** History follows each chat's last activity, grouped by the phone's local calendar day. */
@@ -53,4 +59,30 @@ export function recentSections(chats: MobileChatSummary[], now = new Date()): Ch
     sections.get(key)!.data.push(chat);
   }
   return [...sections.values()];
+}
+
+/** Whether a name has what is searched for in it; without a search every name does. */
+export function nameMatcher(search: string): (name: string) => boolean {
+  const wanted = search.trim().toLowerCase();
+  return (name) => name.toLowerCase().includes(wanted);
+}
+
+type ListView = {
+  byProject: boolean;
+  /** The bot's chat, which has a row of its own above the list. */
+  botChatId: string | null | undefined;
+  projects: Pick<MobileProject, 'id' | 'name'>[] | undefined;
+  search: string;
+};
+
+/** The list as it is shown. The chats are the computer's answer to the search; the projects are all
+ * there are, and wait for the chats, which say whether one is empty. */
+export function listSections(
+  chats: MobileChatSummary[] | undefined,
+  { byProject, botChatId, projects, search }: ListView,
+): ChatSection[] {
+  const items = (chats ?? []).filter(({ id }) => id !== botChatId);
+  if (!byProject) return recentSections(items);
+  const matches = nameMatcher(search);
+  return chatSections(items, chats && projects?.filter(({ name }) => matches(name)));
 }

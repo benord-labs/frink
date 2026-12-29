@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { formatWorkedLabel } from '../../../../lib/agent-chat/elapsed-time/format-elapsed-time';
+import { formatWorkedLabel } from '../../../../../shared/lib/elapsed-time/format-elapsed-time';
 import { tickTextContent } from '../../../../lib/agent-chat/work-log/second-tick';
 
 type WorkedLabelProps = {

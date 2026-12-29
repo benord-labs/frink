@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MobileChatSummary } from '@frink/shared/types/remote/mobile';
-import { chatSections, recentSections } from './chat-sections';
+import { chatSections, listSections, recentSections } from './chat-sections';
 
 const chat = (id: string, projectId: string | null, projectName = 'frink'): MobileChatSummary => ({
   id,
@@ -50,10 +50,10 @@ describe('recentSections', () => {
 });
 
 describe('chatSections', () => {
-  it('keeps projects and their chats in newest-first order', () => {
+  it('sorts projects by name and keeps the chats in each newest first', () => {
     const sections = chatSections([
-      chat('a', 'p2', 'Billing'),
       chat('b', 'p1'),
+      chat('a', 'p2', 'Billing'),
       chat('c', 'p2', 'Billing'),
     ]);
     expect(sections.map((section) => [section.title, section.data.map((row) => row.id)])).toEqual([
@@ -64,16 +64,62 @@ describe('chatSections', () => {
 
   it('keeps distinct project ids separate even when names match', () => {
     const sections = chatSections([
+      { ...chat('c', null), projectName: null },
       chat('a', 'p1'),
       chat('b', 'p2'),
-      { ...chat('c', null), projectName: null },
     ]);
     expect(sections.map((section) => section.projectId)).toEqual(['p1', 'p2', null]);
     expect(new Set(sections.map((section) => section.key)).size).toBe(3);
-    expect(sections[2].title).toBe('Other chats');
+    expect(sections[2].title).toBe('General Chats');
+  });
+
+  it('lists a project without chats, once, and puts the chats without a project last', () => {
+    const sections = chatSections(
+      [{ ...chat('c', null), projectName: null }, chat('a', 'p1', 'Zebra')],
+      [
+        { id: 'p1', name: 'Zebra' },
+        { id: 'p3', name: 'apples' },
+      ],
+    );
+    expect(sections.map((section) => [section.title, section.data.length])).toEqual([
+      ['apples', 0],
+      ['Zebra', 1],
+      ['General Chats', 1],
+    ]);
   });
 
   it('returns no sections for no chats', () => {
     expect(chatSections([])).toEqual([]);
+  });
+});
+
+describe('listSections', () => {
+  const projects = [
+    { id: 'p1', name: 'Stockroom' },
+    { id: 'p2', name: 'Site' },
+  ];
+  const view = { byProject: true, botChatId: 'bot', projects, search: '' };
+  const outline = (...args: Parameters<typeof listSections>) =>
+    listSections(...args).map(({ title, data }) => [title, data.map(({ id }) => id)]);
+
+  it('leaves the bot’s chat to its own row, in both views', () => {
+    const chats = [chat('bot', null, ''), chat('a', 'p1', 'Stockroom')];
+    expect(outline(chats, view)).toEqual([
+      ['Site', []],
+      ['Stockroom', ['a']],
+    ]);
+    expect(outline(chats, { ...view, byProject: false })).toEqual([['Today', ['a']]]);
+  });
+
+  it('narrows the projects to a search, and keeps one whose chat was found', () => {
+    const found = [chat('stock list', 'p2', 'Site')];
+    expect(outline(found, { ...view, search: ' STOCK ' })).toEqual([
+      ['Site', ['stock list']],
+      ['Stockroom', []],
+    ]);
+  });
+
+  it('calls no project empty before the chats are there', () => {
+    expect(listSections(undefined, view)).toEqual([]);
   });
 });

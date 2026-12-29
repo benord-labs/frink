@@ -92,7 +92,7 @@ test.describe('a polled chat', () => {
     const before = requestsOf(state, 'chat').length;
     state.data.chat = conversation({}, 'running');
     await page.clock.runFor(4000);
-    await expect(page.getByTestId('chat-subtitle')).toContainText('Running');
+    await expect(page.getByTestId('chat-subtitle')).toContainText('Working');
     await page.waitForTimeout(1000);
     expect(requestsOf(state, 'chat').length).toBe(before + 1);
     // The running chat's shorter interval applies to the tick already waiting.

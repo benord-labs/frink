@@ -2,6 +2,7 @@ import { Button } from '@benord-labs/frink-primitives';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { ExpandIcon } from '../../../components/ui/expand-icon';
 import { memo, useEffect, useState } from 'react';
+import { APPROVE_PLAN_LABEL, PLAN_READY_TITLE } from '../../../../shared/lib/plan-words';
 import { type FrinkPlanStatus, stripPlanFrontmatter } from '../../../../shared/types/plan';
 import { MemoizedMarkdown } from '../../../components/chat-markdown-renderer';
 import { Kbd } from '../../../components/ui/kbd';
@@ -113,7 +114,7 @@ export const AgentPlanTool = memo(function AgentPlanTool({
       return 'Updating plan...';
     }
 
-    if (plan.status === 'awaiting_approval') return 'Plan ready for review';
+    if (plan.status === 'awaiting_approval') return PLAN_READY_TITLE;
     if (plan.status === 'completed') return 'Plan completed';
     if (plan.status === 'approved') return 'Plan approved';
     return plan.title;
@@ -221,7 +222,7 @@ export const AgentPlanTool = memo(function AgentPlanTool({
                   disabled={approveButtonDisabled}
                   title="Approves the plan and sends a message to start execution."
                 >
-                  Approve &amp; Run
+                  {APPROVE_PLAN_LABEL}
                   <Kbd shortcutId="approve-plan" className="ml-1.5 text-primary-foreground/70" />
                 </Button>
               )}

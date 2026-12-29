@@ -5,6 +5,7 @@
 
 import { useAtomValue } from 'jotai';
 import { useMemo } from 'react';
+import { GENERAL_CHATS } from '../../../../../shared/lib/chat-status';
 import { groupByCodebase } from '../../../../../shared/lib/project-codebase';
 import { heldChatIdsAtom } from '../../../../lib/stores/active-transport-registry';
 import type { ChatItem, CodebaseGroup } from '../types';
@@ -123,7 +124,7 @@ export function useGroupedProjects({
     if (generalChats.length > 0) {
       result.push({
         gitRemote: null,
-        displayName: 'General Chats',
+        displayName: GENERAL_CHATS,
         gitOwner: null,
         gitRepo: null,
         projects: [],

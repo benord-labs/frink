@@ -2,7 +2,7 @@ import { Globe } from 'lucide-react';
 import { z } from 'zod';
 import type { BrowserToolName } from '../../../../../shared/lib/browser/tool-names';
 import { TERMINAL_TOOL_PART_STATES } from '../../../../../shared/types/assistant-message';
-import { pageCaption } from '../../../../lib/chat-artifacts/page-caption';
+import { pageCaption } from '../../../../../shared/lib/chat-artifacts/page-caption';
 import type { MessagePart } from '../../stores/message-store';
 import { getStringValue, type ToolMeta } from '../tool-registry-shared';
 

@@ -1,5 +1,7 @@
+import openaiLogo from '@iconify-icons/ri/openai-fill';
 import mcpLogo from '@iconify-icons/simple-icons/modelcontextprotocol';
 import defaultFileIcon from '@iconify-icons/vscode-icons/default-file';
+import { aiProviderIcons } from '@frink/shared/lib/ai-provider-icons';
 import { fileTypeIcon } from '@frink/shared/lib/file-type-icons';
 import type { MobileTextRun } from '@frink/shared/types/remote/mobile';
 import {
@@ -13,6 +15,8 @@ import { useMemo } from 'react';
 import { SvgXml } from 'react-native-svg';
 import { useTheme } from '../../../ui/theme';
 import type { Attachment } from './parts';
+
+const aiProviderIcon = aiProviderIcons(openaiLogo);
 
 type IconifyData = { body: string; left?: number; top?: number; width?: number; height?: number };
 
@@ -64,4 +68,13 @@ export function AttachmentIcon({ item, size = 14 }: { item: Attachment; size?: n
   if (item.kind === 'image') return <ImageIcon size={size} color={t.secondary} />;
   if (item.kind === 'text') return <SquareDashedText size={size} color={t.secondary} />;
   return <FileIcon name={item.name} size={size} />;
+}
+
+/** A provider's own mark, as on the desktop, or a plain one without. */
+export function ProviderMark({ provider, size }: { provider: string | undefined; size: number }) {
+  const t = useTheme();
+  // An older computer names no provider here, which would pass for Claude.
+  const icon = provider ? aiProviderIcon(provider) : null;
+  if (!icon) return <Bot size={size} color={t.muted} />;
+  return <Iconify icon={icon} size={size} color={t.muted} />;
 }

@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { MobileChatDetail } from '@frink/shared/types/remote/mobile';
+import type { MobileChatDetail, MobilePermission } from '@frink/shared/types/remote/mobile';
 import type { MobileAgent, MobileToolPart } from '@frink/shared/types/remote/mobile-agent';
 import { openApp, type AppState } from './fixtures/app';
 import { MESSAGES, botChat, openWithBot } from './fixtures/bot';
 import { changeChat, conversation, messageBox, openChat, requestsOf } from './fixtures/chat';
+import { overviewFixture } from './fixtures/data';
 import { openHistory } from './fixtures/navigation';
 import { lampPicture, own, pictureChip, reply } from './fixtures/pictures';
 
@@ -11,6 +12,7 @@ const LAMP: MobileAgent = {
   chatId: 'chat-lamp',
   subChatId: 'sub-lamp',
   title: 'Clean lamp photo',
+  agent: 'codex',
   provider: 'Codex',
   state: 'working',
 };
@@ -45,7 +47,7 @@ const CHILD: MobileChatDetail = {
   ],
 };
 /** Answers for the sub-agent's own chat; everything else is as the test's `data` says. */
-const child: AppState['respond'] = (input) => {
+const child: NonNullable<AppState['respond']> = (input) => {
   if (input.type === 'chatPicture') return { image: lampPicture(800, 800) };
   if (input.type === 'chat' && input.id === LAMP.chatId) return CHILD;
   if (input.type === 'watchChat' && input.chatId === LAMP.chatId)
@@ -64,7 +66,7 @@ test('a sub-agent opens from its row, with its picture, and Back returns', async
   const state = await openApp(page, { data: { chat: parent() }, respond: child });
   await openChat(page);
   await expect(card(page)).toHaveAccessibleName('Asked Codex: Clean lamp photo, Working');
-  await expect(visibleText(page, 'Worked · 1 step')).toBeVisible();
+  await expect(visibleText(page, 'Worked')).toBeVisible();
   await page.screenshot({ path: 'test-results/sub-agent-row.png' });
   await card(page).click();
   await expect(visibleText(page, 'Here is the clean one.')).toBeVisible();
@@ -98,13 +100,57 @@ test('its row follows it, and its end is one small line', async ({ page }) => {
   await openChat(page);
   await expect(card(page)).toContainText('Working');
   changeChat(state, parent({ state: 'needs_permission' }));
-  await expect(card(page)).toContainText('Needs you');
+  await expect(card(page)).toContainText('Needs your OK');
+  changeChat(state, parent({ state: 'failed', problem: 'It stopped before it was done.' }));
+  await expect(card(page)).toContainText('Failed: It stopped before it was done.');
+  await page.screenshot({ path: 'test-results/sub-agent-failed.png' });
   changeChat(state, parent({ state: 'done' }, FINISHED));
   await expect(card(page)).toContainText('Done');
   await expect(news(page)).toHaveText('Codex finished: Clean lamp photo');
   await page.screenshot({ path: 'test-results/sub-agent-news.png' });
   await news(page).click();
   await expect(visibleText(page, 'Here is the clean one.')).toBeVisible();
+});
+
+test('its request is answered from the chat that asked it, once', async ({ page }) => {
+  const request: MobilePermission = {
+    requestId: 'perm-lamp',
+    chatId: LAMP.chatId,
+    subChatId: LAMP.subChatId,
+    title: 'Allow write in Stockroom?',
+    description: 'photos/lamp.png',
+    supported: true,
+    subAgentTitle: LAMP.title,
+  };
+  let open = true;
+  const elsewhere = { ...request, requestId: 'perm-else', chatId: 'chat-else' };
+  const state = await openApp(page, {
+    data: { chat: parent({ state: 'needs_permission' }, FINISHED) },
+    respond: (input) => {
+      if (input.type === 'overview')
+        return { ...overviewFixture(), permissions: open ? [request, elsewhere] : [] };
+      if (input.type === 'respondPermission') open = false;
+      return child(input);
+    },
+  });
+  await openChat(page);
+  const form = page.getByTestId('decision-permission-perm-lamp').filter({ visible: true });
+  await expect(form).toHaveCount(1);
+  await expect(form).toContainText('Sub-agent: Clean lamp photo');
+  await expect(form).toContainText('Allow write in Stockroom?');
+  await expect(page.getByTestId('decision-permission-perm-else')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/sub-agent-asks.png' });
+  await form.getByRole('button', { name: 'Allow this time', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect(requestsOf(state, 'respondPermission')).toEqual([
+    {
+      type: 'respondPermission',
+      requestId: 'perm-lamp',
+      chatId: LAMP.chatId,
+      subChatId: LAMP.subChatId,
+      approved: true,
+    },
+  ]);
 });
 
 test('the next launch opens the chat that asked, not the sub-agent', async ({ page }) => {

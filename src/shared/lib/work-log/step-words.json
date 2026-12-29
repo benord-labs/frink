@@ -1,0 +1,188 @@
+{
+  "Task": {
+    "running": "Agent working",
+    "done": "Agent finished"
+  },
+  "Agent": {
+    "running": "Agent working",
+    "done": "Agent finished"
+  },
+  "CodexSubagent": {
+    "running": "Agent working",
+    "done": "Agent finished"
+  },
+  "Grep": {
+    "running": "Searching code",
+    "done": "Searched code"
+  },
+  "Glob": {
+    "running": "Exploring files",
+    "done": "Explored files"
+  },
+  "LS": {
+    "running": "Listing files",
+    "done": "Listed files"
+  },
+  "Read": {
+    "running": "Reading",
+    "done": "Read",
+    "what": "a file"
+  },
+  "Edit": {
+    "running": "Editing",
+    "done": "Edited",
+    "what": "a file"
+  },
+  "MultiEdit": {
+    "running": "Editing",
+    "done": "Edited",
+    "what": "a file"
+  },
+  "Write": {
+    "running": "Writing",
+    "done": "Wrote",
+    "what": "a file"
+  },
+  "Delete": {
+    "running": "Deleting",
+    "done": "Deleted",
+    "what": "a file"
+  },
+  "NotebookEdit": {
+    "running": "Editing notebook",
+    "done": "Edited notebook"
+  },
+  "Bash": {
+    "running": "Running command",
+    "done": "Ran command"
+  },
+  "BashOutput": {
+    "running": "Getting output",
+    "done": "Got output"
+  },
+  "KillShell": {
+    "running": "Stopping shell",
+    "done": "Stopped shell"
+  },
+  "WebFetch": {
+    "running": "Fetching",
+    "done": "Fetched",
+    "what": "a page"
+  },
+  "WebSearch": {
+    "running": "Searching web",
+    "done": "Searched web"
+  },
+  "ToolSearch": {
+    "running": "Searching tools",
+    "done": "Searched tools"
+  },
+  "TodoWrite": {
+    "running": "Updating todos",
+    "done": "Updated todos"
+  },
+  "TaskCreate": {
+    "running": "Creating task",
+    "done": "Created task"
+  },
+  "TaskUpdate": {
+    "running": "Updating task",
+    "done": "Updated task"
+  },
+  "TaskGet": {
+    "running": "Getting task",
+    "done": "Got task"
+  },
+  "TaskList": {
+    "running": "Listing tasks",
+    "done": "Listed tasks"
+  },
+  "AskUserQuestion": {
+    "running": "Asking question",
+    "done": "Asked question"
+  },
+  "ImageGeneration": {
+    "running": "Generating image",
+    "done": "Generated image"
+  },
+  "Skill": {
+    "running": "Loading skill",
+    "done": "Loaded skill"
+  },
+  "search_nodes": {
+    "running": "Searching memory",
+    "done": "Searched memory"
+  },
+  "ListMcpResources": {
+    "running": "Listing resources",
+    "done": "Listed resources"
+  },
+  "ReadMcpResource": {
+    "running": "Reading resource",
+    "done": "Read resource"
+  },
+  "requestSwitchProject": {
+    "running": "Requesting project switch",
+    "done": "Project switch requested"
+  },
+  "frink_navigation_context": {
+    "running": "Reading navigation context",
+    "done": "Read navigation context"
+  },
+  "frink_flows_patch": {
+    "running": "Patching Flow...",
+    "done": "Patched Flow"
+  },
+  "frink_flows_list": {
+    "running": "Listing Flows...",
+    "done": "Listed Flows"
+  },
+  "frink_flows_list_catalog": {
+    "running": "Listing Catalog...",
+    "done": "Listed Catalog"
+  },
+  "frink_flows_get": {
+    "running": "Getting Flow...",
+    "done": "Got Flow"
+  },
+  "frink_flows_add_stage_runs": {
+    "running": "Adding stage runs...",
+    "done": "Added stage runs"
+  },
+  "frink_flows_run": {
+    "running": "Starting flow run...",
+    "done": "Started flow run"
+  },
+  "frink_flows_get_run": {
+    "running": "Inspecting Run...",
+    "done": "Inspected Run"
+  },
+  "frink_flows_continue_run": {
+    "running": "Continuing Run...",
+    "done": "Continued Run"
+  },
+  "frink_flows_cancel_run": {
+    "running": "Cancelling Run...",
+    "done": "Cancelled Run"
+  },
+  "frink_flows_get_batch": {
+    "running": "Inspecting Batch...",
+    "done": "Inspected Batch"
+  },
+  "frink_register_node": {
+    "running": "Registering Node...",
+    "done": "Registered Node"
+  },
+  "frink_batch_message": {
+    "running": "Sending Batch Message...",
+    "done": "Sent Batch Message"
+  },
+  "frink_flows_define_stages": {
+    "running": "Defining Stages...",
+    "done": "Defined Stages"
+  },
+  "frink_flows_start_batch": {
+    "running": "Starting batch...",
+    "done": "Started batch"
+  }
+}

@@ -431,7 +431,7 @@ export const justCreatedIdsAtom = atom<Set<string>>(new Set<string>());
 
 // Pending user questions from AskUserQuestion tool
 // Set when Claude requests user input, cleared when answered or skipped
-export const QUESTIONS_SKIPPED_MESSAGE = 'User skipped questions - proceed with defaults';
+export { QUESTIONS_SKIPPED_MESSAGE } from '../../../../shared/lib/agent-questions/answered-questions';
 
 export type PendingUserQuestion = {
   subChatId: string;

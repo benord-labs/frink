@@ -59,34 +59,50 @@ describe('a picture in a chat', () => {
         kind: 'image',
         name: 'Picture · Codex',
         picture: 'made:abc123.picture.png',
+        caption: 'Made by Codex',
       },
     ]);
     expect(await readChatPicture(SUB, 'made:abc123.picture.png')).toBe(url(PNG));
   });
 
-  it('shows both sides of a proof, every size of a sheet, and only names a recording', () => {
+  it('shows both sides of a proof, every size of a sheet, and nothing of a recording', () => {
     const file = (name: string) => put(made(SUB, name));
     const proof = artifact({
       kind: 'proof',
       before: file('proof1.before.png'),
       after: file('proof1.after.png'),
+      regions: [{ x: 0, y: 0, w: 2, h: 2 }],
+      changedPct: 12.4,
     });
     expect(projectPictures(proof, at)).toMatchObject([
-      { name: 'Before · localhost:3000', picture: 'made:proof1.before.png' },
-      { name: 'After · localhost:3000', picture: 'made:proof1.after.png' },
+      { name: 'Before · localhost:3000', picture: 'made:proof1.before.png', caption: 'Before' },
+      {
+        name: 'After · localhost:3000',
+        picture: 'made:proof1.after.png',
+        caption: 'After · 12% changed',
+      },
     ]);
     const cells = [
+      { width: 390, theme: 'dark', view: file('sheet3.view.png') },
+      { width: 1280, theme: 'light', view: file('sheet2.view.png') },
       { width: 390, theme: 'light', view: file('sheet1.view.png') },
-      { width: 1280, theme: 'dark', view: file('sheet2.view.png') },
     ];
     expect(projectPictures(artifact({ kind: 'contact-sheet', cells }), at)).toMatchObject([
-      { name: '390 px, light · localhost:3000', picture: 'made:sheet1.view.png' },
-      { name: '1280 px, dark · localhost:3000', picture: 'made:sheet2.view.png' },
+      { caption: '390 px · Light', picture: 'made:sheet1.view.png' },
+      { caption: '1280 px · Light', picture: 'made:sheet2.view.png' },
+      { caption: '390 px · Dark', picture: 'made:sheet3.view.png' },
     ]);
     const recording = artifact({ kind: 'recording', file: file('film01.video.webm') });
-    expect(projectPictures(recording, at)).toEqual([
-      { type: 'attachment', kind: 'image', name: 'Recording · localhost:3000' },
-    ]);
+    expect(projectPictures(recording, at)).toEqual([]);
+  });
+
+  it('has its page’s address under a screenshot, but never the path of a file', () => {
+    const view = put(made(SUB, 'abc123.view.png'));
+    const under = (url: string) =>
+      projectPictures(artifact({ kind: 'screenshot', page: { url }, view, full: view }), at)?.[0]
+        .caption;
+    expect(under('http://localhost:3000/lamps?sort=new')).toBe('localhost:3000/lamps');
+    expect(under('file:///Users/sam/lamps.html')).toBeUndefined();
   });
 
   it('is a name only when another chat keeps the file, as after a chat was copied', () => {

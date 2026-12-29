@@ -1,3 +1,4 @@
+import { PLAN_READY_TITLE } from '../../../../shared/lib/plan-words';
 import { type FrinkPlanStatus, isFrinkPlanMessagePartType } from '../../../../shared/types/plan';
 import type { MessagePart } from '../stores/message-store';
 
@@ -36,7 +37,7 @@ export function toAgentPlanToolPartFromFrinkPlan(part: MessagePart): AgentPlanTo
       action: 'create',
       plan: {
         id: typeof inp.planId === 'string' ? inp.planId : part.toolCallId,
-        title: typeof inp.summary === 'string' ? inp.summary : 'Plan ready for review',
+        title: typeof inp.summary === 'string' ? inp.summary : PLAN_READY_TITLE,
         summary: typeof inp.summary === 'string' ? inp.summary : undefined,
         planText: typeof inp.planText === 'string' ? inp.planText : undefined,
         status: (typeof inp.status === 'string'

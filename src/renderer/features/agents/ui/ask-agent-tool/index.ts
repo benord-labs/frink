@@ -1,7 +1,7 @@
 import { Users } from 'lucide-react';
-import { subAgentName } from '@/lib/agent-chat/sub-agents/sub-agent-words';
 import { frinkToolPartName } from '../../../../../shared/lib/mcp-tool-name';
 import { readSubAgentLink } from '../../../../../shared/lib/sub-agent-result';
+import { subAgentName } from '../../../../../shared/lib/sub-agent-words';
 import { TERMINAL_TOOL_PART_STATES } from '../../../../../shared/types/assistant-message';
 import type { SubAgentLink } from '../../../../../shared/types/sub-agents';
 import type { MessagePart } from '../../stores/message-store';

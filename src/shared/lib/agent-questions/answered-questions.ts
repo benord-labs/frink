@@ -23,6 +23,9 @@ export type AnsweredQuestion = { label: string; answer: string };
  */
 export const QUESTION_TIMED_OUT_RESULT = 'Timed out';
 
+/** The tool-part result of a question the user chose not to answer. */
+export const QUESTIONS_SKIPPED_MESSAGE = 'User skipped questions - proceed with defaults';
+
 /** The question fields both producers share — a subset of the shared `AgentUserQuestion` type. */
 type LabelledQuestion = { question: string; header: string };
 
@@ -40,6 +43,20 @@ export function toAnsweredQuestions(
     .map((q) => ({ label: q.header, answer: answers[q.question]?.trim() ?? '' }))
     .filter((entry) => entry.answer.length > 0);
 }
+
+/** What an answered card shows. An input cut short leaves no questions, and then the answers' own
+ * keys (each question in full) label them. */
+export function answeredEntries(
+  questions: ReadonlyArray<LabelledQuestion>,
+  answers: Record<string, string>,
+): AnsweredQuestion[] {
+  if (questions.length) return toAnsweredQuestions(questions, answers);
+  return Object.entries(answers).map(([label, answer]) => ({ label, answer }));
+}
+
+/** The heading of a card of answered questions. */
+export const answeredTitle = (count: number): string =>
+  count === 1 ? 'Answered' : `Answered · ${count} questions`;
 
 /**
  * Everything a producer needs: the model-visible `text` and the ready-to-attach display-only

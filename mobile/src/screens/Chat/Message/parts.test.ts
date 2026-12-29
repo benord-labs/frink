@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { MobileMessage } from '@frink/shared/types/remote/mobile';
-import type { MobileAgent } from '@frink/shared/types/remote/mobile-agent';
 import {
+  answerStart,
   attachmentsOf,
   contentGroups,
   copyText,
   newestPictures,
-  newsLine,
-  toolLabel,
+  nextAnswerStart,
+  realSteps,
   toolRunSummary,
   type Tool,
 } from './parts';
@@ -110,48 +110,165 @@ it('copies prose only', () => {
   ).toBe('One\n\nTwo');
 });
 
-it('says in one line how a sub-agent ended', () => {
-  const line = (state: MobileAgent['state']) => newsLine({ ...agent, state });
-  expect(line('done')).toBe('Codex finished: Clean desk photo');
-  expect(line('failed')).toBe('Codex failed: Clean desk photo');
-  expect(line('cut_off')).toBe('Codex was cut off: Clean desk photo');
+describe('a finished reply', () => {
+  const words = (text: string) => ({ type: 'text' as const, text });
+  const reply = (...parts: NonNullable<MobileMessage['parts']>): MobileMessage => ({
+    id: 'm',
+    role: 'assistant',
+    text: '',
+    parts,
+  });
+  const folded = (message: MobileMessage) => contentGroups(message, answerStart(message));
+
+  it('folds the remarks and steps before its answer', () => {
+    const groups = folded(
+      reply(words('Let me look.'), tool('Grep'), words('Found it.'), tool('Edit'), words('Fixed.')),
+    );
+    expect(groups).toEqual([
+      {
+        type: 'work',
+        groups: [
+          { type: 'text', text: 'Let me look.' },
+          { type: 'tools', tools: [tool('Grep')] },
+          { type: 'text', text: 'Found it.' },
+          { type: 'tools', tools: [tool('Edit')] },
+        ],
+      },
+      { type: 'text', text: 'Fixed.' },
+    ]);
+    expect(copyText(groups)).toBe('Let me look.\n\nFound it.\n\nFixed.');
+  });
+
+  it('keeps cards, plans, pictures, steers and answered questions in sight', () => {
+    const answered = { outcome: 'skipped' as const, questions: [{ label: 'Wall', answer: '' }] };
+    const picture = {
+      type: 'attachment' as const,
+      kind: 'image' as const,
+      name: 'Lamp',
+      picture: 'made:lamp',
+    };
+    const plan = { type: 'plan' as const, id: 'p1', text: '## Steps' };
+    const groups = folded(
+      reply(
+        tool('Read'),
+        { ...tool('ask'), agent },
+        tool('Edit'),
+        { ...tool('AskUserQuestion'), answered },
+        picture,
+        plan,
+        { type: 'steer', text: 'Darker.' },
+        words('Done.'),
+      ),
+    );
+    expect(groups.map(({ type }) => type)).toEqual([
+      'work',
+      'agent',
+      'answered',
+      'pictures',
+      'plan',
+      'steer',
+      'text',
+    ]);
+    expect(groups[0]).toEqual({
+      type: 'work',
+      groups: [{ type: 'tools', tools: [tool('Read'), tool('Edit')] }],
+    });
+  });
+
+  it('folds an earlier remark that stands next to the answer', () => {
+    expect(folded(reply(tool('Bash'), words('Started it.'), words('All passed.')))).toEqual([
+      {
+        type: 'work',
+        groups: [
+          { type: 'tools', tools: [tool('Bash')] },
+          { type: 'text', text: 'Started it.' },
+        ],
+      },
+      { type: 'text', text: 'All passed.' },
+    ]);
+  });
+
+  it('keeps a subagent that still works in sight, and folds it once it is done', () => {
+    const message = (state: Tool['state']) =>
+      reply(tool('Read'), tool('Task', state), tool('Bash'), words('It looks around.'));
+    expect(folded(message('running'))).toEqual([
+      { type: 'work', groups: [{ type: 'tools', tools: [tool('Read'), tool('Bash')] }] },
+      { type: 'tools', tools: [tool('Task', 'running')] },
+      { type: 'text', text: 'It looks around.' },
+    ]);
+    expect(folded(message('completed')).map(({ type }) => type)).toEqual(['work', 'text']);
+  });
+
+  it('counts the drawing of a picture as a step, as the computer does', () => {
+    const drawn = {
+      type: 'attachment' as const,
+      kind: 'image' as const,
+      name: 'Picture',
+      picture: 'drawn:ig_1:m',
+    };
+    const typesOf = (message: MobileMessage) => folded(message).map(({ type }) => type);
+    expect(typesOf(reply(words('On it.'), drawn, words('Here it is.')))).toEqual([
+      'work',
+      'pictures',
+      'text',
+    ]);
+    expect(typesOf(reply(tool('Read'), words('Drawing it.'), drawn))).toEqual([
+      'tools',
+      'text',
+      'pictures',
+    ]);
+  });
+
+  it('folds once it is over, and stays folded when background work wakes it up again', () => {
+    const done = reply(tool('Read'), words('The tests run.'));
+    expect(nextAnswerStart(-1, done, 'running')).toBe(-1);
+    expect(nextAnswerStart(-1, done, 'background')).toBe(1);
+    const again = reply(tool('Read'), words('The tests run.'), tool('Edit', 'running'));
+    expect(nextAnswerStart(1, again, 'running')).toBe(1);
+  });
+
+  it('has no answer to fold before when it ends in a step, or took none', () => {
+    expect(answerStart(reply(words('Looking.'), tool('Bash')))).toBe(-1);
+    expect(answerStart(reply(words('Hello.')))).toBe(-1);
+    expect(answerStart({ id: 'm', role: 'assistant', text: 'Hello.' })).toBe(-1);
+    expect(answerStart(reply(tool('Bash'), words('Done.')))).toBe(1);
+  });
 });
 
 describe('toolRunSummary', () => {
   it('names the step that is running', () => {
     expect(toolRunSummary([tool('Read'), tool('Bash', 'running')])).toEqual({
-      label: 'Working · Running a command',
+      label: 'Running command',
       state: 'running',
     });
   });
 
-  it('counts finished steps and never hides a failure or a stop', () => {
-    expect(toolRunSummary([tool('A')]).label).toBe('Worked · 1 step');
-    expect(toolRunSummary([tool('A'), tool('B', 'failed')]).label).toBe(
-      'Worked · 2 steps · 1 failed',
-    );
-    expect(toolRunSummary([tool('A'), tool('B', 'interrupted')])).toEqual({
-      label: 'Stopped · 2 steps',
+  it('stays live between two steps of a reply being written', () => {
+    expect(toolRunSummary([tool('Read')], true)).toEqual({
+      label: 'Read a file',
+      state: 'running',
+    });
+    expect(toolRunSummary([tool('Thinking')], true).label).toBe('Thinking');
+  });
+
+  it('says what was done, and never hides a failure or a stop', () => {
+    const steps = [tool('Bash'), tool('Thinking'), tool('Bash'), tool('Read')];
+    expect(toolRunSummary(steps)).toEqual({ label: 'Ran 2 commands, read 1 file', state: 'done' });
+    expect(toolRunSummary([...steps, tool('Bash', 'failed')])).toEqual({
+      label: 'Ran 3 commands, read 1 file · 1 failed',
+      state: 'failed',
+    });
+    expect(toolRunSummary([tool('Edit', 'interrupted')])).toEqual({
+      label: 'Edited 1 file · Stopped',
       state: 'stopped',
     });
-  });
-});
-
-describe('toolLabel', () => {
-  it('says what common tools do in plain words', () => {
-    expect(toolLabel('Bash')).toBe('Running a command');
-    expect(toolLabel('MultiEdit')).toBe('Editing files');
-    expect(toolLabel('Glob')).toBe('Searching the code');
-    expect(toolLabel('TodoWrite')).toBe('Updating the plan');
+    expect(toolRunSummary([tool('Thinking')]).label).toBe('Thought');
   });
 
-  it('names the service behind a connected tool', () => {
-    expect(toolLabel('mcp__github__create_issue')).toBe('Using github');
-    expect(toolLabel('mcp__claude_ai_Linear__list_issues')).toBe('Using Linear');
-  });
-
-  it('keeps any other name as it is', () => {
-    expect(toolLabel('Release task')).toBe('Release task');
+  it('leaves out bookkeeping and thoughts', () => {
+    const parts = [tool('TaskOutput'), tool('ExitPlanMode')];
+    expect(contentGroups({ id: 'm', role: 'assistant', text: '', parts })).toEqual([]);
+    expect(realSteps([tool('Thinking'), tool('Read')])).toEqual([tool('Read')]);
   });
 });
 

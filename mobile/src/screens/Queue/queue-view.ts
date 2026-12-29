@@ -119,6 +119,8 @@ type Decision = {
   /** The chat title the computer files the matching task under. */
   sourceTitle: string;
   title: string;
+  /** The sub-agent that asks, when one does. */
+  subAgentTitle?: string;
 };
 
 /** Questions and permissions, deduplicated against the attention tasks that carry them. */
@@ -141,6 +143,7 @@ function collectDecisions(data: MobileOverview) {
       subChatId: item.subChatId,
       sourceTitle: item.title,
       title: item.title,
+      subAgentTitle: item.subAgentTitle,
     })),
   ];
   const attention = data.queue.filter((item) => item.section === 'attention');
@@ -170,7 +173,9 @@ function decisionRow(decision: Decision, queue: MobileQueueItem[]): QueueRow {
     emphasis: true,
     kind,
     title: decision.title,
-    detail: line(kind, task?.projectName, ask),
+    detail: decision.subAgentTitle
+      ? `Sub-agent: ${decision.subAgentTitle}`
+      : line(kind, task?.projectName, ask),
     status: decision.type === 'question' ? QUESTION : PERMISSION,
     activityAt: task?.activityAt ?? null,
     target: {

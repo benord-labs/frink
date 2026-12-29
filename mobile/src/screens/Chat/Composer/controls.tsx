@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import { Pressable } from 'react-native';
+import { ToggleLeft, ToggleRight } from 'lucide-react-native';
+import { unsupportedModes } from '@frink/shared/lib/ai-providers';
+import { autoModeLabel } from '@frink/shared/lib/auto-mode-label';
 import {
   EFFORT_LABEL,
   findPickerSelection,
@@ -9,6 +13,9 @@ import {
 } from '@frink/shared/lib/model-picker-label/groups';
 import type { MobileChatMode, MobileComposer } from '@frink/shared/types/remote/mobile';
 import type { MobilePickerModel } from '@frink/shared/types/remote/mobile-picker';
+import { tell } from '../../../ui/tell';
+import { Text } from '../../../ui/text';
+import { useTheme } from '../../../ui/theme';
 import { MenuChip } from './menu';
 import { MODES, ModelSheet, modelLabel, selectedTier, type ComposerPatch } from './sheets';
 
@@ -24,7 +31,7 @@ const familyName = (family: Family) =>
   modelLabel({ ...family.defaultWindow.defaultTier, detail: undefined });
 
 /** Model and effort, inside the message box beside Attach. The rarer settings (context window,
- *  Thinking, speed, Auto, account) stay one tap further, in the sheet. */
+ *  Thinking, speed, account) stay one tap further, in the sheet. */
 export function ModelMenus({
   composer,
   disabled,
@@ -162,15 +169,21 @@ function EffortMenu({
 export function ModeMenu({
   mode,
   debugAvailable,
+  accountType,
   disabled,
   onMode,
 }: {
   mode: MobileChatMode;
   debugAvailable: boolean;
+  /** The login that answers: some have no Plan or Debug, which are then not offered. */
+  accountType?: string;
   disabled: boolean;
   onMode: (mode: MobileChatMode) => void;
 }) {
-  const modes = MODES.filter((candidate) => candidate.id !== 'debug' || debugAvailable);
+  const missing = unsupportedModes(accountType);
+  const modes = MODES.filter(
+    ({ id }) => !missing.includes(id) && (id !== 'debug' || debugAvailable),
+  );
   const label = modes.find((candidate) => candidate.id === mode)?.label ?? MODES[0].label;
   return (
     <MenuChip
@@ -186,5 +199,50 @@ export function ModeMenu({
         },
       ]}
     />
+  );
+}
+
+/** Whether routine steps are approved without asking, and one tap to change it. */
+export function AutoSwitch({
+  composer,
+  disabled,
+  onUpdate,
+}: {
+  composer: MobileComposer;
+  disabled: boolean;
+  onUpdate: (patch: ComposerPatch) => void;
+}) {
+  const t = useTheme();
+  const reason = composer.autoUnavailableReason;
+  const isOn = !reason && composer.settings.autoMode;
+  const label = autoModeLabel(isOn, !reason);
+  const Icon = isOn ? ToggleRight : ToggleLeft;
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel="Auto"
+      accessibilityHint={reason || undefined}
+      accessibilityState={{ checked: isOn, disabled }}
+      aria-checked={isOn}
+      disabled={disabled}
+      onPress={() => (reason ? tell(label, reason) : onUpdate({ autoMode: !isOn }))}
+      hitSlop={{ top: 8, bottom: 8 }}
+      style={({ pressed }) => ({
+        minHeight: 28,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        opacity: disabled ? 0.45 : pressed ? 0.6 : 1,
+      })}
+    >
+      <Icon size={17} color={isOn ? t.accent : t.muted} strokeWidth={2} />
+      <Text
+        variant="secondary"
+        color={isOn ? 'accent' : reason ? 'muted' : 'secondary'}
+        style={{ fontWeight: '500' }}
+      >
+        {label}
+      </Text>
+    </Pressable>
   );
 }

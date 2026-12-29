@@ -13,9 +13,12 @@ const BADGE_NUDGE = Platform.select({ ios: 4, default: 0 });
 function MentionBadge({
   kind,
   name,
+  isOnColour,
 }: {
   kind: NonNullable<MobileTextRun['mention']>;
   name: string;
+  /** On a coloured bubble the badge brings its own ground, so its icon and name stay readable. */
+  isOnColour: boolean;
 }) {
   const t = useTheme();
   return (
@@ -27,7 +30,7 @@ function MentionBadge({
         maxWidth: 220,
         paddingHorizontal: 6,
         borderRadius: 6,
-        backgroundColor: t.accentSoft,
+        backgroundColor: isOnColour ? t.solidCard : t.accentSoft,
         transform: [{ translateY: BADGE_NUDGE }],
       }}
     >
@@ -51,14 +54,18 @@ export function MentionText({
   text,
   runs,
   variant,
+  ink,
 }: {
   text: string;
   runs?: MobileTextRun[];
   variant?: TypeVariant;
+  /** The words' colour on a coloured bubble. */
+  ink?: string;
 }) {
+  const style = ink ? { color: ink, fontWeight: '400' as const } : undefined;
   if (!runs?.some((run) => run.mention))
     return (
-      <Text variant={variant} selectable>
+      <Text variant={variant} style={style} selectable>
         {text}
       </Text>
     );
@@ -66,12 +73,17 @@ export function MentionText({
   return (
     <Text
       variant={variant}
+      style={style}
       accessibilityLabel={text}
       selectable={!ios}
       onLongPress={ios ? () => copyPlain(text) : undefined}
     >
       {runs.map(({ text: name, mention }, index) =>
-        mention ? <MentionBadge key={`${index}-${name}`} kind={mention} name={name} /> : name,
+        mention ? (
+          <MentionBadge key={`${index}-${name}`} kind={mention} name={name} isOnColour={!!ink} />
+        ) : (
+          name
+        ),
       )}
     </Text>
   );

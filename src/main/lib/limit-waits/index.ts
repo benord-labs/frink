@@ -27,7 +27,7 @@ import { listWaits } from './view';
 export type { SettledTurn, TurnPlan };
 
 const deps = {
-  db: getDatabase,
+  db: () => getDatabase(),
   now: () => Date.now(),
   broadcast: (payload: LimitWaitsChangedPayload) =>
     broadcastToRenderer(LIMIT_WAITS_CHANGED, payload),

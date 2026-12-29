@@ -9,7 +9,8 @@ import { publicProcedure, router } from '../../../index';
 /** Each plan chat's last scan, and the `updated_at` it was read at: the sidebar polls every one. */
 const lastScans = new Map<string, { updatedAt: number; open: boolean }>();
 
-function isPlanOpen(
+/** Whether this Plan-mode conversation holds a plan that waits for Approve. */
+export function isPlanOpen(
   db: ReturnType<typeof getDatabase>,
   subChatId: string,
   updatedAt: number,

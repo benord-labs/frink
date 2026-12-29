@@ -57,21 +57,6 @@ export function taskStatus(status: string): Status {
   return TASK[status] ?? { word: humanize(status), tone: 'quiet', glyph: 'never' };
 }
 
-/** A sub-agent, on the card of the chat that asked it. */
-const AGENT = new Map<string, Status>([
-  ['working', { word: 'Working', tone: 'accent', glyph: 'live' }],
-  ['needs_permission', { word: 'Needs you', tone: 'attention', glyph: 'awaiting' }],
-  ['done', QUIET_DONE],
-  ['failed', { word: 'Failed', tone: 'danger', glyph: 'failed' }],
-  ['stopped', { word: 'Stopped', tone: 'quiet', glyph: 'cancelled' }],
-  ['cut_off', { word: 'Cut off', tone: 'quiet', glyph: 'paused' }],
-]);
-
-/** A newer computer may know a state this app does not. */
-export function agentStatus(state: string): Status {
-  return AGENT.get(state) ?? { word: humanize(state), tone: 'quiet', glyph: 'never' };
-}
-
 /** A chat's live state, as the desktop sidebar shows it: running pulses in primary, while a turn
  *  parked on background work is a static "Background" that does not count as running. */
 export function activityStatus(activity: MobileActivity): Status | null {
