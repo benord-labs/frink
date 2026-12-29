@@ -1,11 +1,13 @@
 import { useAtomValue } from 'jotai';
 import { type ReactElement, useMemo } from 'react';
 import { useUncommittedFiles } from '../../../../../lib/agent-chat/use-uncommitted-files';
+import { useBotQueue } from '../../../../../lib/bot/use-bot-queue';
 import { activeGoalAtom } from '../../../../../lib/commands/goal';
 import { wakeHeldAtomFamily } from '../../../../../lib/stores/active-transport-registry';
 import { trpc } from '../../../../../lib/trpc';
 import { useChatReading } from '../../../../../lib/voice/read-aloud';
 import type { SubChatFileChange } from '../../../atoms';
+import { BotQueue } from '../../../bot-chat/BotQueue';
 import type { AgentQueueItem } from '../../../lib/queue-utils';
 import { agentChatStore } from '../../../stores/agent-chat-store';
 import { messageAtomFamily, perSubChatMessageIdsAtomFamily } from '../../../stores/message-store';
@@ -45,11 +47,12 @@ function useSteerSupported(parentChatId: string): boolean {
 
 type StackedCardsInput = Pick<
   Props,
-  'subChatId' | 'queue' | 'changedFilesForSubChat' | 'projectPath' | 'isStreaming'
+  'parentChatId' | 'subChatId' | 'queue' | 'changedFilesForSubChat' | 'projectPath' | 'isStreaming'
 >;
 
 /** What the stacked cards show: uncommitted files, Claude's running goal, and a reply read aloud. */
 function useStackedCards({
+  parentChatId,
   subChatId,
   queue,
   changedFilesForSubChat,
@@ -64,10 +67,22 @@ function useStackedCards({
   const goal = useAtomValue(goalAtom);
   const waiting = useAtomValue(wakeHeldAtomFamily(subChatId)) !== null;
   const reading = useChatReading(subChatId);
-  const cardAbove = queue.length > 0 || uncommittedFiles.length > 0;
+  const botJobs = useBotQueue(parentChatId);
+  const queueAbove = botJobs.length + queue.length > 0;
+  const cardAbove = queueAbove || uncommittedFiles.length > 0;
   const aboveReading = cardAbove || goal !== null;
   const stacked = aboveReading || reading !== null || undefined;
-  return { uncommittedFiles, goal, waiting, reading, cardAbove, aboveReading, stacked };
+  return {
+    botJobs,
+    uncommittedFiles,
+    goal,
+    waiting,
+    reading,
+    queueAbove,
+    cardAbove,
+    aboveReading,
+    stacked,
+  };
 }
 
 function clearGoal(subChatId: string): void {
@@ -94,17 +109,26 @@ export function StatusAndQueueSection({
   handleStop,
 }: Props): ReactElement {
   const steerSupported = useSteerSupported(parentChatId);
-  const { uncommittedFiles, goal, waiting, reading, cardAbove, aboveReading, stacked } =
-    useStackedCards({ subChatId, queue, changedFilesForSubChat, projectPath, isStreaming });
+  const cards = useStackedCards({
+    parentChatId,
+    subChatId,
+    queue,
+    changedFilesForSubChat,
+    projectPath,
+    isStreaming,
+  });
+  const { botJobs, uncommittedFiles, goal, waiting, reading, cardAbove, aboveReading } = cards;
 
   return (
     // `data-stacked-cards` squares the top of the surface below (`composer-slot-surface`).
-    <div className="px-2 relative z-10" data-stacked-cards={stacked}>
+    <div className="px-2 relative z-10" data-stacked-cards={cards.stacked}>
       {/* The glass cards sit flush on the surface below them (each drops its bottom border), never
           tucked under it: glass behind glass shows through as a denser band. */}
       {/* Same column as that surface, so card and surface share both edges. */}
       <div className="w-full max-w-2xl mx-auto">
-        {/* Queue indicator card - top card */}
+        {/* What the bot does next, in its own chat - top card */}
+        <BotQueue chatId={parentChatId} jobs={botJobs} />
+        {/* Queue indicator card */}
         {queue.length > 0 && (
           <AgentQueueIndicator
             queue={queue}
@@ -116,6 +140,7 @@ export function StatusAndQueueSection({
             inputHasContent={inputHasContent}
             isStreaming={isStreaming}
             steerSupported={steerSupported}
+            hasCardAbove={botJobs.length > 0}
           />
         )}
         {/* Status card - bottom card, only while changed files are still uncommitted */}
@@ -127,7 +152,7 @@ export function StatusAndQueueSection({
             isCompacting={isCompacting}
             uncommittedFiles={uncommittedFiles}
             onStop={handleStop}
-            hasQueueCardAbove={queue.length > 0}
+            hasQueueCardAbove={cards.queueAbove}
           />
         )}
         {/* Goal card - by the composer, whose next message continues the goal */}

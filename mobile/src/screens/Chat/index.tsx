@@ -29,6 +29,7 @@ import { ResourceStatus } from '../../ui/resource-status';
 import { Screen } from '../../ui/screen';
 import { GUTTER, space, useTheme } from '../../ui/theme';
 import { NewChat } from '../NewChat';
+import { BotQueue } from './Bot/queue';
 import { useBotChat } from './Bot/use-bot-chat';
 import { chatPollInterval, decisionStillOpen, showsComposer } from './chat-state';
 import { Composer, useComposerAttachments, useComposerState, useSharedInto } from './Composer';
@@ -316,6 +317,7 @@ function ChatView({
               onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
               style={{ width: '100%', maxWidth: 720, alignSelf: 'center' }}
             >
+              {bot && <BotQueue bot={bot} />}
               <Composer
                 activity={data.activity}
                 executionReady={executionReady}
