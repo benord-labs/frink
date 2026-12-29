@@ -42,6 +42,8 @@ claims. Measurements are visual estimates at a 390 by 844 logical viewport.
    the desktop rim. Chats rows stay compact, with an explicit selected fill.
    Assistant prose remains unboxed; user messages use the shared glass material.
    The bot's own chat is the exception: both sides speak in bubbles, yours in its colour.
+   Your apps are one row of buttons under the bot's, scrolling sideways, and no row when
+   there are none. An app fills the screen under a header with close, back and reload.
 3. The composer uses Frink glass, a 25pt radius, a small send button and a compact
    tools row. Project and mode sit above it. Root launch leaves the keyboard closed.
    Drafts, attachment ownership and measured keyboard behavior retain their handlers.

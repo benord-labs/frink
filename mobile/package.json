@@ -55,6 +55,7 @@
     "react-native-screens": "~4.26.0",
     "react-native-svg": "15.15.4",
     "react-native-web": "^0.21.0",
+    "react-native-webview": "13.16.1",
     "socket.io-client": "^4.8.1",
     "tweetnacl": "1.0.3",
     "zod": "^4.4.3"
@@ -69,6 +70,7 @@
     "vitest": "^4.0.0"
   },
   "patchedDependencies": {
-    "expo-widgets@57.0.15": "patches/expo-widgets@57.0.15.patch"
+    "expo-widgets@57.0.15": "patches/expo-widgets@57.0.15.patch",
+    "react-native-webview@13.16.1": "patches/react-native-webview@13.16.1.patch"
   }
 }

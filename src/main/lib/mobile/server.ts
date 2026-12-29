@@ -7,11 +7,17 @@ import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import {
+  APP_HEAD_MAX_BYTES,
+  APP_PATH,
+  APP_REQUEST_MAX_BYTES,
+} from '../../../shared/lib/mobile-app-link';
+import {
   MOBILE_API_VERSION,
   mobileRequestSchema,
   type MobileRequest,
 } from '../../../shared/types/remote/mobile';
 import { notificationRegistrationSchema } from '../../../shared/types/remote/notifications';
+import type { AppForwarder } from './apps/forward';
 import type { MobilePairingStore } from './pairing-store';
 import { MobileApiError } from './domain/errors';
 import { captureContained } from '../sentry';
@@ -24,9 +30,14 @@ export type MobileUploader = (input: {
   mimeType: string;
   bytes: Uint8Array;
 }) => Promise<unknown>;
-/** Raw-body attachment uploads; everything else on this server is small JSON. */
 const ATTACHMENTS_PATH = '/api/attachments';
-export const MOBILE_UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
+/** Paths that take raw bytes; everything else on this server is small JSON. */
+const RAW_BODY_BYTES = new Map([
+  [ATTACHMENTS_PATH, 20 * 1024 * 1024],
+  [APP_PATH, APP_HEAD_MAX_BYTES + APP_REQUEST_MAX_BYTES],
+]);
+/** The most a request to `path` may carry. */
+export const bodyMaxBytes = (path: string) => RAW_BODY_BYTES.get(path) ?? 128 * 1024;
 /** Set by the channel bridge alone, to the channel a request arrived on. */
 export const MOBILE_CHANNEL_HEADER = 'x-frink-channel';
 type MobileEnvironment = { Variables: { mobileToken: string } };
@@ -73,6 +84,7 @@ export function createMobileApp(
   store: MobilePairingStore,
   execute: MobileExecutor,
   upload?: MobileUploader,
+  forward?: AppForwarder,
 ) {
   const app = new Hono<MobileEnvironment>();
   app.use(
@@ -87,7 +99,7 @@ export function createMobileApp(
     if (context.req.header('Origin'))
       return context.json({ error: 'Use the Frink mobile app.' }, 403);
     if (context.req.method !== 'POST') return context.json({ error: 'Method not allowed.' }, 405);
-    if (context.req.path === ATTACHMENTS_PATH) return next();
+    if (RAW_BODY_BYTES.has(context.req.path)) return next();
     const mediaType = context.req.header('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase();
     if (mediaType !== 'application/json') {
       return context.json({ error: 'Send an application/json request.' }, 415);
@@ -96,9 +108,7 @@ export function createMobileApp(
   });
   const tooLarge = (context: Context) => context.json({ error: 'Request is too large.' }, 413);
   app.use('*', async (context, next) =>
-    context.req.path === ATTACHMENTS_PATH
-      ? bodyLimit({ maxSize: MOBILE_UPLOAD_MAX_BYTES, onError: tooLarge })(context, next)
-      : bodyLimit({ maxSize: 128 * 1024, onError: tooLarge })(context, next),
+    bodyLimit({ maxSize: bodyMaxBytes(context.req.path), onError: tooLarge })(context, next),
   );
   app.post('/pair', async (context) => {
     const input = redemptionSchema.parse(await readJson(context.req));
@@ -123,6 +133,7 @@ export function createMobileApp(
   });
   app.use('/api', auth);
   app.use(ATTACHMENTS_PATH, auth);
+  app.use(APP_PATH, auth);
   app.use('/api/notifications', auth);
   app.post('/api/notifications', async (context) => {
     const input = notificationRegistrationSchema.parse(await readJson(context.req));
@@ -150,6 +161,11 @@ export function createMobileApp(
     const mimeType = context.req.header('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase();
     const bytes = new Uint8Array(await context.req.arrayBuffer());
     return context.json({ data: await upload({ ...input, mimeType: mimeType ?? '', bytes }) });
+  });
+  app.post(APP_PATH, async (context) => {
+    if (!forward) return context.json({ error: 'Not found.' }, 404);
+    const packed = new Uint8Array(await context.req.arrayBuffer());
+    return forward(packed, context.req.raw.signal);
   });
   app.notFound((context) => context.json({ error: 'Not found.' }, 404));
   app.onError((error, context) => {

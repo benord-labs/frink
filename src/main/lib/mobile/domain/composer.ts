@@ -22,9 +22,9 @@ import type { CodexSpeed } from '../../../../shared/types/execution';
 import type {
   MobileChatMode,
   MobileComposer,
-  MobilePickerModel,
   MobileRequest,
 } from '../../../../shared/types/remote/mobile';
+import type { MobilePickerModel } from '../../../../shared/types/remote/mobile-picker';
 import { codexCatalogForModel, codexPlanUsage } from '../../agent-runner/codex/usage';
 import {
   readComposerSettings,

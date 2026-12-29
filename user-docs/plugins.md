@@ -34,6 +34,12 @@ If the app already runs on another machine or online, click **Add app**, then **
 
 On Windows, Frink can't run apps for you yet. Start the app yourself and use its address.
 
+### On your phone
+
+The apps you added are in a row above the chats in the iPhone app, once it is paired in **Settings → Mobile**. Tap one to use the real app from anywhere, and add photos from your phone. Your computer has to be awake with Frink open and the app running.
+
+Some things only work on the computer: using the app offline, parts that update by themselves through a web socket, saving files out of the app, and signing in to it through another site. One upload can be up to 20 MB; stay in Frink until it is saved. Your phone never gets the app's token, and can't reach its tools.
+
 ### Make your own
 
 Put a file called `frink-app.json` at the top of the app's folder:

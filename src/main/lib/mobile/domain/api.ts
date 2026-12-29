@@ -28,6 +28,7 @@ import { readChatChanges } from './projections';
 import { readMobileChats, readMobileOverview, readMobileProjects } from './read';
 import { steerMobileMessage } from './steer';
 import { runMobileTaskAction } from './tasks';
+import { readMobileAppIcon } from '../apps';
 import { unwatchMobileChat, watchMobileChat, type MobileWatchContext } from '../stream/watch';
 import { captureContained } from '../../sentry';
 import { PhoneSafeRefusal } from '../../trpc/routers/task-refusals';
@@ -106,6 +107,11 @@ async function dispatch(
       return watchMobileChat(request, watching);
     case 'unwatchChat':
       return unwatchMobileChat(request, watching);
+    case 'appIcon':
+      return readMobileAppIcon(request.id);
+    case 'appUnopened':
+      captureContained(new Error('A phone could not serve an app'), { surface: 'mobile-apps' });
+      return { ok: true };
     case 'chatChanges':
       return readChatChanges((await requireChat(request.chatId)).chat, request.summaryOnly);
   }

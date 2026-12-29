@@ -7,6 +7,7 @@ import { windowManager } from '../../windows/window-manager';
 import { reportWork } from '../power/work-activity';
 import { onLiveChatEvent } from '../socket/streaming/live-stream/events';
 import { FRINK_RELAY_BASE_URL } from '../webhooks/base-url';
+import { createAppForwarder } from './apps/forward';
 import { executeMobileRequest, storeMobileAttachment, subChatBusy } from './domain-api';
 import { loadDesktopIdentity, resetDesktopIdentity, type DesktopIdentity } from './identity';
 import { startMobileLiveActivity } from './live-activity';
@@ -83,6 +84,7 @@ async function startHost(store: MobilePairingStore): Promise<void> {
       store,
       (request, channelId) => executeMobileRequest(request, { streams: hub, channelId }),
       storeMobileAttachment,
+      createAppForwarder(),
     );
     stopNotifications = startMobileNotifications(store, {
       desktop: desktopPresence,

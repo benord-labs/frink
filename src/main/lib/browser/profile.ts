@@ -16,7 +16,7 @@ export function appPartition(id: string, origin: string): string {
   return `persist:frink-app-${id}-${site}`;
 }
 
-const KEEP_SIGNED_IN_S = 30 * 24 * 60 * 60;
+export const KEEP_SIGNED_IN_S = 30 * 24 * 60 * 60;
 
 function withExpiry(cookie: Cookie, expirationDate: number): Electron.CookiesSetDetails {
   const { name, value, path = '/', secure, httpOnly, sameSite, hostOnly, domain = '' } = cookie;

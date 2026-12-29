@@ -18,6 +18,7 @@ import { usePendingAlert } from '../lib/notifications/alert-open';
 import { OverviewProvider } from '../lib/overview';
 import { onQueueLink } from '../lib/pairing-link';
 import { appStore } from '../lib/storage';
+import { AppScreen } from '../screens/App';
 import { SettingsScreen } from '../screens/Settings';
 import { useReduceMotion } from '../ui/glyphs';
 import { useTheme } from '../ui/theme';
@@ -62,7 +63,7 @@ function useOpenQueueLink(navigation: Navigation) {
 /** Remembers the conversation on screen, so the next launch reopens it. */
 function rememberChat(navigation: Navigation, deviceId: string | undefined) {
   const route = navigation.getCurrentRoute();
-  if (!deviceId || !route || route.name === 'Settings' || route.name === 'Changes') return;
+  if (!deviceId || !route || ['Settings', 'Changes', 'App'].includes(route.name)) return;
   // Voice mode belongs to its chat, so a relaunch reopens that chat.
   const chat = route.name === 'Chat' || route.name === 'Voice' ? route.params : undefined;
   void saveLastChat(deviceId, chat?.id ? { id: chat.id, subChatId: chat.subChatId } : null);
@@ -135,6 +136,11 @@ function CompanionScreens() {
                   name="Settings"
                   component={SettingsScreen}
                   options={{ title: 'Settings', presentation: 'modal' }}
+                />
+                <Stack.Screen
+                  name="App"
+                  component={AppScreen}
+                  options={{ title: '', presentation: 'fullScreenModal' }}
                 />
               </Stack.Navigator>
               {ready && <NavigationEvents navigation={navigation} />}

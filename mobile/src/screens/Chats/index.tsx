@@ -27,6 +27,7 @@ import { Text } from '../../ui/text';
 import { space, useTheme } from '../../ui/theme';
 import { confirmChatDeletion } from '../Chat/confirm';
 import { NOT_READY } from '../NewChat/new-chat-options';
+import { AppsRow, CAN_OPEN } from './apps-row';
 import { BotRow } from './bot-row';
 import { ChatRow } from './chat-row';
 import { chatSections, recentSections, type ChatSection } from './chat-sections';
@@ -127,9 +128,11 @@ function ChatList({
     { keep: true },
   );
   // An older computer says nothing of the bot, and its chat stays in the list.
-  const bot = useOverview().data?.bot;
+  const { bot, apps = [] } = useOverview().data ?? {};
   const botChatId = bot?.chatId;
-  const showsBot = bot?.profile.name.toLowerCase().includes(search.trim().toLowerCase());
+  const matches = (name: string) => name.toLowerCase().includes(search.trim().toLowerCase());
+  const showsBot = !!bot && matches(bot.profile.name);
+  const shownApps = CAN_OPEN ? apps.filter((app) => matches(app.name)) : [];
   const sections = useMemo(
     () =>
       (view === 'projects' ? chatSections : recentSections)(
@@ -178,7 +181,8 @@ function ChatList({
     >
       {children}
       <ResourceStatus {...chats} />
-      {bot && showsBot && <BotRow bot={bot} />}
+      {showsBot && <BotRow bot={bot} />}
+      <AppsRow apps={shownApps} />
       {sections.map((section) => (
         <View key={section.key}>
           {view === 'projects' ? (
@@ -223,7 +227,7 @@ function ChatList({
       {!chats.data && !chats.error && <ActivityIndicator style={{ padding: 48 }} />}
       {chats.data &&
         sections.length === 0 &&
-        !(search && showsBot) &&
+        !(search && (showsBot || shownApps.length > 0)) &&
         (search ? (
           <EmptyState
             icon={SearchX}

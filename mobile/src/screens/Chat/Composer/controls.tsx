@@ -7,11 +7,8 @@ import {
   type PickerFamily,
   type PickerWindow,
 } from '@frink/shared/lib/model-picker-label/groups';
-import type {
-  MobileChatMode,
-  MobileComposer,
-  MobilePickerModel,
-} from '@frink/shared/types/remote/mobile';
+import type { MobileChatMode, MobileComposer } from '@frink/shared/types/remote/mobile';
+import type { MobilePickerModel } from '@frink/shared/types/remote/mobile-picker';
 import { MenuChip } from './menu';
 import { MODES, ModelSheet, modelLabel, selectedTier, type ComposerPatch } from './sheets';
 

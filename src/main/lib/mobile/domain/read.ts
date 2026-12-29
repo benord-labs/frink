@@ -17,6 +17,7 @@ import { listProjectsByRecentActivity } from '../../db/repos/projects';
 import { chats, projects, subChats, tasks } from '../../db/schema';
 import { getBatteryPercent } from '../../power';
 import { chatsBySubChat, readAgentCounts } from '../live-activity/counts';
+import { listMobileApps } from '../apps';
 import { readMobileBot } from './bot';
 import { subChatActivity } from './chat';
 import { executionReady, mobileCallers, record, text } from './context';
@@ -113,6 +114,7 @@ export async function readMobileOverview({
     permissions: mobilePermissions(),
     agents,
     bot,
+    apps: listMobileApps(),
   };
   if (batteryPercent !== null) overview.batteryPercent = batteryPercent;
   return overview;

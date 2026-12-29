@@ -45,6 +45,14 @@ describe('executeMobileRequest', () => {
     });
   });
 
+  it('reports that a phone could not open an app, without naming the app', async () => {
+    await expect(executeMobileRequest({ type: 'appUnopened' })).resolves.toEqual({ ok: true });
+    expect(fixture.capture).toHaveBeenCalledExactlyOnceWith(
+      new Error('A phone could not serve an app'),
+      { surface: 'mobile-apps' },
+    );
+  });
+
   it('passes list windows and search through to the reads', async () => {
     await executeMobileRequest({ type: 'overview', limits: { attention: 50 } });
     expect(fixture.overview).toHaveBeenCalledWith(

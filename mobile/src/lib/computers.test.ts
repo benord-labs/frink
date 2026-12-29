@@ -3,6 +3,7 @@ import type { Connection } from './api';
 import {
   NO_COMPUTERS,
   addComputer,
+  keptComputers,
   namesake,
   pairingOverlap,
   replacedComputer,
@@ -82,4 +83,14 @@ it('a re-pair or a replaced same-named computer names the pairing it supersedes'
   expect(replacedComputer(namesake, false)).toEqual(computer(1));
   expect(replacedComputer(namesake, true)).toBeUndefined();
   expect(replacedComputer(null, false)).toBeUndefined();
+});
+
+it('keeps app data while a removal may still be undone, but not of a computer that said no', () => {
+  const both = addComputer(addComputer(NO_COMPUTERS, computer(1)), computer(2));
+  const [first, second] = both.computers.map((c) => c.deviceId);
+  const shown = removeComputer(both, first);
+  expect(keptComputers(both, shown)).toEqual([first, second]);
+  expect(keptComputers(shown, shown)).toEqual([second]);
+  expect(keptComputers(shown, both)).toEqual([second, first]);
+  expect(keptComputers(both, shown, first)).toEqual([second]);
 });

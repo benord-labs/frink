@@ -112,6 +112,7 @@ const READ_TYPES: ReadonlySet<MobileRequest['type']> = new Set([
   'chatChanges',
   'botHome',
   'botPicture',
+  'appIcon',
 ]);
 
 export async function requestMobile<T extends MobileRequest>(

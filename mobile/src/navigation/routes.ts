@@ -42,6 +42,8 @@ export type TabRoutes = {
 export type AppRoutes = {
   Tabs: NavigatorScreenParams<TabRoutes> | undefined;
   Settings: undefined;
+  /** One of the computer's apps, by its id there. */
+  App: { id: string };
 };
 
 type ScreenNavigation = CompositeNavigationProp<
