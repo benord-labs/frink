@@ -592,7 +592,11 @@ test.describe('sending and steering', () => {
       text: '',
       parts: [{ type: 'steer', text: 'Use the existing waitForFrame helper' }],
     };
-    changeChat(state, { ...chat, messages: [...chat.messages, reply] });
+    // This pretend relay opens a watch just after it answered it, and loses a change in between.
+    await expect(() => {
+      expect(state.watches).toHaveLength(requestsOf(state, 'watchChat').length);
+      changeChat(state, { ...chat, messages: [...chat.messages, reply] });
+    }).toPass();
     await expect(waiting).toHaveCount(0);
     await expect(page.getByText('Sending…', { exact: true })).toHaveCount(0);
     await expect(

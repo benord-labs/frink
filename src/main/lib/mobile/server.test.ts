@@ -266,3 +266,53 @@ describe('mobile attachment uploads', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 });
+
+describe('requests to an app', () => {
+  const forward = vi.fn(async () => new Response('packed answer'));
+  beforeEach(() => forward.mockClear());
+
+  function send(headers: Record<string, string>, body: BodyInit = new Uint8Array([1, 2])) {
+    const app = createMobileApp(store, execute, undefined, forward);
+    return app.request('/api/app', { method: 'POST', headers, body });
+  }
+
+  it('need the pairing, and go on without its token', async () => {
+    expect((await send({})).status).toBe(401);
+    expect((await send({ Authorization: 'Bearer wrong' })).status).toBe(401);
+    const Authorization = `Bearer ${token}`;
+    expect((await send({ Authorization, Origin: 'https://evil.example' })).status).toBe(403);
+    expect(forward).not.toHaveBeenCalled();
+    const answer = await send({ Authorization });
+    expect(await answer.text()).toBe('packed answer');
+    expect(forward).toHaveBeenCalledWith(new Uint8Array([1, 2]), expect.any(AbortSignal));
+    await store.revoke(deviceId);
+    expect((await send({ Authorization })).status).toBe(401);
+  });
+
+  it('stop at a phone that is removed while its photo is still arriving', async () => {
+    let finish = () => {};
+    const arriving = Promise.withResolvers<void>();
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1]));
+        finish = () => controller.close();
+      },
+      pull: () => arriving.resolve(),
+    });
+    const headers = { Authorization: `Bearer ${token}` };
+    const photo = { method: 'POST', headers, body, duplex: 'half' };
+    const app = createMobileApp(store, execute, undefined, forward);
+    const pending = app.request('/api/app', photo);
+    await arriving.promise;
+    await store.revoke(deviceId);
+    finish();
+    expect((await pending).status).toBe(401);
+    expect(forward).not.toHaveBeenCalled();
+  });
+
+  it('may carry a photo, up to a limit', async () => {
+    const Authorization = `Bearer ${token}`;
+    expect((await send({ Authorization }, new Uint8Array(5 * 1024 * 1024))).status).toBe(200);
+    expect((await send({ Authorization }, new Uint8Array(21 * 1024 * 1024))).status).toBe(413);
+  });
+});

@@ -10,11 +10,14 @@ import {
 } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import { AppState } from 'react-native';
+import { storesOf } from '@frink/shared/lib/mobile-app-link/store';
 import type { MobileRequest, MobileResponses } from '@frink/shared/types/remote/mobile';
+import AppServer from '../../modules/app-server';
 import { ApiError, requestMobile, type Connection } from './api';
 import {
   NO_COMPUTERS,
   addComputer,
+  keptComputers,
   removeComputer,
   selectComputer,
   selectedComputer,
@@ -63,6 +66,10 @@ const UNREADABLE = 'This iPhone couldn’t read its saved computers. Pair your c
 const REVOKED =
   'Your computer stopped accepting it. Make a new code in Frink on your computer: Settings → Mobile.';
 
+/** Clears what the apps of computers no longer paired here saved on this iPhone. Asked at each start
+ * too, which finishes a clearing that was cut short. */
+const keepPagesOf = (deviceIds: string[]) => void AppServer?.keepPages(deviceIds.map(storesOf));
+
 export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<Computers>(NO_COMPUTERS);
   const [loading, setLoading] = useState(true);
@@ -77,6 +84,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         current.current = saved;
         saver.current = savingComputers(saved);
         if (mounted) setState(saved);
+        keepPagesOf(keptComputers(saved, saved));
       })
       .catch(() => {
         if (mounted) setError(UNREADABLE);
@@ -118,6 +126,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     async (value: Connection, replacing?: string) => {
       await update((state) => addComputer(state, value, replacing));
       setError(null);
+      keepPagesOf(keptComputers(saver.current.stored(), current.current));
     },
     [update],
   );
@@ -140,6 +149,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       }
       // Only once it is really gone: a computer that stays keeps its alerts choice.
       forgetTurnedOn(deviceId);
+      keepPagesOf(keptComputers(saver.current.stored(), current.current));
       clearCache(deviceId);
       lastReached.forget(deviceId);
       clearPictures(deviceId);
@@ -155,6 +165,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       clearPictures(host.deviceId);
       const othersRemain = current.current.computers.length > 1;
       await update((state) => removeComputer(state, host.deviceId), false).catch(() => undefined);
+      keepPagesOf(keptComputers(saver.current.stored(), current.current, host.deviceId));
       if (!othersRemain) return setError(REVOKED);
       showNotice(
         `${host.machineName} stopped accepting this iPhone`,

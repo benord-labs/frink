@@ -121,6 +121,9 @@ test.describe('its chat', () => {
     });
     const transcript = page.getByTestId('chat-transcript').filter({ visible: true });
     await expect(transcript.getByText('Water the plants.')).toBeVisible();
+    // The web preview draws a reply's own text a moment after the rest.
+    for (const reply of ['2 pm', 'I’ll shout'])
+      await expect(transcript.getByText(reply)).toBeVisible();
     const words = await transcript.innerText();
     const order = ['Yesterday', 'remind me', '2 pm', 'Today', 'Water the plants.'];
     const places = [...order, 'keep an eye', 'I’ll shout', 'The site was down'].map((each) =>

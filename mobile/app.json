@@ -20,7 +20,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan the pairing code shown by Frink on your computer, and take photos for your messages.",
+          "cameraPermission": "Scan the pairing code shown by Frink on your computer, and take photos for your messages and apps.",
           "recordAudioAndroid": false
         }
       ],

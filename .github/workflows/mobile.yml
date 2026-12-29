@@ -46,3 +46,21 @@ jobs:
           name: mobile-ui-failure
           path: mobile/test-results
           retention-days: 5
+
+  # The server that keeps other apps on the phone out of the owner's apps is Swift.
+  app-server:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bunx vitest run modules/app-server

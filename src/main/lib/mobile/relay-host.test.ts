@@ -329,6 +329,24 @@ describe('mobile relay host', () => {
     expect(senders.size).toBe(0);
   });
 
+  it('has a few small frames on the way at once, and never enough to be hung up on', async () => {
+    const iphone = await phone('peer-1');
+    const [send] = senders.values();
+    let release = () => {};
+    relay.acking.gate = new Promise((resolve) => (release = resolve));
+    const before = relay.toPhone.length;
+    const sub = crypto.randomUUID();
+    const sending = [1, 2, 3, 4, 5].map((seq) => send({ t: 'evt', sub, seq, body: '' }));
+    await settle();
+    expect(relay.toPhone.length - before).toBe(3);
+    release();
+    await Promise.all(sending);
+    const heard = relay.toPhone
+      .slice(before)
+      .map(({ data }) => decodeEnvelope(iphone.session!.open(data)!));
+    expect(heard).toMatchObject([1, 2, 3, 4, 5].map((seq) => ({ seq })));
+  });
+
   it('sends nothing on a channel broken while its request was still running', async () => {
     const { pairing } = await store.pair(address());
     const { token } = await store.redeem(pairing.code, 'Phone');

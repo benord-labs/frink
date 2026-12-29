@@ -36,6 +36,7 @@ The connection works over cellular or other Wi-Fi networks. Keep Frink open with
 Tap the computer button at the top of Chats, Flows or Queue to open **Settings** as a sheet. Choose Light, Dark, or System appearance and one of five Transparency levels. Both choices are saved on this phone and apply to every paired computer. iOS Reduce Transparency always uses opaque material. The subtle background stays constant as transparency changes.
 
 - **Frink's bot:** its row is on top of Chats, with its face, its last line, and a dot when it needs you or has news. Its chat shows its background work between the messages, as on the desktop: say **Yes**, **Yes, always** or **Not now** to an app, answer a question, **Stop** a job, or **Try again**. A sign-in or a human check stays on the computer. **Voice** works here too: it reads out what the bot says and what waits for you, and a spoken yes is sent to its chat. A photo you attach or take is kept as a file it can upload. All this needs a Frink that knows them: an older computer shows no bot row, and an older app shows an ordinary chat.
+- **Apps:** the apps you added in Frink sit in a row above the chats. Tap one to use it. See [Your apps](#your-apps).
 - **Queue:** see work needing attention and open its chat or Flow. Answer structured and free-text questions; allow or deny supported pending tool requests.
 - **Flows:** open the Flows tab to inspect runs and step output, read a plan before approving it, skip supported failed steps, start a run, stop it, or enable/disable its automation. Retry failed steps on desktop.
 - **Chats:** search recent conversations or browse projects, and start a new chat from the compose button. Switching tabs and back returns to the same draft and reading position. Continue conversations, load earlier messages, stop an active response, and start a chat in an existing project using the desktop's configured provider.
@@ -45,6 +46,21 @@ Tap the computer button at the top of Chats, Flows or Queue to open **Settings**
 - Connection errors preserve the current draft. A message that did not get through stays in its chat as **Not delivered** until you retry or discard it, also after the app closed. Commands are never automatically retried. After an uncertain response, refresh and check the computer's state before sending again.
 
 The phone credential lives in the iOS Keychain on this device only. Desktop stores credential digests and its channel identity in its private app data. Sharing a pairing code grants control of this Frink instance; treat the code like an invitation to your computer.
+
+## Your apps
+
+An app you added in Frink opens full screen, as the real thing: search it, fill it in, add photos and files. It runs on the computer, and everything between it and the phone goes through the same encrypted connection as your chats. No row means there are no apps, or the computer has an older Frink. If the app isn't running, the screen says so and opens it once it is. Links to other sites ask before they open in your browser. If the computer can't be reached, a bar at the top says so and Frink leaves the page as it is; an app may still show its own error when a save fails, and lose what you typed. Frink never sends a form twice for you, so check the app before you save it again.
+
+What does not work on the phone:
+
+- **Offline use.** Service workers are off, so an app needs the computer.
+- **Web sockets.** Parts of an app that update through one stay still. Streamed answers do work.
+- **Saving files** from an app to the phone, and signing in to an app through another site. A sign-in form of the app's own works.
+- **Your own `Authorization` header.** The app never receives one from the phone. Cookies work.
+- **Big things:** an upload over 20 MB, or an answer over 32 MB.
+- **Leaving Frink during a save.** iOS cuts it off. A half-sent upload never reaches the app; check there before you save again.
+
+How it works: an iOS web view needs an address, so the phone serves the app at `http://127.0.0.1:<port>`, only while the app is on screen, and only to that web view (`modules/app-server`; its tests build the server with `swiftc`, so they need a Mac). Each app keeps its sign-in and saved data in a store of its own, as on the desktop; `patches/react-native-webview` adds that choice of store. A store's name begins with its computer's, and at each start, and whenever a computer is removed or paired anew, the phone clears the stores of computers it is no longer paired with. On iOS 16 nothing is kept once an app is closed. Each request goes through the encrypted channel (`src/lib/apps`) to the desktop, which sends it to that app's own address and nowhere else (`src/main/lib/mobile/apps`). A custom URL scheme was tried on iOS 26.5 and dropped: cookies were not stored, photo uploads failed, redirects were not followed, and nothing was cached. The web view and this server are native, so the app must be rebuilt; an older build shows no apps. The web preview draws a stand-in instead of the app.
 
 ## Alerts
 

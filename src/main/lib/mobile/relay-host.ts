@@ -9,6 +9,7 @@ import {
   encodeEnvelope,
   type ChannelSession,
 } from '../../../shared/lib/mobile-channel';
+import { createSendWindow } from '../../../shared/lib/mobile-app-link/send-window';
 import { mobileEnvelopeSchema } from '../../../shared/types/remote/mobile-envelope';
 import { createBodyBudget, createChannelBridge, type ChannelBridge } from './channel-bridge';
 import type { DesktopIdentity } from './identity';
@@ -37,7 +38,7 @@ function bytesOf(data: unknown): Uint8Array | null {
   return data instanceof ArrayBuffer ? new Uint8Array(data) : null;
 }
 
-type Peer = { session: ChannelSession; bridge: ChannelBridge; sending: Promise<void> };
+type Peer = { session: ChannelSession; bridge: ChannelBridge };
 
 export type RelayHost = {
   /** Closes every channel whose bearer token `revoked` rejects, at once. */
@@ -113,30 +114,25 @@ export function startRelayHost(options: {
   const handshake = (peerId: string, hello: Uint8Array) => {
     const answer = peers.size < MAX_PEERS && answerHandshake(hello, options.identity.keyPair);
     if (!answer) return drop(peerId, 'handshake refused');
+    const inWindow = createSendWindow();
+    const send = (frame: Uint8Array) =>
+      inWindow(frame.length, async () => {
+        if (peers.get(peerId) === peer) await emit(peerId, frame);
+      }).catch(() => dropIfCurrent(peerId, peer));
     const peer: Peer = {
       session: answer.session,
-      sending: emit(peerId, answer.ready).then(
-        () => undefined,
-        () => dropIfCurrent(peerId, peer),
-      ),
       bridge: createChannelBridge({
         fetch: options.fetch,
-        // Seal now so counters follow call order; the relay acks each frame before the next goes.
-        send: (envelope) => {
+        // Sealed now, so counters follow call order.
+        send: async (envelope) => {
           // A broken or exhausted session refuses to seal; that channel is over.
           let frame: Uint8Array;
           try {
             frame = peer.session.seal(encodeEnvelope(envelope));
           } catch {
-            drop(peerId, 'seal failed');
-            return peer.sending;
+            return drop(peerId, 'seal failed');
           }
-          peer.sending = peer.sending
-            .then(async () => {
-              if (peers.get(peerId) === peer) await emit(peerId, frame);
-            })
-            .catch(() => dropIfCurrent(peerId, peer));
-          return peer.sending;
+          await send(frame);
         },
         fail: () => drop(peerId, 'protocol violation'),
         authenticate: options.authenticate,
@@ -145,6 +141,7 @@ export function startRelayHost(options: {
       }),
     };
     peers.set(peerId, peer);
+    void send(answer.ready);
     deadline(peerId, AUTH_DEADLINE_MS, () => authenticated(peer));
   };
 

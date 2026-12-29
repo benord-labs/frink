@@ -8,5 +8,9 @@ export default defineConfig({
       '@frink/shared': fileURLToPath(new URL('../src/shared', import.meta.url)),
     },
   },
-  test: { include: ['src/**/*.test.ts'], environment: 'node', maxWorkers: 1 },
+  test: {
+    include: ['src/**/*.test.ts', 'modules/**/*.test.ts'],
+    environment: 'node',
+    maxWorkers: 1,
+  },
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../sentry', () => ({ captureContained: vi.fn() }));
+import { appRefusalSchema } from '../../../shared/lib/mobile-app-link';
 import {
   envelopeBodyParts,
   fromBase64,
@@ -284,5 +285,104 @@ describe('mobile channel bridge', () => {
     await settle();
     expect(response(1).status).toBe(200);
     expect(budget.take(MOBILE_ENVELOPE_PART_BYTES * 4)).toBe(true);
+  });
+});
+
+describe('an app answering over the channel', () => {
+  /** An answer the test writes to itself, and the signal the app was asked with. */
+  function live() {
+    let out!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (controller) => void (out = controller) });
+    let signal!: AbortSignal;
+    const parts = harness(
+      vi.fn(async (incoming: Request) => {
+        signal = incoming.signal;
+        return new Response(body);
+      }),
+    );
+    for (const part of request(1, '/api/app', encode({}))) parts.bridge.receive(part);
+    const write = (text: string) => out.enqueue(new TextEncoder().encode(text));
+    const said = () =>
+      parts.sent.map((part) =>
+        part.t === 'res'
+          ? [part.status, new TextDecoder().decode(fromBase64(part.body)), part.end]
+          : part.t,
+      );
+    return { ...parts, write, said, end: () => out.close(), out: () => out, signal: () => signal };
+  }
+
+  it('comes part by part as the app sends it, not all at the end', async () => {
+    const { settle, write, said, end } = live();
+    await settle();
+    write('first');
+    await vi.waitFor(() => expect(said()).toEqual([[200, 'first', false]]));
+    write('second');
+    await vi.waitFor(() => expect(said()).toHaveLength(2));
+    end();
+    await vi.waitFor(() => expect(said()).toHaveLength(3));
+    expect(said().slice(1)).toEqual([
+      [undefined, 'second', false],
+      [undefined, '', true],
+    ]);
+  });
+
+  it('leaves the shared budget to others while it goes on', async () => {
+    const { bridge, budget, settle, write, said } = live();
+    const all = MOBILE_ENVELOPE_PART_BYTES * 4;
+    await settle();
+    write('first');
+    await vi.waitFor(() => expect(said()).toHaveLength(1));
+    expect(budget.take(all)).toBe(true);
+    bridge.receive({ t: 'cancel', id: 1 });
+    await settle();
+    // Its share is not given back a second time, out of what another upload now holds.
+    expect(budget.take(1)).toBe(false);
+  });
+
+  it('takes one part when the whole answer is there at once', async () => {
+    const { settle, write, said, end } = live();
+    await settle();
+    write('all');
+    end();
+    await vi.waitFor(() => expect(said()).toEqual([[200, 'all', true]]));
+  });
+
+  it('is called off, not ended, when the app breaks it off', async () => {
+    const { settle, write, said, out } = live();
+    await settle();
+    write('half');
+    await vi.waitFor(() => expect(said()).toHaveLength(1));
+    out().error(new Error('gone'));
+    await vi.waitFor(() => expect(said()).toEqual([[200, 'half', false], 'cancel']));
+  });
+
+  it('is stopped at the app when the phone cancels it or the channel closes', async () => {
+    const cancelled = live();
+    await cancelled.settle();
+    cancelled.bridge.receive({ t: 'cancel', id: 1 });
+    expect(cancelled.signal().aborted).toBe(true);
+    const closed = live();
+    await closed.settle();
+    closed.bridge.close();
+    expect(closed.signal().aborted).toBe(true);
+    // Nobody reads on, so there is nowhere left to write.
+    expect(() => closed.write('late')).toThrow();
+    await closed.settle();
+    expect([...cancelled.sent, ...closed.sent]).toEqual([]);
+  });
+
+  it('may be sent a photo, but only by a paired phone', async () => {
+    const { bridge, fetch, response, settle } = harness();
+    const photo = new Uint8Array(MOBILE_ENVELOPE_PART_BYTES * 2);
+    for (const part of request(1, '/api/app', photo, {})) bridge.receive(part);
+    for (const part of request(2, '/api/app', photo, { Authorization: 'Bearer revoked' }))
+      bridge.receive(part);
+    expect([response(1).status, response(2).status]).toEqual([401, 401]);
+    // The phone shows why, so it has to find the words.
+    expect(appRefusalSchema.parse(response(1).json).error).not.toBe('');
+    expect(fetch).not.toHaveBeenCalled();
+    for (const part of request(3, '/api/app', photo)) bridge.receive(part);
+    await settle();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

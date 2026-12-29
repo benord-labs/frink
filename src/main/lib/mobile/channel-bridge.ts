@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { APP_PATH } from '../../../shared/lib/mobile-app-link';
 import {
   envelopeBodyParts,
   fromBase64,
   type MobileEnvelope,
 } from '../../../shared/types/remote/mobile-envelope';
-import { MOBILE_CHANNEL_HEADER, MOBILE_UPLOAD_MAX_BYTES } from './server';
+import { bodyMaxBytes, MOBILE_CHANNEL_HEADER } from './server';
 import type { MobileStreamHub } from './stream';
 
 /** Requests one phone may have open at once over a channel; the phone's polling needs a handful.
@@ -12,8 +14,8 @@ import type { MobileStreamHub } from './stream';
 const MAX_IN_FLIGHT = 8;
 /** Far past any phone's own timeout: a channel whose live or cancelled slots are all this old is hung. */
 const STUCK_MS = 5 * 60_000;
-const JSON_BODY_MAX_BYTES = 128 * 1024;
-const ATTACHMENTS_PATH = '/api/attachments';
+/** How long a part waits to learn whether it is the last, which saves sending an empty one. */
+const LAST_PART_MS = 20;
 const PAIR_PATH = '/pair';
 /** Requests are built against this origin; nothing resolves it, Hono only reads the path. */
 const CHANNEL_ORIGIN = 'https://frink-mobile.invalid';
@@ -88,6 +90,21 @@ export type ChannelBridge = {
   close(): void;
 };
 
+/** An answer in parts as they come. The last one says so; a break in the answer throws. */
+async function* answerParts(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  let next = reader.read();
+  for (let part = await next; !part.done; part = await next) {
+    next = reader.read();
+    // Read again below; until then a failure has nobody to tell.
+    next.catch(() => {});
+    const following = await Promise.race([next.catch(() => null), sleep(LAST_PART_MS, null)]);
+    const isLast = following?.done === true;
+    for (const { body, end } of envelopeBodyParts(part.value)) yield { body, end: end && isLast };
+    if (isLast) return;
+  }
+  yield { body: '', end: true };
+}
+
 /** Turns envelope parts from one decrypted channel into requests against the mobile Hono app, and
  * its responses back into parts. */
 class Bridge implements ChannelBridge {
@@ -96,6 +113,8 @@ class Bridge implements ChannelBridge {
   private readonly running = new Map<number, number>();
   /** Running requests the phone cancelled: their ids stay taken until the app answers, unsent. */
   private readonly cancelled = new Set<number>();
+  /** Ends an app's answer that nobody waits for; it may otherwise never end by itself. */
+  private readonly appRequests = new Map<number, AbortController>();
   /** Refused requests whose remaining parts are still to be swallowed. */
   private readonly refused = new Set<number>();
   private readonly seen = new Set<string>();
@@ -116,6 +135,7 @@ class Bridge implements ChannelBridge {
       this.release(envelope.id);
       this.refused.delete(envelope.id);
       if (this.running.has(envelope.id)) this.cancelled.add(envelope.id);
+      this.appRequests.get(envelope.id)?.abort();
       return;
     }
     if (this.refused.has(envelope.id)) {
@@ -136,6 +156,7 @@ class Bridge implements ChannelBridge {
     for (const id of [...this.assembling.keys()]) this.release(id);
     this.running.clear();
     this.cancelled.clear();
+    for (const stop of this.appRequests.values()) stop.abort();
   }
 
   /** Whether `id` is new, and refused requests still being swallowed stay bounded. */
@@ -188,8 +209,7 @@ class Bridge implements ChannelBridge {
       this.refuse(envelope, 401, 'Access expired or was revoked. Pair this device again.');
       return null;
     }
-    const limit = path === ATTACHMENTS_PATH ? MOBILE_UPLOAD_MAX_BYTES : JSON_BODY_MAX_BYTES;
-    const assembly = { path, headers, chunks: [], size: 0, limit };
+    const assembly = { path, headers, chunks: [], size: 0, limit: bodyMaxBytes(path) };
     this.assembling.set(id, assembly);
     return assembly;
   }
@@ -231,20 +251,8 @@ class Bridge implements ChannelBridge {
   private async run(id: number, assembly: Assembly): Promise<void> {
     this.running.set(id, Date.now());
     try {
-      // Only the bridge names the channel; a phone's own claim to one is dropped.
-      const headers = Object.fromEntries(
-        Object.entries(assembly.headers).filter(
-          ([key]) => key.toLowerCase() !== MOBILE_CHANNEL_HEADER,
-        ),
-      );
-      headers[MOBILE_CHANNEL_HEADER] = this.channelId;
-      const response = await this.options.fetch(
-        new Request(`${CHANNEL_ORIGIN}${assembly.path}`, {
-          method: 'POST',
-          headers,
-          body: joined(assembly),
-        }),
-      );
+      if (assembly.path === APP_PATH) return await this.runApp(id, assembly);
+      const response = await this.ask(assembly);
       const bytes = new Uint8Array(await response.arrayBuffer());
       // A phone that just paired is revocable from this moment, not from its first API call.
       const paired = assembly.path === PAIR_PATH && response.ok ? pairedToken(bytes) : null;
@@ -254,8 +262,68 @@ class Bridge implements ChannelBridge {
       const error = 'Frink could not complete this request.';
       this.respond(id, 500, encoder.encode(JSON.stringify({ error })));
     } finally {
-      // The request's share of the budget ends once the app has answered it.
-      this.options.budget.give(assembly.size);
+      this.settle(assembly);
+    }
+  }
+
+  /** Ends a request's share of the budget. An answer may go on for hours, so it is not waited for. */
+  private settle(assembly: Assembly): void {
+    this.options.budget.give(assembly.size);
+    assembly.size = 0;
+    assembly.chunks = [];
+  }
+
+  private ask(assembly: Assembly, signal?: AbortSignal): Response | Promise<Response> {
+    // Only the bridge names the channel; a phone's own claim to one is dropped.
+    const headers = Object.fromEntries(
+      Object.entries(assembly.headers).filter(
+        ([key]) => key.toLowerCase() !== MOBILE_CHANNEL_HEADER,
+      ),
+    );
+    headers[MOBILE_CHANNEL_HEADER] = this.channelId;
+    const url = `${CHANNEL_ORIGIN}${assembly.path}`;
+    return this.options.fetch(
+      new Request(url, { method: 'POST', headers, body: joined(assembly), signal }),
+    );
+  }
+
+  private async runApp(id: number, assembly: Assembly): Promise<void> {
+    const stop = new AbortController();
+    this.appRequests.set(id, stop);
+    try {
+      const response = await this.ask(assembly, stop.signal);
+      this.settle(assembly);
+      if (response.ok && response.body) return await this.stream(id, response.body, stop.signal);
+      this.respond(id, response.status, new Uint8Array(await response.arrayBuffer()));
+    } finally {
+      this.appRequests.delete(id);
+    }
+  }
+
+  /** Sends an app's answer part by part as it comes, so a page fills in and a live feed goes on. */
+  private async stream(
+    id: number,
+    body: ReadableStream<Uint8Array>,
+    stopped: AbortSignal,
+  ): Promise<void> {
+    const reader = body.getReader();
+    const cancel = () => void reader.cancel().catch(() => {});
+    stopped.addEventListener('abort', cancel);
+    if (stopped.aborted) cancel();
+    const open = () => this.running.has(id) && !this.cancelled.has(id);
+    let status: number | undefined = 200;
+    try {
+      for await (const part of answerParts(reader)) {
+        if (!open()) return;
+        await this.options.send({ t: 'res', id, status, ...part });
+        status = undefined;
+      }
+    } catch {
+      if (open()) await this.options.send({ t: 'cancel', id });
+    } finally {
+      this.running.delete(id);
+      this.cancelled.delete(id);
+      cancel();
     }
   }
 

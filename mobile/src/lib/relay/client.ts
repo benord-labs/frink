@@ -3,6 +3,13 @@ import nacl from 'tweetnacl';
 import type { AppStateStatic } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
 import {
+  APP_HEAD_MAX_BYTES,
+  APP_PATH,
+  APP_REQUEST_MAX_BYTES,
+} from '@frink/shared/lib/mobile-app-link';
+import { createPace } from '@frink/shared/lib/mobile-app-link/pace';
+import { createSendWindow } from '@frink/shared/lib/mobile-app-link/send-window';
+import {
   decodeEnvelope,
   decodeKey,
   encodeEnvelope,
@@ -28,13 +35,26 @@ nacl.setPRNG((target, length) => {
 export type RelayTarget = { relay: string; route: string; key: string };
 type RequestPath = Extract<MobileEnvelope, { t: 'req' }>['path'];
 type ResponseBody = { status: number; body: Uint8Array };
+/** Hears an answer as it comes. True means a live feed, which may then stay quiet. */
+export type OnPart = (bytes: Uint8Array) => boolean;
 type Pending = {
   chunks: Uint8Array[];
   size: number;
   status?: number;
+  /** Takes a good answer's bytes as they come, instead of `chunks`. */
+  onPart?: (bytes: Uint8Array) => void;
   finish: (result?: ResponseBody, error?: Error) => void;
 };
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+/** The most a request may carry; anything else is small JSON. */
+const RAW_BODY_BYTES = new Map<RequestPath, number>([
+  ['/api/attachments', 20 * 1024 * 1024],
+  [APP_PATH, APP_HEAD_MAX_BYTES + APP_REQUEST_MAX_BYTES],
+]);
+/** The longest an app's part waits for its turn; what comes in meanwhile takes from the same room. */
+const TURN_MS = 5 * 60_000;
+/** Shared by every client, as the relay counts a computer's whole route. */
+const appPace = createPace();
 /** A frame the relay has not acknowledged by then means the link is dead. */
 const FRAME_ACK_MS = 10_000;
 /** Attachment parts are large, so a slow mobile uplink gets longer before it counts as dead. */
@@ -74,9 +94,11 @@ function collectPart(item: Pending, part: Extract<MobileEnvelope, { t: 'res' }>)
     throw new Error('Invalid response parts.');
   if (part.status !== undefined) item.status = part.status;
   const bytes = fromBase64(part.body);
+  if (bytes.length > MOBILE_ENVELOPE_PART_BYTES) throw new Error('Response too large.');
+  if (item.onPart) appPace.spent(bytes.length);
+  if (item.onPart && item.status === 200) return item.onPart(bytes);
   item.size += bytes.length;
-  if (bytes.length > MOBILE_ENVELOPE_PART_BYTES || item.size > MAX_RESPONSE_BYTES)
-    throw new Error('Response too large.');
+  if (item.size > MAX_RESPONSE_BYTES) throw new Error('Response too large.');
   item.chunks.push(bytes);
 }
 
@@ -95,7 +117,7 @@ class RelayClient implements RelayLink {
   private socket: Socket;
   private session: ChannelSession | null = null;
   private ready: Promise<void>;
-  private sendQueue = Promise.resolve();
+  private inWindow = createSendWindow();
   private pending = new Map<number, Pending>();
   private nextId = 0;
   closed = false;
@@ -208,6 +230,11 @@ class RelayClient implements RelayLink {
   private receive(part: MobileEnvelope) {
     // An event for a watch no screen holds any more is dropped, as a late reply is.
     if (part.t === 'evt') return this.events.get(part.sub)?.(part.seq, fromBase64(part.body));
+    // The computer gave up on an answer it had begun.
+    if (part.t === 'cancel')
+      return this.pending
+        .get(part.id)
+        ?.finish(undefined, new ApiError('The answer was cut off.', 502));
     if (part.t !== 'res') throw new Error('Unexpected envelope.');
     const item = this.pending.get(part.id);
     if (!item) return; // Late reply to a cancelled request.
@@ -216,7 +243,8 @@ class RelayClient implements RelayLink {
   }
 
   private send(part: MobileEnvelope, active: () => boolean, ackMs = FRAME_ACK_MS) {
-    const next = this.sendQueue.then(async () => {
+    // A part's JSON is its base64 body and little else.
+    return this.inWindow((part.t === 'cancel' ? 0 : part.body.length) + 512, async () => {
       if (!active()) return;
       if (this.closed || !this.session) throw unreachable();
       // Seal only as we emit, so concurrent requests cannot reorder nonce counters.
@@ -226,8 +254,6 @@ class RelayClient implements RelayLink {
         .emitWithAck('frame', this.session.seal(encodeEnvelope(part)))
         .catch(() => this.close('frame not acknowledged'));
     });
-    this.sendQueue = next.catch(() => {});
-    return next;
   }
 
   request(
@@ -236,11 +262,12 @@ class RelayClient implements RelayLink {
     body: Uint8Array,
     signal?: AbortSignal,
     timeoutMs = 20_000,
+    onPart?: OnPart,
   ): Promise<ResponseBody> {
     if (this.closed) return Promise.reject(unreachable());
     if (this.pending.size >= 8)
       return Promise.reject(new ApiError('Too many requests. Try again in a moment.', 429));
-    if (body.length > (path === '/api/attachments' ? 20 * 1024 * 1024 : 128 * 1024))
+    if (body.length > (RAW_BODY_BYTES.get(path) ?? 128 * 1024))
       return Promise.reject(new ApiError('This file or message is too large.', 413));
     const id = this.nextId++;
     const queued = Date.now();
@@ -257,13 +284,36 @@ class RelayClient implements RelayLink {
         if (error) reject(error);
         else resolve(result!);
       };
-      const abort = () => {
-        finish(undefined, unreachable());
+      const callOff = (error: Error) => {
+        finish(undefined, error);
         if (this.session && !this.closed)
           void this.send({ t: 'cancel', id }, () => !this.closed).catch(() => {});
       };
-      const timer = setTimeout(abort, timeoutMs);
-      this.pending.set(id, { chunks: [], size: 0, finish });
+      const abort = () => callOff(unreachable());
+      let timer = setTimeout(abort, timeoutMs);
+      // What goes and comes in parts may take long in all, but not stand still.
+      let isFeed = false;
+      const moved = () => {
+        clearTimeout(timer);
+        if (!isFeed && this.pending.has(id)) timer = setTimeout(abort, timeoutMs);
+      };
+      /** Waits until the relay has room for an app's part, which is not yet standing still. */
+      const turn = async (bytes: number) => {
+        clearTimeout(timer);
+        timer = setTimeout(abort, TURN_MS);
+        await appPace.take(bytes);
+        moved();
+      };
+      const takePart = (bytes: Uint8Array) => {
+        try {
+          isFeed = onPart!(bytes);
+        } catch {
+          // One answer that makes no sense is no reason to lose the link.
+          callOff(new ApiError('Your iPhone couldn’t read the answer.', 502));
+        }
+        moved();
+      };
+      this.pending.set(id, { chunks: [], size: 0, finish, ...(onPart && { onPart: takePart }) });
       signal?.addEventListener('abort', abort, { once: true });
       if (signal?.aborted) {
         abort();
@@ -272,13 +322,16 @@ class RelayClient implements RelayLink {
       void this.ready
         .then(async () => {
           const parts = envelopeBodyParts(body);
-          const ackMs = path === '/api/attachments' ? UPLOAD_ACK_MS : FRAME_ACK_MS;
+          const ackMs = RAW_BODY_BYTES.has(path) ? UPLOAD_ACK_MS : FRAME_ACK_MS;
           for (let i = 0; i < parts.length && this.pending.has(id); i++) {
+            if (path === APP_PATH) await turn(parts[i].body.length * 0.75);
+            if (onPart) moved();
             await this.send(
               { t: 'req', id, ...parts[i], ...(i === 0 ? { path, headers } : {}) },
               () => this.pending.has(id),
               ackMs,
             );
+            if (onPart) moved();
             if (i === 0) acked = String(Date.now() - queued);
           }
         })
@@ -319,8 +372,9 @@ export function relayRequest(
   body: Uint8Array,
   signal?: AbortSignal,
   timeoutMs?: number,
+  onPart?: OnPart,
 ) {
-  return clientFor(target).request(path, headers, body, signal, timeoutMs);
+  return clientFor(target).request(path, headers, body, signal, timeoutMs, onPart);
 }
 
 function retireCached() {

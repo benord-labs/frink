@@ -1,0 +1,109 @@
+diff --git a/apple/RNCWebView.mm b/apple/RNCWebView.mm
+index c0816b6320820a8586f3735b7971790cac8704fa..b7176ce2f09d8f4658d54f26ee54b94d79576575 100644
+--- a/apple/RNCWebView.mm
++++ b/apple/RNCWebView.mm
+@@ -309,6 +309,7 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+     REMAP_WEBVIEW_PROP(hideKeyboardAccessoryView)
+     REMAP_WEBVIEW_PROP(allowsBackForwardNavigationGestures)
+     REMAP_WEBVIEW_PROP(incognito)
++    REMAP_WEBVIEW_STRING_PROP(dataStoreId)
+     REMAP_WEBVIEW_PROP(pagingEnabled)
+     REMAP_WEBVIEW_STRING_PROP(applicationNameForUserAgent)
+     REMAP_WEBVIEW_PROP(cacheEnabled)
+diff --git a/apple/RNCWebViewImpl.h b/apple/RNCWebViewImpl.h
+index 1f6bbfd697a4e0b0aef2db344386b786839a1969..312ea76713b1166b252affaf45af3307244f185b 100644
+--- a/apple/RNCWebViewImpl.h
++++ b/apple/RNCWebViewImpl.h
+@@ -91,6 +91,7 @@ shouldStartLoadForRequest:(NSMutableDictionary<NSString *, id> *)request
+ @property (nonatomic, assign) BOOL hideKeyboardAccessoryView;
+ @property (nonatomic, assign) BOOL allowsBackForwardNavigationGestures;
+ @property (nonatomic, assign) BOOL incognito;
++@property (nonatomic, copy) NSString * _Nullable dataStoreId;
+ @property (nonatomic, assign) BOOL useSharedProcessPool;
+ @property (nonatomic, copy) NSString * _Nullable userAgent;
+ @property (nonatomic, copy) NSString * _Nullable applicationNameForUserAgent;
+diff --git a/apple/RNCWebViewImpl.m b/apple/RNCWebViewImpl.m
+index 7f5c24d6e2cfb26eddbc513bf17a81c24a7273e2..a8e2e9ea6bb6eb2ac36717c60c8e625567a23c7d 100644
+--- a/apple/RNCWebViewImpl.m
++++ b/apple/RNCWebViewImpl.m
+@@ -461,6 +461,12 @@ - (WKWebViewConfiguration *)setUpWkWebViewConfig
+   }
+   if (_incognito) {
+     wkWebViewConfig.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
++  } else if (_dataStoreId != nil) {
++    wkWebViewConfig.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
++    NSUUID *store = [[NSUUID alloc] initWithUUIDString:_dataStoreId];
++    if (@available(iOS 17.0, macOS 14.0, *)) {
++      if (store != nil) wkWebViewConfig.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:store];
++    }
+   } else if (_cacheEnabled) {
+     wkWebViewConfig.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
+   }
+diff --git a/apple/RNCWebViewManager.mm b/apple/RNCWebViewManager.mm
+index f8f375f23b12039b64b7900034c8978e0235a8e7..7c826afabb0e1fa26953a39dd8cbdc44a8df51f5 100644
+--- a/apple/RNCWebViewManager.mm
++++ b/apple/RNCWebViewManager.mm
+@@ -73,6 +73,7 @@ - (RNCView *)view
+ RCT_EXPORT_VIEW_PROPERTY(hideKeyboardAccessoryView, BOOL)
+ RCT_EXPORT_VIEW_PROPERTY(allowsBackForwardNavigationGestures, BOOL)
+ RCT_EXPORT_VIEW_PROPERTY(incognito, BOOL)
++RCT_EXPORT_VIEW_PROPERTY(dataStoreId, NSString)
+ RCT_EXPORT_VIEW_PROPERTY(pagingEnabled, BOOL)
+ RCT_EXPORT_VIEW_PROPERTY(applicationNameForUserAgent, NSString)
+ RCT_EXPORT_VIEW_PROPERTY(cacheEnabled, BOOL)
+diff --git a/lib/RNCWebViewNativeComponent.d.ts b/lib/RNCWebViewNativeComponent.d.ts
+index 8dd6cef93c86f32c0358b5762a20d2f5f65a8cee..2840772fba3e1e61b3f7c4064c9948ac00a7bd89 100644
+--- a/lib/RNCWebViewNativeComponent.d.ts
++++ b/lib/RNCWebViewNativeComponent.d.ts
+@@ -189,6 +189,7 @@ export interface NativeProps extends ViewProps {
+     }>;
+     cacheEnabled?: WithDefault<boolean, true>;
+     incognito?: boolean;
++    dataStoreId?: string;
+     injectedJavaScript?: string;
+     injectedJavaScriptBeforeContentLoaded?: string;
+     injectedJavaScriptForMainFrameOnly?: WithDefault<boolean, true>;
+diff --git a/lib/WebViewTypes.d.ts b/lib/WebViewTypes.d.ts
+index 998cc88f03f3fbcd0a47f227c01f738dbf4c58bf..a7a54fa5977dd9d6424074a3f82a49345ae7cbcd 100644
+--- a/lib/WebViewTypes.d.ts
++++ b/lib/WebViewTypes.d.ts
+@@ -267,6 +267,11 @@ export interface WindowsWebViewProps extends WebViewSharedProps {
+     onSourceChanged?: (event: WebViewNavigationEvent) => void;
+ }
+ export interface IOSWebViewProps extends WebViewSharedProps {
++    /**
++     * A UUID naming a persistent data store of this web view's own (iOS 17). Before iOS 17 nothing is kept.
++     * @platform ios
++     */
++    dataStoreId?: string;
+     /**
+      * Does not store any data within the lifetime of the WebView.
+      */
+diff --git a/src/RNCWebViewNativeComponent.ts b/src/RNCWebViewNativeComponent.ts
+index 7f4e6c4f73506efa9517314a3ff89f91b097763e..940762d8e698ba96a89b76844ccd3265a4986e8e 100644
+--- a/src/RNCWebViewNativeComponent.ts
++++ b/src/RNCWebViewNativeComponent.ts
+@@ -257,6 +257,7 @@ export interface NativeProps extends ViewProps {
+   }>;
+   cacheEnabled?: WithDefault<boolean, true>;
+   incognito?: boolean;
++  dataStoreId?: string;
+   injectedJavaScript?: string;
+   injectedJavaScriptBeforeContentLoaded?: string;
+   injectedJavaScriptForMainFrameOnly?: WithDefault<boolean, true>;
+diff --git a/src/WebViewTypes.ts b/src/WebViewTypes.ts
+index eca81415ab48676da18fc2be13b84e60fe5cb3f5..91e0506fa4b678af5d84e5f8977c49b95aad9e06 100644
+--- a/src/WebViewTypes.ts
++++ b/src/WebViewTypes.ts
+@@ -393,6 +393,11 @@ export interface WindowsWebViewProps extends WebViewSharedProps {
+ }
+ 
+ export interface IOSWebViewProps extends WebViewSharedProps {
++  /**
++   * A UUID naming a persistent data store of this web view's own (iOS 17). Before iOS 17 nothing is kept.
++   * @platform ios
++   */
++  dataStoreId?: string;
+   /**
+    * Does not store any data within the lifetime of the WebView.
+    */

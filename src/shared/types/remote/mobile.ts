@@ -3,7 +3,9 @@ import { CODEX_SPEEDS, type CodexSpeed } from '../execution';
 import { type RecoveryKind, recoveryKindSchema } from '../flow-run/resume';
 import type { BotProfile } from '../bot';
 import type { AgentUserQuestion } from '../task-signal';
+import type { MobileApp } from './mobile-app';
 import { type MobileBot, mobileBotRequests, type MobileBotResponses } from './mobile-bot';
+import type { MobilePickerModel } from './mobile-picker';
 
 const id = z.string().min(1).max(200);
 /** @public Per message, matching the desktop composer's image cap plus room for files. */
@@ -131,6 +133,10 @@ export const mobileRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('unwatchChat'), sub: z.uuid() }),
   // The chat worktree's uncommitted changes; `summaryOnly` answers the totals with no files.
   z.object({ type: z.literal('chatChanges'), chatId: id, summaryOnly: z.boolean().optional() }),
+  // The icon of one app the overview lists. It changes rarely and can be big, so it is asked for once.
+  z.object({ type: z.literal('appIcon'), id }),
+  // The phone could not serve an app to its own web view, and has no error reports of its own.
+  z.object({ type: z.literal('appUnopened') }),
   ...mobileBotRequests,
 ]);
 
@@ -192,6 +198,8 @@ export type MobileOverview = {
   agents: MobileAgentCounts;
   /** Frink's bot. Older computers omit it, and there its chat is one like any other. */
   bot?: MobileBot;
+  /** The owner's apps. Older computers omit it, and can't open one for the phone. */
+  apps?: MobileApp[];
 };
 export type MobileFlow = {
   id: string;
@@ -298,20 +306,6 @@ export type MobileMessage = {
   parts?: MobileMessagePart[];
 };
 export type MobileChatMode = (typeof MOBILE_CHAT_MODES)[number];
-/** A model picker row — the same fields the desktop picker groups by (family, window, effort). */
-export type MobilePickerModel = {
-  id: string;
-  name: string;
-  version?: string;
-  detail?: string;
-  familyId: string;
-  contextLabel: string;
-  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-  effortDefault?: true;
-  contextDefault?: true;
-  /** Claude: this row runs Ultra (parallel agents) at its effort. */
-  ultra?: true;
-};
 type MobileAccount = {
   id: string;
   label: string;
@@ -452,6 +446,9 @@ export type MobileResponses = MobileBotResponses & {
   watchChat: { sub: string; detail: MobileChatDetail };
   unwatchChat: { ok: true };
   chatChanges: MobileChatChanges;
+  /** A data URL, or null when the app has no icon. */
+  appIcon: { image: string | null };
+  appUnopened: { ok: true };
 };
 
 export const MOBILE_API_VERSION = 3;

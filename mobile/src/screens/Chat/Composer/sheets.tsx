@@ -27,11 +27,8 @@ import {
 } from '@frink/shared/lib/codex-cli-models';
 import { aiProvider } from '@frink/shared/lib/ai-providers';
 import type { CodexSpeed } from '@frink/shared/types/execution';
-import type {
-  MobileChatMode,
-  MobileComposer,
-  MobilePickerModel,
-} from '@frink/shared/types/remote/mobile';
+import type { MobileChatMode, MobileComposer } from '@frink/shared/types/remote/mobile';
+import type { MobilePickerModel } from '@frink/shared/types/remote/mobile-picker';
 import { Segmented } from '../../../ui/segmented';
 import { GUTTER } from '../../../ui/theme';
 import { OptionRow, Sheet, SheetSection, SwitchRow } from './sheet';

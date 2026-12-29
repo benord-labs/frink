@@ -57,6 +57,13 @@ export function removeComputer(state: Computers, deviceId: string): Computers {
   return { computers, selected };
 }
 
+/** The computers whose app data stays on this iPhone: those stored or shown as paired, as a change that
+ * is still being saved may be undone. A computer that turned this iPhone away is `gone` for sure. */
+export function keptComputers(stored: Computers, shown: Computers, gone?: string): string[] {
+  const ids = [...stored.computers, ...shown.computers].map((c) => c.deviceId);
+  return [...new Set(ids)].filter((id) => id !== gone);
+}
+
 export function selectComputer(state: Computers, deviceId: string): Computers {
   return state.computers.some((c) => c.deviceId === deviceId)
     ? { ...state, selected: deviceId }

@@ -15,6 +15,8 @@ import {
 } from '@frink/shared/lib/mobile-channel';
 import { envelopeBodyParts, type MobileEnvelope } from '@frink/shared/types/remote/mobile-envelope';
 import type { MobileChatDetail } from '@frink/shared/types/remote/mobile';
+import { APP_PATH, packHead } from '@frink/shared/lib/mobile-app-link';
+import { askApp } from '../apps/ask';
 import { ChatStream, type ChatStreamDeps } from '../chat/stream';
 import { closeMobileRelay, relayLink, relayRequest, watchRelayLifecycle } from './client';
 import { LinkLost } from './error';
@@ -369,4 +371,174 @@ it('coming back to the foreground watches again exactly once, on the newly diall
   await vi.waitFor(() => expect(deps.watch).toHaveBeenCalledTimes(2));
   await vi.waitFor(() => expect(deps.live).toHaveBeenLastCalledWith(true));
   expect(wire.io).toHaveBeenCalledTimes(2);
+});
+
+const computer = { deviceId: 'mac', machineName: 'Mac', pairedAt: 1 };
+const connection = { ...target, ...computer, token: 'b'.repeat(43) };
+const page = {
+  id: 'stockroom',
+  origin: 'http://127.0.0.1:4100',
+  method: 'GET' as const,
+  path: '/',
+  headers: [],
+};
+/** Asks an app, and collects what came of it. */
+function askPage(head: Parameters<ReturnType<typeof askApp>>[0] = page, body = new Uint8Array()) {
+  const got: unknown[] = [];
+  const asking = askApp(connection)(
+    head,
+    body,
+    {
+      onHead: ({ status }) => got.push(status),
+      onBody: (bytes) => got.push(new TextDecoder().decode(bytes)),
+    },
+    new AbortController().signal,
+  );
+  return { got, asking };
+}
+const sentParts = () => socket.parts.filter((part) => part.t === 'req');
+/** Asks an app that has yet to answer. */
+async function askQuietApp() {
+  socket.response = false;
+  const asked = askPage();
+  await vi.waitFor(() => expect(sentParts()).toHaveLength(1));
+  return asked;
+}
+/** Sends one part of an answer, as the desktop does while an app is still answering. */
+function answerPart(id: number, bytes: Uint8Array, end: boolean, status?: number) {
+  const body = btoa(String.fromCharCode(...bytes));
+  const part = { t: 'res', id, body, end, ...(status && { status }) };
+  socket.handlers.get('frame')?.(socket.session!.seal(encodeEnvelope(part)), () => {});
+}
+const text = (value: string) => new TextEncoder().encode(value);
+const answerOf = (type: string) => packHead({ status: 200, headers: [['content-type', type]] });
+afterEach(() => void vi.useRealTimers());
+
+it('hears an app answer part by part, with the pairing kept out of the app’s own request', async () => {
+  const { got, asking } = await askQuietApp();
+  const [sent] = sentParts();
+  expect(sent.path).toBe(APP_PATH);
+  expect(sent.headers).toEqual({ Authorization: `Bearer ${connection.token}` });
+  expect(atob(sent.body)).not.toContain(connection.token);
+  answerPart(sent.id, packHead({ status: 200, headers: [] }, text('first')), false, 200);
+  expect(got).toEqual([200, 'first']);
+  answerPart(sent.id, text('second'), true);
+  await asking;
+  expect(got).toEqual([200, 'first', 'second']);
+});
+
+it('says what the computer said when an app can’t be opened', async () => {
+  const { got, asking } = await askQuietApp();
+  answerPart(0, text('{"error":"Stockroom isn\'t running."}'), true, 503);
+  await expect(asking).rejects.toMatchObject({ status: 503, message: "Stockroom isn't running." });
+  expect(got).toEqual([]);
+});
+
+it('asks an app again after a lost link only for a read that had no answer yet', async () => {
+  const read = await askQuietApp();
+  const first = swapSocket();
+  socket.response = false;
+  first.disconnect();
+  await vi.waitFor(() => expect(sentParts()).toHaveLength(1));
+  answerPart(0, packHead({ status: 200, headers: [] }), true, 200);
+  await read.asking;
+  const save = askPage({ ...page, method: 'POST' });
+  await vi.waitFor(() => expect(sentParts()).toHaveLength(2));
+  const second = swapSocket();
+  second.disconnect();
+  await expect(save.asking).rejects.toBeInstanceOf(LinkLost);
+  expect(sentParts()).toEqual([]);
+});
+
+it('fails the one answer the computer called off, and keeps the link', async () => {
+  const { asking } = await askQuietApp();
+  answerPart(0, packHead({ status: 200, headers: [] }), false, 200);
+  socket.handlers.get('frame')?.(socket.session!.seal(encodeEnvelope({ t: 'cancel', id: 0 })));
+  await expect(asking).rejects.toMatchObject({ message: 'The answer was cut off.' });
+  expect(socket.disconnected).toBe(false);
+});
+
+it('gives a slow upload the time it needs while its parts get through', async () => {
+  vi.useFakeTimers();
+  socket.response = false;
+  // Each part takes 15 seconds, so all of them take three minutes.
+  Object.defineProperty(socket, 'delayAck', {
+    get: () => new Promise((resolve) => setTimeout(resolve, 15_000)),
+  });
+  const photo = new Uint8Array(128 * 1024 * 11);
+  const { got, asking } = askPage({ ...page, method: 'POST' }, photo);
+  await vi.advanceTimersByTimeAsync(170_000);
+  expect(sentParts().at(-1)).toMatchObject({ end: true });
+  await vi.advanceTimersByTimeAsync(60_000);
+  answerPart(0, packHead({ status: 200, headers: [] }), true, 200);
+  await asking;
+  expect(got).toEqual([200]);
+});
+
+it('lets an upload wait its turn for longer than the computer may be silent', async () => {
+  vi.useFakeTimers();
+  socket.response = false;
+  const busy = askPage();
+  await vi.advanceTimersByTimeAsync(0);
+  answerPart(0, answerOf('text/event-stream'), false, 200);
+  // More than the relay passes in a minute and a half.
+  for (let i = 0; i < 2200; i++) answerPart(0, text('.'), false);
+  const upload = askPage({ ...page, method: 'POST' });
+  const failed = vi.fn();
+  upload.asking.catch(failed);
+  await vi.advanceTimersByTimeAsync(80_000);
+  expect(sentParts()).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(sentParts()).toHaveLength(2);
+  expect(failed).not.toHaveBeenCalled();
+  // By then the allowance is whole again, for the tests after this one.
+  await vi.advanceTimersByTimeAsync(30_000);
+  answerPart(1, packHead({ status: 200, headers: [] }), true, 200);
+  answerPart(0, text('.'), true);
+  await Promise.all([upload.asking, busy.asking]);
+});
+
+it('gives up on an upload whose turn never comes', async () => {
+  vi.useFakeTimers();
+  socket.response = false;
+  const busy = askPage();
+  await vi.advanceTimersByTimeAsync(0);
+  answerPart(0, answerOf('text/event-stream'), false, 200);
+  for (let i = 0; i < 7000; i++) answerPart(0, text('.'), false);
+  const upload = askPage({ ...page, method: 'POST' });
+  const gaveUp = expect(upload.asking).rejects.toMatchObject({ status: 0 });
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  await gaveUp;
+  // The allowance fills up again for the tests after this one.
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  answerPart(0, text('.'), true);
+  await busy.asking;
+  expect(sentParts()).toHaveLength(1);
+});
+
+it('lets a live feed be quiet, but not any other answer', async () => {
+  vi.useFakeTimers();
+  socket.response = false;
+  const [feed, other] = [askPage(), askPage()];
+  const failed = vi.fn();
+  feed.asking.catch(failed);
+  const gaveUp = expect(other.asking).rejects.toMatchObject({ status: 0 });
+  await vi.advanceTimersByTimeAsync(0);
+  answerPart(0, answerOf('text/event-stream'), false, 200);
+  answerPart(1, answerOf('text/html'), false, 200);
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  await gaveUp;
+  expect(failed).not.toHaveBeenCalled();
+  answerPart(0, text('data: 1'), true);
+  await feed.asking;
+  expect(feed.got).toEqual([200, 'data: 1']);
+});
+
+it('fails one app answer it can’t read, and keeps the link', async () => {
+  const { got, asking } = await askQuietApp();
+  answerPart(0, packHead({ status: 999, headers: [] }), false, 200);
+  await expect(asking).rejects.toMatchObject({ status: 502 });
+  expect(got).toEqual([]);
+  expect(socket.disconnected).toBe(false);
+  await vi.waitFor(() => expect(socket.parts.at(-1)).toEqual({ t: 'cancel', id: 0 }));
 });

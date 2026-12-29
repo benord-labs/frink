@@ -37,9 +37,11 @@ vi.mock('../live-activity/counts', async (importOriginal) => ({
 }));
 import { BOT_PROFILE } from '../../../../shared/types/bot';
 import type { MobileBot } from '../../../../shared/types/remote/mobile-bot';
+import { appStorage, saveApp } from '../../apps/installed';
 import { createKeepAwakeService, setKeepAwakeService } from '../../power';
 import { frinkHost, readMobileChats, readMobileOverview } from './read';
 
+const APP = { id: 'stockroom', name: 'Stockroom', page: '/', origin: 'http://127.0.0.1:24000' };
 const BOT: MobileBot = {
   profile: BOT_PROFILE,
   status: 'idle',
@@ -67,6 +69,9 @@ beforeEach(() => {
   db = freshDb();
   vi.spyOn(database, 'getDatabase').mockReturnValue(db);
   vi.spyOn(frinkHost, 'bot').mockResolvedValue(BOT);
+  // Its own, so a test that counts the chats' queries hears nothing of the apps'.
+  const installed = freshDb();
+  appStorage.getDatabase = () => installed;
   fixture.pending.mockReturnValue([]);
   fixture.list.mockResolvedValue({ items: [], hasMore: false });
   fixture.counts.mockResolvedValue({ review: 0, running: 0, queued: 0 });
@@ -323,5 +328,12 @@ describe('mobile overview', () => {
     const queries = vi.spyOn(db.$client, 'prepare');
     expect((await readMobileOverview()).questions).toEqual([]);
     expect(queries).not.toHaveBeenCalled();
+  });
+
+  it('lists the installed apps, without what the phone has no use for', async () => {
+    saveApp({ ...APP, description: 'Phones', icon: null, mcp: null, local: null });
+    expect((await readMobileOverview()).apps).toEqual([
+      { ...APP, state: 'running', hasIcon: false },
+    ]);
   });
 });
