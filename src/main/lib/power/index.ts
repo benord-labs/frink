@@ -9,7 +9,7 @@ import {
   type KeepAwakeDeps,
   parseBatteryPercent,
 } from './keep-awake';
-import { isWorkActive, onWorkChange } from './work-activity';
+import { isPhonePaired, isWorkActive, onWorkChange } from './work-activity';
 
 export type PowerApi = Pick<KeepAwakeDeps, 'blocker' | 'readBatteryPercent'> & {
   isOnBattery: () => boolean;
@@ -24,11 +24,21 @@ export type KeepAwakePreference = {
   set: (enabled: boolean) => void;
 };
 
-/** Keeps the system (not the display) awake while agents, background waits or Flow nodes run. */
-export function createKeepAwakeService(power: PowerApi, preference: KeepAwakePreference) {
+/** How long one battery reading answers phones, which ask every few seconds. */
+export const BATTERY_FRESH_MS = 60_000;
+
+/** Keeps the system (not the display) awake while agents, background waits or Flow nodes run, and
+ * on the charger while a phone is paired. */
+export function createKeepAwakeService(
+  power: PowerApi,
+  preference: KeepAwakePreference,
+  phonePreference: KeepAwakePreference,
+) {
   let keepAwake: KeepAwake | null = null;
   let unsubscribe: (() => void) | null = null;
+  let battery: { at: number; percent: Promise<number | null> } | null = null;
   const isEnabled = () => preference.get() ?? true;
+  const isPhoneEnabled = () => phonePreference.get() ?? true;
 
   const service = {
     isEnabled,
@@ -37,12 +47,29 @@ export function createKeepAwakeService(power: PowerApi, preference: KeepAwakePre
       keepAwake?.recompute();
       return enabled;
     },
+    isPhoneEnabled,
+    setPhoneEnabled(enabled: boolean): boolean {
+      phonePreference.set(enabled);
+      keepAwake?.recompute();
+      return enabled;
+    },
+    /** The charge left while running on battery; `null` on the charger or when it is unknown. */
+    async batteryPercent(): Promise<number | null> {
+      if (!power.isOnBattery()) {
+        battery = null;
+        return null;
+      }
+      if (!battery || Date.now() - battery.at >= BATTERY_FRESH_MS)
+        battery = { at: Date.now(), percent: power.readBatteryPercent().catch(() => null) };
+      return battery.percent;
+    },
     start(): void {
       if (keepAwake) return;
       const instance = createKeepAwake({
         blocker: power.blocker,
         isWorking: isWorkActive,
         isEnabled,
+        isPhoneWaiting: () => isPhonePaired() && isPhoneEnabled(),
         isOnBattery: power.isOnBattery,
         readBatteryPercent: power.readBatteryPercent,
       });
@@ -69,7 +96,6 @@ export function createKeepAwakeService(power: PowerApi, preference: KeepAwakePre
 
 export type KeepAwakeService = ReturnType<typeof createKeepAwakeService>;
 
-const KEEP_AWAKE_KEY = 'power.keepAwakeWhileWorking';
 const execFileAsync = promisify(execFile);
 
 const electronPower: PowerApi = {
@@ -97,10 +123,16 @@ const electronPower: PowerApi = {
   },
 };
 
-let service: KeepAwakeService = createKeepAwakeService(electronPower, {
-  get: () => getPreference<boolean>(getDatabase(), KEEP_AWAKE_KEY),
-  set: (enabled) => setPreference(getDatabase(), KEEP_AWAKE_KEY, enabled),
+const savedSwitch = (key: string): KeepAwakePreference => ({
+  get: () => getPreference<boolean>(getDatabase(), key),
+  set: (enabled) => setPreference(getDatabase(), key, enabled),
 });
+
+let service: KeepAwakeService = createKeepAwakeService(
+  electronPower,
+  savedSwitch('power.keepAwakeWhileWorking'),
+  savedSwitch('power.stayAwakeForPhone'),
+);
 
 /** Swaps the service, so tests of its callers run without Electron's power APIs. */
 export function setKeepAwakeService(next: KeepAwakeService): void {
@@ -110,3 +142,6 @@ export function setKeepAwakeService(next: KeepAwakeService): void {
 export const startKeepAwake = () => service.start();
 export const getKeepAwakeEnabled = () => service.isEnabled();
 export const setKeepAwakeEnabled = (enabled: boolean) => service.setEnabled(enabled);
+export const getPhoneAwakeEnabled = () => service.isPhoneEnabled();
+export const setPhoneAwakeEnabled = (enabled: boolean) => service.setPhoneEnabled(enabled);
+export const getBatteryPercent = () => service.batteryPercent();

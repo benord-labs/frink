@@ -27,6 +27,9 @@ beforeEach(() => {
     stop: vi.fn(),
     isEnabled: () => true,
     setEnabled: (enabled) => enabled,
+    isPhoneEnabled: () => true,
+    setPhoneEnabled: (enabled) => enabled,
+    batteryPercent: async () => null,
   });
 });
 

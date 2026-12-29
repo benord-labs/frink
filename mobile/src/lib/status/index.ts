@@ -91,6 +91,17 @@ export function shortAge(iso: string | null | undefined, now = Date.now()): stri
   });
 }
 
+/** When the computer last answered: "Last reached at 14:30", with the day once that isn't today. */
+export function lastReachedLine(at: number, now = new Date()): string {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const bucket = dateBucket(date.toISOString(), now);
+  if (bucket === 'Today') return `Last reached at ${time}.`;
+  if (bucket === 'Yesterday') return `Last reached yesterday at ${time}.`;
+  const day = date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return `Last reached on ${day} at ${time}.`;
+}
+
 /** "42s", "3m 12s", "1h 4m": how long something has been running or took. */
 export function duration(fromIso: string | null | undefined, toMs: number): string {
   if (!fromIso) return '';

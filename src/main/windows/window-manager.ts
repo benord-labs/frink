@@ -40,7 +40,7 @@ class WindowManager {
     if (this.windows.size === 1) {
       this.focusedWindowId = electronId;
     }
-    // Idempotent; from here agent work can run, and keep-awake holds the Mac only while it does.
+    // Idempotent; from here agent work can run, so keep-awake starts watching.
     startKeepAwake();
   }
 

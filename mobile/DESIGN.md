@@ -51,8 +51,10 @@ claims. Measurements are visual estimates at a 390 by 844 logical viewport.
 5. Preserve selected-computer ownership, notifications, live Queue counts, semantic
    green/amber/red states and all named commands. Settings lists paired computers in one
    group: the shown one ticked with its status, then Add a computer and Forget this computer.
-   The Queue tab's badge counts what needs you. Copy says "computer", never a platform. Opening a review preserves its
-   return route. Tabs out of view leave the page, so screen readers reach only the shown tab.
+   Its status line carries the charge while the computer runs on battery; at 20% or less the
+   computer button shows it in amber. The Queue tab's badge counts what needs you. Copy says
+   "computer", never a platform. Opening a review preserves its return route. Tabs out of view
+   leave the page, so screen readers reach only the shown tab.
 
 ## Verification
 

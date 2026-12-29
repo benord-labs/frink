@@ -1,22 +1,31 @@
+import { lastReachedLine } from '../../lib/status';
+
 export type ComputerStatus = {
   label: string;
   detail?: string;
+  /** The charge left, once it is low enough to show beside the computer's name. */
+  lowBattery?: number;
   tone: 'live' | 'attention' | 'quiet';
 };
+
+const LOW_BATTERY_PERCENT = 20;
 
 /**
  * The connection in words. Status 0 means no answer at all (network); any other error means the
  * computer answered but failed. Labels differ from the ResourceStatus banner so they don't repeat.
  */
 export function computerStatus(overview: {
-  data?: { executionReady: boolean };
+  data?: { executionReady: boolean; batteryPercent?: number };
   error?: string;
   errorStatus?: number;
+  reachedAt?: number;
 }): ComputerStatus {
   if (overview.error && overview.errorStatus === 0)
     return {
       label: 'Offline',
-      detail: 'Keep Frink open and your computer awake and online.',
+      detail: overview.reachedAt
+        ? lastReachedLine(overview.reachedAt)
+        : 'Keep Frink open and your computer awake and online.',
       tone: 'quiet',
     };
   if (overview.error)
@@ -28,7 +37,20 @@ export function computerStatus(overview: {
   if (!overview.data) return { label: 'Checking…', tone: 'quiet' };
   if (!overview.data.executionReady)
     return { label: 'Frink isn’t open on your computer', tone: 'attention' };
-  return { label: 'Connected', tone: 'live' };
+  return batteryStatus(overview.data.batteryPercent);
+}
+
+/** A connected computer; it sends its charge only while running on battery. */
+function batteryStatus(percent: number | undefined): ComputerStatus {
+  if (percent === undefined) return { label: 'Connected', tone: 'live' };
+  if (percent > LOW_BATTERY_PERCENT)
+    return { label: 'Connected', detail: `On battery, ${percent}%.`, tone: 'live' };
+  return {
+    label: `Battery low, ${percent}%`,
+    detail: 'Plug it in, or you’ll lose touch with it.',
+    tone: 'attention',
+    lowBattery: percent,
+  };
 }
 
 /** The shown computer's row subtitle: its state, then what to do about it when there is something. */

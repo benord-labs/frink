@@ -58,13 +58,44 @@ test('says when the computer cannot be reached, keeping what it last sent', asyn
   await expect(list.getByText('Connected', { exact: true })).toBeVisible();
   state.offline = true;
   await page.clock.runFor(3500);
-  await expect(
-    list.getByText('Offline. Keep Frink open and your computer awake and online.'),
-  ).toBeVisible();
+  await expect(list.getByText(/^Offline\. Last reached at \d/)).toBeVisible();
+  const banner = page.getByText(
+    /^It may be asleep.*or this iPhone may be offline\..*Last reached at \d/,
+  );
+  await expect(banner.last()).toBeVisible();
   await expect(list.getByText('Can’t reach your computer')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Try again' }).last()).toBeVisible();
   await expect(page.getByTestId('settings-about').getByText('0.0.13')).toBeVisible();
   await shot(page, 'offline');
+});
+
+test('says when the computer was last reached after the app starts again', async ({ page }) => {
+  const state = await openSettings(page);
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  state.offline = true;
+  await page.reload();
+  await expect(page.getByText(/^It may be asleep, closed or offline/).first()).toBeVisible();
+  await expect(page.getByText(/Last reached at \d/).first()).toBeVisible();
+  await shot(page, 'offline-relaunch');
+});
+
+test('notes the battery quietly, then makes a low one stand out', async ({ page }) => {
+  const overview = { ...overviewFixture(), machineName: 'Studio Mac' };
+  const state = await openSettings(page, {
+    data: { overview: { ...overview, batteryPercent: 64 } },
+  });
+  const list = page.getByTestId('settings-computers');
+  await expect(list.getByText('Connected. On battery, 64%.')).toBeVisible();
+  await shot(page, 'on-battery');
+  state.data.overview = { ...overview, batteryPercent: 18 };
+  await page.clock.runFor(3500);
+  await expect(list.getByText(/^Battery low, 18%\. Plug it in/)).toBeVisible();
+  await shot(page, 'battery-low');
+  await openDestination(page, 'Queue');
+  const button = page.getByTestId('computer-button').filter({ visible: true });
+  await expect(button).toHaveAccessibleName('Computer settings: Studio Mac, Battery low, 18%');
+  await expect(button.getByText('18%')).toBeVisible();
+  await shot(page, 'battery-low-queue');
 });
 
 test('a computer that answers with an error is not blamed on the network', async ({ page }) => {

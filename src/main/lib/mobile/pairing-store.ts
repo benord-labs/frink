@@ -13,6 +13,7 @@ import {
   pushTokenSchema,
   type NotificationRegistration,
 } from '../../../shared/types/remote/notifications';
+import { Listeners } from '../../../shared/utils/listeners';
 import { MobileApiError } from './domain/errors';
 
 const PAIRING_DURATION_MS = 5 * 60_000;
@@ -81,6 +82,8 @@ export class MobilePairingStore {
   private pending: PendingPairing | null = null;
   private readonly mutex = new Mutex();
   private configError: string | null = null;
+  /** Told after every change, such as a phone being paired or removed. */
+  readonly changes = new Listeners();
 
   constructor(
     private readonly filePath: string,
@@ -107,13 +110,18 @@ export class MobilePairingStore {
     };
   }
 
+  private apply(config: MobileConfig): void {
+    this.config = config;
+    for (const listener of this.changes) listener();
+  }
+
   private async persist(config: MobileConfig): Promise<void> {
     await mkdir(dirname(this.filePath), { recursive: true });
     const temporaryPath = `${this.filePath}.${randomUUID()}.tmp`;
     try {
       await writeFile(temporaryPath, `${JSON.stringify(config)}\n`, { mode: 0o600 });
       await rename(temporaryPath, this.filePath);
-      this.config = config;
+      this.apply(config);
       this.configError = null;
     } finally {
       await rm(temporaryPath, { force: true });
@@ -141,7 +149,7 @@ export class MobilePairingStore {
     await this.mutex.runExclusive(async () => {
       // Revoke in memory before I/O, including when a disk failure prevents persistence.
       this.pending = null;
-      this.config = emptyConfig();
+      this.apply(emptyConfig());
       await this.persistRevocation(this.config);
     });
   }
@@ -300,7 +308,7 @@ export class MobilePairingStore {
         devices: this.config.devices.filter((device) => device.id !== id),
       };
       // A revoked token cannot authorize another request while the file write is pending.
-      this.config = config;
+      this.apply(config);
       revoked?.();
       await this.persistRevocation(config);
     });

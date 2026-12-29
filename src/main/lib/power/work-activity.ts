@@ -1,8 +1,14 @@
 import log from 'electron-log';
 import { Listeners } from '../../../shared/utils/listeners';
 
-/** Every kind of live work that should keep the Mac awake. Each owning registry reports its own. */
-export type WorkSource = 'agent-turns' | 'background-waits' | 'flow-nodes' | 'limit-waits';
+/** Every reason to keep the computer awake. Each owning registry reports its own; a paired phone
+ * that may want to reach this computer is not work, so it is read separately. */
+export type WorkSource =
+  | 'agent-turns'
+  | 'background-waits'
+  | 'flow-nodes'
+  | 'limit-waits'
+  | 'paired-phone';
 
 const busySources = new Set<WorkSource>();
 const listeners = new Listeners();
@@ -22,7 +28,12 @@ export function reportWork(source: WorkSource, active: boolean): void {
 }
 
 export function isWorkActive(): boolean {
-  return busySources.size > 0;
+  return busySources.size > (isPhonePaired() ? 1 : 0);
+}
+
+/** Mobile access is running and a phone is paired with it. */
+export function isPhonePaired(): boolean {
+  return busySources.has('paired-phone');
 }
 
 export function onWorkChange(listener: () => void): () => void {

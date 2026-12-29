@@ -36,7 +36,21 @@ vi.mock('../live-activity/counts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../live-activity/counts')>()),
   readAgentCounts: fixture.agents,
 }));
+import { createKeepAwakeService, setKeepAwakeService } from '../../power';
 import { readMobileChats, readMobileOverview } from './read';
+
+/** A computer on battery with `percent` left, or on its charger. */
+function runOn(percent: number | null) {
+  const noSwitch = { get: () => undefined, set: () => {} };
+  const power = {
+    blocker: { start: () => 1, stop: () => {} },
+    isOnBattery: () => percent !== null,
+    watchPowerSource: () => () => {},
+    onQuit: () => () => {},
+    readBatteryPercent: async () => percent,
+  };
+  setKeepAwakeService(createKeepAwakeService(power, noSwitch, noSwitch));
+}
 
 let db: TestDb;
 beforeEach(() => {
@@ -47,6 +61,7 @@ beforeEach(() => {
   fixture.list.mockResolvedValue({ items: [], hasMore: false });
   fixture.counts.mockResolvedValue({ review: 0, running: 0, queued: 0 });
   fixture.activity.mockReturnValue('idle');
+  runOn(null);
   fixture.agents.mockResolvedValue({ running: 0, needsYou: 0 });
   fixture.questions.mockImplementation(async (chatId: string, subChatId: string) => [
     { id: subChatId, chatId, subChatId },
@@ -286,6 +301,12 @@ describe('mobile overview', () => {
       running: 3,
       needsYou: 1,
     });
+  });
+
+  it('sends the charge only while the computer runs on battery', async () => {
+    expect(await readMobileOverview()).not.toHaveProperty('batteryPercent');
+    runOn(18);
+    expect((await readMobileOverview()).batteryPercent).toBe(18);
   });
 
   it('does not query sub-chats when no questions are pending', async () => {

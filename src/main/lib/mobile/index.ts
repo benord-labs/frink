@@ -4,6 +4,7 @@ import { Mutex } from 'async-mutex';
 import { app, type PowerMonitor, powerMonitor } from 'electron';
 import { encodeKey } from '../../../shared/lib/mobile-channel';
 import { windowManager } from '../../windows/window-manager';
+import { reportWork } from '../power/work-activity';
 import { onLiveChatEvent } from '../socket/streaming/live-stream/events';
 import { FRINK_RELAY_BASE_URL } from '../webhooks/base-url';
 import { executeMobileRequest, storeMobileAttachment, subChatBusy } from './domain-api';
@@ -41,9 +42,15 @@ function getStore(): Promise<MobilePairingStore> {
   storePromise ??= (async () => {
     const store = new MobilePairingStore(join(app.getPath('userData'), 'mobile.json'));
     await store.initialize();
+    store.changes.subscribe(() => reportPairedPhone(store));
     return store;
   })();
   return storePromise;
+}
+
+/** Keep-awake holds an idle computer on its charger only while a phone could reach it. */
+function reportPairedPhone(store: MobilePairingStore): void {
+  reportWork('paired-phone', Boolean(host) && store.status().devices.length > 0);
 }
 
 /** Whether Frink is the app in front on an unlocked screen, and seconds since the last input
@@ -99,6 +106,7 @@ async function startHost(store: MobilePairingStore): Promise<void> {
       streams: hub,
     });
     host = { relay, identity, channel };
+    reportPairedPhone(store);
     powerMonitor.on('suspend', noteSuspend).on('resume', reconnectAfterSleep);
     hostError = null;
   } catch (error) {
@@ -119,6 +127,7 @@ function stopHost(): void {
   streams?.dispose();
   streams = null;
   host = null;
+  reportWork('paired-phone', false);
 }
 
 export async function initializeMobileAccess(): Promise<void> {
