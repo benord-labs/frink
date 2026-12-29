@@ -4,7 +4,7 @@
  * Generic directory/file utilities used by agents, MCP, and other config modules.
  */
 
-import { constants, existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 
 /**
@@ -37,9 +37,6 @@ export async function isFileWith(file: string, mode: number): Promise<boolean> {
   }
 }
 
-// Without the last one, opening a pipe waits for somebody to write to it.
-const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-
 /** The bytes at `file`; null when it is no regular file, or too big. Throws at a link; with `isReal`,
  * for a path that was resolved before it was checked, also at one in place of a folder on the way. */
 export async function readPlainFile(
@@ -47,7 +44,9 @@ export async function readPlainFile(
   maxBytes: number,
   { isReal = false }: { isReal?: boolean } = {},
 ): Promise<Buffer | null> {
-  const handle = await fs.open(file, READ_FLAGS);
+  // Without the last one, opening a pipe waits for somebody to write to it.
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  const handle = await fs.open(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   try {
     const info = await handle.stat();
     if (isReal && ((await fs.realpath(file)) !== file || info.ino !== (await fs.stat(file)).ino))
