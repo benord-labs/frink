@@ -63,8 +63,8 @@ function assertAlways(app: InstalledApp | undefined): void {
   if (!app || !bot || bot.mode === 'auto') return;
   const { shown, key: rule } = rulesFor(app.id, bot);
   const again = readsAgain(bot);
-  // An always from before the app was turned off was no yes to reading pages again.
-  const key = again.length > 0 ? `${rule}:again` : rule;
+  // An always from before the app was turned off, or for other pages, was no yes to reading these.
+  const key = [rule, ...again].join(':');
   if (saidTo(key) === 'always') return void spend(key);
   noteShown(key);
   const could = [`start work by itself on ${shown.sites.join(', ')}`, ...again];
@@ -79,12 +79,14 @@ type May = keyof typeof MODES;
 const readsThen = (reads: string[], may: May): string =>
   `It ${may === 'never' ? 'can no longer' : 'can'} read pages on ${reads.join(', ')} by itself.`;
 
-/** An app the owner turned off does nothing again until they said yes to that, or named it. */
+/** An app the owner turned off does nothing again until they said yes to that. Naming it is enough
+ * for one that asks before each job, but not for one that would read pages at once. */
 function assertOnAgain({ id, name }: InstalledApp, bot: AppBot): void {
-  if (bot.mode !== 'off' || namesApp(saidLately(2).join('\n'), name)) return;
+  if (bot.mode !== 'off') return;
+  if (!bot.reads && namesApp(saidLately(2).join('\n'), name)) return;
   const work = bot.sites.length > 0 ? ['give you work'] : [];
   const what = [...work, ...readsAgain(bot)].join(', and ');
-  needsYes(`ask:${id}`, `The owner turned ${name} off. Ask them if it may again ${what}.`);
+  needsYes(`ask:${id}:${what}`, `The owner turned ${name} off. Ask them if it may again ${what}.`);
 }
 
 async function setWork(app: InstalledApp, asked: May): Promise<string> {

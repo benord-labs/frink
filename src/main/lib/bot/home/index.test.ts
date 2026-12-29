@@ -582,11 +582,11 @@ describe('news of an app', () => {
 describe('pages an app reads by itself', () => {
   const never = { app: 'Stockroom', may: 'never' };
 
-  function addReads(sites = [SHOP]): void {
+  function addReads(sites = [SHOP], reads = ['https://www.example.com']): void {
     host.addApp('ask');
     const app = findApp('stockroom');
     if (!app?.local?.bot) throw new Error('not added');
-    const bot = { ...app.local.bot, sites, reads: ['https://www.example.com'] };
+    const bot = { ...app.local.bot, sites, reads };
     saveApp({ ...app, local: { ...app.local, bot } });
   }
   const read = () =>
@@ -608,6 +608,8 @@ describe('pages an app reads by itself', () => {
     expect(await works('tasks')).toMatch(`${listed}false}`);
     await expect(read()).rejects.toThrow('turned the bot off');
     await host.say('Let Stockroom read those pages again');
+    await refused('set_app', { ...never, may: 'ask' });
+    await host.say('yes');
     expect(await works('set_app', { ...never, may: 'ask' })).toMatch('can read pages on');
     await expect(read()).resolves.toMatchObject({ url: 'https://www.example.com/new' });
   });
@@ -616,7 +618,8 @@ describe('pages an app reads by itself', () => {
     addReads([]);
     await works('set_app', never);
     expect(await appMode()).toBe('off');
-    await host.say('Let Stockroom read those pages again');
+    await refused('set_app', { ...never, may: 'always' });
+    await host.say('yes');
     expect(await works('set_app', { ...never, may: 'always' })).toMatch('is set to ask');
     expect(await appMode()).toBe('ask');
   });
@@ -645,6 +648,30 @@ describe('pages an app reads by itself', () => {
     await host.say('always');
     expect(await works('set_app', always)).toMatch('is set to always');
     await expect(read()).resolves.toMatchObject({ url: 'https://www.example.com/new' });
+  });
+
+  it('stay off when the owner only named the app', async () => {
+    await works('set_app', never);
+    await host.say('Keep Stockroom off');
+    await host.say('thanks');
+    expect(await refused('set_app', { ...never, may: 'ask' })).toMatch('read pages on');
+    expect(await appMode()).toBe('off');
+  });
+
+  it.each([
+    ['ask', 'yes'],
+    ['always', 'always'],
+  ])('need a new yes for %s when the sites to read changed since', async (may, say) => {
+    await works('set_app', never);
+    await refused('set_app', { ...never, may });
+    addReads([SHOP], ['https://other.example']);
+    await setAppBotMode('stockroom', 'off');
+    await host.say(say);
+    const asked = await refused('set_app', { ...never, may });
+    expect(asked).toMatch('read pages on https://other.example by itself');
+    expect(await appMode()).toBe('off');
+    await host.say(say);
+    expect(await works('set_app', { ...never, may })).toMatch(`is set to ${may}`);
   });
 
   it('show by themselves for an app that is not always allowed, until it is turned off', async () => {
