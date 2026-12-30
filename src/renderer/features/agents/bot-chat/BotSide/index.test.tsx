@@ -116,7 +116,7 @@ it("opens the bot's browser and a connected app", async () => {
   renderSide({}, [APP]);
   await openRow(/^Stockroom/);
   expect(appStore.get(activeOverlayAtom)).toBe('app');
-  await openRow(/^Browser/);
+  await openRow(/^Browser(?! history)/);
   expect(appStore.get(botPageAtom)).toEqual({ chatId: 'bot-chat', itemId: null });
 });
 

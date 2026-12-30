@@ -111,7 +111,6 @@ const READ_TYPES: ReadonlySet<MobileRequest['type']> = new Set([
   'composer',
   'chatChanges',
   'botHome',
-  'botPages',
   'botPicture',
   'appIcon',
 ]);

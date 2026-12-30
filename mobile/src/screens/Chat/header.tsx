@@ -5,7 +5,7 @@ import type {
 } from '@react-navigation/native-stack';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Keyboard, Platform, Pressable, ScrollView, View } from 'react-native';
-import { ChevronDown, Globe, Inbox, SquarePen, Trash2, type LucideIcon } from 'lucide-react-native';
+import { ChevronDown, Inbox, SquarePen, Trash2, type LucideIcon } from 'lucide-react-native';
 import type { MobileActivity, MobileChatDetail } from '@frink/shared/types/remote/mobile';
 import { useChatChanges } from '../../lib/changes/use-chat-changes';
 import { changeCount, countTurnEnd } from '../../lib/changes/view';
@@ -243,12 +243,9 @@ function HeaderAction({
 
 function ConversationActions({
   onNewChat,
-  onPages,
   onQueue,
 }: {
   onNewChat?: () => void;
-  /** Where the bot has been, in its own chat alone. */
-  onPages?: () => void;
   onQueue: () => void;
 }) {
   const count = needsYouCount(useOverview().data);
@@ -256,9 +253,6 @@ function ConversationActions({
     <View style={{ flexDirection: 'row' }}>
       {onNewChat && (
         <HeaderAction label="New chat" icon={SquarePen} testID="new-chat" onPress={onNewChat} />
-      )}
-      {onPages && (
-        <HeaderAction label="Pages" icon={Globe} testID="bot-pages-open" onPress={onPages} />
       )}
       <HeaderAction
         label="Queue"
@@ -298,7 +292,6 @@ export function useChatHeader(title: TitleInfo, onDelete: (() => Promise<void>) 
   const canDelete = !!onDelete;
   const { name, kind, project, activity, elapsed, isWaiting, bot } = title;
   const { look, mood, hops } = bot ?? {};
-  const isBot = !!bot;
   useLayoutEffect(() => {
     store.set({ name, kind, project, activity, elapsed, isWaiting, bot, changes });
   }, [store, name, kind, project, activity, elapsed, isWaiting, look, mood, hops, changes]);
@@ -320,16 +313,8 @@ export function useChatHeader(title: TitleInfo, onDelete: (() => Promise<void>) 
       Keyboard.dismiss();
       if (chatId) navigation.push('Changes', { chatId });
     };
-    const pages = () => {
-      Keyboard.dismiss();
-      navigation.push('BotPages');
-    };
     const actions = () => (
-      <ConversationActions
-        onNewChat={hasChat ? newChat : undefined}
-        onPages={isBot ? pages : undefined}
-        onQueue={queue}
-      />
+      <ConversationActions onNewChat={hasChat ? newChat : undefined} onQueue={queue} />
     );
     const options: NativeStackNavigationOptions = {
       headerTitle: () => (
@@ -356,20 +341,6 @@ export function useChatHeader(title: TitleInfo, onDelete: (() => Promise<void>) 
               : undefined,
             onPress: queue,
           },
-          ...(isBot
-            ? [
-                {
-                  type: 'button',
-                  label: 'Pages',
-                  accessibilityLabel: 'Pages',
-                  icon: { type: 'sfSymbol', name: 'globe' },
-                  width: 44,
-                  hidesSharedBackground: true,
-                  tintColor: t.text,
-                  onPress: pages,
-                } satisfies NativeStackHeaderItem,
-              ]
-            : []),
           ...(hasChat
             ? [
                 {
@@ -388,18 +359,7 @@ export function useChatHeader(title: TitleInfo, onDelete: (() => Promise<void>) 
       }),
     };
     navigation.setOptions(options);
-  }, [
-    navigation,
-    route.key,
-    store,
-    canDelete,
-    chatId,
-    hasChat,
-    isBot,
-    count,
-    t.text,
-    t.attentionSolid,
-  ]);
+  }, [navigation, route.key, store, canDelete, chatId, hasChat, count, t.text, t.attentionSolid]);
 }
 
 /** One tab per conversation in the chat. A filled dot marks a running one, a ring one parked on

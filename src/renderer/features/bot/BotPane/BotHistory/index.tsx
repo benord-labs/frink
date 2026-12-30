@@ -1,13 +1,13 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { Globe } from 'lucide-react';
 import { type ReactElement, useId, useState } from 'react';
-import { pageRows, todayWords, trailWords } from '../../../../../shared/lib/bot/pages';
+import { pageRows, trailWords } from '../../../../../shared/lib/bot/pages';
 import type { BotTrail } from '../../../../../shared/types/bot';
 import { pastWhen } from '@/lib/bot/bot-when';
 import { cn } from '@/lib/utils';
 import { BOT_ROW_CLASS } from '../BotRow';
 
-export type BotPagesProps = {
+export type BotHistoryProps = {
   /** Newest first; undefined until they are read. */
   trails: BotTrail[] | undefined;
   /** Epoch ms that the times are read against. */
@@ -59,20 +59,16 @@ function Trail({ trail, now }: { trail: BotTrail; now: number }) {
 }
 
 /** The pages each job was on, and for how long. */
-export function BotPages({ trails, now }: BotPagesProps): ReactElement {
+export function BotHistory({ trails, now }: BotHistoryProps): ReactElement {
   if (!trails) return <></>;
   if (trails.length === 0) {
     return <p className="py-11 text-center text-sm text-muted-foreground">Nothing yet</p>;
   }
-  const today = todayWords(trails, now);
   return (
-    <>
-      {today && <p className="px-2.5 pt-0.5 pb-1 text-[13px] text-muted-foreground">{today}</p>}
-      <ul>
-        {trails.map((trail) => (
-          <Trail key={trail.id} trail={trail} now={now} />
-        ))}
-      </ul>
-    </>
+    <ul>
+      {trails.map((trail) => (
+        <Trail key={trail.id} trail={trail} now={now} />
+      ))}
+    </ul>
   );
 }

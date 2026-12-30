@@ -1,5 +1,4 @@
 import type { Page } from '@playwright/test';
-import type { BotTrail } from '@frink/shared/types/bot';
 import type { MobileChatDetail, MobileMessage } from '@frink/shared/types/remote/mobile';
 import type {
   MobileBot,
@@ -68,21 +67,6 @@ export const MESSAGES: MobileMessage[] = [
   reply('a2', 90, 'On it. I’ll shout when one looks good.'),
 ];
 
-/** Where a job's browser went: one page twice. */
-export const TRAILS: BotTrail[] = [
-  {
-    id: 'job-1',
-    title: 'Message the seller',
-    app: 'Stockroom',
-    at: ago(4),
-    pages: [
-      { url: 'https://market.example/inbox', ms: 3000 },
-      { url: 'https://market.example/people/7', ms: 9000 },
-      { url: 'https://market.example/inbox', ms: 2000 },
-    ],
-  },
-];
-
 export function botHome(change: Partial<MobileBotHome> = {}): MobileBotHome {
   return {
     profile: { name: 'Pip', body: 'pebble', colour: 'violet', hat: 'none' },
@@ -144,7 +128,6 @@ export async function openWithBot(
         return bot.home;
       }
       if (input.type === 'botPicture') return { image: LAMP };
-      if (input.type === 'botPages') return TRAILS;
       return undefined;
     },
   });

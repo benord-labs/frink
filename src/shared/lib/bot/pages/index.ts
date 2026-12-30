@@ -1,21 +1,11 @@
 import type { BotTrail } from '../../../types/bot';
 import { formatElapsedTime } from '../../elapsed-time/format-elapsed-time';
 
-const pagesWord = (count: number): string => `${count} ${count === 1 ? 'page' : 'pages'}`;
-
-function countAndTime(pages: BotTrail['pages']): string {
-  const time = formatElapsedTime(pages.reduce((sum, { ms }) => sum + (ms ?? 0), 0));
-  return time ? `${pagesWord(pages.length)} · ${time}` : pagesWord(pages.length);
-}
-
 /** "5 pages · 48s". */
-export const trailWords = ({ pages }: Pick<BotTrail, 'pages'>): string => countAndTime(pages);
-
-/** "Today: 23 pages · 6m 2s", or null when it opened none. */
-export function todayWords(trails: BotTrail[], now: number): string | null {
-  const today = new Date(now).setHours(0, 0, 0, 0);
-  const pages = trails.filter(({ at }) => at >= today).flatMap((trail) => trail.pages);
-  return pages.length > 0 ? `Today: ${countAndTime(pages)}` : null;
+export function trailWords({ pages }: Pick<BotTrail, 'pages'>): string {
+  const count = `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`;
+  const time = formatElapsedTime(pages.reduce((sum, { ms }) => sum + (ms ?? 0), 0));
+  return time ? `${count} · ${time}` : count;
 }
 
 export type PageRow = { url: string; place: string; time: string };

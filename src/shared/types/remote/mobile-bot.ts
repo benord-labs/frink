@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { BotItem, BotSummary, BotTrail } from '../bot';
+import type { BotItem, BotSummary } from '../bot';
 
 const id = z.string().min(1).max(64);
 
@@ -8,7 +8,6 @@ const id = z.string().min(1).max(64);
 export const mobileBotRequests = [
   // Reads its chat's work, and makes the chat the first time, as opening it on the computer does.
   z.object({ type: z.literal('botHome') }),
-  z.object({ type: z.literal('botPages') }),
   // Apart from the rest, as a picture is far bigger than everything else about a job.
   z.object({ type: z.literal('botPicture'), id }),
   z.object({ type: z.literal('botDecide'), id, say: z.enum(['yes', 'no']) }),
@@ -56,8 +55,6 @@ export type MobileBotHome = BotSummary & {
 
 export type MobileBotResponses = {
   botHome: MobileBotHome;
-  /** Newest first. */
-  botPages: BotTrail[];
   /** A data URL; null when there is none anymore, or it is too big to send. */
   botPicture: { image: string | null };
   botDecide: { ok: true };

@@ -69,10 +69,6 @@ const reaches = (id: string, state: BotItem['state']) =>
 const shown = { sites: [SHOP], why: 'Post your listings' };
 
 describe('the bot on the phone', () => {
-  it('shows the pages its jobs opened, as on the computer', async () => {
-    expect(await phone({ type: 'botPages' })).toEqual([]);
-  });
-
   it('is in the overview before it was ever opened, and opens from the phone', async () => {
     const before = (await phone({ type: 'overview' })).bot;
     expect(before).toMatchObject({ chatId: null, status: 'idle', lastLine: null });

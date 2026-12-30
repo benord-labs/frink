@@ -19,25 +19,28 @@ function placeOf(url: string): string | null {
 export function notePages({ jobId, chatId }: { jobId: string; chatId: string }): () => void {
   const db = botHost.getDatabase();
   const places = new Map<string, string>();
-  let current: number | null = null;
+  /** The page it is on, and the tab that holds it. */
+  let current: { id: number; pageId: string } | null = null;
   let isFirst = true;
   const leave = (): void => {
     if (current === null) return;
-    db.update(botPages).set({ leftAt: botHost.now() }).where(eq(botPages.id, current)).run();
+    db.update(botPages).set({ leftAt: botHost.now() }).where(eq(botPages.id, current.id)).run();
     current = null;
   };
   const stop = botHost.onPages(chatId, (tabs) => {
-    for (const { pageId, url } of tabs) {
-      const place = placeOf(url);
+    const now = new Map(tabs.map(({ pageId, url }) => [pageId, placeOf(url)]));
+    // A tab that closed or went blank holds no page, so coming back to that page counts again
+    for (const pageId of places.keys()) if (!now.get(pageId)) places.delete(pageId);
+    if (current && !now.get(current.pageId)) leave();
+    for (const [pageId, place] of now) {
       if (!place || places.get(pageId) === place) continue;
       places.set(pageId, place);
       if (isFirst) continue;
       leave();
       const row = { jobId, url: place, openedAt: botHost.now() };
-      current = db.insert(botPages).values(row).returning().get().id;
+      current = { id: db.insert(botPages).values(row).returning().get().id, pageId };
     }
     isFirst = false;
-    if (tabs.length === 0) leave();
   });
   return () => {
     stop();

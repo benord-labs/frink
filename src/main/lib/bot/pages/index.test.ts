@@ -91,6 +91,24 @@ it('carries on after an answer without counting the page that was open already',
   ]);
 });
 
+it('stops counting a page once its tab closed or went blank, and counts coming back to it', async () => {
+  host.agent = (turn) => {
+    visit(turn, `${SHOP}/a`, 'about:blank', `${SHOP}/a`);
+    host.browse(turn.chatId, `${SHOP}/a`, `${SHOP}/b`);
+    host.now += 1000;
+    host.browse(turn.chatId, `${SHOP}/a`);
+    host.now += 5000;
+    return finishes(turn);
+  };
+  const { id } = await ask('one');
+  await over(id, 'done');
+  expect(readTrails()[0].pages).toEqual([
+    { url: `${SHOP}/a`, ms: 1000 },
+    { url: `${SHOP}/a`, ms: 1000 },
+    { url: `${SHOP}/b`, ms: 1000 },
+  ]);
+});
+
 it('forgets pages after a month, and jobs that opened none are not listed', () => {
   const job = {
     sourceKind: 'routine' as const,

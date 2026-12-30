@@ -9,7 +9,7 @@ import { botHost } from './host';
 import { rulesOut } from './home/avoid';
 import { keepPicture } from './home/files';
 import { readProfile } from './home/store';
-import { dropOldPages, notePages } from './pages';
+import { notePages } from './pages';
 import { botPrompt, jobMessage } from './prompt';
 import { type OpenQuestion, openQuestions, settleQuestions } from './questions';
 import { type BotOutcome, type BotScope, openBotScope } from './scope';
@@ -315,7 +315,6 @@ export function openRunner(startMore: () => void): void {
   onRoom = startMore;
   stopped = false;
   opened = botHost.now();
-  dropOldPages();
   const db = botHost.getDatabase();
   for (const { id } of jobsIn(db, ['running'])) {
     const row = moveJob(db, id, ['running'], { ...CUT_OFF, endedAt: botHost.now() });

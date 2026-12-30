@@ -12,9 +12,9 @@ import { BotActivity, type BotActivityProps } from './BotActivity';
 import { BotCharacterPicker } from './BotCharacterPicker';
 import { BotCustomize, type BotCustomizeProps, BotMore } from './BotCustomize';
 import { BotFiles, type BotFilesProps } from './BotFiles';
+import { BotHistory, type BotHistoryProps } from './BotHistory';
 import { BotInstructions, type BotInstructionsProps } from './BotInstructions';
 import { BotName } from './BotName';
-import { BotPages, type BotPagesProps } from './BotPages';
 import { BotPhone } from './BotPhone';
 import { BotVoice } from './BotVoice';
 
@@ -22,12 +22,12 @@ export type { BotPlace } from './BotCustomize';
 
 const TABS: { value: BotPaneView['tab']; label: string }[] = [
   { value: 'activity', label: 'Activity' },
-  { value: 'pages', label: 'Pages' },
   { value: 'files', label: 'Files' },
   { value: 'customize', label: 'Customize' },
 ];
 
 const SLIDE_TITLES: Record<BotSlide, string> = {
+  history: 'Browser history',
   character: 'Character',
   instructions: 'Instructions',
   voice: 'Voice',
@@ -41,7 +41,7 @@ const MOVE_IN_CLASS = 'motion-safe:animate-in motion-safe:fade-in motion-safe:du
 
 type Props = BotActivityProps &
   BotFilesProps &
-  BotPagesProps &
+  BotHistoryProps &
   BotCustomizeProps &
   BotInstructionsProps & {
     profile: BotProfile;
@@ -79,6 +79,7 @@ function Slide({ slide, onBack, children }: SlideProps) {
 }
 
 type SlideBodyProps = BotCustomizeProps &
+  BotHistoryProps &
   BotInstructionsProps &
   Pick<Props, 'profile' | 'onProfile'> & {
     slide: BotSlide;
@@ -88,6 +89,8 @@ type SlideBodyProps = BotCustomizeProps &
 
 function SlideBody({ slide, profile, onProfile, ...rest }: SlideBodyProps): ReactElement {
   switch (slide) {
+    case 'history':
+      return <BotHistory {...rest} />;
     case 'character':
       return <BotCharacterPicker profile={profile} onChange={onProfile} />;
     case 'instructions':
@@ -185,9 +188,6 @@ export function BotPane({
             </TabsList>
             <TabsContent value="activity" className={cn(SCROLL_CLASS, MOVE_IN_CLASS)}>
               <BotActivity colour={profile.colour} {...rest} />
-            </TabsContent>
-            <TabsContent value="pages" className={cn(SCROLL_CLASS, MOVE_IN_CLASS)}>
-              <BotPages {...rest} />
             </TabsContent>
             <TabsContent value="files" className={cn(SCROLL_CLASS, MOVE_IN_CLASS)}>
               <BotFiles {...rest} />

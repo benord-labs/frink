@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { BotPages } from '.';
+import { BotHistory } from '.';
 
 afterEach(cleanup);
 const NOW = new Date(2026, 5, 10, 12).getTime();
@@ -13,8 +13,7 @@ it('shows a line for each job, and its pages in order once pressed', () => {
     { url: 'https://shop.example/people/7', ms: 9000 },
   ];
   const trail = { id: 'job', title: 'Answer the sellers', app: 'Stockroom', at: NOW, pages };
-  render(<BotPages trails={[trail]} now={NOW} />);
-  expect(screen.getByText('Today: 2 pages · 12s')).toBeVisible();
+  render(<BotHistory trails={[trail]} now={NOW} />);
   expect(screen.getByText('Stockroom · 2 pages · 12s')).toBeVisible();
   const row = screen.getByRole('button', { name: /Answer the sellers/ });
   expect(row).toHaveAttribute('aria-expanded', 'false');
@@ -29,6 +28,6 @@ it('shows a line for each job, and its pages in order once pressed', () => {
 });
 
 it('says so when no job opened a page', () => {
-  render(<BotPages trails={[]} now={NOW} />);
+  render(<BotHistory trails={[]} now={NOW} />);
   expect(screen.getByText('Nothing yet')).toBeVisible();
 });

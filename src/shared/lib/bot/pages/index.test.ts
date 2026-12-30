@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { pageRows, todayWords, trailWords } from '.';
+import { pageRows, trailWords } from '.';
 
 const NOW = new Date(2026, 5, 10, 12).getTime();
 const trail = (at: number, ...pages: Array<[string, number | null]>) => ({
@@ -10,17 +10,14 @@ const trail = (at: number, ...pages: Array<[string, number | null]>) => ({
   pages: pages.map(([url, ms]) => ({ url, ms })),
 });
 
-it('says how many pages and how long, for one job and for today', () => {
+it('says how many pages and how long, for one job', () => {
   const now = trail(
     NOW,
     ['https://shop.example/inbox', 40_000],
     ['https://shop.example/item/1', 8000],
   );
-  const yesterday = trail(NOW - 86_400_000, ['https://shop.example/', 1000]);
   expect(trailWords(now)).toBe('2 pages · 48s');
   expect(trailWords(trail(NOW, ['https://shop.example/', null]))).toBe('1 page');
-  expect(todayWords([now, now, yesterday], NOW)).toBe('Today: 4 pages · 1m 36s');
-  expect(todayWords([yesterday], NOW)).toBeNull();
 });
 
 it('lists each page as people say it, and marks one it had been on before', () => {

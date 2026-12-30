@@ -14,7 +14,6 @@ import {
   markSeen,
   readBotHome,
   readSummary,
-  readTrails,
   retryJob,
   setPaused,
 } from '../../../bot';
@@ -109,7 +108,7 @@ async function inItsWords<T>(run: () => T | Promise<T>): Promise<T> {
 }
 
 /** The same functions the computer's own buttons call, so there is one set of rules. */
-function act(request: Exclude<BotRequest, { type: 'botHome' | 'botPages' | 'botPicture' }>) {
+function act(request: Exclude<BotRequest, { type: 'botHome' | 'botPicture' }>) {
   switch (request.type) {
     case 'botDecide':
       return decide({ id: request.id, say: request.say });
@@ -136,7 +135,6 @@ export async function answerBotRequest(
   request: BotRequest,
 ): Promise<MobileBotResponses[keyof MobileBotResponses]> {
   if (request.type === 'botHome') return readMobileBotHome();
-  if (request.type === 'botPages') return readTrails();
   if (request.type === 'botPicture') return readMobileBotPicture(request.id);
   await inItsWords(() => act(request));
   return { ok: true };

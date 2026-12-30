@@ -55,10 +55,10 @@ export const botPageAtom = atom<BotPage | null>(null);
 /** Work the person asked to see from the pane, drawn even while the messages around it are not loaded. */
 export const botShownItemAtom = atom<string | null>(null);
 
-export type BotSlide = 'character' | 'instructions' | 'voice' | 'phone' | 'more';
+export type BotSlide = 'history' | 'character' | 'instructions' | 'voice' | 'phone' | 'more';
 /** Where the person is in the pane, so they come back to it. */
 export type BotPaneView = {
-  tab: 'activity' | 'pages' | 'files' | 'customize';
+  tab: 'activity' | 'files' | 'customize';
   slide: BotSlide | null;
   /** The row they pressed last. */
   row: string | null;
