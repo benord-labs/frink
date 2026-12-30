@@ -13,8 +13,10 @@ import { loadErrorReason } from '../../../shared/lib/browser/load-error';
 import { appBrowserKey, appLinksKey } from '../../../shared/types/apps';
 import { browserDeps, getBrowserRegistry, keepBrowserSignedIn } from '../browser';
 import { presentToSession } from '../browser/browser-ipc';
+import { savedTabsStore } from '../browser/saved-tabs';
 import { stub } from '../browser/test-stub';
 import { chats } from '../db/schema';
+import { botJobs } from '../db/schema/bot-jobs';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import { dispatchBrowserToolCall } from '../mcp/browser-tools';
 import * as sentry from '../sentry/init';
@@ -266,6 +268,51 @@ describe('an open app page', () => {
     }
     expect(pagesOf('stockroom')).toEqual([page]);
     expect(page.state().controller).toEqual({ kind: 'none' });
+  });
+});
+
+describe('a page of a job the bot does', () => {
+  const SITE = 'https://museum.example/';
+
+  /** Where a job's page keeps its data, also when an earlier Frink had kept a tab of it. */
+  async function partitionOf(key: string, sites: 'any' | string[]) {
+    const chatId = `job-${key}-${sites}`;
+    db.insert(chats)
+      .values(makeLocalChat({ id: chatId }))
+      .run();
+    const source = { sourceKind: 'routine' as const, sourceId: chatId, sourceName: 'Pip' };
+    const work = { title: 'Look it up', instructions: 'Look.', apps: [], files: [] };
+    db.insert(botJobs)
+      .values({
+        id: chatId,
+        ...source,
+        ...work,
+        key,
+        sites,
+        state: 'running',
+        createdAt: 1,
+        chatId,
+      })
+      .run();
+    const old = { id: 'old', ownerSubChatId: null, entries: [{ url: SITE, title: '' }], index: 0 };
+    savedTabsStore(() => db).write(chatId, { tabs: [old], activePageId: 'old' });
+    const session = await getBrowserRegistry().ensureSession(chatId);
+    await session.openPage({ url: SITE, ownerSubChatId: null, activate: true });
+    const { partition } = newestContents().webPreferences;
+    getBrowserRegistry().disposeSession(chatId);
+    return partition;
+  }
+
+  it('is signed in nowhere when an app’s news may send it to any site', async () => {
+    const partition = await partitionOf('news:1', 'any');
+    expect(partition).toBe('frink-signed-out');
+    // Electron keeps on disk only what begins with this.
+    expect(partition).not.toMatch(/^persist:/);
+  });
+
+  it('is signed in as the owner for a set time, and on the sites the owner agreed to', async () => {
+    expect(await partitionOf('due:1', 'any')).toBe('persist:frink-browser');
+    expect(await partitionOf('news:1', [SITE])).toBe('persist:frink-browser');
   });
 });
 
