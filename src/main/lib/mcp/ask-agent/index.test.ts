@@ -241,7 +241,8 @@ describe('ask_agent', () => {
 
   it("works in the project the bot names, from the bot's own chat", async () => {
     db.insert(projects).values({ id: 'shop', name: 'Stockroom', path: project }).run();
-    const home = { prompt: () => '', heard: () => undefined, tools: [], call: () => null };
+    const own = { shownAbove: () => null, heard: () => undefined, tools: [], call: () => null };
+    const home = { prompt: () => '', ...own };
     setHomeTools({ subChatId: ctx.subChatId, ...home });
     expect(await refused(ask({ project_id: 'gone' }))).toMatch(/no project gone/);
     payload(await ask({ project_id: 'shop' }));

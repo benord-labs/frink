@@ -4,6 +4,7 @@ import {
   renderMessageProvenance,
   type MessageProvenance,
 } from '../../../../../shared/lib/message-markers/message-provenance';
+import type { ShownAbove } from '../../../bot/home/registry';
 import { createMessageProvenance } from './index';
 
 /** The turn a delivery was pushed in; entries are compared by identity, never read. */
@@ -87,17 +88,36 @@ export function queueComposerNotes(session: NoteSession, notes: string[]): void 
   void session.turnSettled?.then(() => pendingComposerNotes.delete(session));
 }
 
-/** Takes the queue whole, each note once: a retried push queues its notes again. */
+/** What the bot's chat showed above a pushed message, waiting for the same hook. */
+const pendingShown = new WeakMap<NoteSession, ShownAbove>();
+
+/** A newer one has all of the one still waiting, so it takes its place: two could pass the CLI's cap. */
+export function queueShownAbove(session: NoteSession, shown?: ShownAbove | null): void {
+  if (!shown) return;
+  pendingShown.set(session, shown);
+  void session.turnSettled?.then(() => pendingShown.delete(session));
+}
+
+/** Takes the queue whole, each note once: a retried push queues its notes again. Only here does what
+ * was shown count as given, so what the CLI never took goes with the next message. */
 export function takeComposerNotes(session: NoteSession): string[] {
   const notes = new Set(pendingComposerNotes.get(session));
+  const shown = pendingShown.get(session);
   pendingComposerNotes.delete(session);
-  return [...notes];
+  pendingShown.delete(session);
+  if (!shown) return [...notes];
+  shown.given();
+  return [...notes, shown.note];
 }
 
 /** Register the turn's record and composer notes for the hook, then hand the prompt to the CLI. */
 export function pushClaudeTurnDelivery(
   session: ProvenanceSession & {
-    currentTurn: { messageProvenance?: MessageProvenance; composerNotes: string[] } | null;
+    currentTurn: {
+      messageProvenance?: MessageProvenance;
+      composerNotes: string[];
+      shownAbove?: ShownAbove | null;
+    } | null;
     queue: { push: (message: SDKUserMessage) => void };
     turnSettled: Promise<void> | null;
   },
@@ -107,6 +127,7 @@ export function pushClaudeTurnDelivery(
   if (turn?.messageProvenance)
     registerClaudeDelivery(session, message, turn.messageProvenance, turn);
   if (turn) queueComposerNotes(session, turn.composerNotes);
+  queueShownAbove(session, turn?.shownAbove);
   // Entries die with the busy span, so a later turn or wake burst can never match a stale one.
   void session.turnSettled?.then(() => {
     session.pendingDeliveries = [];

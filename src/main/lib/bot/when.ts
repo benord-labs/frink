@@ -8,3 +8,14 @@ export const repeatSchemas = [
   }),
   z.object({ kind: z.literal('every'), minutes: z.number().int().min(1).max(10_080) }),
 ] as const;
+
+/** A time as the bot is told it. */
+export const localTime = (at: number): string =>
+  new Date(at).toLocaleString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });

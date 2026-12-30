@@ -768,6 +768,7 @@ describe('a new launch', () => {
     setHomeTools({
       subChatId: 'parent-1',
       prompt: () => '',
+      shownAbove: () => null,
       tools: [],
       heard: () => undefined,
       call: () => null,

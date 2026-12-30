@@ -6,7 +6,7 @@ import {
   getCodexLiveTurn,
   steerCodexTurn,
 } from '../../agent-runner/codex/codex-live-turn';
-import { tellBot } from '../../bot/home/registry';
+import { shownAbove, tellBot } from '../../bot/home/registry';
 import { botScope } from '../../bot/scope';
 import { returnPagesTo } from '../../browser/control';
 import { pendingToolApprovals } from '../../claude/ask-user-question-approval';
@@ -16,7 +16,11 @@ import { buildClaudeUserMessage } from '../claude-input-queue';
 import { getSession } from '../claude-session-registry';
 import type { ClaudeTurnContext } from '../claude-turn-context';
 import { emitSteerMarker } from './emitter';
-import { queueComposerNotes, registerClaudeDelivery } from '../execution/message-provenance/claude';
+import {
+  queueComposerNotes,
+  queueShownAbove,
+  registerClaudeDelivery,
+} from '../execution/message-provenance/claude';
 import { createMessageProvenance } from '../execution/message-provenance';
 import { codexComposerContext, projectComposerContext } from '../execution/prompt-prefix';
 import { withSavedPictures } from '../streaming/image-parts';
@@ -104,6 +108,7 @@ function steerClaudeTurn(subChatId: string, message: SteerMessage, notes: string
     );
   }
   queueComposerNotes(session, notes);
+  queueShownAbove(session, shownAbove(subChatId, false));
   session.queue.push(input);
   if (session.currentTurn) session.currentTurn.steered = true;
   return 'delivered';

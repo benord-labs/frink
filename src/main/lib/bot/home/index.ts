@@ -37,6 +37,7 @@ import { isFromOwner, noteShown, wasShown } from './consent';
 import { homeHost } from './host';
 import { homeInstructions } from './prompt';
 import { setHomeTools } from './registry';
+import { readShownAbove } from './shown';
 import {
   openHome,
   readAskedAt,
@@ -84,6 +85,7 @@ function giveTools({ subChatId }: BotChat): void {
       const db = botHost.getDatabase();
       return homeInstructions(readProfile(db).name, readMemory(db));
     },
+    shownAbove: readShownAbove,
     tools: HOME_TOOLS,
     call: callHomeTool,
   });

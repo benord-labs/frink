@@ -23,15 +23,15 @@ export function clearUndeliveredMessagesForTests(): void {
 }
 
 /** After a Claude `/clear` ran (a clean `result`), the new conversation owes nothing from before it.
- * Other agents send `/clear` to the model as text, so only the Claude turn calls this. */
+ * True when it ran, as the model then knows nothing of what it was told before. Other agents send `/clear` to the model as text, so only the Claude turn calls this. */
 export function forgetUndeliveredOnClear(
   subChatId: string,
   prompt: string,
   frame: { type: string; is_error?: boolean },
-): void {
-  if (frame.type === 'result' && !frame.is_error && isClearCommand(prompt)) {
-    undeliveredBySubChat.delete(subChatId);
-  }
+): boolean {
+  const ran = frame.type === 'result' && !frame.is_error && isClearCommand(prompt);
+  if (ran) undeliveredBySubChat.delete(subChatId);
+  return ran;
 }
 
 /** Drops `entry` once its turn reaches the provider, unless a newer transcript replaced it. */

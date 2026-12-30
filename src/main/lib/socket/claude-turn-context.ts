@@ -11,6 +11,7 @@ import {
 import { filterCanonicalPlanParts } from '../../../shared/plan-parts-filter';
 import type { ToolPartState } from '../../../shared/types/assistant-message';
 import { buildFrinkPlanChunks } from '../agent-runner/plan-document';
+import type { ShownAbove } from '../bot/home/registry';
 import type { UIMessageChunk } from '../claude/types';
 import type { TurnPlan } from '../limit-waits';
 import type { RecordedTaskSignal } from '../mcp/task-signal-tool';
@@ -108,6 +109,8 @@ export interface ClaudeTurnContext {
   messageProvenance?: MessageProvenance;
   /** What the turn's attached files and selections mean; queued for the prompt hook on push. */
   composerNotes: string[];
+  /** What the bot's chat showed the owner above the turn's message; in no other chat. */
+  shownAbove?: ShownAbove | null;
   /** Whether this turn delegates Frink's residual `ask` decisions to Claude's native Auto Mode. */
   autoReviewTools: boolean;
   /** Auto may review THIS turn's plan-drafting phase (resolveAutoReviewModes). On the turn because

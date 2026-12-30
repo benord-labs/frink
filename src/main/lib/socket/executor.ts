@@ -9,7 +9,7 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { eq } from 'drizzle-orm';
 import { app } from 'electron';
 import log from 'electron-log';
-import { startsWithCommand } from '../../../shared/commands/expand-slash-command';
+import { isCompactCommand, startsWithCommand } from '../../../shared/commands/expand-slash-command';
 import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
 import { aiProvider, runtimeFor } from '../../../shared/lib/ai-providers';
 import { resolveCodexCliModel } from '../../../shared/lib/codex-cli-models';
@@ -48,6 +48,7 @@ import {
   getDefaultClaudeCodeToken,
   isResolvedCredential,
 } from '../credentials';
+import { shownAbove } from '../bot/home/registry';
 import { returnPagesTo } from '../browser/control';
 import { getDatabase } from '../db';
 import { getChatWithProjectAccount } from '../db/repos/chats';
@@ -1198,6 +1199,9 @@ export async function handleRemoteExecute(
     turn.messageProvenance = provenance;
     turn.plan = claudeTurnPlan(storedCredential, settings?.model ?? null);
     turn.composerNotes = composer.notes.map((note) => note.text);
+    // `/compact` goes out bare (see isCompactCommand).
+    const showsAbove = fromPerson && !isCompactCommand(message);
+    if (showsAbove) turn.shownAbove = shownAbove(subChatId, !persistedSessionId);
 
     const shouldResumeClaudeSession = Boolean(persistedSessionId);
     const delivery = trackUserMessageDelivery(subChatId, msgId, () => fullPrompt.length);
@@ -1350,7 +1354,8 @@ export async function handleRemoteExecute(
         // An aborted turn's session is already closing (bindTurnAbort); its late frames are dropped.
         if (abortController.signal.aborted) return;
         if (sdkMessage.type === 'result') claudeResultErrored = sdkMessage.is_error;
-        forgetUndeliveredOnClear(subChatId, fullPrompt, sdkMessage);
+        if (forgetUndeliveredOnClear(subChatId, fullPrompt, sdkMessage))
+          shownAbove(subChatId, true);
 
         // First live frame of a plan-auto turn: arm the during-plan reviewer (plan→default→plan flip)
         // before the model emits any tool. The query stays in 'plan' throughout — never 'auto'.
@@ -1753,6 +1758,7 @@ export async function handleRemoteExecute(
       if (hasResumeSession) {
         fullPrompt = replaceCarriedWithHistory(fullPrompt, seed.carried, seed.fresh, history);
       }
+      if (showsAbove) turn.shownAbove = shownAbove(subChatId, true);
       await runClaudeQueryAttempt(retryOptions as typeof sdkOptions);
       log.info(
         `[Socket Executor] Resume retry succeeded for ${subChatId} after stale session ${persistedSessionId}`,

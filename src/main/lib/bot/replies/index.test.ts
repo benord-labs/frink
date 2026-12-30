@@ -24,8 +24,10 @@ let host: TestHost;
 beforeEach(async () => {
   host = new TestHost();
   vi.spyOn(database, 'getDatabase').mockImplementation(() => host.db);
-  // The longest wait: 120 seconds, of which the work itself takes 30.
-  vi.spyOn(Math, 'random').mockReturnValue(1);
+  // The longest wait: 120 seconds, of which the work itself takes 30. Never the same number twice, as
+  // the ids of two jobs asked for in one millisecond differ only by it.
+  let drawn = 0;
+  vi.spyOn(Math, 'random').mockImplementation(() => 1 - ++drawn / 1e9);
   Object.assign(BOT_TIMING, timing, { pollMs: 1 });
   await startBot();
   host.addApp('auto');
