@@ -36,12 +36,21 @@ type FakeMembers = Pick<
   | 'hide'
   | 'isMinimized'
   | 'isFullScreen'
+  | 'isAlwaysOnTop'
+  | 'isDestroyed'
   | 'destroy'
 >;
 
 /** A window that keeps its own visibility, zoom and bounds, as a real one does. */
-function fakeWindow({ x = 0, y = 0, width = 0, height = 0 }: BrowserWindowConstructorOptions) {
+function fakeWindow({
+  x = 0,
+  y = 0,
+  width = 0,
+  height = 0,
+  alwaysOnTop = false,
+}: BrowserWindowConstructorOptions) {
   let visible = false;
+  let destroyed = false;
   let zoom = 1;
   let bounds: Rectangle = { x, y, width, height };
   const page: FakePage = {
@@ -65,7 +74,12 @@ function fakeWindow({ x = 0, y = 0, width = 0, height = 0 }: BrowserWindowConstr
     hide: vi.fn(() => void (visible = false)),
     isMinimized: () => false,
     isFullScreen: () => false,
-    destroy: vi.fn(() => void window.emit('closed')),
+    isAlwaysOnTop: () => alwaysOnTop,
+    isDestroyed: () => destroyed,
+    destroy: vi.fn(() => {
+      destroyed = true;
+      window.emit('closed');
+    }),
   };
   // SAFETY: the cards use only a window's events and the members above.
   const window = Object.assign(new EventEmitter(), members) as BrowserWindow;
@@ -370,11 +384,12 @@ describe('the cards', () => {
     expect(latest().destroy).toHaveBeenCalledOnce();
   });
 
-  it('do not bring back a Frink hidden with ⌘H, whose own window returns with the person', () => {
-    const [main, brief] = [fakeWindow({}), fakeWindow({})];
+  it('do not bring back a Frink hidden with ⌘H, whose own windows return with the person', () => {
+    const [main, popup, closed] = [fakeWindow({}), fakeWindow({}), fakeWindow({})];
+    const brief = fakeWindow({ alwaysOnTop: true });
     const inDock = Object.assign(fakeWindow({}), { isMinimized: () => true });
-    vi.spyOn(windowManager, 'getAll').mockReturnValue([main, inDock]);
-    const { notify, draw, latest, hideApp, comeBack } = start({ others: [main, brief, inDock] });
+    const others = [main, popup, closed, brief, inDock];
+    const { notify, draw, latest, hideApp, comeBack } = start({ others });
     hideApp();
     notify(words('Stockroom'), nothing);
     draw();
@@ -383,8 +398,12 @@ describe('the cards', () => {
     expect(latest().isVisible()).toBe(true);
     expect(main.show).not.toHaveBeenCalled();
 
+    closed.destroy();
     comeBack();
     expect(main.show).toHaveBeenCalledOnce();
+    // A sign-in window that a page opened, which the window manager does not know.
+    expect(popup.show).toHaveBeenCalledOnce();
+    expect(closed.show).not.toHaveBeenCalled();
     expect(brief.show).not.toHaveBeenCalled();
     // What sits in the Dock stays there.
     expect(inDock.hide).not.toHaveBeenCalled();

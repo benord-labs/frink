@@ -1,5 +1,5 @@
 import { Button } from '@benord-labs/frink-primitives';
-import { useStore } from 'jotai';
+import { useAtomValue, useStore } from 'jotai';
 import { X } from 'lucide-react';
 import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { soundNotificationsEnabledAtom } from '@/lib/atoms';
@@ -12,6 +12,8 @@ import { NOTICES, type Notice } from '../../../../shared/types/notice';
 export function NoticeStack(): ReactElement {
   const [notices, setNotices] = useState<Notice[]>([]);
   const root = useRef<HTMLDivElement>(null);
+  // Changed in Frink's own window: only what is subscribed to hears of it while this one is open.
+  useAtomValue(soundNotificationsEnabledAtom);
   useEffect(() => {
     // SAFETY: main sends only a list of notices on this channel.
     const stop = window.desktopApi.on(NOTICES, (data) => setNotices(data as Notice[]));

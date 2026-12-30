@@ -77,3 +77,22 @@ it('stays silent when sounds are off', () => {
   send(notice('Stockroom'));
   expect(playSound).not.toHaveBeenCalled();
 });
+
+it('follows sounds being turned off and on in the settings, without playing a card again', () => {
+  // What the browser tells this window when another one changes a setting.
+  const change = (isOn: boolean) =>
+    act(() => {
+      const key = 'preferences:sound-notifications-enabled';
+      const newValue = JSON.stringify(isOn);
+      localStorage.setItem(key, newValue);
+      dispatchEvent(new StorageEvent('storage', { key, newValue, storageArea: localStorage }));
+    });
+  open();
+  change(false);
+  send(notice('Stockroom'));
+  expect(playSound).not.toHaveBeenCalled();
+  change(true);
+  expect(playSound).not.toHaveBeenCalled();
+  send(notice('Frink'), notice('Stockroom'));
+  expect(playSound).toHaveBeenCalledOnce();
+});
