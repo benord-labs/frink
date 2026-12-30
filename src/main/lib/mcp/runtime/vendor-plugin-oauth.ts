@@ -134,6 +134,11 @@ export async function cancelVendorPluginMcpConsent(pluginName: string): Promise<
   }
 }
 
+/** An attempt replaced by a newer one reports how the newer one ends, however many replace it. */
+async function lastAttemptEnded(serverName: string): Promise<void> {
+  for (let next = inFlight.get(serverName); next; next = inFlight.get(serverName)) await next.catch(() => undefined);
+}
+
 /** Consent for each of a plugin's servers without a usable credential, sequentially (one registered port); outcomes recorded, never thrown. */
 export async function startVendorPluginMcpConsent(
   pluginName: string,
@@ -153,8 +158,7 @@ export async function startVendorPluginMcpConsent(
       continue;
     }
     await recordOutcome(serverName, fresh ? connect(serverName, options) : connect(serverName)).catch(() => undefined);
-    // An attempt replaced by a newer one reports how the newer one ends.
-    await inFlight.get(serverName)?.catch(() => undefined);
+    await lastAttemptEnded(serverName);
     // A Disconnect can clear the outcome mid-flight; never emit `undefined`
     // (the renderer's success handler reads `.ok` on every value).
     result[serverName] = outcomes.get(serverName) ?? {
@@ -320,6 +324,7 @@ async function prepareVendorPluginMcpConsent(
 ): Promise<PreparedConsent> {
   // Snapshot before any await: a later Disconnect bumps the generation and fences this consent out.
   const generation = generations.get(target.serverName) ?? 0;
+  const fenced = () => signal.aborted || (generations.get(target.serverName) ?? 0) !== generation;
   const state = generateState();
   const authUrl = deferred<string>();
   // A consent that fails before the SDK hands over its authorize URL rejects it unobserved.
@@ -341,8 +346,8 @@ async function prepareVendorPluginMcpConsent(
       callback,
       client,
       authUrl,
-      fenced: () => signal.aborted || (generations.get(target.serverName) ?? 0) !== generation,
-      persist: (tokens, minted, inherited) => persistConsent(target, generation, tokens, minted, inherited),
+      fenced,
+      persist: (tokens, minted, inherited) => persistConsent(target, fenced, tokens, minted, inherited),
     });
   } catch (error) {
     // Discovery, registration or a busy port must never strand a listener.
@@ -355,7 +360,7 @@ async function prepareVendorPluginMcpConsent(
 /** Persist the tokens with the client id they were minted for, then register canonically — all under the server lock. */
 async function persistConsent(
   target: VendorOAuthTarget,
-  generation: number,
+  fenced: () => boolean,
   tokens: OAuthTokens,
   client: OAuthClient,
   previousRefreshToken: string | undefined,
@@ -367,13 +372,13 @@ async function persistConsent(
   await withServerLock(serverName, async () => {
     let discarded = false;
     await updateMcpCredentialsAtomic(async (file) => {
-      // A consent can outlive its plugin: re-verify name + url + auth and the generation under the mutex.
+      // A consent can outlive its plugin: re-verify name + url + auth, and that nothing cancelled it, under the mutex.
       const current = (await listConnectableVendorPluginMcp()).find((t) => t.serverName === serverName);
       if (
         !current ||
         current.url !== target.url ||
         JSON.stringify(current.auth) !== JSON.stringify(target.auth) ||
-        (generations.get(serverName) ?? 0) !== generation
+        fenced()
       ) {
         discarded = true;
         return file;

@@ -17,10 +17,11 @@ Where a service has no sign-in path for chat tools (GitHub), Connect asks you to
 
 Google asks each person to make their own key for apps like Frink. It is free, and you do it once.
 
-1. On the Gmail plugin page, click **Connect**, then **Open Google setup**. Sign in with the account you want to use.
-2. Leave **Desktop app** selected, tick the box to agree to Google's policy, and click **Continue**.
-3. Click **Download JSON**. Google shows it only once.
-4. Back in Frink, click **Choose file** and pick that file. Your browser opens: sign in and click **Allow**.
+1. On the Gmail plugin page, click **Connect**, then **Continue to Google**. Sign in with the account you want to use.
+2. Tick the box to agree to Google's policy and click **Continue**, then click **Download JSON**.
+3. Frink picks the download up by itself and opens Google's sign-in. Click **Allow**.
+
+Your Mac may ask whether Frink can use your Downloads folder. That is how Frink finds the key. If you say no, or you save the file somewhere else, click **Choose file** and pick it.
 
 Frink keeps the key and the sign-in encrypted on this computer, and never gives the key to a chat. You can delete the downloaded file afterwards.
 
@@ -28,7 +29,7 @@ Frink keeps the key and the sign-in encrypted on this computer, and never gives 
 - **What it can't do:** send. Drafts wait in Gmail for you to check and send.
 - **Where it works:** Claude and Codex chats, and Flow steps.
 - **Be careful with emails from strangers.** An email can contain text written to trick an AI, so check what a chat did before you act on it.
-- **If you replace or delete the key at Google,** Gmail goes back to **Needs connection**. Click **Connect** and choose the new file.
+- **If you replace or delete the key at Google,** Gmail goes back to **Needs connection**. Click **Connect** and make a new one.
 
 ## Add your own app
 

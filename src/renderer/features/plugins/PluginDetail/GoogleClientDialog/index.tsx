@@ -12,6 +12,7 @@ import {
   type GoogleClient,
   readGoogleClientFile,
 } from '../../../../lib/plugins/google-client-file';
+import { trpc } from '../../../../lib/trpc';
 
 /** Google's one-page setup for a client only its maker can use: no app review, user cap or warning page. */
 const SETUP_URL =
@@ -27,89 +28,138 @@ type Props = {
   onConnect: (client?: GoogleClient) => void;
 };
 
-/** The step before a Google sign-in: the user makes their own key at Google and hands Frink the file. */
-export function GoogleClientDialog({ name, open, savedClient, onOpenChange, onConnect }: Props) {
+/** For a key saved outside Downloads, or a Downloads folder Frink may not read. */
+function ChooseFile({ onText }: { onText: (text: string) => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        aria-label="Google key file"
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (file) void file.text().then(onText);
+        }}
+      />
+      <Button type="button" variant="ghost" size="sm" onClick={() => inputRef.current?.click()}>
+        Choose file
+      </Button>
+    </>
+  );
+}
+
+type SetupActionsProps = {
+  savedClient: boolean;
+  waiting: boolean;
+  onSetup: () => void;
+  onSignIn: () => void;
+};
+
+/** One bright button: Google's setup page, or just the sign-in when a key is saved. */
+function SetupActions({ savedClient, waiting, onSetup, onSignIn }: SetupActionsProps) {
+  if (waiting) {
+    return (
+      <Button type="button" variant="ghost" size="sm" onClick={onSetup}>
+        Open Google again
+      </Button>
+    );
+  }
+  if (!savedClient) {
+    return (
+      <Button type="button" size="sm" onClick={onSetup}>
+        Continue to Google
+      </Button>
+    );
+  }
+  return (
+    <>
+      <Button type="button" variant="ghost" size="sm" onClick={onSetup}>
+        Make a new key
+      </Button>
+      <Button type="button" size="sm" onClick={onSignIn}>
+        Sign in
+      </Button>
+    </>
+  );
+}
+
+/** The step before a Google sign-in: the user makes their own key at Google, and Frink takes it from Downloads as it lands. */
+export function GoogleClientDialog({ name, open, savedClient, onOpenChange, onConnect }: Props) {
+  const openerRef = useRef<Element | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The bright button is always the next step: Google's page, then the file, or just the sign-in.
-  const [setupOpened, setSetupOpened] = useState(false);
-  const next = savedClient ? 'sign-in' : setupOpened ? 'file' : 'setup';
+  const [waiting, setWaiting] = useState(false);
   const change = (next: boolean) => {
     setError(null);
+    setWaiting(false);
     onOpenChange(next);
   };
   const connect = (client?: GoogleClient) => {
     change(false);
     onConnect(client);
   };
-  const choose = async (file: File) => {
-    const result = readGoogleClientFile(await file.text());
+  const take = (text: string) => {
+    const result = readGoogleClientFile(text);
     if ('error' in result) setError(result.error);
     else connect(result.client);
   };
+  trpc.plugins.googleKeyDownloaded.useSubscription(undefined, {
+    enabled: open && waiting,
+    onData: (text) => {
+      if (text === null)
+        setError('Frink can’t look in your Downloads folder. Choose the file here.');
+      else take(text);
+    },
+  });
   return (
     <Dialog open={open} onOpenChange={change}>
-      <DialogContent>
+      <DialogContent
+        onOpenAutoFocus={() => {
+          openerRef.current = document.activeElement;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (openerRef.current instanceof HTMLElement) openerRef.current.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Connect {name}</DialogTitle>
           <DialogDescription>
             {savedClient
-              ? 'Your Google key is saved, so you can sign in again. If you replaced or deleted it at Google, make a new one.'
-              : 'Google asks each person to make their own key. It is free, and you do it once.'}
+              ? 'You have done the setup, so you only need to sign in. If you replaced or deleted your key at Google, make a new one.'
+              : 'Google asks each person to make their own free key, once. After that, it is one sign-in.'}
           </DialogDescription>
         </DialogHeader>
         <ol className="list-decimal space-y-2 pl-5 text-ink text-sm leading-relaxed">
-          <li>Open Google’s setup page and sign in with the account you want to use.</li>
-          <li>Tick the box to agree to Google’s policy, then select Continue.</li>
-          <li>Select Download JSON. Google shows it only once.</li>
-          <li>Choose that file here, then sign in and select Allow.</li>
+          <li>Sign in to Google, tick the box and select Continue.</li>
+          <li>Select Download JSON. Frink picks it up by itself.</li>
+          <li>Select Allow when Google asks.</li>
         </ol>
-        <p className="text-muted-fg text-sm">
-          Frink keeps the key encrypted on this computer. You can delete the downloaded file
-          afterwards.
-        </p>
+        {waiting && !error ? (
+          <p role="status" className="text-muted-fg text-sm">
+            Waiting for the download. If you saved it outside Downloads, choose the file here.
+          </p>
+        ) : null}
         {error ? (
           <p role="alert" className="text-destructive text-sm">
             {error}
           </p>
         ) : null}
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          aria-label="Google key file"
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = '';
-            if (file) void choose(file);
-          }}
-        />
         <DialogFooter className="items-center gap-2">
-          <Button
-            type="button"
-            variant={next === 'setup' ? undefined : 'ghost'}
-            size="sm"
-            onClick={() => {
-              setSetupOpened(true);
+          {waiting ? <ChooseFile onText={take} /> : null}
+          <SetupActions
+            savedClient={savedClient}
+            waiting={waiting}
+            onSetup={() => {
+              setError(null);
+              setWaiting(true);
               void window.desktopApi.openExternal(SETUP_URL);
             }}
-          >
-            Open Google setup
-          </Button>
-          <Button
-            type="button"
-            variant={next === 'file' ? undefined : 'ghost'}
-            size="sm"
-            onClick={() => inputRef.current?.click()}
-          >
-            Choose file
-          </Button>
-          {savedClient ? (
-            <Button type="button" size="sm" onClick={() => connect()}>
-              Sign in
-            </Button>
-          ) : null}
+            onSignIn={() => connect()}
+          />
         </DialogFooter>
       </DialogContent>
     </Dialog>

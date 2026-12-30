@@ -1,7 +1,7 @@
 import { Server } from 'node:http';
 import { connect as netConnect, createServer } from 'node:net';
 import type { Query } from '@anthropic-ai/claude-agent-sdk';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GLOBAL_MCP_PATH, updateClaudeConfigAtomic, updateMcpServerConfig } from '../../claude-config';
 import { cancelAllPendingOAuth, handleMcpOAuthCallback, startMcpOAuth } from '../../mcp-auth';
 import { __resetSessionsForTest, createSession, retainSession } from '../../socket/claude-session-registry';
@@ -1392,6 +1392,7 @@ describe("connectVendorPluginMcp — the user's own Google client", () => {
     credentialsFile.servers = { [serverName]: saved(expiresAt) };
     getGlobalMcpServersMock.mockResolvedValue({ [serverName]: { url: `${google.origin}/mcp/v1self` } });
   };
+  beforeEach(() => listStagedVendorPluginMcpServersMock.mockReturnValue([]));
 
   it.each([
     ['another', client],
@@ -1416,10 +1417,13 @@ describe("connectVendorPluginMcp — the user's own Google client", () => {
     }
   });
 
-  it('a file chosen while another sign-in waits in the browser replaces it, and both callers hear how the new one ends', async () => {
+  it('a file chosen while another sign-in waits in the browser replaces it, and every caller hears how the last one ends', async () => {
     const vendor = mockAuthServer(google);
     try {
-      const replaced = startVendorPluginMcpConsent('gmail', undefined, { client: { id: 'first-client', secret: 'first-secret' } });
+      const first = startVendorPluginMcpConsent('gmail', undefined, { client: { id: 'first-client', secret: 'first-secret' } });
+      await vi.waitFor(() => expect(openExternalMock).toHaveBeenCalled());
+      openExternalMock.mockClear();
+      const replaced = startVendorPluginMcpConsent('gmail', undefined, { client: { id: 'second-client', secret: 'second-secret' } });
       await vi.waitFor(() => expect(openExternalMock).toHaveBeenCalled());
       openExternalMock.mockClear();
       const current = startVendorPluginMcpConsent('gmail', undefined, { client });
@@ -1427,8 +1431,39 @@ describe("connectVendorPluginMcp — the user's own Google client", () => {
       expect(authUrl.searchParams.get('client_id')).toBe('new-client');
       expect(await current).toMatchObject({ [serverName]: { ok: true } });
       expect(await replaced).toMatchObject({ [serverName]: { ok: true } });
+      expect(await first).toMatchObject({ [serverName]: { ok: true } });
       expect(credentialsFile.servers[serverName]).toMatchObject({ oauth: { clientId: 'new-client' } });
     } finally {
+      vendor.restore();
+    }
+  });
+
+  it('a sign-in replaced while its tokens were on the way saves nothing', async () => {
+    const vendor = mockAuthServer(google);
+    let releaseToken = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseToken = resolve;
+    });
+    const answer = vi.mocked(globalThis.fetch).getMockImplementation();
+    if (!answer) throw new Error('fetch mock implementation missing');
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const response = await answer(input, init);
+      if (String(input) === `${google.as}/token`) await gate;
+      return response;
+    });
+    try {
+      const replaced = startVendorPluginMcpConsent('gmail', undefined, { client: { id: 'first-client', secret: 'first-secret' } });
+      await completeConsentInBrowser('code-late');
+      await vi.waitFor(() => expect(vendor.tokenCalls()).toHaveLength(1));
+      openExternalMock.mockClear();
+      const current = startVendorPluginMcpConsent('gmail', undefined, { client });
+      releaseToken();
+      await vi.waitFor(() => expect(openExternalMock).toHaveBeenCalled());
+      expect(credentialsFile.servers).toEqual({});
+      await cancelVendorPluginMcpConsent('gmail');
+      await Promise.all([replaced, current]);
+    } finally {
+      releaseToken();
       vendor.restore();
     }
   });
