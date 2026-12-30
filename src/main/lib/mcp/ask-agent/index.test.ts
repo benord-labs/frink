@@ -5,9 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readSubAgentLink } from '../../../../shared/lib/sub-agent-result';
 import type { SubAgentReading } from '../../../../shared/types/sub-agents';
-import { USE_YOUR_TOOLS } from '../../agent-runner/guidance';
 import { setHomeTools } from '../../bot/home/registry';
-import { botPrompt } from '../../bot/prompt';
 import * as database from '../../db';
 import { getSubAgent, updateSubAgent } from '../../db/repos/sub-agents';
 import { seedParent, seedSubAgent } from '../../db/repos/sub-agents/test-fixtures';
@@ -17,7 +15,6 @@ import type { startSubAgent } from '../../sub-agents';
 import { checkUpload } from '../browser-tools/act-tools';
 import type { BrowserToolContext } from '../browser-tools/runtime';
 import type { McpToolResult } from '../tool-result';
-import { serverInstructions } from './access';
 import type { AgentToolDeps } from './ask';
 import type { AgentToolName } from './definition';
 import { callAgentTool } from './index';
@@ -149,14 +146,6 @@ afterEach(async () => {
 // A 1x1 PNG, for the computer's own converter to turn into an iPhone photo.
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-
-describe('how to work', () => {
-  it('is said in the same words to a chat, a sub-agent and a job of the bot', () => {
-    const { subChatId } = seedSubAgent(db, 'parentchat');
-    const told = [serverInstructions(ctx.subChatId), serverInstructions(subChatId), botPrompt('')];
-    for (const instructions of told) expect(instructions).toContain(USE_YOUR_TOOLS);
-  });
-});
 
 describe('list_agents', () => {
   it('names who can be asked, without Ultra models, and what this chat started', async () => {

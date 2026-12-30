@@ -15,7 +15,7 @@ import { comingUp, saveRoutine } from '../../routines';
 import { TestHost } from '../../test-host';
 import { startOnGiven } from '..';
 import { isFromOwner } from '../consent';
-import { shownAbove, turnLimit } from '../registry';
+import { homePrompt, shownAbove, turnLimit } from '../registry';
 import { readHome } from '../store';
 import { GIVEN_TIMING } from '.';
 import { changeGiven, readGiven } from './store';
@@ -336,6 +336,14 @@ describe('a task the owner had set up for it', () => {
     });
     expect(JSON.stringify(answer)).toMatch(/You start on that by yourself/);
   });
+});
+
+it('is the only news that the bot hears needs no task', async () => {
+  const { subChatId } = await caller.home();
+  const listed = JSON.stringify(await host.use('tasks')).replaceAll('\\', '');
+  expect(listed).toMatch(`"words":"${TELLS.sold}","on":true}`);
+  expect(listed).toMatch(`"words":"${TELLS.given}","on":true,"youStartOnItByYourself":true}`);
+  expect(homePrompt(subChatId)).toMatch('Only news that tasks marks youStartOnItByYourself');
 });
 
 it('has to be something the app tells', () => {
