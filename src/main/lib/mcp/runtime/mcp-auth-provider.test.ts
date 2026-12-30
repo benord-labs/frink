@@ -21,6 +21,13 @@ describe('FrinkMcpAuthProvider', () => {
     expect(provider().clientInformation()).toBeUndefined();
   });
 
+  it('signs in with the secret of a client the user registered', () => {
+    expect(provider({ clientId: 'own', clientSecret: 'own-secret' }).clientInformation()).toEqual({
+      client_id: 'own',
+      client_secret: 'own-secret',
+    });
+  });
+
   it('describes Frink as a public native client', () => {
     const p = provider({ scope: 'read' });
     expect(p.clientMetadata).toMatchObject({

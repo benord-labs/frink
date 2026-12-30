@@ -42,7 +42,8 @@ export function PluginPageHeader({
   onChatGrant: () => void;
 }) {
   const { id, name, description } = plugin.definition;
-  const subline = status.id === 'needs_connection' ? connectSubline(plugin, chat.state) : null;
+  const subline =
+    status.id === 'needs_connection' ? connectSubline(plugin, chat.state, chat.savedClient) : null;
   const active = plugin.connections.filter((connection) => connection.isActive);
   // Exactly one, never "the first of several": several fall through to the
   // Accounts row, the only surface that can disambiguate them.

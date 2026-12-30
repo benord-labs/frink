@@ -97,9 +97,10 @@ export async function installMcpPlugin(
   if (!installation.isEnabled || !definition.contents.mcpServers.length)
     return { installation, consent: {} };
   // Outside the plugin mutex: the browser wait can last ten minutes and the consent is single-flight per server.
-  const consent = options.reconnect
-    ? await startVendorPluginMcpConsent(pluginId, undefined, { reconnect: true })
-    : await startVendorPluginMcpConsent(pluginId);
+  const consent =
+    options.reconnect || options.client
+      ? await startVendorPluginMcpConsent(pluginId, undefined, options)
+      : await startVendorPluginMcpConsent(pluginId);
   // The consent registers its server enabled; a Turn off or Remove that landed while the browser was open has the last word.
   const settled = await withPluginLifecycleOperation(pluginId, async () => {
     const row = await getPluginInstallationById(db, pluginId);

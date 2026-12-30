@@ -5,6 +5,7 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { z } from 'zod';
 import { validateOAuthResourceIndicator } from '../../oauth';
 import type { FrinkMcpCredentials } from '../types';
 
@@ -13,8 +14,14 @@ export const FRINK_CLIENT_METADATA_URL = 'https://frink.dev/oauth/client-metadat
 const REQUEST_TIMEOUT_MS = 15_000;
 
 /** Every SDK request is bounded — a vendor outage must fail the consent, not leave it pending. */
-export const timedFetch: typeof fetch = (input, init) =>
+const timedFetch: typeof fetch = (input, init) =>
   fetch(input, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+
+/** The standard code for a client the server no longer knows, and Google's own two. */
+const deadClient = z.object({
+  error: z.enum(['invalid_client', 'deleted_client', 'disabled_client']),
+  error_description: z.string().optional(),
+});
 
 /** A missing document must degrade to dynamic registration, never mint a client id pointing at a dead URL. */
 export async function reachableClientMetadataUrl(
@@ -30,6 +37,8 @@ export type FrinkMcpAuthProviderOptions = {
   redirectUrl: string;
   /** A vendor-registered public client (Slack); absent means the SDK registers Frink itself. */
   clientId?: string;
+  /** Set only beside a client the user registered themselves. */
+  clientSecret?: string;
   scope?: string;
   clientMetadataUrl?: string;
   stored?: FrinkMcpCredentials['oauth'];
@@ -45,13 +54,28 @@ export class FrinkMcpAuthProvider implements OAuthClientProvider {
   private verifier?: string;
   private storedClientUsable = true;
   private storedTokensUsable = true;
+  private clientDead = false;
 
   constructor(private readonly opts: FrinkMcpAuthProviderOptions) {
     this.clientMetadataUrl = opts.clientMetadataUrl;
   }
 
+  /** For `auth()`: notes a dead client, and gives it the standard name, since the SDK reads Google's own codes as an outage. */
+  readonly fetchFn: typeof fetch = async (input, init) => {
+    const response = await timedFetch(input, init);
+    if (response.ok || init?.method !== 'POST') return response;
+    const dead = deadClient.safeParse(await response.clone().json().catch(() => null));
+    if (!dead.success) return response;
+    this.clientDead = true;
+    return Response.json({ ...dead.data, error: 'invalid_client' }, { status: response.status });
+  };
+
   get redirectUrl(): string {
     return this.opts.redirectUrl;
+  }
+
+  get clientSecret(): string | undefined {
+    return this.opts.clientSecret;
   }
 
   get clientMetadata(): OAuthClientMetadata {
@@ -74,7 +98,8 @@ export class FrinkMcpAuthProvider implements OAuthClientProvider {
   }
 
   clientInformation(): OAuthClientInformationMixed | undefined {
-    if (this.opts.clientId) return { client_id: this.opts.clientId };
+    const { clientId, clientSecret } = this.opts;
+    if (clientId) return { client_id: clientId, ...(clientSecret ? { client_secret: clientSecret } : {}) };
     if (this.registered) return this.registered;
     const stored = this.opts.stored?.clientId;
     return this.storedClientUsable && stored ? { client_id: stored } : undefined;
@@ -134,6 +159,11 @@ export class FrinkMcpAuthProvider implements OAuthClientProvider {
   /** True once the server refused the stored grant or client, which is when the SDK invalidates them. */
   get grantRejected(): boolean {
     return !this.storedTokensUsable;
+  }
+
+  /** True once the server said the client is gone. Unlike `unauthorized_client`, which a new sign-in with the same client can fix. */
+  get clientRejected(): boolean {
+    return this.clientDead;
   }
 
   /** The SDK retries once after invalid_client / invalid_grant; stored material must not be replayed into that retry. */

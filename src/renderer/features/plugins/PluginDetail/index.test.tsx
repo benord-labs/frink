@@ -1100,6 +1100,52 @@ describe('chat-only plugin page', () => {
     expect(onConnect).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])(
+    'asks for the Google key before any sign-in (key already saved: %s)',
+    async (savedClient) => {
+      vendorMcpStatusUseQueryMock.mockReturnValue({
+        data: {
+          connected: [],
+          awaitingAuth: [{ serverName: 'plugin_gmail_gmail', pluginName: 'gmail', savedClient }],
+        },
+      });
+      mockQuery({ data: listResult() });
+      renderPage({ pluginId: 'gmail' });
+
+      const line = savedClient
+        ? 'One sign-in in your browser.'
+        : 'A short setup at Google, then one sign-in.';
+      expect(screen.getByText(line)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Connect Gmail' }));
+      expect(connectVendorMcpMutateMock).not.toHaveBeenCalled();
+      if (savedClient) {
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+        expect(connectVendorMcpMutateMock).toHaveBeenCalledWith({ pluginName: 'gmail' });
+        return;
+      }
+      expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+      const openExternal = vi.fn();
+      vi.stubGlobal('desktopApi', { openExternal });
+      fireEvent.click(screen.getByRole('button', { name: 'Open Google setup' }));
+      expect(openExternal).toHaveBeenCalledWith(expect.stringContaining('clientType=desktop'));
+      vi.unstubAllGlobals();
+      const choose = (text: string) =>
+        fireEvent.change(screen.getByLabelText('Google key file'), {
+          target: { files: [new File([text], 'client_secret.json')] },
+        });
+      choose('{}');
+      expect(await screen.findByRole('alert')).toHaveTextContent('This isn’t the file from Google');
+      expect(connectVendorMcpMutateMock).not.toHaveBeenCalled();
+      choose('{"installed":{"client_id":"id-1","client_secret":"secret-1"}}');
+      await waitFor(() =>
+        expect(connectVendorMcpMutateMock).toHaveBeenCalledWith({
+          pluginName: 'gmail',
+          client: { id: 'id-1', secret: 'secret-1' },
+        }),
+      );
+    },
+  );
+
   it('badges the chat grant as Connected, with no "MCP only" caveat', () => {
     vendorMcpStatusUseQueryMock.mockReturnValue({
       data: {

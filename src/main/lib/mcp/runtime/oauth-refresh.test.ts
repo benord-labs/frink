@@ -11,7 +11,7 @@ const input = {
 type Recorded = { url: string; body: string };
 
 /** The vendor over global fetch: protected-resource metadata on the MCP host, the authorization server elsewhere. */
-function mockVendor(token: (body: string) => Response) {
+function mockVendor(token: (body: string) => Response, authMethod = 'none') {
   const calls: Recorded[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (rawInput, init) => {
     const url = String(rawInput instanceof Request ? rawInput.url : rawInput);
@@ -28,7 +28,7 @@ function mockVendor(token: (body: string) => Response) {
         registration_endpoint: `${AS}/register`,
         response_types_supported: ['code'],
         code_challenge_methods_supported: ['S256'],
-        token_endpoint_auth_methods_supported: ['none'],
+        token_endpoint_auth_methods_supported: [authMethod],
       });
     }
     if (url === `${AS}/token`) return token(body);
@@ -53,30 +53,39 @@ describe('refreshOAuthThroughSdk', () => {
     expect(token?.body).not.toContain('client_secret');
   });
 
+  it("renews with the secret of the user's own client", async () => {
+    const calls = mockVendor(
+      () => Response.json({ access_token: 'new', token_type: 'bearer' }),
+      'client_secret_post',
+    );
+    await refreshOAuthThroughSdk({ ...input, oauth: { ...input.oauth, clientSecret: 'own-secret' } });
+    expect(calls.find((c) => c.url === `${AS}/token`)?.body).toContain('client_secret=own-secret');
+  });
+
   it('takes a rotated refresh token when the vendor issues one', async () => {
     mockVendor(() => Response.json({ access_token: 'new', token_type: 'bearer', refresh_token: 'r-new' }));
     await expect(refreshOAuthThroughSdk(input)).resolves.toMatchObject({ refreshToken: 'r-new', expiresAt: undefined });
   });
 
-  it('never opens a browser or registers a client when the vendor rejects the grant', async () => {
+  // `unauthorized_client` refuses this grant to a client that still exists.
+  it.each(['invalid_grant', 'unauthorized_client'])('never opens a browser, registers a client or gives up the client when the vendor rejects the grant (%s)', async (error) => {
     const calls = mockVendor(() =>
-      Response.json({ error: 'invalid_grant', error_description: 'revoked' }, { status: 400 }),
+      Response.json({ error, error_description: 'revoked' }, { status: 400 }),
     );
-    await expect(refreshOAuthThroughSdk(input)).rejects.toBeInstanceOf(OAuthGrantRejectedError);
+    await expect(refreshOAuthThroughSdk(input)).rejects.toMatchObject({ name: 'OAuthGrantRejectedError', clientRefused: false });
     expect(calls.some((c) => c.url === `${AS}/register`)).toBe(false);
     expect(calls.some((c) => c.url.startsWith(`${AS}/authorize`))).toBe(false);
   });
 
-  it('reads a refused client as a refused grant, without registering a new client', async () => {
-    const calls = mockVendor(() =>
-      Response.json({ error: 'invalid_client', error_description: 'unknown client' }, { status: 401 }),
-    );
-    await expect(refreshOAuthThroughSdk(input)).rejects.toBeInstanceOf(OAuthGrantRejectedError);
+  // `deleted_client` is Google's own code; the OAuth standard has no such error.
+  it.each(['invalid_client', 'deleted_client', 'disabled_client'])('says the client itself was refused (%s), without registering a new one', async (error) => {
+    const calls = mockVendor(() => Response.json({ error, error_description: 'unknown client' }, { status: 401 }));
+    await expect(refreshOAuthThroughSdk(input)).rejects.toMatchObject({ name: 'OAuthGrantRejectedError', clientRefused: true });
     expect(calls.some((c) => c.url === `${AS}/register`)).toBe(false);
   });
 
-  it('surfaces a vendor outage as a failure, leaving the caller to keep the stored credential', async () => {
-    mockVendor(() => new Response('down', { status: 503 }));
+  it.each([503, 401])('surfaces an answer that is not the vendor\'s own (%s) as a failure, leaving the caller to keep the stored credential', async (status) => {
+    mockVendor(() => new Response('down', { status }));
     const outage = await refreshOAuthThroughSdk(input).catch((error: unknown) => error);
     expect(outage).toBeInstanceOf(Error);
     expect(outage).not.toBeInstanceOf(OAuthGrantRejectedError);

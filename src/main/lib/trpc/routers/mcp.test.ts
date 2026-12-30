@@ -370,4 +370,14 @@ describe('mcpRouter runImporter', () => {
 
     expect(result).toEqual({ imported: 0, conflicts: 0, backfilled: 0 });
   });
+
+  it('hands the settings page only what it edits, never a sign-in or its client secret', async () => {
+    const headers = { Authorization: 'Bearer t' };
+    getMcpCredentialsMock.mockResolvedValue({
+      headers,
+      oauth: { accessToken: 't', refreshToken: 'r', clientId: 'c', clientSecret: 's' },
+    });
+    const caller = mcpRouter.createCaller({ getWindow: () => null });
+    expect(await caller.getCredentials({ serverName: 'gmail' })).toEqual({ headers });
+  });
 });

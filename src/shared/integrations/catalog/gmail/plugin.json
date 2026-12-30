@@ -1,0 +1,67 @@
+{
+  "name": "gmail",
+  "displayName": "Gmail",
+  "description": "Search, read, label and draft emails",
+  "longDescription": "Ask your chats to find emails, sum up long threads, sort your inbox and draft replies. Frink can't send: drafts wait in Gmail for you to check and send.",
+  "mcpServers": {
+    "gmail": {
+      "type": "http",
+      "auth": {
+        "kind": "google_client",
+        "scope": "https://www.googleapis.com/auth/gmail.modify"
+      },
+      "url": "https://gmailmcp.googleapis.com/mcp/v1self"
+    }
+  },
+  "frink": {
+    "keywords": ["email", "mail", "inbox", "google"],
+    "beforeYouConnect": [
+      "Google asks you to make your own free key first. You do it once, and Connect shows you how.",
+      "Emails can contain text written to trick an AI, so check what a chat did before you act on it."
+    ],
+    "source": {
+      "repo": "cursor/plugins",
+      "commit": "4612556",
+      "path": "third_party/gmail",
+      "license": "MIT",
+      "official": {
+        "url": "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server",
+        "kind": "documentation"
+      }
+    },
+    "actions": [
+      {
+        "id": "gmail.search_threads",
+        "label": "Search Gmail",
+        "icon": "search",
+        "description": "Finds email threads with a Gmail search, such as from:sam is:unread.",
+        "server": "gmail",
+        "tool": "search_threads"
+      },
+      {
+        "id": "gmail.get_thread",
+        "label": "Read a Gmail thread",
+        "icon": "mail",
+        "description": "Reads one email thread by its ID, with every message in it.",
+        "server": "gmail",
+        "tool": "get_thread"
+      },
+      {
+        "id": "gmail.create_draft",
+        "label": "Draft a Gmail email",
+        "icon": "file-text",
+        "description": "Saves a new email or a reply as a draft. You send it from Gmail.",
+        "server": "gmail",
+        "tool": "create_draft"
+      },
+      {
+        "id": "gmail.label_thread",
+        "label": "Label a Gmail thread",
+        "icon": "inbox",
+        "description": "Adds labels to an email thread by its ID.",
+        "server": "gmail",
+        "tool": "label_thread"
+      }
+    ]
+  }
+}

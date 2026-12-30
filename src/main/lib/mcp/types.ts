@@ -99,6 +99,8 @@ export type FrinkMcpCredentials = {
     accessToken: string;
     refreshToken?: string;
     clientId?: string;
+    /** Only for a client the user registered themselves; sent to the authorization server, never to a runtime. */
+    clientSecret?: string;
     expiresAt?: number;
     scope?: string;
     /** The server refused this grant at refresh: never retried, cleared by the next sign-in. */

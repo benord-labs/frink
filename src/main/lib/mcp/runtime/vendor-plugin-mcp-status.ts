@@ -10,17 +10,19 @@ import {
 } from './vendor-plugin-oauth';
 
 type VendorMcpRef = { serverName: string; pluginName: string };
+/** `savedClient`: the user's own client is still stored, so signing in again needs no new file. */
+type AwaitingRef = VendorMcpRef & { lastError?: string; consentUrl?: string; savedClient?: boolean };
 
 /** Staged plugin MCP servers and whether each holds a usable credential — read from the store delivery reads. */
 export async function vendorPluginMcpStatus(): Promise<{
   connected: VendorMcpRef[];
-  awaitingAuth: (VendorMcpRef & { lastError?: string; consentUrl?: string })[];
+  awaitingAuth: AwaitingRef[];
 }> {
   const registered = await getGlobalMcpServers();
   // One credentials snapshot for the whole sweep — a per-target read re-decrypts the file each time.
   const credentials = (await readMcpCredentials()).servers;
   const connected: VendorMcpRef[] = [];
-  const awaitingAuth: (VendorMcpRef & { lastError?: string; consentUrl?: string })[] = [];
+  const awaitingAuth: AwaitingRef[] = [];
   for (const target of await listConnectableVendorPluginMcp()) {
     const ref = { serverName: target.serverName, pluginName: target.pluginName };
     const credential = registered[target.serverName] ? credentials[target.serverName] : undefined;
@@ -32,7 +34,9 @@ export async function vendorPluginMcpStatus(): Promise<{
     } else {
       const lastError = getVendorPluginMcpConsentOutcome(target.serverName)?.error;
       const consentUrl = getVendorPluginMcpConsentUrl(target.serverName);
-      awaitingAuth.push({ ...ref, ...(lastError && { lastError }), ...(consentUrl && { consentUrl }) });
+      // Consent only reuses a client saved for this exact url.
+      const savedClient = registered[target.serverName]?.url === target.url && Boolean(credential?.oauth?.clientSecret);
+      awaitingAuth.push({ ...ref, ...(lastError && { lastError }), ...(consentUrl && { consentUrl }), ...(savedClient && { savedClient }) });
     }
   }
   return { connected, awaitingAuth };

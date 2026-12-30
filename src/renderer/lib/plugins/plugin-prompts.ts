@@ -96,6 +96,11 @@ const PLUGIN_PROMPTS = new Map<string, readonly string[]>(
       'List the design tokens used in the Figma file I share',
       'Turn this Figma frame into an implementation plan for this app',
     ],
+    gmail: [
+      'Which emails from this week still need a reply from me? Put the most urgent first',
+      'Find the Gmail thread about the topic I describe and sum up what was agreed',
+      'Draft a reply to the latest email from the person I name, and leave it for me to send',
+    ],
     gong: [
       'Summarize this Gong call and list the agreed next steps',
       'Prepare a brief on this account using Gong',

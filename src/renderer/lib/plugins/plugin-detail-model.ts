@@ -17,6 +17,7 @@ export function mcpAuthItems(plugin: ResolvedPlugin): PluginCapabilityRow['items
     frink_client: 'Browser sign-in',
     static_client: 'Browser sign-in',
     user_token: 'API token',
+    google_client: 'Your own Google key',
     pending: 'Not available yet',
   };
   return plugin.definition.contents.mcpServers.flatMap(({ id, transport }) =>

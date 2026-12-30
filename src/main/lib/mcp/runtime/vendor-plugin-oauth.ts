@@ -17,7 +17,7 @@ import { retireRetainedSessions } from '../../socket/claude-session-registry';
 import { type FrinkMcpCredentials, vendorPluginServerConfig } from '../types';
 import { hasOAuthScopes } from './mcp-auth-provider';
 import { hasUsableOAuth } from './resolve-frink-servers';
-import { DISCONNECTED, driveSdkConsent, type PreparedConsent } from './vendor-plugin-consent';
+import { CLIENT_MISSING, CLIENT_REFUSED, DISCONNECTED, driveSdkConsent, type PreparedConsent } from './vendor-plugin-consent';
 import { waitForCallback } from './vendor-plugin-oauth-http';
 import {
   isConsentTarget,
@@ -43,7 +43,11 @@ const DENIED = 'access_denied';
 
 export type VendorPluginConnectResult = { serverName: string; expiresAt?: number };
 export type VendorPluginConsentOutcome = { ok: boolean; error?: string; at: number };
-export type VendorPluginConsentOptions = { reconnect?: boolean };
+export type OAuthClient = { id: string; secret?: string };
+/** `client` is the user's own registration at the vendor; like `reconnect`, supplying one never settles for the stored grant. */
+export type VendorPluginConsentOptions = { reconnect?: boolean; client?: OAuthClient };
+/** What the user can put right on the page, so it is shown there and never alerted. */
+const USER_FIXABLE = new Set([CLIENT_MISSING, CLIENT_REFUSED]);
 
 /** In-flight consents by server name: each binds one fixed port, so a second start joins the first. */
 const inFlight = new Map<string, Promise<VendorPluginConnectResult>>();
@@ -142,12 +146,15 @@ export async function startVendorPluginMcpConsent(
     if (target.pluginName !== pluginName || !isConsentTarget(target)) continue;
     const { serverName } = target;
     // Re-read + register under the lock, so a Disconnect can't be undone between them.
-    const converged = !options.reconnect && await reuseUsableConsent(target);
+    const fresh = options.reconnect || options.client;
+    const converged = !fresh && await reuseUsableConsent(target);
     if (converged) {
       result[serverName] = { ok: true, at: Date.now() };
       continue;
     }
-    await recordOutcome(serverName, options.reconnect ? connect(serverName, options) : connect(serverName)).catch(() => undefined);
+    await recordOutcome(serverName, fresh ? connect(serverName, options) : connect(serverName)).catch(() => undefined);
+    // An attempt replaced by a newer one reports how the newer one ends.
+    await inFlight.get(serverName)?.catch(() => undefined);
     // A Disconnect can clear the outcome mid-flight; never emit `undefined`
     // (the renderer's success handler reads `.ok` on every value).
     result[serverName] = outcomes.get(serverName) ?? {
@@ -185,12 +192,15 @@ export async function armVendorPluginMcpConsent(
   return authUrl === null ? null : { authUrl, completed };
 }
 
-/** Run the browser consent flow and persist the credential under `serverName`. Single-flight per server. */
+/** Run the browser consent flow and persist the credential under `serverName`. Single-flight per server:
+ * a repeat joins the attempt in flight, unless it brings a client, which replaces that attempt. */
 export function connectVendorPluginMcp(serverName: string, options: VendorPluginConsentOptions = {}): Promise<VendorPluginConnectResult> {
   const existing = inFlight.get(serverName);
-  if (existing) return existing;
+  if (existing && !options.client) return existing;
+  cancels.get(serverName)?.();
   // Reserve synchronously; the manifest read awaits inside the reservation.
   return reserve(serverName, async (signal) => {
+    await existing?.catch(() => undefined);
     const target = (await listConnectableVendorPluginMcp()).find((t) => t.serverName === serverName);
     if (!target || !isConsentTarget(target)) {
       throw new Error(`No connectable vendor plugin MCP server named "${serverName}" is staged.`);
@@ -220,7 +230,7 @@ async function recordOutcome(
     } else {
       outcomes.set(serverName, { ok: false, error: message, at: Date.now() });
       // An ignored tab times out — recorded, never alerted; every other failure is otherwise silent, so monitor it.
-      if (!message.startsWith('Timed out waiting')) {
+      if (!message.startsWith('Timed out waiting') && !USER_FIXABLE.has(message)) {
         captureMainMessage(`Vendor plugin MCP consent failed: ${message}`, 'error', {
           surface: 'vendor-plugin-mcp-consent',
           serverName,
@@ -242,8 +252,10 @@ function reserve(
   const controller = new AbortController();
   cancels.set(serverName, () => controller.abort());
   const tracked = recordOutcome(serverName, work(controller.signal), redirected).finally(() => {
-    if (inFlight.get(serverName) === tracked) inFlight.delete(serverName);
-    cancels.delete(serverName);
+    if (inFlight.get(serverName) === tracked) {
+      inFlight.delete(serverName);
+      cancels.delete(serverName);
+    }
     presenting.delete(serverName);
   });
   inFlight.set(serverName, tracked);
@@ -261,9 +273,9 @@ async function runConsent(
 ): Promise<VendorPluginConnectResult> {
   const { serverName } = target;
   // Recover a persisted-but-unregistered credential — re-read + register under the lock.
-  const alreadyUsable = !opts.reconnect && await reuseUsableConsent(target);
+  const alreadyUsable = !opts.reconnect && !opts.client && await reuseUsableConsent(target);
   if (alreadyUsable) return { serverName };
-  const prepared = await prepareVendorPluginMcpConsent(target, signal, opts.nextHop);
+  const prepared = await prepareVendorPluginMcpConsent(target, signal, opts);
   // A refreshable credential renewed silently: no browser, nothing to arm.
   if (prepared.kind === 'authorized') return prepared.result;
   await presentConsent(target, prepared, opts, signal);
@@ -304,7 +316,7 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
 async function prepareVendorPluginMcpConsent(
   target: VendorOAuthTarget,
   signal: AbortSignal,
-  nextHop?: string,
+  { nextHop, client }: Pick<ConsentPresentation, 'nextHop' | 'client'>,
 ): Promise<PreparedConsent> {
   // Snapshot before any await: a later Disconnect bumps the generation and fences this consent out.
   const generation = generations.get(target.serverName) ?? 0;
@@ -327,9 +339,10 @@ async function prepareVendorPluginMcpConsent(
       port,
       state,
       callback,
+      client,
       authUrl,
       fenced: () => signal.aborted || (generations.get(target.serverName) ?? 0) !== generation,
-      persist: (tokens, clientId, inherited) => persistConsent(target, generation, tokens, clientId, inherited),
+      persist: (tokens, minted, inherited) => persistConsent(target, generation, tokens, minted, inherited),
     });
   } catch (error) {
     // Discovery, registration or a busy port must never strand a listener.
@@ -344,7 +357,7 @@ async function persistConsent(
   target: VendorOAuthTarget,
   generation: number,
   tokens: OAuthTokens,
-  clientId: string,
+  client: OAuthClient,
   previousRefreshToken: string | undefined,
 ): Promise<VendorPluginConnectResult> {
   const { serverName } = target;
@@ -366,7 +379,14 @@ async function persistConsent(
         return file;
       }
       file.servers[serverName] = {
-        oauth: { accessToken: tokens.access_token, refreshToken, clientId, expiresAt, scope: tokens.scope ?? target.auth.scope },
+        oauth: {
+          accessToken: tokens.access_token,
+          refreshToken,
+          clientId: client.id,
+          clientSecret: client.secret,
+          expiresAt,
+          scope: tokens.scope ?? target.auth.scope,
+        },
         headers: { Authorization: `Bearer ${tokens.access_token}` },
       };
       return file;

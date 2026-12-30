@@ -191,6 +191,30 @@ describe('resolveFrinkMcpServers', () => {
     );
   });
 
+  it("keeps the user's own client secret through a refresh, and never hands it to a runtime", async () => {
+    mocks.getGlobalMcpServers.mockResolvedValue({
+      remote: server({ name: 'remote', type: 'cloud_api', url: 'https://example.test/mcp' }),
+    });
+    mocks.getMcpCredentials.mockResolvedValue({
+      oauth: {
+        accessToken: 'stale-token',
+        refreshToken: 'refresh-token',
+        clientId: 'client-id',
+        clientSecret: 'own-secret',
+        expiresAt: Date.now() + 60_000,
+      },
+    });
+    mocks.refreshAccessToken.mockResolvedValue({ accessToken: 'fresh-token', expiresAt: Date.now() + 3_600_000 });
+
+    const result = await resolveFrinkMcpServers({ projectPath: '/work/project' });
+
+    expect(mocks.refreshAccessToken.mock.calls[0]?.[0]).toMatchObject({ oauth: { clientSecret: 'own-secret' } });
+    const written = await mocks.updateMcpCredentialsAtomic.mock.results[0]?.value;
+    expect(written.servers.remote.oauth).toMatchObject({ accessToken: 'fresh-token', clientSecret: 'own-secret' });
+    expect(JSON.stringify(result)).toContain('fresh-token');
+    expect(JSON.stringify(result)).not.toContain('own-secret');
+  });
+
   it('refreshes every near-expiry OAuth server concurrently and keeps config order', async () => {
     mocks.getGlobalMcpServers.mockResolvedValue({
       first: server({ name: 'first', type: 'cloud_api', url: 'https://first.test/mcp' }),
@@ -543,6 +567,20 @@ describe('refreshNearExpiryOAuth deadline handling', () => {
     expect(flagged?.oauth).toMatchObject({ accessToken: 'stale-token', reauthRequired: true });
     expect(again).toBe(flagged);
     expect(mocks.refreshAccessToken).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { refused: 'sign-in', clientRefused: false, clientSecret: 'own-secret' },
+    { refused: 'client', clientRefused: true, clientSecret: undefined },
+  ])("keeps the user's own client only while the server still knows it (refused: $refused)", async ({ clientRefused, clientSecret }) => {
+    const stored = { oauth: { ...credential(0).oauth, clientSecret: 'own-secret' } };
+    mocks.getMcpCredentials.mockResolvedValue(stored);
+    mocks.refreshAccessToken.mockRejectedValue(new OAuthGrantRejectedError(clientRefused));
+
+    const flagged = await refreshNearExpiryOAuth('remote', remote, stored);
+
+    expect(flagged?.oauth).toMatchObject({ reauthRequired: true });
+    expect(flagged?.oauth?.clientSecret).toBe(clientSecret);
   });
 
   it('keeps a sign-in made while a refused refresh was in flight', async () => {

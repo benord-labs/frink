@@ -87,6 +87,7 @@ export const pluginsRouter = router({
       z.object({
         pluginName: z.string().refine(isMcpPluginId, 'Unknown plugin'),
         reconnect: z.boolean().optional(),
+        client: z.object({ id: z.string().min(1), secret: z.string().min(1) }).optional(),
       }),
     )
     .mutation(({ input }) =>
@@ -94,8 +95,12 @@ export const pluginsRouter = router({
         getDatabase(),
         input.pluginName,
         async () =>
-          (await installMcpPlugin(getDatabase(), input.pluginName, { reconnect: input.reconnect }))
-            .consent,
+          (
+            await installMcpPlugin(getDatabase(), input.pluginName, {
+              reconnect: input.reconnect,
+              client: input.client,
+            })
+          ).consent,
       ),
     ),
 

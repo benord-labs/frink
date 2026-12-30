@@ -23,6 +23,8 @@ const pluginMcpAuthSchema = z.discriminatedUnion('kind', [
       validation: z.object({ url: httpsUrl }).strict(),
     })
     .strict(),
+  /** Google registers no app by itself and lets no public repo carry a client, so each user brings their own. */
+  z.object({ kind: z.literal('google_client'), scope: z.string().min(1) }).strict(),
   z.object({ kind: z.literal('pending') }).strict(),
 ]);
 
@@ -32,7 +34,7 @@ export type PluginMcpAuth = z.infer<typeof pluginMcpAuthSchema>;
 /** Catalog auth kinds the consent path can complete — the one gate for `available` and the runtime matrix; user_token joins with the token grant. */
 export const DELIVERABLE_AUTH_KINDS: ReadonlySet<PluginMcpAuth['kind']> = new Set<
   PluginMcpAuth['kind']
->(['static_client', 'frink_client', 'user_token']);
+>(['static_client', 'frink_client', 'user_token', 'google_client']);
 
 const httpServerSchema = z
   .object({ type: z.literal('http'), url: httpsUrl, auth: pluginMcpAuthSchema })
@@ -134,12 +136,14 @@ function pluginManifestSchemaFor(deliverable: ReadonlySet<PluginMcpAuth['kind']>
       .refine((m) => Object.keys(m.mcpServers).length > 0, {
         message: 'declare at least one MCP server',
       })
-      // The token grant stores one bearer for one server; a plugin is granted whole or not at all.
+      // One pasted token or one client file connects one server; a plugin is granted whole or not at all.
       .refine(
         (m) =>
           Object.keys(m.mcpServers).length === 1 ||
-          Object.values(m.mcpServers).every((s) => !('auth' in s) || s.auth.kind !== 'user_token'),
-        { message: 'a token-granted plugin declares exactly one server' },
+          Object.values(m.mcpServers).every(
+            (s) => !('auth' in s) || !['user_token', 'google_client'].includes(s.auth.kind),
+          ),
+        { message: 'a plugin the user supplies a credential for declares exactly one server' },
       )
       .refine(
         (m) => Object.keys(m.frink.flowHeaders ?? {}).every((key) => httpServerKeys(m).has(key)),
