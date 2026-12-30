@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { appStorage, saveApp } from '../apps/installed';
 import { claudeCodeCredentials } from '../db/schema';
-import { appendUserMessage } from '../db/repos/sub-chats';
+import { appendUserMessage, updateSubChatMessages } from '../db/repos/sub-chats';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import {
   callDynamicChatToolByName,
@@ -14,6 +14,7 @@ import type { BotMode } from '../../../shared/types/bot';
 import { forgetShown } from './home/consent';
 import { homeHost } from './home/host';
 import { readHome } from './home/store';
+import type { MessageSendPayload } from '../socket/client';
 import { botHost } from './host';
 
 export const SHOP = 'https://shop.example';
@@ -47,6 +48,13 @@ export class TestHost {
   /** The computer goes to sleep. */
   sleep: () => void = () => undefined;
   readonly notified: string[] = [];
+  /** The messages Frink itself wrote to the bot's own chat, and how its replies to them go. */
+  readonly woken: MessageSendPayload[] = [];
+  reply: 'works' | 'fails' | 'refuses' | 'takes long' = 'works';
+  /** The bot's own chat is in the middle of a reply. */
+  isMidWork = false;
+  /** The owner presses Stop in a chat. */
+  stop: (chat: { chatId: string; subChatId: string }) => void = () => undefined;
   readonly closed: string[] = [];
   /** The tabs of each chat's browser, and who is told of them. */
   private readonly tabs = new Map<string, Array<{ pageId: string; url: string }>>();
@@ -66,6 +74,7 @@ export class TestHost {
       getDatabase: () => this.db,
       isAppRunning: () => true,
       readOnlyTools: async () => ['get_phone'],
+      toolMarks: async () => ({ reads: ['get_phone'], adds: ['tick_off'] }),
       now: () => this.now,
       send: async (chat: { chatId: string; subChatId: string }, text: string) =>
         this.run(chat, text),
@@ -103,6 +112,13 @@ export class TestHost {
     } satisfies Partial<typeof botHost>);
     forgetShown();
     Object.assign(homeHost, {
+      send: (payload) => this.wake(payload),
+      isMidWork: async () => this.isMidWork,
+      isQuitting: () => false,
+      onStop: (listener) => {
+        this.stop = listener;
+        return () => undefined;
+      },
       artifactsRoot: () => this.shots,
       doing: () => 'Reading a page',
       isBrowsing: () => false,
@@ -142,6 +158,19 @@ export class TestHost {
       urls.map((url, n) => ({ pageId: `tab-${n}`, url })),
     );
     this.telling.get(chatId)?.();
+  }
+
+  private async wake(payload: MessageSendPayload): Promise<void> {
+    if (this.reply === 'refuses') throw new Error('no network');
+    this.woken.push(payload);
+    const { subChatId, userMessage } = payload;
+    await appendUserMessage(this.db, subChatId, userMessage);
+    if (this.reply === 'takes long') this.isMidWork = true;
+    if (this.isMidWork) return;
+    const metadata = this.reply === 'fails' ? { interruptedBy: 'crash' } : {};
+    const parts = [{ type: 'text', text: 'It opens at ten.' }];
+    const answer = { id: randomUUID(), role: 'assistant' as const, parts, metadata };
+    await updateSubChatMessages(this.db, subChatId, (all) => [...all, answer]);
   }
 
   /** The owner writes in the bot's chat. */

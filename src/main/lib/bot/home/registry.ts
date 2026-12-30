@@ -1,3 +1,4 @@
+import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk';
 import { FRINK_MCP_KEY } from '../../../../shared/lib/mcp-tool-name';
 import type { McpToolResult } from '../../mcp/tool-result';
 import { botScope, botServers, isAppServer } from '../scope';
@@ -14,14 +15,27 @@ type HomeMessage = {
  * from their words; `given` is for once the model has it. */
 export type ShownAbove = { note: string; given: () => void };
 
+export type ToolInput = Parameters<CanUseTool>[1];
+
+/** What a turn may use that the owner did not write for. */
+export type TurnLimit = {
+  /** Why a call may not run now; null when it may. */
+  refuse: (tool: string, input: ToolInput) => Promise<string | null>;
+  /** Addresses a search found, which may be opened from then on. */
+  saw: (addresses: string[]) => void;
+};
+
 /** What the bot's chat with its owner has besides everything an ordinary chat has. The tool server
  * and the agent's launch ask here, so this file loads no other part of Frink. */
 export type HomeTools = {
   subChatId: string;
   prompt: () => string;
   tools: { name: string; description: string; inputSchema: object }[];
-  /** What the chat showed the owner since the model was last told; null when there is nothing new. */
-  shownAbove: (isNewSession: boolean) => ShownAbove | null;
+  /** What the chat showed the owner since the model was last told, or for a turn with limits what it is
+   * for; null when there is nothing. */
+  shownAbove: (isNewSession: boolean, isLimited: boolean) => ShownAbove | null;
+  /** Asked once as each turn starts; null for a turn without limits. */
+  limit: () => TurnLimit | null;
   /** A message was sent to the chat, or into the reply it is writing. */
   heard: (message: HomeMessage) => void;
   /** Null for a tool that is not one of these. */
@@ -100,9 +114,20 @@ export function botEnv(subChatId: string) {
 export const tellBot = (subChatId: string, message: HomeMessage): void =>
   homeTools(subChatId)?.heard(message);
 
-/** For a message the owner sends to a chat; null in any chat but the bot's own. */
-export const shownAbove = (subChatId: string, isNewSession: boolean): ShownAbove | null =>
-  homeTools(subChatId)?.shownAbove(isNewSession) ?? null;
+/** For a message to a chat, and the limits of the turn it starts; null in any chat but the bot's own. */
+export const shownAbove = (
+  subChatId: string,
+  isNewSession: boolean,
+  limit: TurnLimit | null = null,
+): ShownAbove | null => homeTools(subChatId)?.shownAbove(isNewSession, limit !== null) ?? null;
+
+/** Only Claude asks Frink before each tool, so only there can a turn be limited. */
+export const ONLY_ON_CLAUDE =
+  'What you give the bot in an app starts by itself only on Claude. Write to it here, or move this chat back to Claude.';
+
+/** What the turn that starts now may use; null when it has no limits, as in any other chat. */
+export const turnLimit = (subChatId: string): TurnLimit | null =>
+  homeTools(subChatId)?.limit() ?? null;
 
 /** What the chat's instructions end with; nothing for any other chat. */
 export function homePrompt(subChatId: string): string {

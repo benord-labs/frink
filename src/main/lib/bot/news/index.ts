@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { findApp, tellsOf } from '../../apps/installed';
+import { findApp, isWork, tellsOf } from '../../apps/installed';
+import { handOver } from '../home';
 import { botHost } from '../host';
 import { BotRefusal, dataSchema, oneLine, requestText, startOfToday } from '../requests';
 import { startOnNews } from '../routines';
@@ -38,7 +39,7 @@ function allowedWords(appId: string, event: string) {
   }
   const words = tellsOf(bot).get(event);
   if (words === undefined) throw new BotRefusal(403, 'The owner turned this news off.');
-  return { app: app.name, words };
+  return { app: app.name, words, isGiven: isWork(bot, event) };
 }
 
 /** Puts an app's news in the chat, tells the owner, and starts what waits for it. The same key is
@@ -48,7 +49,7 @@ export function tellNews(appId: string, { key: name, event, text, data }: News):
   const key = NEWS_KEY + name;
   const known = findJobByKey(db, appId, key);
   if (known) return known;
-  const { app, words } = allowedWords(appId, event);
+  const { app, words, isGiven } = allowedWords(appId, event);
   if (countNewsSince(db, appId, startOfToday()) >= NEWS_A_DAY) {
     throw new BotRefusal(429, `Today's ${NEWS_A_DAY} pieces of news are told. Go on tomorrow.`);
   }
@@ -69,8 +70,9 @@ export function tellNews(appId: string, { key: name, event, text, data }: News):
     createdAt: now,
     endedAt: now,
   });
+  if (isGiven) handOver(news);
   // Asleep, it does not disturb the owner: the news waits in the chat.
-  if (!readPaused(db)) tellOwner(news);
+  else if (!readPaused(db)) tellOwner(news);
   botChanged();
   startOnNews();
   return news;

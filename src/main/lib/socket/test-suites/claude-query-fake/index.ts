@@ -1,6 +1,7 @@
 import type {
   BackgroundTaskSummary,
   CanUseTool,
+  HookCallbackMatcher,
   McpServerStatus,
   Query,
   SDKUserMessage,
@@ -14,9 +15,10 @@ type QueryInput = {
   prompt: AsyncIterable<SDKUserMessage>;
   options: {
     abortController?: AbortController;
-    hooks: { Stop: Array<{ hooks: TaskStopHook[] }> } & NonNullable<
-      NonNullable<ClaudeQueryCall['options']>['hooks']
-    > &
+    hooks: {
+      Stop: Array<{ hooks: TaskStopHook[] }>;
+      PostToolUse?: HookCallbackMatcher[];
+    } & NonNullable<NonNullable<ClaudeQueryCall['options']>['hooks']> &
       NonNullable<NonNullable<PreToolUseQueryInput['options']>['hooks']>;
     canUseTool: CanUseTool;
     resume?: string;

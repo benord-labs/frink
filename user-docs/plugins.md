@@ -166,6 +166,23 @@ await fetch(`${process.env.FRINK_BOT_URL}/news`, {
 
 It answers 400 for a mistake or an event that is not in `tells`, 403 when the owner turned it off or never allowed it, and 429 after 100 in a day. News does not count as one of the bot's 60 jobs.
 
+### Let the owner hand work to the bot
+
+When the news is the owner giving the bot something to do, such as a to-do, name its event under `gives` too:
+
+```json
+"bot": {
+  "sites": [],
+  "why": "Do the to-dos you give the bot",
+  "tells": { "given": "You gave the bot a to-do" },
+  "gives": ["given"]
+}
+```
+
+Send it to `/news` like any other, only when the owner chose it. The bot starts on it at once, in its own chat, with nothing to set up, and its reply tells the owner what came of it. Put what they wrote in `text` and the rest, such as the id of the to-do, in `data`. The bot reads the first 1,200 characters of that.
+
+Until the owner replies, the bot can look things up on the web, use tools marked `readOnlyHint: true` in any app, and use tools of your app marked `destructiveHint: false`, for example to tick off the to-do. Everything else waits for their yes. So mark a tool as destructive if it overwrites, sends or deletes something.
+
 ### Read a page as the owner sees it
 
 An app that watches a website, for new listings say, can have Frink open the page and run a small script on it. The page opens out of sight in Frink's own browser, where the owner is already signed in. No AI is used, and it is not one of the bot's jobs.

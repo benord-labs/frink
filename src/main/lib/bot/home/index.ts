@@ -34,6 +34,7 @@ import {
 import { PROOF } from '../tools';
 import { askKey, pendingJobs as jobsAsking, requestOf, rulesFor } from './answers';
 import { isFromOwner, noteShown, wasShown } from './consent';
+import { dropGivenNow, limitForTurn, startGiven, takeGiven } from './given';
 import { homeHost } from './host';
 import { homeInstructions } from './prompt';
 import { setHomeTools } from './registry';
@@ -53,7 +54,7 @@ import { callHomeTool, HOME_TOOLS } from './tools';
 
 const LINE_MAX = 140;
 
-let stopNoting: (() => void) | null = null;
+let stopWatching: (() => void)[] = [];
 
 /** Notes what is put to the owner as it appears, so a reply after it can be told from one before. */
 function noteAsks(): boolean {
@@ -73,9 +74,11 @@ function wake(): void {
   savePaused(db, false);
   botChanged();
   startJobs();
+  startOnGiven();
 }
 
-function giveTools({ subChatId }: BotChat): void {
+function giveTools(home: BotChat): void {
+  const { subChatId } = home;
   setHomeTools({
     subChatId,
     heard: (message) => {
@@ -86,9 +89,25 @@ function giveTools({ subChatId }: BotChat): void {
       return homeInstructions(readProfile(db).name, readMemory(db));
     },
     shownAbove: readShownAbove,
+    limit: () => limitForTurn(home),
     tools: HOME_TOOLS,
     call: callHomeTool,
   });
+}
+
+/** Begins on what the owner gave the bot in their apps, if any of it waits. */
+export function startOnGiven(): void {
+  startGiven(() => {
+    const home = openHome(botHost.getDatabase());
+    giveTools(home);
+    return home;
+  });
+}
+
+/** The owner gave the bot something to do in an app, which told it as news. */
+export function handOver(news: BotJobRow): void {
+  takeGiven(news);
+  startOnGiven();
 }
 
 /** With Frink: the chat gets its tools back, and new asks are noted from here on. */
@@ -96,14 +115,20 @@ export function startHome(): void {
   const home = readHome(botHost.getDatabase());
   if (home) giveTools(home);
   noteAsks();
-  stopNoting ??= onBotChanged(() => {
-    if (noteAsks()) saveAskedAt(botHost.getDatabase(), botHost.now());
-  });
+  if (stopWatching.length > 0) return;
+  stopWatching = [
+    onBotChanged(() => {
+      if (noteAsks()) saveAskedAt(botHost.getDatabase(), botHost.now());
+    }),
+    homeHost.onStop(({ subChatId }) => {
+      if (readHome(botHost.getDatabase())?.subChatId === subChatId) dropGivenNow();
+    }),
+  ];
 }
 
 export function stopHome(): void {
-  stopNoting?.();
-  stopNoting = null;
+  for (const stop of stopWatching) stop();
+  stopWatching = [];
 }
 
 /** `isOwn`: the owner wrote it, not Frink to wake the chat. */

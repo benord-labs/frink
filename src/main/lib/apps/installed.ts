@@ -84,6 +84,13 @@ const tellsSchema = z
   .nullish()
   .transform((tells) => (tells && Object.keys(tells).length > 0 ? tells : undefined));
 
+/** News that is work for the bot. None is the same as leaving it out. */
+const givesSchema = z
+  .array(z.string())
+  .max(TELLS_MAX)
+  .nullish()
+  .transform((gives) => (gives && gives.length > 0 ? [...new Set(gives)] : undefined));
+
 /** Sites whose pages the app reads itself. None is the same as leaving it out. */
 const readsSchema = z
   .array(siteSchema)
@@ -95,6 +102,7 @@ const botFields = {
   sites: z.array(siteSchema).max(20).default([]),
   why: plainLine(160).pipe(z.string().min(1)),
   tells: tellsSchema,
+  gives: givesSchema,
   reads: readsSchema,
 };
 
@@ -104,6 +112,10 @@ export const appBotSchema = z
   .refine(
     ({ sites, tells, reads }) => sites.length > 0 || tells || reads,
     'Name a site, something it tells, or a site it reads.',
+  )
+  .refine(
+    ({ tells = {}, gives = [] }) => gives.every((event) => Object.hasOwn(tells, event)),
+    'What it gives the bot has to be in "tells" too.',
   );
 
 /** The news the owner turned off: some of it by id, or all, also what the app adds later. */
@@ -163,6 +175,10 @@ export function tellsOf(bot: Pick<AppBot, 'tells' | 'muted'> | undefined): Map<s
   const listed = Object.entries(bot?.tells ?? {});
   return new Map(listed.filter(([event]) => !isMuted(bot?.muted, event)));
 }
+
+/** Whether this news is the owner giving the bot something to do. */
+export const isWork = (bot: Pick<AppBot, 'gives'> | undefined, event: string): boolean =>
+  bot?.gives?.includes(event) ?? false;
 
 /** Joined, never resolved: `new URL(path, origin)` lets "/\t/evil.com" name another host. */
 export function appUrl(origin: string, path: string): string {

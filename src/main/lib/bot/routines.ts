@@ -6,7 +6,7 @@ import type {
   BotRoutineWhen,
   BotTask,
 } from '../../../shared/types/bot';
-import { findApp, tellsOf } from '../apps/installed';
+import { findApp, isWork, tellsOf } from '../apps/installed';
 import { captureContained } from '../sentry';
 import { botHost } from './host';
 import { ON_NEWS, REPEATS } from './prompt';
@@ -91,10 +91,14 @@ function retryAt({ id, since }: StoredRoutine): number | null {
   return at > botHost.now() ? at : null;
 }
 
+/** Whether the bot starts on this news by itself, as it is something the owner gave it to do. */
+export const isGivenBy = ({ appId, event }: BotNewsWhen): boolean =>
+  isWork(findApp(appId)?.local?.bot, event);
+
 /** Whether the app may tell the owner this now, in the words they agreed to. Only then does it start
  * a task. */
-export const isTold = ({ appId, event, words }: BotNewsWhen): boolean =>
-  tellsOf(findApp(appId)?.local?.bot).get(event) === words;
+export const isTold = (when: BotNewsWhen): boolean =>
+  !isGivenBy(when) && tellsOf(findApp(when.appId)?.local?.bot).get(when.event) === when.words;
 
 /** What the app says this news is, whether or not the owner turned it off. */
 const listedWords = ({ appId, event }: BotNewsWhen): string | undefined =>
@@ -289,12 +293,15 @@ export function dropUntold(): void {
     const { id, name, when } = routine;
     if (when.kind !== 'event' || isTold(when)) continue;
     dropQueued(id);
-    const words = listedWords(when) === when.words ? when.words : null;
+    const isGiven = isGivenBy(when);
+    const words = !isGiven && listedWords(when) === when.words ? when.words : null;
     changeRoutine(db, id, { when: { ...when, words }, newsSince: now });
     const app = findApp(when.appId)?.name;
     // Who removed the app knows; other words are easily missed.
     if (!app || words !== null || when.words === null) continue;
-    const why = `${app} changed what it tells, so I stopped “${name}”. Ask me again if you still want it.`;
+    const why = isGiven
+      ? `I now start on what you give me in ${app} by myself, so “${name}” is no longer needed.`
+      : `${app} changed what it tells, so I stopped “${name}”. Ask me again if you still want it.`;
     putInChat(routine, `ended:${now}`, 'done', why);
   }
 }

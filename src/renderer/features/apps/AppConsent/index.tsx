@@ -58,12 +58,18 @@ const quoted = (words: string[]): string => words.map((each) => `“${each}”`)
 
 /** What the app will tell, in the words of its file, and which of it stays off. */
 function BotNews({ name, botName, bot, muted }: BotRequestProps & { muted: string[] }) {
-  const all = Object.entries(bot.tells ?? {});
+  const listed = Object.entries(bot.tells ?? {});
+  const isWork = ([event]: [string, string]) => bot.gives?.includes(event) ?? false;
+  const work = listed.filter((news) => isWork(news) && !muted.includes(news[0]));
+  const all = listed.filter((news) => !isWork(news) || muted.includes(news[0]));
   const on = all.filter(([event]) => !muted.includes(event)).map(([, words]) => words);
   const off = all.filter(([event]) => muted.includes(event)).map(([, words]) => words);
   return (
     <div className="space-y-1 text-sm text-foreground wrap-anywhere">
       {on.length > 0 && <p>{`${botName} will tell you when ${name} says: ${quoted(on)}.`}</p>}
+      {work.length > 0 && (
+        <p>{`${botName} will start by itself when ${name} says: ${quoted(work.map(([, words]) => words))}. It asks you before it sends, buys or deletes anything.`}</p>
+      )}
       {off.length > 0 && (
         <p className="text-muted-foreground">{`You turned this off, and it stays off: ${quoted(off)}.`}</p>
       )}

@@ -99,6 +99,12 @@ const appServer = (appId: string): string => APP_SERVER + appId;
 /** Whether a tool server is one of the owner's apps. */
 export const isAppServer = (name: string): boolean => name.startsWith(APP_SERVER);
 
+/** The app a tool is of, and what the app calls it; null for a tool of anything else. */
+export function appToolOf(fullName: string): { appId: string; tool: string } | null {
+  const [, appId, tool] = /^mcp__app_(.+?)__(.+)$/.exec(fullName) ?? [];
+  return appId && tool ? { appId, tool } : null;
+}
+
 function appToolAllowed({ apps }: BotScope, fullName: string): boolean {
   return apps.some(({ appId, tools }) => {
     const prefix = `mcp__${appServer(appId)}__`;

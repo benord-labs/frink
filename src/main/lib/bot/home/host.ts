@@ -9,9 +9,12 @@ import { chatArtifactsRoot } from '../../chat-artifacts/store';
 import { listPendingQuestionSubChatIds } from '../../claude/ask-user-question-approval';
 import { vendorPluginMcpStatus } from '../../mcp/runtime/vendor-plugin-mcp-status';
 import { pairedPhones } from '../../mobile/paired-phones';
+import { onStop } from '../../socket/client';
 import { listLiveStreamActivity } from '../../socket/streaming/live-stream';
 import { listPendingPermissionRequests } from '../../socket/streaming/pending-permission';
 import { knownActivity, streamPartSchema } from '../../../windows/tray/activity';
+import { subAgentHost } from '../../sub-agents/host';
+import type { MessageSendPayload } from '../../socket/client';
 import type { BotChat } from '../store';
 
 const PICTURE_WIDTH = 480;
@@ -26,6 +29,13 @@ type ProofPage = {
 /** The parts of Frink the bot's own chat shows. Injection seam for tests; production keeps the
  * defaults. */
 export const homeHost = {
+  /** Sends the chat a message that Frink wrote; settles once its turn has started. */
+  send: (payload: MessageSendPayload): Promise<void> =>
+    subAgentHost.send(payload, async () => undefined),
+  /** Whether the chat works, or waits for its usage limit to reset. */
+  isMidWork: (subChatId: string): Promise<boolean> => subAgentHost.isMidWork(subChatId),
+  isQuitting: (): boolean => subAgentHost.isQuitting(),
+  onStop,
   artifactsRoot: () => chatArtifactsRoot(),
   /** What the bot is doing in a chat, in plain words; null when there are none for it. */
   doing: ({ subChatId }: BotChat): string | null => {

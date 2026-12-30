@@ -1646,7 +1646,7 @@ describe('dynamic-chat-server frink_task_signal', () => {
 
   it("leaves the flow tools out of the bot's own chat, whose sub-agents have them", async () => {
     const { setHomeTools } = await import('../bot/home/registry');
-    const none = { shownAbove: () => null, heard: () => undefined, call: () => null };
+    const none = { shownAbove: () => null, limit: () => null, heard: () => undefined, call: () => null };
     setHomeTools({ subChatId: 'sub-bot', prompt: () => '', tools: [], ...none });
     const [own, other] = await Promise.all(
       ['sub-bot', 'sub-1'].map((id) => listDynamicChatToolNames(getChannelToken(id, 'claude'))),

@@ -11,7 +11,7 @@ import {
 import { filterCanonicalPlanParts } from '../../../shared/plan-parts-filter';
 import type { ToolPartState } from '../../../shared/types/assistant-message';
 import { buildFrinkPlanChunks } from '../agent-runner/plan-document';
-import type { ShownAbove } from '../bot/home/registry';
+import type { ShownAbove, TurnLimit } from '../bot/home/registry';
 import type { UIMessageChunk } from '../claude/types';
 import type { TurnPlan } from '../limit-waits';
 import type { RecordedTaskSignal } from '../mcp/task-signal-tool';
@@ -111,6 +111,8 @@ export interface ClaudeTurnContext {
   composerNotes: string[];
   /** What the bot's chat showed the owner above the turn's message; in no other chat. */
   shownAbove?: ShownAbove | null;
+  /** What the turn may use when an app started it, not the owner; only in the bot's chat. */
+  limit?: TurnLimit | null;
   /** Whether this turn delegates Frink's residual `ask` decisions to Claude's native Auto Mode. */
   autoReviewTools: boolean;
   /** Auto may review THIS turn's plan-drafting phase (resolveAutoReviewModes). On the turn because
@@ -232,6 +234,7 @@ export function createWakeBurstTurn(
   wakeTurn.isWakeBurst = true;
   wakeTurn.execution = arming.execution;
   wakeTurn.messageProvenance = arming.messageProvenance;
+  wakeTurn.limit = arming.limit;
   return wakeTurn;
 }
 
