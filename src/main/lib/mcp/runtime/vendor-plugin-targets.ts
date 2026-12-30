@@ -3,7 +3,7 @@ import { PLUGIN_DEFINITIONS, type PluginMcpAuth } from '../../../../shared/integ
 import { vendorPluginPin } from '../../../../shared/integrations/vendor-plugin-pins';
 import { vendorPluginMcpServerName } from '../../../../shared/lib/mcp-tool-name';
 
-/** The auth kinds the consent can run: a vendor-registered public client, Frink registering itself, or the user's own Google client. */
+/** The auth kinds the consent can run: a vendor-registered public client, Frink registering itself, or Frink's Google app. */
 type ConsentAuth = Extract<PluginMcpAuth, { kind: 'static_client' | 'frink_client' | 'google_client' }>;
 type UserTokenAuth = Extract<PluginMcpAuth, { kind: 'user_token' }>;
 

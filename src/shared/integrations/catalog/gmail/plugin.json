@@ -16,7 +16,7 @@
   "frink": {
     "keywords": ["email", "mail", "inbox", "google"],
     "beforeYouConnect": [
-      "Google asks you to make your own free key first. You do it once, and Connect shows you how.",
+      "Google's page may say it hasn't verified Frink yet. If it does, select Advanced, then Go to Frink.",
       "Emails can contain text written to trick an AI, so check what a chat did before you act on it."
     ],
     "source": {

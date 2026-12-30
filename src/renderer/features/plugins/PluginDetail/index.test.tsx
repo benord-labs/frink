@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Getter, Setter } from 'jotai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginConnection, PluginDefinition } from '../../../../shared/integrations/plugins';
@@ -19,7 +19,6 @@ const {
   connectUserTokenMutateMock,
   connectWebhookOnlyMock,
   generateWebhookEndpointMock,
-  googleKeyDownload,
 } = vi.hoisted(() => ({
   pluginsListUseQueryMock: vi.fn(),
   launchFlowMock: vi.fn(),
@@ -36,7 +35,6 @@ const {
     success: true as const,
     endpoint: { lastError: null },
   })),
-  googleKeyDownload: { arrive: (_text: string | null) => {} },
 }));
 
 vi.mock('../../../lib/trpc', () => ({
@@ -56,14 +54,6 @@ vi.mock('../../../lib/trpc', () => ({
           isPending: false,
           error: null,
         }),
-      },
-      googleKeyDownloaded: {
-        useSubscription: (
-          _input: undefined,
-          options: { enabled: boolean; onData: (text: string | null) => void },
-        ) => {
-          googleKeyDownload.arrive = options.enabled ? options.onData : () => {};
-        },
       },
       connectVendorMcp: {
         useMutation: () => ({ mutate: connectVendorMcpMutateMock, isPending: false }),
@@ -1109,77 +1099,6 @@ describe('chat-only plugin page', () => {
     // The token is the whole connect for a chat-only plugin: no account leg follows it.
     expect(onConnect).not.toHaveBeenCalled();
   });
-
-  it.each([false, true])(
-    'asks for the Google key before any sign-in (key already saved: %s)',
-    async (savedClient) => {
-      vendorMcpStatusUseQueryMock.mockReturnValue({
-        data: {
-          connected: [],
-          awaitingAuth: [{ serverName: 'plugin_gmail_gmail', pluginName: 'gmail', savedClient }],
-        },
-      });
-      mockQuery({ data: listResult() });
-      renderPage({ pluginId: 'gmail' });
-
-      const line = savedClient
-        ? 'One sign-in in your browser.'
-        : 'A short setup at Google, then one sign-in.';
-      expect(screen.getByText(line)).toBeInTheDocument();
-      screen.getByRole('button', { name: 'Connect Gmail' }).focus();
-      fireEvent.click(screen.getByRole('button', { name: 'Connect Gmail' }));
-      expect(connectVendorMcpMutateMock).not.toHaveBeenCalled();
-      if (savedClient) {
-        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-        expect(connectVendorMcpMutateMock).toHaveBeenCalledWith({ pluginName: 'gmail' });
-
-        vi.stubGlobal('desktopApi', { openExternal: vi.fn() });
-        fireEvent.click(screen.getByRole('button', { name: 'Connect Gmail' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Make a new key' }));
-        vi.unstubAllGlobals();
-        act(() =>
-          googleKeyDownload.arrive('{"installed":{"client_id":"id-2","client_secret":"secret-2"}}'),
-        );
-        expect(connectVendorMcpMutateMock).toHaveBeenLastCalledWith({
-          pluginName: 'gmail',
-          client: { id: 'id-2', secret: 'secret-2' },
-        });
-        return;
-      }
-      expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
-      // Dismissing gives the keyboard back to the button that opened it.
-      const connect = screen.getByRole('button', { name: 'Connect Gmail', hidden: true });
-      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-      await waitFor(() => expect(connect).toHaveFocus());
-      fireEvent.click(connect);
-      const openExternal = vi.fn();
-      vi.stubGlobal('desktopApi', { openExternal });
-      const key = '{"installed":{"client_id":"id-1","client_secret":"secret-1"}}';
-      // Nothing is taken from Downloads before the user asks for a key.
-      act(() => googleKeyDownload.arrive(key));
-      expect(connectVendorMcpMutateMock).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: 'Continue to Google' }));
-      expect(openExternal).toHaveBeenCalledWith(expect.stringContaining('clientType=desktop'));
-      vi.unstubAllGlobals();
-
-      act(() => googleKeyDownload.arrive(null));
-      expect(screen.getByRole('alert')).toHaveTextContent('can’t look in your Downloads folder');
-      fireEvent.change(screen.getByLabelText('Google key file'), {
-        target: { files: [new File(['{}'], 'client_secret.json')] },
-      });
-      await waitFor(() =>
-        expect(screen.getByRole('alert')).toHaveTextContent('This isn’t the file from Google'),
-      );
-      expect(connectVendorMcpMutateMock).not.toHaveBeenCalled();
-
-      act(() => googleKeyDownload.arrive(key));
-      expect(connectVendorMcpMutateMock).toHaveBeenCalledWith({
-        pluginName: 'gmail',
-        client: { id: 'id-1', secret: 'secret-1' },
-      });
-      expect(screen.queryByLabelText('Google key file')).not.toBeInTheDocument();
-    },
-  );
 
   it('badges the chat grant as Connected, with no "MCP only" caveat', () => {
     vendorMcpStatusUseQueryMock.mockReturnValue({

@@ -4,8 +4,6 @@ import {
   uninstallWebhookPlugin,
 } from '../../integrations/plugin-webhook-lifecycle';
 import { TRPCError } from '@trpc/server';
-import { observable } from '@trpc/server/observable';
-import { app } from 'electron';
 import { z } from 'zod';
 import {
   isInstallablePluginId,
@@ -13,7 +11,6 @@ import {
   isMcpPluginId,
 } from '../../../../shared/integrations/installable-plugins';
 import { getDatabase } from '../../db';
-import { watchForGoogleKey } from '../../integrations/google-key-download';
 import { readPlugins, toInstallationSnapshot } from '../../integrations/plugin-list';
 import { localEndpointIo } from '../../webhooks';
 import {
@@ -90,7 +87,6 @@ export const pluginsRouter = router({
       z.object({
         pluginName: z.string().refine(isMcpPluginId, 'Unknown plugin'),
         reconnect: z.boolean().optional(),
-        client: z.object({ id: z.string().min(1), secret: z.string().min(1) }).optional(),
       }),
     )
     .mutation(({ input }) =>
@@ -98,23 +94,10 @@ export const pluginsRouter = router({
         getDatabase(),
         input.pluginName,
         async () =>
-          (
-            await installMcpPlugin(getDatabase(), input.pluginName, {
-              reconnect: input.reconnect,
-              client: input.client,
-            })
-          ).consent,
+          (await installMcpPlugin(getDatabase(), input.pluginName, { reconnect: input.reconnect }))
+            .consent,
       ),
     ),
-
-  /** The text of a Google key as it lands in Downloads, so nobody has to go and find the file; null when Frink can't look there. */
-  googleKeyDownloaded: publicProcedure.subscription(() =>
-    observable<string | null>((emit) => {
-      const stop = new AbortController();
-      void watchForGoogleKey(app.getPath('downloads'), stop.signal, (text) => emit.next(text));
-      return () => stop.abort();
-    }),
-  ),
 
   /** Token grant for a server with no OAuth path (GitHub): validated against the vendor before it is stored; a rejected token unwinds. */
   connectUserToken: publicProcedure

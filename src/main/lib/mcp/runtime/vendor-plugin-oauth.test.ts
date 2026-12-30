@@ -165,7 +165,6 @@ type AuthServerFixture = {
   cimdDocument?: boolean;
   authMethods?: string[];
   token?: Record<string, unknown>;
-  tokenStatus?: number;
   register?: Record<string, unknown>;
 };
 
@@ -224,7 +223,6 @@ function mockAuthServer(fixture: AuthServerFixture) {
     if (url === `${as}/token`) {
       return Response.json(
         fixture.token ?? { access_token: 'tok-1', token_type: 'bearer', refresh_token: 'r-1', expires_in: 3600 },
-        { status: fixture.tokenStatus ?? 200 },
       );
     }
     return new Response('unexpected', { status: 500 });
@@ -1073,6 +1071,42 @@ describe('connectVendorPluginMcp — static vendor client', () => {
     }
   });
 
+  it('a cancel that lands while the tokens wait their turn to be saved saves nothing', async () => {
+    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
+    let releaseLock = () => {};
+    const lockHeld = new Promise<void>((resolve) => { releaseLock = resolve; });
+    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
+    const realImpl = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    let holder: Promise<unknown> = Promise.resolve();
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      if (String(input) === `${CLICKUP_ORIGIN}/token`) {
+        // Another Connect takes the server lock first and keeps it until the cancel is in.
+        getGlobalMcpServersMock.mockImplementationOnce(async () => {
+          await lockHeld;
+          return {};
+        });
+        holder = startVendorPluginMcpConsent('clickup');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      return realImpl(input, init);
+    });
+    try {
+      const pending = connectVendorPluginMcp('plugin_clickup_clickup');
+      void pending.catch(() => {});
+      await completeConsentInBrowser('code-before-cancel');
+      await vi.waitFor(() => expect(vendor.tokenCalls()).toHaveLength(1));
+      const cancelled = cancelVendorPluginMcpConsent('clickup');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      releaseLock();
+      await expect(pending).rejects.toThrow(/Disconnected during authorization/);
+      await Promise.all([cancelled, holder]);
+      expect(credentialsFile.servers.plugin_clickup_clickup).toBeUndefined();
+    } finally {
+      releaseLock();
+      vendor.restore();
+    }
+  });
+
   it('a repeat Connect supersedes the waiting consent and rebinds the pinned port: the old tab goes stale, the new one completes', async () => {
     listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
     const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
@@ -1087,6 +1121,22 @@ describe('connectVendorPluginMcp — static vendor client', () => {
       expect((await callbackFor(current.state)).status).toBe(302);
       await current.completed;
       expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toMatchObject({ ok: true });
+    } finally {
+      vendor.restore();
+    }
+  });
+
+  it('two quick repeats of a waiting Connect leave one consent, and a Disconnect still ends it', async () => {
+    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
+    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
+    try {
+      await armClickup(NEXT_HOP);
+      const [replaced, current] = await Promise.allSettled([armClickup(NEXT_HOP), armClickup(NEXT_HOP)]);
+      expect(replaced.status).toBe('rejected');
+      if (current.status !== 'fulfilled') throw current.reason;
+      await removeVendorPluginMcpCredentials('clickup');
+      await current.value.completed;
+      await expect(callbackFor(current.value.state)).rejects.toThrow();
     } finally {
       vendor.restore();
     }
@@ -1380,201 +1430,6 @@ describe('connectVendorPluginMcp — Frink as the client (catalog rows)', () => 
   });
 });
 
-describe("connectVendorPluginMcp — the user's own Google client", () => {
-  const serverName = 'plugin_gmail_gmail';
-  const google = { origin: 'https://gmailmcp.googleapis.com', as: 'https://accounts.google.test', authMethods: ['client_secret_post'] };
-  const client = { id: 'new-client', secret: 'new-secret' };
-  const scope = 'https://www.googleapis.com/auth/gmail.modify';
-  const saved = (expiresAt: number) => ({
-    oauth: { accessToken: 'old', refreshToken: 'r-old', clientId: 'old-client', clientSecret: 'old-secret', scope, expiresAt },
-  });
-  const register = (expiresAt: number) => {
-    credentialsFile.servers = { [serverName]: saved(expiresAt) };
-    getGlobalMcpServersMock.mockResolvedValue({ [serverName]: { url: `${google.origin}/mcp/v1self` } });
-  };
-  beforeEach(() => listStagedVendorPluginMcpServersMock.mockReturnValue([]));
-
-  it.each([
-    ['another', client],
-    ['the saved', { id: 'old-client', secret: 'old-secret' }],
-  ])('signs in through the browser with %s file even while the old sign-in still works, and saves its client', async (_which, file) => {
-    register(Date.now() + 3_600_000);
-    const vendor = mockAuthServer(google);
-    try {
-      const pending = startVendorPluginMcpConsent('gmail', undefined, { client: file });
-      const { authUrl } = await completeConsentInBrowser('code-g');
-      expect(await pending).toMatchObject({ [serverName]: { ok: true } });
-      expect(authUrl.searchParams.get('client_id')).toBe(file.id);
-      expect(authUrl.searchParams.get('scope')).toBe(scope);
-      const sent = vendor.tokenCalls().map((c) => c.body).join();
-      expect(sent).toContain(`client_secret=${file.secret}`);
-      expect(sent).not.toContain('r-old');
-      expect(credentialsFile.servers[serverName]).toMatchObject({
-        oauth: { accessToken: 'tok-1', refreshToken: 'r-1', clientId: file.id, clientSecret: file.secret },
-      });
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('a file chosen while another sign-in waits in the browser replaces it, and every caller hears how the last one ends', async () => {
-    const vendor = mockAuthServer(google);
-    try {
-      const first = startVendorPluginMcpConsent('gmail', undefined, { client: { id: 'first-client', secret: 'first-secret' } });
-      await vi.waitFor(() => expect(openExternalMock).toHaveBeenCalled());
-      openExternalMock.mockClear();
-      const replaced = startVendorPluginMcpConsent('gmail', undefined, { client: { id: 'second-client', secret: 'second-secret' } });
-      await vi.waitFor(() => expect(openExternalMock).toHaveBeenCalled());
-      openExternalMock.mockClear();
-      const current = startVendorPluginMcpConsent('gmail', undefined, { client });
-      const { authUrl } = await completeConsentInBrowser('code-g');
-      expect(authUrl.searchParams.get('client_id')).toBe('new-client');
-      expect(await current).toMatchObject({ [serverName]: { ok: true } });
-      expect(await replaced).toMatchObject({ [serverName]: { ok: true } });
-      expect(await first).toMatchObject({ [serverName]: { ok: true } });
-      expect(credentialsFile.servers[serverName]).toMatchObject({ oauth: { clientId: 'new-client' } });
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('a sign-in replaced while its tokens were on the way saves nothing', async () => {
-    const vendor = mockAuthServer(google);
-    let releaseToken = () => {};
-    const gate = new Promise<void>((resolve) => {
-      releaseToken = resolve;
-    });
-    const answer = vi.mocked(globalThis.fetch).getMockImplementation();
-    if (!answer) throw new Error('fetch mock implementation missing');
-    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
-      const response = await answer(input, init);
-      if (String(input) === `${google.as}/token`) await gate;
-      return response;
-    });
-    try {
-      const replaced = startVendorPluginMcpConsent('gmail', undefined, { client: { id: 'first-client', secret: 'first-secret' } });
-      await completeConsentInBrowser('code-late');
-      await vi.waitFor(() => expect(vendor.tokenCalls()).toHaveLength(1));
-      openExternalMock.mockClear();
-      const current = startVendorPluginMcpConsent('gmail', undefined, { client });
-      releaseToken();
-      await vi.waitFor(() => expect(openExternalMock).toHaveBeenCalled());
-      expect(credentialsFile.servers).toEqual({});
-      await cancelVendorPluginMcpConsent('gmail');
-      await Promise.all([replaced, current]);
-    } finally {
-      releaseToken();
-      vendor.restore();
-    }
-  });
-
-  it('a Disconnect after a file replaced a waiting sign-in cancels the new one, saving nothing', async () => {
-    const vendor = mockAuthServer(google);
-    try {
-      const replaced = startVendorPluginMcpConsent('gmail', undefined, { client });
-      await vi.waitFor(() => expect(openExternalMock).toHaveBeenCalled());
-      openExternalMock.mockClear();
-      const current = startVendorPluginMcpConsent('gmail', undefined, { client });
-      await vi.waitFor(() => expect(openExternalMock).toHaveBeenCalled());
-      await cancelVendorPluginMcpConsent('gmail');
-      expect(await Promise.all([replaced, current])).toEqual([
-        { [serverName]: expect.objectContaining({ ok: false }) },
-        { [serverName]: expect.objectContaining({ ok: false }) },
-      ]);
-      expect(credentialsFile.servers).toEqual({});
-      expect(captureMainMessageMock).not.toHaveBeenCalled();
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('does not offer the saved client once the server moved to another address', async () => {
-    credentialsFile.servers = { [serverName]: { oauth: { ...saved(1).oauth, refreshToken: undefined } } };
-    getGlobalMcpServersMock.mockResolvedValue({ [serverName]: { url: `${google.origin}/mcp/old` } });
-    const row = (await vendorPluginMcpStatus()).awaitingAuth.find((entry) => entry.serverName === serverName);
-    expect(row).toBeDefined();
-    expect(row).not.toHaveProperty('savedClient');
-  });
-
-  it('signs in again with the saved client when no new file is given', async () => {
-    credentialsFile.servers = { [serverName]: { oauth: { ...saved(1).oauth, refreshToken: undefined } } };
-    getGlobalMcpServersMock.mockResolvedValue({ [serverName]: { url: `${google.origin}/mcp/v1self` } });
-    expect((await vendorPluginMcpStatus()).awaitingAuth).toContainEqual(expect.objectContaining({ serverName, savedClient: true }));
-    const vendor = mockAuthServer(google);
-    try {
-      const pending = startVendorPluginMcpConsent('gmail');
-      const { authUrl } = await completeConsentInBrowser('code-g');
-      expect(await pending).toMatchObject({ [serverName]: { ok: true } });
-      expect(authUrl.searchParams.get('client_id')).toBe('old-client');
-      expect(credentialsFile.servers[serverName]).toMatchObject({ oauth: { clientSecret: 'old-secret' } });
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('asks for the file when there is none, without contacting Google or opening a browser', async () => {
-    const vendor = mockAuthServer(google);
-    try {
-      expect(await startVendorPluginMcpConsent('gmail')).toMatchObject({
-        [serverName]: { ok: false, error: 'Choose the file you downloaded from Google first.' },
-      });
-      expect(vendor.calls).toEqual([]);
-      expect(openExternalMock).not.toHaveBeenCalled();
-      expect(captureMainMessageMock).not.toHaveBeenCalled();
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('drops a saved client Google no longer knows without opening its error page, then asks for a new file', async () => {
-    register(1);
-    const vendor = mockAuthServer({ ...google, token: { error: 'deleted_client' }, tokenStatus: 401 });
-    try {
-      expect(await startVendorPluginMcpConsent('gmail')).toMatchObject({
-        [serverName]: { ok: false, error: expect.stringContaining('Google did not accept this key') },
-      });
-      expect(openExternalMock).not.toHaveBeenCalled();
-      const { awaitingAuth } = await vendorPluginMcpStatus();
-      expect(awaitingAuth.find((entry) => entry.serverName === serverName)).not.toHaveProperty('savedClient');
-      expect(await startVendorPluginMcpConsent('gmail')).toMatchObject({
-        [serverName]: { ok: false, error: 'Choose the file you downloaded from Google first.' },
-      });
-      expect(captureMainMessageMock).not.toHaveBeenCalled();
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('keeps the saved client when Google refuses a different new file', async () => {
-    register(Date.now() + 3_600_000);
-    const vendor = mockAuthServer({ ...google, token: { error: 'invalid_client' }, tokenStatus: 401 });
-    try {
-      const pending = startVendorPluginMcpConsent('gmail', undefined, { client });
-      await completeConsentInBrowser('code-g');
-      expect(await pending).toMatchObject({ [serverName]: { ok: false } });
-      expect(credentialsFile.servers[serverName]).toMatchObject({ oauth: { clientSecret: 'old-secret' } });
-      expect((await vendorPluginMcpStatus()).connected).toContainEqual(expect.objectContaining({ serverName }));
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('says the file was refused when Google turns the client away, saving nothing and alerting nobody', async () => {
-    const vendor = mockAuthServer({ ...google, token: { error: 'invalid_client' }, tokenStatus: 401 });
-    try {
-      const pending = startVendorPluginMcpConsent('gmail', undefined, { client });
-      await completeConsentInBrowser('code-g');
-      expect(await pending).toMatchObject({
-        [serverName]: { ok: false, error: expect.stringContaining('Google did not accept this key') },
-      });
-      expect(credentialsFile.servers).toEqual({});
-      expect(captureMainMessageMock).not.toHaveBeenCalled();
-    } finally {
-      vendor.restore();
-    }
-  });
-});
-
 it('lists a plugin whose grant the server refused as awaiting sign-in, not connected', async () => {
   listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
   getGlobalMcpServersMock.mockResolvedValue({ plugin_clickup_clickup: { url: CLICKUP_URL } });
@@ -1587,4 +1442,37 @@ it('lists a plugin whose grant the server refused as awaiting sign-in, not conne
   const status = await vendorPluginMcpStatus();
   expect(status.connected).toEqual([]);
   expect(status.awaitingAuth).toContainEqual(clickup);
+});
+
+describe("connectVendorPluginMcp — Frink's Google app", () => {
+  const serverName = 'plugin_gmail_gmail';
+  const google = { origin: 'https://gmailmcp.googleapis.com', as: 'https://accounts.google.test', authMethods: ['client_secret_post'] };
+  beforeEach(() => listStagedVendorPluginMcpServersMock.mockReturnValue([]));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('connects Gmail with one browser sign-in, and keeps no secret on the computer', async () => {
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_ID', 'google-app');
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_SECRET', 'google-secret');
+    const vendor = mockAuthServer(google);
+    try {
+      const pending = startVendorPluginMcpConsent('gmail');
+      const { authUrl } = await completeConsentInBrowser('code-g');
+      expect(await pending).toMatchObject({ [serverName]: { ok: true } });
+      expect(authUrl.searchParams.get('client_id')).toBe('google-app');
+      expect(authUrl.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/gmail.modify');
+      expect(authUrl.toString()).not.toContain('google-secret');
+      expect(vendor.tokenCalls()[0]?.body).toContain('client_secret=google-secret');
+      expect(credentialsFile.servers[serverName]).toMatchObject({ oauth: { clientId: 'google-app', accessToken: 'tok-1' } });
+      expect(JSON.stringify(credentialsFile.servers)).not.toContain('google-secret');
+    } finally {
+      vendor.restore();
+    }
+  });
+
+  it('says so when this copy of Frink was built without the app, opening no browser', async () => {
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_ID', '');
+    const result = await startVendorPluginMcpConsent('gmail');
+    expect(result[serverName]).toMatchObject({ ok: false, error: expect.stringContaining('built without Google sign-in') });
+    expect(openExternalMock).not.toHaveBeenCalled();
+  });
 });

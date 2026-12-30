@@ -30,6 +30,12 @@ describe('resolveUpdateFeedUrl (release gate copy)', () => {
   );
 });
 
+const COMPLETE = {
+  MAIN_VITE_UPDATE_FEED_URL: 'https://feed.example',
+  MAIN_VITE_GOOGLE_CLIENT_ID: 'id-1',
+  MAIN_VITE_GOOGLE_CLIENT_SECRET: 'secret-1',
+};
+
 describe('assertReleaseEnv', () => {
   it('throws naming the variable when the feed is unset', () => {
     expect(() => assertReleaseEnv({})).toThrow(/MAIN_VITE_UPDATE_FEED_URL/);
@@ -42,8 +48,14 @@ describe('assertReleaseEnv', () => {
   });
 
   it('returns the normalised feed for a valid value', () => {
-    expect(assertReleaseEnv({ MAIN_VITE_UPDATE_FEED_URL: 'https://feed.example' })).toBe(
-      'https://feed.example/',
-    );
+    expect(assertReleaseEnv(COMPLETE)).toBe('https://feed.example/');
   });
+
+  it.each(['MAIN_VITE_GOOGLE_CLIENT_ID', 'MAIN_VITE_GOOGLE_CLIENT_SECRET'])(
+    'throws when %s is missing or was pasted with a line break (would ship a Gmail plugin that cannot connect)',
+    (name) => {
+      expect(() => assertReleaseEnv({ ...COMPLETE, [name]: '' })).toThrow(name);
+      expect(() => assertReleaseEnv({ ...COMPLETE, [name]: 'pasted\n' })).toThrow(name);
+    },
+  );
 });

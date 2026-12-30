@@ -23,7 +23,7 @@ const pluginMcpAuthSchema = z.discriminatedUnion('kind', [
       validation: z.object({ url: httpsUrl }).strict(),
     })
     .strict(),
-  /** Google registers no app by itself and lets no public repo carry a client, so each user brings their own. */
+  /** Frink's Google app, which only a build made with its client can use. */
   z.object({ kind: z.literal('google_client'), scope: z.string().min(1) }).strict(),
   z.object({ kind: z.literal('pending') }).strict(),
 ]);
@@ -136,14 +136,12 @@ function pluginManifestSchemaFor(deliverable: ReadonlySet<PluginMcpAuth['kind']>
       .refine((m) => Object.keys(m.mcpServers).length > 0, {
         message: 'declare at least one MCP server',
       })
-      // One pasted token or one client file connects one server; a plugin is granted whole or not at all.
+      // The token grant stores one bearer for one server; a plugin is granted whole or not at all.
       .refine(
         (m) =>
           Object.keys(m.mcpServers).length === 1 ||
-          Object.values(m.mcpServers).every(
-            (s) => !('auth' in s) || !['user_token', 'google_client'].includes(s.auth.kind),
-          ),
-        { message: 'a plugin the user supplies a credential for declares exactly one server' },
+          Object.values(m.mcpServers).every((s) => !('auth' in s) || s.auth.kind !== 'user_token'),
+        { message: 'a token-granted plugin declares exactly one server' },
       )
       .refine(
         (m) => Object.keys(m.frink.flowHeaders ?? {}).every((key) => httpServerKeys(m).has(key)),

@@ -164,10 +164,10 @@ function refreshedCredentials(
   return {
     ...credentials,
     oauth: {
-      ...oauth,
       accessToken: tokens.accessToken,
       scope: tokens.scope ?? oauth.scope,
       refreshToken: tokens.refreshToken ?? oauth.refreshToken,
+      clientId: oauth.clientId,
       expiresAt: tokens.expiresAt,
     },
     headers: {
@@ -224,18 +224,16 @@ async function storeRefreshedCredentials(
   return result;
 }
 
-/** Flag a refused grant so nothing retries it, and drop a refused client; a sign-in since the refresh began wins (CAS). */
+/** Flag a refused grant so nothing retries it; a sign-in since the refresh began wins (CAS). */
 async function storeReauthRequired(
   name: string,
   expected: FrinkMcpCredentials | undefined,
-  clientRefused: boolean,
 ): Promise<FrinkMcpCredentials | undefined> {
   let result: FrinkMcpCredentials | undefined;
   await updateMcpCredentialsAtomic((file) => {
     result = file.servers[name];
     if (!result?.oauth || !sameOAuth(result, expected)) return file;
-    const clientSecret = clientRefused ? undefined : result.oauth.clientSecret;
-    result = { ...result, oauth: { ...result.oauth, clientSecret, reauthRequired: true } };
+    result = { ...result, oauth: { ...result.oauth, reauthRequired: true } };
     file.servers[name] = result;
     return file;
   });
@@ -257,7 +255,7 @@ async function refreshNearExpiryOAuthOnce(
   } catch (error) {
     if (error instanceof OAuthGrantRejectedError) {
       log.warn(`[Socket Executor] MCP "${name}" sign-in was refused at refresh; reconnect is required`);
-      return storeReauthRequired(name, credentials, error.clientRefused);
+      return storeReauthRequired(name, credentials);
     }
     const latest = await getMcpCredentials(name);
     if (hasUsableOAuth(latest)) return latest;

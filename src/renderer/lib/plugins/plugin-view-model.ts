@@ -52,13 +52,6 @@ export function userTokenAuth(definition: PluginDefinition) {
   return undefined;
 }
 
-/** Google's sign-in needs a client the user made, so Connect asks for its file before the browser opens. */
-export function needsGoogleClient(definition: PluginDefinition): boolean {
-  return definition.contents.mcpServers.some(
-    ({ transport }) => transport.type === 'http' && transport.auth.kind === 'google_client',
-  );
-}
-
 /** Whether installation alone is insufficient to make this plugin usable. */
 export function pluginNeedsGrant(plugin: ResolvedPlugin): boolean {
   return requiresConnection(plugin) || hasChatMcp(plugin.definition);
@@ -277,11 +270,7 @@ export function promptsUnlocked(plugin: ResolvedPlugin, tools: PluginToolsState)
 const ONE_SIGN_IN = 'One sign-in in your browser.';
 
 /** The sign-ins the chain will still run, from the declared grants and what is missing; `null` when none is owed. */
-function missingLegs(
-  plugin: ResolvedPlugin,
-  tools: PluginToolsState,
-  savedClient: boolean,
-): string | null {
+function missingLegs(plugin: ResolvedPlugin, tools: PluginToolsState): string | null {
   const { definition } = plugin;
   const accountMissing =
     requiresConnection(plugin) && !plugin.connections.some((connection) => connection.isActive);
@@ -293,8 +282,6 @@ function missingLegs(
   if (accountMissing) {
     return byToken ? 'Paste a token, then one sign-in.' : 'Two sign-ins in your browser.';
   }
-  if (needsGoogleClient(definition) && !savedClient)
-    return 'A short setup at Google, then one sign-in.';
   if (plugin.connections.length === 0) return byToken ? 'Paste a token.' : ONE_SIGN_IN;
   // Something already works, so name what the missing grant adds.
   return byToken
@@ -303,13 +290,9 @@ function missingLegs(
 }
 
 /** The line under the header's actions, naming where the fix is once Connect lives in Manage; `null` while the tools state is unknown, and for an account-only plugin. */
-export function connectSubline(
-  plugin: ResolvedPlugin,
-  tools: PluginToolsState,
-  savedClient = false,
-): string | null {
+export function connectSubline(plugin: ResolvedPlugin, tools: PluginToolsState): string | null {
   if (tools === 'unknown' || !hasChatMcp(plugin.definition)) return null;
-  const legs = missingLegs(plugin, tools, savedClient);
+  const legs = missingLegs(plugin, tools);
   if (!legs || connectPlacement(plugin, tools) === 'primary') return legs;
   return `${legs} Finish connecting in Manage.`;
 }

@@ -21,7 +21,6 @@ import { PluginCapabilitySection, REFERENCE_HEADING } from '../../PluginCapabili
 import { PluginChatConsentDialog } from '../../PluginChatConsentDialog';
 import { PluginTriggerBand } from '../../PluginTriggerBand';
 import { CapabilityTier } from '../CapabilityTier';
-import { GoogleClientDialog } from '../GoogleClientDialog';
 import { PluginDetailSkeleton } from '../PluginDetailSkeleton';
 import { type PluginActions, PluginPageHeader } from '../PluginPageHeader';
 import { PluginTokenDialog } from '../PluginTokenDialog';
@@ -148,15 +147,6 @@ export function PluginBody({
 
       <ReferenceTier rows={rows} />
       <TokenGrantDialog plugin={plugin} grant={grant} />
-      {grant.googleClient ? (
-        <GoogleClientDialog
-          name={plugin.definition.name}
-          open={grant.clientOpen}
-          savedClient={grant.chat.savedClient}
-          onOpenChange={grant.setClientOpen}
-          onConnect={(client) => grant.chat.enable({ client })}
-        />
-      ) : null}
       <PluginChatConsentDialog
         id={plugin.definition.id}
         name={plugin.definition.name}

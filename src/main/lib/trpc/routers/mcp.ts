@@ -217,7 +217,7 @@ export const mcpRouter = router({
       invalidateMcpToolsCache(input.serverName);
     }),
 
-  /** What the Configure dialog edits; the OAuth grant and any client secret stay in this process. */
+  /** What the Configure dialog edits; the OAuth grant stays in this process. */
   getCredentials: publicProcedure
     .input(z.object({ serverName: z.string() }))
     .query(async ({ input }): Promise<Pick<FrinkMcpCredentials, 'env' | 'headers'> | null> => {

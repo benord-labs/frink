@@ -376,8 +376,7 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Frink listens only while you dictate or talk to it.",
-        "NSDownloadsFolderUsageDescription": "Frink picks up the Gmail key you download from Google, so you don't have to find the file."
+        "NSMicrophoneUsageDescription": "Frink listens only while you dictate or talk to it."
       },
       "extraResources": [
         {

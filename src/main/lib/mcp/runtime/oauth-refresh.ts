@@ -1,11 +1,11 @@
 /** Session-start token refresh through the MCP SDK: the same provider as consent, but no browser can ever open. */
 import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
-import { FrinkMcpAuthProvider } from './mcp-auth-provider';
+import { FrinkMcpAuthProvider, oauthFetch } from './mcp-auth-provider';
 
 export type RefreshInput = {
   url: string;
-  oauth: { accessToken: string; refreshToken: string; clientId: string; clientSecret?: string; expiresAt?: number; scope?: string };
+  oauth: { accessToken: string; refreshToken: string; clientId: string; expiresAt?: number; scope?: string };
 };
 
 export type RefreshedTokens = { accessToken: string; refreshToken?: string; expiresAt?: number; scope?: string };
@@ -16,11 +16,6 @@ const REFRESH_ONLY = 'Session-start refresh never opens a browser; reconnect is 
 export class OAuthGrantRejectedError extends Error {
   override readonly name = 'OAuthGrantRejectedError';
   override readonly message = 'The server refused the stored sign-in; reconnect is required.';
-
-  /** `clientRefused`: the client itself is gone, so signing in again needs a new one. */
-  constructor(readonly clientRefused = false) {
-    super();
-  }
 }
 
 /** Renew a stored credential: the stored client id is pinned (no re-registration) and the SDK's authorize fallback throws instead of opening a browser. */
@@ -29,7 +24,6 @@ export async function refreshOAuthThroughSdk(input: RefreshInput): Promise<Refre
   const provider = new FrinkMcpAuthProvider({
     redirectUrl: 'http://127.0.0.1/callback',
     clientId: input.oauth.clientId,
-    clientSecret: input.oauth.clientSecret,
     stored: input.oauth,
     state: '',
     onRedirect: () => {
@@ -41,10 +35,10 @@ export async function refreshOAuthThroughSdk(input: RefreshInput): Promise<Refre
   });
   let result: Awaited<ReturnType<typeof auth>>;
   try {
-    result = await auth(provider, { serverUrl: input.url, fetchFn: provider.fetchFn });
+    result = await auth(provider, { serverUrl: input.url, fetchFn: oauthFetch });
   } catch (error) {
     // An outage (5xx, network) also ends in the browser fallback, but without the grant invalidated.
-    if (provider.grantRejected) throw new OAuthGrantRejectedError(provider.clientRejected);
+    if (provider.grantRejected) throw new OAuthGrantRejectedError();
     throw error;
   }
   if (result !== 'AUTHORIZED' || !refreshed) throw new Error(REFRESH_ONLY);

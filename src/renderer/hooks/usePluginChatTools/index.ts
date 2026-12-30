@@ -6,7 +6,6 @@ import {
   consentDialogOpen,
   consentViewReducer,
 } from '../../lib/plugins/consent-view';
-import type { GoogleClient } from '../../lib/plugins/google-client-file';
 import { trpc } from '../../lib/trpc';
 import { usePluginRefresh } from '../../lib/plugins/use-plugin-refresh';
 
@@ -77,9 +76,7 @@ export function usePluginChatTools(pluginName: string, options: { live?: boolean
           : 'none';
   return {
     state,
-    savedClient:
-      status.data?.awaitingAuth.some((entry) => owns(entry) && entry.savedClient) ?? false,
-    enable: (options?: { reconnect?: boolean; client?: GoogleClient }) => {
+    enable: (options?: { reconnect?: boolean }) => {
       if (!enable.isPending && !cancel.isPending) enable.mutate({ pluginName, ...options });
     },
     isEnabling: enable.isPending || cancel.isPending,
