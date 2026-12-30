@@ -203,17 +203,37 @@ it('waits for the next message when Claude never took this one', async () => {
   expect((await given(ASKS)).added).toContain('listing-77');
 });
 
+it('is given again once the chat was cleared, and not when that failed', async () => {
+  const clear = async (is_error: boolean) => {
+    mockQuery(query, async function* ({ prompt }) {
+      await prompt.next();
+      yield { ...ended, is_error };
+    });
+    await sendMessage({ ...home, projectId: '', userMessage: says('/clear') });
+    await turn;
+    __resetSessionsForTest();
+  };
+  tell('77');
+  await given(ASKS);
+  await clear(true);
+  expect((await given('how much?')).added).not.toContain('listing-77');
+  await clear(false);
+  expect((await given('how much?')).added).toContain('listing-77');
+});
+
 it('goes with a message written while the bot replies', async () => {
   const read: Array<{ words: string; added: string }> = [];
+  let steered = '';
   mockQuery(query, async function* (cli) {
     read.push(await take(cli));
     tell('77');
-    expect(await steerActiveTurn(home.subChatId, { text: ASKS })).toBe('delivered');
+    steered = await steerActiveTurn(home.subChatId, { text: ASKS });
     read.push(await take(cli));
     yield ended;
   });
   await sendMessage({ ...home, projectId: '', userMessage: says('hi') });
   await turn;
+  expect(steered).toBe('delivered');
   expect(read[0].added).not.toContain('listing-77');
   expect(read[1]).toMatchObject({ words: ASKS, added: expect.stringContaining('listing-77') });
   __resetSessionsForTest();
@@ -222,14 +242,16 @@ it('goes with a message written while the bot replies', async () => {
 
 it('goes with the next message when the reply ended before Claude read this one', async () => {
   await given('hi');
+  let steered = '';
   mockQuery(query, async function* (cli) {
     await take(cli);
     tell('77');
-    expect(await steerActiveTurn(home.subChatId, { text: ASKS })).toBe('delivered');
+    steered = await steerActiveTurn(home.subChatId, { text: ASKS });
     yield ended;
   });
   await sendMessage({ ...home, projectId: '', userMessage: says('go on') });
   await turn;
+  expect(steered).toBe('delivered');
   __resetSessionsForTest();
   const { added, options } = await given(ASKS);
   expect(options.resume).toBe(SESSION);
@@ -238,17 +260,19 @@ it('goes with the next message when the reply ended before Claude read this one'
 
 it('is one note for two messages written before Claude took the first', async () => {
   const read: string[] = [];
+  let steered = '';
   tell('77');
   await given('hi');
   host.db.update(subChats).set({ sessionId: null }).run();
   mockQuery(query, async function* (cli) {
     tell('78');
-    expect(await steerActiveTurn(home.subChatId, { text: 'the newest one' })).toBe('delivered');
+    steered = await steerActiveTurn(home.subChatId, { text: 'the newest one' });
     read.push((await take(cli)).added, (await take(cli)).added);
     yield ended;
   });
   await sendMessage({ ...home, projectId: '', userMessage: says(ASKS) });
   await turn;
+  expect(steered).toBe('delivered');
   // The session is new, so it is told of the older one too.
   expect(read[0]).toMatch(/listing-77[^]*listing-78/);
   expect(read[0].match(/<page-content/g)).toHaveLength(1);

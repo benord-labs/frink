@@ -1,5 +1,6 @@
 import { asksOf } from '../../../../../shared/lib/bot/queue';
 import { clip } from '../../../brief/asks';
+import { cleanPageText } from '../../../browser/safety/untrusted-content';
 import { getPreference, setPreference } from '../../../db/repos/composer-settings';
 import { botHost } from '../../host';
 import { type BotJobRow, isNews, OPEN_STATES } from '../../store';
@@ -85,7 +86,8 @@ function newestLines(shown: Shown[]): string[] {
   const lines: string[] = [];
   let room = CHARS_MAX;
   for (const each of shown.slice(-ITEMS_MAX).reverse()) {
-    const line = lineOf(each);
+    // As it will be sent: what a stranger must not write, such as a role tag, is longer once removed.
+    const line = cleanPageText(lineOf(each), CHARS_MAX);
     room -= line.length;
     if (room < 0) break;
     lines.unshift(line);

@@ -1354,7 +1354,8 @@ export async function handleRemoteExecute(
         // An aborted turn's session is already closing (bindTurnAbort); its late frames are dropped.
         if (abortController.signal.aborted) return;
         if (sdkMessage.type === 'result') claudeResultErrored = sdkMessage.is_error;
-        forgetUndeliveredOnClear(subChatId, fullPrompt, sdkMessage);
+        if (forgetUndeliveredOnClear(subChatId, fullPrompt, sdkMessage))
+          shownAbove(subChatId, true);
 
         // First live frame of a plan-auto turn: arm the during-plan reviewer (plan→default→plan flip)
         // before the model emits any tool. The query stays in 'plan' throughout — never 'auto'.

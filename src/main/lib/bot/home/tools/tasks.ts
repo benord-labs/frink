@@ -160,6 +160,8 @@ export function tasks(): string {
     })),
   };
   const theirs = {
+    // First, as what does not fit is cut off at the end, and this is told only once.
+    shownButLeftOut: takeLeftOut(),
     startOnNews: next.flatMap(({ id, whenSays }) => (whenSays ? [{ id, whenSays }] : [])),
     waitingForTheOwner: pendingJobs().map(({ id, sourceName, title, question, state }) => ({
       id,
@@ -183,7 +185,6 @@ export function tasks(): string {
       tells: newsOfApp(app),
     })),
     newsAlreadyShown: lastNews(),
-    shownButLeftOut: takeLeftOut(),
   };
   return `${JSON.stringify(own)}\n${asData(JSON.stringify(theirs))}`;
 }

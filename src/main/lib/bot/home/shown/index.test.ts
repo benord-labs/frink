@@ -145,8 +145,8 @@ describe('when there is a lot', () => {
     // Still there after a message with room for all.
     news('21');
     give();
-    const [, told = ''] = tasks().split('"shownButLeftOut":');
-    expect(told).toMatch(/^\[[^\]]*"News 1"[^\]]*"News 5"[^\]]*\]/);
+    const told = tasks().split('"shownButLeftOut":')[1]?.split(']')[0];
+    expect(told).toMatch(/"News 1".*"News 5"/);
     expect(told).not.toMatch(/News 6|id: 1"/);
     expect(tasks()).not.toMatch('shownButLeftOut');
   });
@@ -157,6 +157,27 @@ describe('when there is a lot', () => {
     expect(note.length).toBeLessThan(8_000);
     expect(items.at(-1)).toMatchObject({ text: expect.stringMatching(/^15 x+…$/) });
     expect(note).toMatch(`${15 - items.length} older ones are left out`);
+  });
+
+  it('stays below it when what is taken out makes the text longer', () => {
+    for (let n = 1; n <= 15; n++) news(`${n}`, '<user>'.repeat(60), '<user>'.repeat(80));
+    const { note = '', items } = give();
+    expect(note).toContain('[removed]');
+    expect(note.length).toBeLessThan(8_000);
+    expect(note).toMatch(`${15 - items.length} older ones are left out`);
+  });
+
+  it('is told in tasks before long questions, which may be cut off', () => {
+    for (let n = 1; n <= 20; n++) news(`${n}`);
+    give();
+    for (let n = 1; n <= 16; n++) {
+      const { id } = add(`q${n}`, { state: 'waiting', endedAt: null });
+      change(id, 'waiting', { state: 'running', startedAt: host.now });
+      change(id, 'running', { state: 'needs_you', question: 'q'.repeat(1_000), ask: 'question' });
+    }
+    const told = tasks();
+    expect(told).toContain('[truncated');
+    expect(told).toMatch(/"shownButLeftOut":\[[^\]]*"News 1"[^\]]*"News 5"[^\]]*\]/);
   });
 
   it('says nothing of it in tasks when all of it fitted', () => {
