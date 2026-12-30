@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Linking, Pressable, View } from 'react-native';
-import { ArrowUpRight, Image as ImageIcon } from 'lucide-react-native';
+import { ArrowUpRight, Check, Image as ImageIcon } from 'lucide-react-native';
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
 import { useOverview } from '../../../lib/overview';
 import { tell } from '../../../ui/tell';
@@ -162,7 +162,8 @@ function SeeIt({ link }: { link: string }) {
   );
 }
 
-/** What a job left behind: its picture, its title, and where to see it for yourself. */
+/** What a job left behind: its picture, and where to see it for yourself. Its title is what the bot was
+ * asked to do, so here it would read as an order to the owner. */
 export function ResultCard({ item, eager }: { item: MobileBotItem; eager: boolean }) {
   const t = useTheme();
   const { id, title, hasPicture } = item;
@@ -207,8 +208,9 @@ export function ResultCard({ item, eager }: { item: MobileBotItem; eager: boolea
           paddingVertical: space.md,
         }}
       >
-        <Text variant="row" style={{ flex: 1, fontWeight: '600' }}>
-          {title}
+        <Check size={16} color={t.muted} strokeWidth={2.2} />
+        <Text variant="row" color="muted" style={{ flex: 1, marginLeft: space.sm - space.md }}>
+          Done
         </Text>
         {link && <SeeIt link={link} />}
       </View>

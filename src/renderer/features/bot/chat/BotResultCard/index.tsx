@@ -1,10 +1,11 @@
 import { Button } from '@benord-labs/frink-primitives';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Check } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { BOT_LINK_CLASS } from '../constants';
 
 type Props = {
+  /** The job, as it was asked for: only for the picture's name, as shown here it reads as an order. */
   title: string;
   picture?: string | null;
   onOpenPicture?: () => void;
@@ -41,8 +42,9 @@ export function BotResultCard({ title, picture, onOpenPicture, link }: Props): R
         image
       )}
       <div className="flex items-center gap-3 px-4 pt-[11px] pb-3">
-        <p className="min-w-0 flex-1 text-[14.5px] leading-5 font-semibold wrap-anywhere">
-          {title}
+        <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[14.5px] leading-5 text-muted-foreground">
+          <Check className="size-4" strokeWidth={2} aria-hidden />
+          Done
         </p>
         {link && (
           <Button

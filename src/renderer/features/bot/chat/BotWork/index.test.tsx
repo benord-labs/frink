@@ -111,6 +111,9 @@ describe('BotWork', () => {
       summary: 'It is listed.',
       proofLink: 'https://shop.example/1',
     });
+    // Its title is what the bot was asked to do, so here it would read as an order to the owner
+    expect(screen.getByText('Done')).toBeTruthy();
+    expect(screen.queryByText(BOT_ITEM.title)).toBeNull();
     press('See it');
     expect(onOpenProof).toHaveBeenCalledOnce();
     cleanup();
