@@ -1,4 +1,6 @@
+import { FRINK_MCP_KEY } from '../../../../shared/lib/mcp-tool-name';
 import type { McpToolResult } from '../../mcp/tool-result';
+import { botScope, botServers, isAppServer } from '../scope';
 import type { ToolCall } from '../tools';
 
 type HomeMessage = {
@@ -34,6 +36,65 @@ export function setHomeTools(tools: HomeTools | null): void {
 
 export const homeTools = (subChatId: string | undefined): HomeTools | null =>
   current !== null && current.subChatId === subChatId ? current : null;
+
+/** The room the chat has, in tokens. It never ends, and after a long break all of it is read anew.
+ * Claude sums it up about 33,000 before the end: with less room it would do so many times a day. */
+const CHAT_ROOM = '200000';
+
+/** Claude's own tools in the bot's chat. The rest, such as those for worktrees, plans and teams, are
+ * for work it gives to a sub-agent, and their descriptions are the largest part of an empty chat. */
+const CLAUDE_TOOLS = [
+  'AskUserQuestion',
+  'Bash',
+  'Edit',
+  'Read',
+  'TaskStop',
+  'ToolSearch',
+  'WebFetch',
+  'WebSearch',
+  'Write',
+];
+
+/** The tool servers a chat connects to. The bot's own never ends, so there the names of all their
+ * tools would come before every message: a sub-agent, which has them all, does that work. */
+export function serversFor<T extends object>(
+  subChatId: string,
+  servers: Record<string, T> | undefined,
+): Record<string, T> | undefined {
+  if (!servers || !homeTools(subChatId)) return botServers(subChatId, servers);
+  return Object.fromEntries(
+    Object.entries(servers).filter(([name]) => name === FRINK_MCP_KEY || isAppServer(name)),
+  );
+}
+
+/** Spawn options that keep the bot's own chat light; nothing for any other chat. */
+export function homeSpawn(subChatId: string) {
+  if (!homeTools(subChatId)) return {};
+  return {
+    tools: CLAUDE_TOOLS,
+    strictMcpConfig: true,
+    skills: [],
+    agents: {},
+    agentProgressSummaries: false,
+  };
+}
+
+/** Claude would attach the file of an `@path` in a message, before any check of what it may read. These
+ * messages can hold a stranger's words. A path the owner names is still read, with the Read tool. */
+export const NO_FILE_MENTIONS = { CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1' };
+/** Claude's own timers end with it, so they would forget what `schedule` keeps. */
+const HOME_ENV = {
+  ...NO_FILE_MENTIONS,
+  CLAUDE_CODE_AUTO_COMPACT_WINDOW: CHAT_ROOM,
+  CLAUDE_CODE_DISABLE_CRON: '1',
+};
+const NO_ENV = {};
+
+/** What Claude is started with in the bot's chats; nothing in any other. */
+export function botEnv(subChatId: string) {
+  if (botScope(subChatId)) return NO_FILE_MENTIONS;
+  return homeTools(subChatId) ? HOME_ENV : NO_ENV;
+}
 
 /** Tells the bot of a message to a chat, if that chat is its own. */
 export const tellBot = (subChatId: string, message: HomeMessage): void =>

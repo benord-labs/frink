@@ -8,6 +8,7 @@ import { USER_ABORT_ERROR_PATTERNS } from '../../../shared/lib/user-abort-error'
 import { FRINK_MCP_KEY } from '../../../shared/lib/mcp-tool-name';
 import type { TaskResultRecord } from '../db/repos/tasks';
 import {
+  registerBotLaunchTests,
   registerClaudePrewarmTests,
   registerClaudeSessionCallbackTests,
   registerClaudeSessionTeardownTests,
@@ -1038,6 +1039,7 @@ describe('socket file permission edge cases', () => {
   registerClaudeWarmSessionTests({ basePayload, claudeQueryMock, handleRemoteExecute });
   registerClaudeWarmSessionGuardTests({ basePayload, claudeQueryMock, handleRemoteExecute });
   registerSelfStartedTurnTests({ basePayload, claudeQueryMock, handleRemoteExecute });
+  registerBotLaunchTests({ basePayload, claudeQueryMock, handleRemoteExecute });
   registerClaudePrewarmTests({
     basePayload,
     claudeQueryMock,

@@ -92,7 +92,10 @@ function workingScope(chatId: string): BotScope | undefined {
   return undefined;
 }
 
-const appServer = (appId: string): string => `app_${appId}`;
+const APP_SERVER = 'app_';
+const appServer = (appId: string): string => APP_SERVER + appId;
+/** Whether a tool server is one of the owner's apps. */
+export const isAppServer = (name: string): boolean => name.startsWith(APP_SERVER);
 
 function appToolAllowed({ apps }: BotScope, fullName: string): boolean {
   return apps.some(({ appId, tools }) => {

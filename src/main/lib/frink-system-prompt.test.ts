@@ -54,6 +54,14 @@ describe('buildFrinkSystemPromptAppend', () => {
     expect(result).toContain(FRINK_PLATFORM_BLOCK);
   });
 
+  it('leaves Flows out for a chat without their tools, and keeps the rest', async () => {
+    readAgentsMdMock.mockResolvedValue(undefined);
+    const result = await buildFrinkSystemPromptAppend({ cwd: '/some/cwd', leaveFlowsOut: true });
+    expect(result).not.toMatch(/\bflows?\b/i);
+    expect(result).toContain('for switching projects and interacting');
+    expect(result).toContain('Frink Settings');
+  });
+
   it('includes AGENTS.md content when file exists', async () => {
     readAgentsMdMock.mockResolvedValue('# My project rules\nDo X, not Y.');
     const result = await buildFrinkSystemPromptAppend({ cwd: '/some/cwd' });

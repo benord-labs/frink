@@ -7,6 +7,7 @@ import type { AiProviderId } from '../../../shared/lib/ai-providers';
 import type { SubAgentJob, SubAgentLink } from '../../../shared/types/sub-agents';
 import * as database from '../db';
 import { setHomeTools } from '../bot/home/registry';
+import { saveMemory } from '../bot/store';
 import { listLinkedProjects } from '../db/repos/chat-linked-projects';
 import { setPreference } from '../db/repos/composer-settings';
 import { archiveChat, getChatById, updateChat } from '../db/repos/chats';
@@ -28,7 +29,7 @@ import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import * as client from '../socket/client';
 import { ChatBusyError, DuplicateMessageError } from '../socket/execution/send-admission';
 import { emitLiveChatEvent, TURN_SENT, TURN_STEERED } from '../socket/streaming/live-stream/events';
-import { claudeWithinParent, codexWithinParent, withinParent } from './connectors';
+import { claudeWithinParent, codexWithinParent, launchEnv, withinParent } from './connectors';
 import { SUB_AGENT_TIMING, subAgentHost } from './host';
 import {
   followUp,
@@ -266,6 +267,25 @@ describe('starting a job', () => {
     const row = await start({ projectId: 'site' });
     expect((await getChatById(db, row.chatId))?.projectId).toBe('site');
     expect(sent[0].projectId).toBe('site');
+  });
+
+  it('has the owner’s standing instructions with every job of the bot, and of no other chat', async () => {
+    saveMemory(db, 'Never give anyone my address.');
+    parentChat({ projectId: null });
+    await start();
+    setPreference(db, BOT_HOME_KEY, PARENT);
+    const row = await start();
+    doing.delete(row.subChatId);
+    updateSubAgent(db, row.id, { state: 'done' });
+    await followUp(PARENT, { id: row.id, task: 'Now answer the mail.', files: [] });
+
+    const texts = sent.map(({ userMessage }) => userMessage.parts[0].text);
+    expect(texts.map((text) => text?.includes('Never give anyone my address.'))).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    expect(sent[2].userMessage.metadata?.job).toBe('Now answer the mail.');
   });
 
   it('tells its chat what the agent wrote, without Frink’s own instructions', async () => {
@@ -806,6 +826,13 @@ describe('what a sub-agent is launched with', () => {
       expect(withinParent('parent-1', servers)).toEqual(servers);
     },
   );
+
+  it('cannot attach a file that its message names, which may be a stranger’s words', () => {
+    seedParent(db, 'parent', { provider: 'claude-code' });
+    const row = seedSubAgent(db, 'parent');
+    expect(launchEnv(row.subChatId)).toEqual({ CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1' });
+    expect(launchEnv('parent-1')).toEqual({});
+  });
 
   it('leaves out a plan of its own, which nobody would know to approve', () => {
     seedParent(db, 'parent', { provider: 'claude-code' });

@@ -1644,6 +1644,19 @@ describe('dynamic-chat-server frink_task_signal', () => {
     expect(tools).toContain('searchProjects');
   });
 
+  it("leaves the flow tools out of the bot's own chat, whose sub-agents have them", async () => {
+    const { setHomeTools } = await import('../bot/home/registry');
+    const none = { shownAbove: () => null, heard: () => undefined, call: () => null };
+    setHomeTools({ subChatId: 'sub-bot', prompt: () => '', tools: [], ...none });
+    const [own, other] = await Promise.all(
+      ['sub-bot', 'sub-1'].map((id) => listDynamicChatToolNames(getChannelToken(id, 'claude'))),
+    );
+    setHomeTools(null);
+    expect(own).toContain('ask_agent');
+    expect(own.join()).not.toContain('frink_flows');
+    expect(other).toContain('frink_flows_patch');
+  });
+
   it('refuses frink_task_signal calls and records nothing when disarmed', async () => {
     const executionId = setCurrentExecutionChat(
       'chat-signal',

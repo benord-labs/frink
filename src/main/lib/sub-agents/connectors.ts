@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { aiProvider, isInstalledAgent } from '../../../shared/lib/ai-providers';
 import { FRINK_MCP_KEY } from '../../../shared/lib/mcp-tool-name';
+import { botEnv, NO_FILE_MENTIONS } from '../bot/home/registry';
 import { getDatabase } from '../db';
 import { chats } from '../db/schema';
 import { isSubAgent, subAgentOf } from './lookup';
@@ -41,6 +42,11 @@ export function claudeWithinParent(subChatId: string) {
     ...(hasOnlyFrink(subChatId) && { strictMcpConfig: true }),
   };
 }
+
+/** What Claude is started with besides what any chat has. A sub-agent's message is written by an
+ * agent, which may quote a stranger in it. */
+export const launchEnv = (subChatId: string) =>
+  isSubAgent(subChatId) ? NO_FILE_MENTIONS : botEnv(subChatId);
 
 export const codexWithinParent = (subChatId: string): string[] | undefined =>
   hasOnlyFrink(subChatId) ? CODEX_OFF : undefined;

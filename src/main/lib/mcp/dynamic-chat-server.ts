@@ -16,6 +16,7 @@ import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
 import type { AgentRuntime } from '../../../shared/lib/ai-providers';
 import { FRINK_MCP_KEY } from '../../../shared/lib/mcp-tool-name';
 import type { ChatMode } from '../../../shared/types/chat-mode';
+import { homeTools } from '../bot/home/registry';
 import { botToolList, callBotTool } from '../bot/tools';
 import { isLocalMcpCaller } from '../browser/safety/local-caller';
 import { endChatArtifacts } from '../chat-artifacts';
@@ -351,9 +352,9 @@ function sendSseStream(
 
 async function handleToolsList({ toolset, channel }: ExecutionIdentity) {
   // From the URL's toolset: a session lists its tools at spawn, before a turn binds its channel.
-  // The same list in every mode (plan mode refuses flow tools per call); LAUNCH_FLAGS.flows is the kill switch.
-  const flowsTools = LAUNCH_FLAGS.flows ? FLOWS_TOOLS : [];
   const subChatId = channelOwner(channel)?.subChatId;
+  // The same in every mode (plan mode refuses flow tools per call). The bot has a sub-agent see to flows.
+  const flowsTools = LAUNCH_FLAGS.flows && !homeTools(subChatId) ? FLOWS_TOOLS : [];
   const base = toolCatalog.getRuntimeBaseTools(toolset !== 'nosignal', subAgentAccess.isSubAgentTab(subChatId));
   const tools = [...base, ...flowsTools];
   const all = LAUNCH_FLAGS.inAppBrowser ? [...tools, ...browser.BROWSER_TOOLS] : tools;

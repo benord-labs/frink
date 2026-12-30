@@ -7,8 +7,8 @@ import type { ChatMode } from '../../../../../shared/types/chat-mode';
 import type { ExecutionSettings } from '../../../../../shared/types/execution';
 import { parseClaudeModel } from '../../../../../shared/types/execution';
 import { buildDebugModePrompt } from '../../../agent-runner/debug-mode';
-import { homePrompt, homeTools } from '../../../bot/home/registry';
-import { botScope, botServers, botSpawnOptions } from '../../../bot/scope';
+import { homePrompt, homeSpawn, homeTools, serversFor } from '../../../bot/home/registry';
+import { botScope, botSpawnOptions } from '../../../bot/scope';
 import {
   buildClaudeEnv,
   clampEffortForBundledBinary,
@@ -38,7 +38,7 @@ import { resolveFrinkMcpServers } from '../../../mcp/runtime';
 import { createClaudeMcpConfigTransport } from '../../../mcp/runtime/mcp-config-transport';
 import { ensureLoginShellEnv } from '../../../platform/login-shell-env';
 import { captureMainException } from '../../../sentry/init';
-import { claudeWithinParent, withinParent } from '../../../sub-agents/connectors';
+import { claudeWithinParent, launchEnv, withinParent } from '../../../sub-agents/connectors';
 import { getAllAgentsForSdk } from '../../../trpc/routers/agent-utils';
 import { type ClaudeSession, createSession } from '../../claude-session-registry';
 import { liveTurnSettings, resolvePermissionMode } from '../../streaming/plan-auto-approve';
@@ -170,9 +170,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
   // The CLI spawns stdio MCP servers (npx, uvx...) from this env; wait for the login-shell PATH
   // rather than start the first session after launch on the fallback one.
   await ensureLoginShellEnv();
-  const baseEnv = buildClaudeEnv({
-    enableTasks: settings?.enableTasks ?? true,
-  });
+  const baseEnv = buildClaudeEnv({ enableTasks: settings?.enableTasks ?? true });
   const {
     ANTHROPIC_API_KEY: _shellApiKey,
     CLAUDE_CODE_OAUTH_TOKEN: _shellOauth,
@@ -202,6 +200,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     // per process, and a flip makes a resumed chat's first request miss the prompt cache.
     CLAUDE_CODE_ACT_DONT_REDERIVE: '1',
     ...chatSessionNameEnv(inputs.chatName),
+    ...launchEnv(subChatId),
     // Auto-intent gate signal — for a non-plan auto turn and a plan-auto turn (before its flip).
     ...(nativeAutoReview || planAutoReview ? { CLAUDE_CODE_ENABLE_AUTO_MODE: '1' } : {}),
   };
@@ -225,7 +224,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
   // retries, lifecycle prompt, and signal persistence when that server is mounted and we have a task id.
   const taskSignalIntegrationReady = Boolean(signalTaskId && claudeDynamicChatMcpUrl);
   setMcpToolLoading(servers, taskSignalIntegrationReady || !!homeTools(subChatId));
-  const mcpServers = withinParent(subChatId, botServers(subChatId, servers));
+  const mcpServers = withinParent(subChatId, serversFor(subChatId, servers));
 
   // Log MCP server count (not full config to avoid leaking API keys)
   if (mcpServers && Object.keys(mcpServers).length > 0) {
@@ -341,6 +340,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     }),
     ...claudeWithinParent(subChatId),
     ...botSpawnOptions(subChatId),
+    ...homeSpawn(subChatId),
   };
   // Log the resolved SDK configuration before calling Claude
   const resolvedModel = (sdkOptions as Record<string, unknown>).model ?? 'sonnet';
@@ -372,11 +372,11 @@ async function buildSessionPromptAppend(
   taskSignalIntegrationReady: boolean,
 ): Promise<string> {
   const { subChatId, projectPath, mode, sessionFlowBriefing } = inputs;
-  // Build Frink system prompt append (platform block + AGENTS.md + multi-project when ≥2 projects).
-  // This goes into systemPrompt.append so it is prompt-cached and not repeated in every user turn.
+  // In systemPrompt.append, so it is prompt-cached and not repeated in every user turn.
   let frinkSystemPromptAppend = await buildFrinkSystemPromptAppend({
     cwd: projectPath,
     multiProjectPrefix: inputs.multiProjectPrefix || undefined,
+    leaveFlowsOut: homeTools(subChatId) !== null,
     isTaskExecution: taskSignalIntegrationReady,
     isPlanMode: mode === 'plan',
     // Same flag the AskUserQuestion translate keys on, so the guidance describes what the tool

@@ -6,6 +6,7 @@ import { isClaudeUltraModel } from '../../../shared/lib/models';
 import { CLAUDE_ULTRA_SUFFIX } from '../../../shared/lib/models/claude-catalog';
 import type { SubAgentFollowUp, SubAgentJob, SubAgentLink } from '../../../shared/types/sub-agents';
 import { isBotHome } from '../bot/home/store';
+import { readMemory } from '../bot/store';
 import { updateComposerSettings } from '../chat-composer';
 import { getDatabase } from '../db';
 import { getChatById } from '../db/repos/chats';
@@ -97,6 +98,10 @@ function whyNot<Thrown>(error: Thrown): SubAgentRefusal {
 
 type Job = Parameters<typeof jobMessage>[2];
 
+/** The bot would have to pass them on by itself, and forgets. */
+const rulesOf = (parent: Chat): string =>
+  isBotHome(getDatabase(), parent.id) ? readMemory(getDatabase()).trim() : '';
+
 async function give(row: SubAgentRow, projectId: string | null, job: Job): Promise<void> {
   const { chatId, subChatId } = row;
   const userMessage = await jobMessage(subChatId, randomUUID(), job);
@@ -132,7 +137,7 @@ export async function startSubAgent(
     // Says it to every window too: one that opens the chat would else send its own defaults.
     updateComposerSettings(row.chatId, { autoMode: settings.composerAutoMode });
     subAgentChanged(row);
-    await give(row, projectId, { task, files, isFirst: true });
+    await give(row, projectId, { task, files, isFirst: true, rules: rulesOf(parent) });
   } catch (error) {
     // It never did anything, so nothing of it stays.
     db.delete(chats).where(eq(chats.id, row.chatId)).run();
@@ -189,7 +194,7 @@ export async function followUp(
   subAgentChanged(taken);
   try {
     const { projectId } = await refresh(row, chat, parent);
-    await give(taken, projectId, { task, files, isFirst: false });
+    await give(taken, projectId, { task, files, isFirst: false, rules: rulesOf(parent) });
   } catch (error) {
     const { state, startedAt, endedAt, problem, toldAt, picturesShown } = row;
     const before = { state, startedAt, endedAt, problem, toldAt, picturesShown };
