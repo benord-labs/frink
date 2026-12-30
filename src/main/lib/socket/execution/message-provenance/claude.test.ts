@@ -1,11 +1,12 @@
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MESSAGE_PROVENANCE_RULE } from '../../../../../shared/lib/message-markers/message-provenance';
 import { buildClaudeUserMessage } from '../../claude-input-queue';
 import {
   consumeClaudeDelivery,
   pushClaudeTurnDelivery,
   queueComposerNotes,
+  queueShownAbove,
   registerClaudeDelivery,
   takeComposerNotes,
 } from './claude';
@@ -46,9 +47,11 @@ describe('pushClaudeTurnDelivery', () => {
   it('registers the turn record and notes, pushes the prompt, and drops both when the turn settles', async () => {
     let settle = () => {};
     const pushed: SDKUserMessage[] = [];
+    const shownAbove = { note: 'what was shown', given: vi.fn() };
+    const newer = { note: 'that and more', given: vi.fn() };
     const live = {
       ...session(),
-      currentTurn: { messageProvenance: record('flow'), composerNotes: ['a note'] },
+      currentTurn: { messageProvenance: record('flow'), composerNotes: ['a note'], shownAbove },
       queue: { push: (message: SDKUserMessage) => pushed.push(message) },
       turnSettled: new Promise<void>((resolve) => {
         settle = resolve;
@@ -61,7 +64,10 @@ describe('pushClaudeTurnDelivery', () => {
     // A retried push queues the turn's notes again; the hook still gets each once.
     pushClaudeTurnDelivery(live, message);
     queueComposerNotes(live, ['a steer’s note']);
-    expect(takeComposerNotes(live)).toEqual(['a note', 'a steer’s note']);
+    queueShownAbove(live, newer);
+    expect(newer.given).not.toHaveBeenCalled();
+    expect(takeComposerNotes(live)).toEqual(['a note', 'a steer’s note', 'that and more']);
+    expect(newer.given).toHaveBeenCalledOnce();
     expect(takeComposerNotes(live)).toEqual([]);
 
     pushClaudeTurnDelivery(live, message);
@@ -69,6 +75,7 @@ describe('pushClaudeTurnDelivery', () => {
     await live.turnSettled;
     expect(live.pendingDeliveries).toEqual([]);
     expect(takeComposerNotes(live)).toEqual([]);
+    expect(shownAbove.given).not.toHaveBeenCalled();
   });
 });
 

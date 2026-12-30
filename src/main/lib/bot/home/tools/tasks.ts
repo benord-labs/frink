@@ -22,24 +22,16 @@ import {
   shownJobs,
 } from '../../store';
 import { PROOF } from '../../tools';
+import { localTime } from '../../when';
 import { namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
 import { agreedTo, asksForLater, saidLately } from '../consent';
+import { takeLeftOut } from '../shown';
 import { lastNews, newsOfApp, newsWhen } from './news';
 import { appName, asData, findAppCalled, needsYes, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
 
 const ENDED_TOLD = 5;
-
-const localTime = (at: number): string =>
-  new Date(at).toLocaleString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 
 const ADDRESS = /https?:\/\/[^\s"'<>)]+|\blocalhost(?::\d+)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/gi;
 
@@ -191,6 +183,7 @@ export function tasks(): string {
       tells: newsOfApp(app),
     })),
     newsAlreadyShown: lastNews(),
+    shownButLeftOut: takeLeftOut(),
   };
   return `${JSON.stringify(own)}\n${asData(JSON.stringify(theirs))}`;
 }

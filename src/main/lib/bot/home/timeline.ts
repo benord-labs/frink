@@ -38,12 +38,16 @@ async function liveOf({ state, chatId, subChatId }: BotJobRow): Promise<BotItem[
   return { doing, picture: chat && (await homeHost.look(chat)) };
 }
 
+/** When the chat has it. One that waits again after an answer began before, but has its turn by when
+ * it was asked for. */
+export const shownAt = ({ state, startedAt, createdAt }: BotJobRow): number =>
+  state === 'queued' ? createdAt : (startedAt ?? createdAt);
+
 async function toItem(job: BotJobRow): Promise<BotItem> {
-  const { id, title, says, preview, said, state, question, startedAt, createdAt, subChatId } = job;
+  const { id, title, says, preview, said, state, question, subChatId } = job;
   return {
     id,
-    // One that waits again after an answer began before, but has its turn by when it was asked for.
-    at: state === 'queued' ? createdAt : (startedAt ?? createdAt),
+    at: shownAt(job),
     app: appOf(job),
     title,
     isNews: isNews(job),
@@ -63,9 +67,10 @@ async function toItem(job: BotJobRow): Promise<BotItem> {
 }
 
 /** The bot's background work, oldest first. News stands above the work that starts on it. */
-export async function readItems(): Promise<BotItem[]> {
+export const jobsInOrder = (): BotJobRow[] =>
   // Turned round first, so that jobs of the same moment keep the order they are taken in.
-  const jobs = shownJobs(botHost.getDatabase()).toReversed();
-  const items = await Promise.all(jobs.map(toItem));
-  return items.sort((a, b) => a.at - b.at || Number(b.isNews) - Number(a.isNews));
-}
+  shownJobs(botHost.getDatabase())
+    .toReversed()
+    .sort((a, b) => shownAt(a) - shownAt(b) || Number(isNews(b)) - Number(isNews(a)));
+
+export const readItems = (): Promise<BotItem[]> => Promise.all(jobsInOrder().map(toItem));

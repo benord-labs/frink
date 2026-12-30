@@ -476,8 +476,9 @@ describe('news of an app', () => {
     expect(homePrompt(subChatId)).toMatch(
       /just say yes, the moment it happens, and set up nothing/,
     );
-    // It is not in what the bot can read of the chat.
-    expect(homePrompt(subChatId)).toMatch(/"what's it worth\?"[^.]*newsAlreadyShown in tasks/);
+    // It comes with the owner's message, never here: this text has to stay the same for the cache.
+    expect(homePrompt(subChatId)).toMatch(/names nothing[^.]*about the last thing shown/);
+    expect(homePrompt(subChatId)).not.toMatch('News 1');
     // Naming the app takes a yes of its own, and a job that only looks things up can use few tools.
     const schedule = HOME_TOOLS.find(({ name }) => name === 'schedule');
     expect(JSON.stringify(schedule)).toMatch(
