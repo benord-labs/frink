@@ -1,3 +1,4 @@
+export { registerBotLaunchTests } from './bot-launch';
 export { registerClaudePrewarmTests } from './claude-prewarm';
 export { registerClaudeSessionCallbackTests } from './claude-session-callbacks';
 export { registerClaudeSessionTeardownTests } from './claude-session-teardown';
