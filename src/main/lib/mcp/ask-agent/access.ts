@@ -1,3 +1,4 @@
+import { USE_YOUR_TOOLS } from '../../agent-runner/guidance';
 import { botScope } from '../../bot/scope';
 import { isSubAgent } from '../../sub-agents/lookup';
 import { SERVER_INSTRUCTIONS } from '../browser-tools';
@@ -23,5 +24,5 @@ export function refuseToSubAgent(tool: string, subChatId?: string): McpToolResul
 export function serverInstructions(subChatId?: string): string | undefined {
   if (botScope(subChatId ?? '')) return undefined;
   const hint = isSubAgentTab(subChatId) ? '' : ASK_AGENT_HINT;
-  return [SERVER_INSTRUCTIONS, SHOW_PICTURES_HINT, hint].filter(Boolean).join('\n');
+  return [USE_YOUR_TOOLS, SERVER_INSTRUCTIONS, SHOW_PICTURES_HINT, hint].filter(Boolean).join('\n');
 }

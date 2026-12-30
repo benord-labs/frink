@@ -436,6 +436,7 @@ describe('a task that starts on it', () => {
       tell();
       await over(1);
       expect(host.sent[0].text).toMatch('You are signed in nowhere');
+      expect(host.sent[0].text).not.toMatch('stop and call bot_ask');
       expect(answers).toMatchObject([{ isError: true }]);
       expect(JSON.stringify(answers)).toMatch('stays signed out');
     },
@@ -447,6 +448,7 @@ describe('a task that starts on it', () => {
     tell();
     await vi.waitFor(() => expect(runs()).toMatchObject([{ state: 'needs_you' }]));
     expect(host.sent[0].text).not.toMatch('signed in nowhere');
+    expect(host.sent[0].text).toMatch('stop and call bot_ask');
   });
 
   it('counts for a task at a set time that is added later in the day', async () => {

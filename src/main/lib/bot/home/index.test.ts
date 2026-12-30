@@ -191,7 +191,6 @@ describe('what the owner says', () => {
     host.now += HOUR_MS;
     checkRoutines();
     await vi.waitFor(() => expect(turn?.text).toMatch('any public site'));
-    expect(turn?.text).toMatch('find the same on another site');
     // Nobody but the owner has a say in it, so it may see what they see.
     expect(turn?.text).not.toMatch('signed in nowhere');
     const [item] = await items();

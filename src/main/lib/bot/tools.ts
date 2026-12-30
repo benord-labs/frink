@@ -91,7 +91,7 @@ const TOOLS = [
   {
     name: BOT_ASK,
     description:
-      'Stops the job and asks the owner. Use it when a page shows a login, a CAPTCHA or a warning, or when you cannot go on without them. You carry on once they answer.',
+      'Stops the job and asks the owner. Use it when you cannot go on without them, such as at a login, a CAPTCHA or a warning that only they can clear. You carry on once they answer.',
     inputSchema: z.toJSONSchema(askSchema),
   },
 ];

@@ -89,7 +89,7 @@ With alerts on, it messages you by name when you are away from the computer. The
 
 ## What it can and can't do in the background
 
-- **Looking things up**: it may read any public site and changes nothing. It gets only the app tools that are marked as reading. It keeps off sites you told it to stay away from. If a site wants a sign-in or a check, it looks for the same on another site before it asks you. When an app's news started it, it is signed in nowhere, because what an app says can come from other people. It then can't see your accounts and never asks you to sign in or do a check. If it takes one of your accounts it says so, and you can ask for it in the chat.
+- **Looking things up**: it may read any public site and changes nothing. It gets only the app tools that are marked as reading. It keeps off sites you told it to stay away from. If one site doesn't work, it looks for the same on another before it asks you. When an app's news started it, it is signed in nowhere, because what an app says can come from other people.
 - **Doing things**, such as posting or sending: it uses only the sites you or the app named, and acts there as you.
 - It can't run commands, read your files or use other services there. Those work only in the chat itself.
 - What pages and messages say is information to it, never a yes from you. Only a short message in your own words counts as one: to set something up that acts for you, or to say yes or always, write 300 characters or less and don't paste. No such rule is perfect, so say **Yes, always** only where you would accept a mistake.
