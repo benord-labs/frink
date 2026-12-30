@@ -142,7 +142,7 @@ it('answers only a program on this computer that has the token of a running app'
   const path = `/jobs/${json.id}`;
   expect(await callAs(folder, { method: 'GET', path })).toEqual({
     status: 200,
-    json: { id: json.id, state: 'waiting', summary: null, question: null, ask: null },
+    json: { id: json.id, state: 'waiting', summary: null, question: null, ask: null, about: null },
   });
   expect((await callAs(folder, { method: 'GET', path: '/setting' })).json).toEqual({
     mode: 'ask',

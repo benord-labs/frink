@@ -299,7 +299,7 @@ export function ensureOpenTurnsTable(dbInstance: NodeSqliteDatabase): void {
   `);
 }
 
-/** Mirrors migration 0122 for the same risk; every send and the archived list read it. */
+/** Mirrors migrations 0122 and 0125 for the same risk; every send and the archived list read it. */
 export function ensureBotJobsTable(dbInstance: NodeSqliteDatabase): void {
   dbInstance.exec(`
     CREATE TABLE IF NOT EXISTS bot_jobs (
@@ -329,6 +329,8 @@ export function ensureBotJobsTable(dbInstance: NodeSqliteDatabase): void {
       ended_at integer,
       chat_id text,
       sub_chat_id text,
+      wait_ms integer,
+      about text,
       FOREIGN KEY (chat_id) REFERENCES chats(id) ON UPDATE no action ON DELETE set null
     );
     CREATE UNIQUE INDEX IF NOT EXISTS bot_jobs_source_key_idx ON bot_jobs (source_id, key);
@@ -338,8 +340,10 @@ export function ensureBotJobsTable(dbInstance: NodeSqliteDatabase): void {
   const hasColumn = dbInstance.prepare(
     "SELECT 1 FROM pragma_table_info('bot_jobs') WHERE name = ?",
   );
-  for (const column of ['says', 'preview', 'said']) {
-    if (!hasColumn.get(column)) dbInstance.exec(`ALTER TABLE bot_jobs ADD COLUMN ${column} text`);
+  const added = { says: 'text', preview: 'text', said: 'text', wait_ms: 'integer', about: 'text' };
+  for (const [column, type] of Object.entries(added)) {
+    if (hasColumn.get(column)) continue;
+    dbInstance.exec(`ALTER TABLE bot_jobs ADD COLUMN ${column} ${type}`);
   }
 }
 

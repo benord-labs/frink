@@ -7,6 +7,7 @@ import type {
 } from '../../../../../shared/types/bot';
 import { type InstalledApp, installedApps, requireApp } from '../../../apps/installed';
 import { botHost } from '../../host';
+import { beginsAt } from '../../replies';
 import { assertFits, comingUp, deleteRoutine, saveRoutine } from '../../routines';
 import { cancelJob } from '../../runner';
 import { isPublicSite } from '../../scope';
@@ -129,6 +130,12 @@ export function unschedule({ id }: Input<'unschedule'>): string {
   return 'Dropped.';
 }
 
+/** For an answer that waits for its time. */
+function replyTime(job: BotJobRow): string | undefined {
+  const at = job.state === 'queued' ? beginsAt(job) : null;
+  return at === null ? undefined : localTime(at);
+}
+
 const isOver = (job: BotJobRow | undefined): boolean => !job || !OPEN_STATES.includes(job.state);
 
 /** Only ever ends work, so it needs no yes. */
@@ -170,7 +177,7 @@ export function tasks(): string {
     })),
     runningOrNext: open
       .filter(({ state }) => !isWaiting(state))
-      .map(({ id, title }) => ({ id, title })),
+      .map((job) => ({ id: job.id, title: job.title, repliesAt: replyTime(job) })),
     endedAndAlreadyShown: shownJobs(db)
       .filter((job) => isOver(job) && !isNews(job))
       .slice(0, ENDED_TOLD)

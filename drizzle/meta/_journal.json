@@ -526,6 +526,13 @@
       "when": 1792200000000,
       "tag": "0124_bot_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "6",
+      "when": 1792300000000,
+      "tag": "0125_bot_replies",
+      "breakpoints": true
     }
   ]
 }

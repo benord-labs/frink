@@ -2,6 +2,7 @@ import { Button } from '@benord-labs/frink-primitives';
 import { Bell, Check, CircleAlert, Clock, Eye, X } from 'lucide-react';
 import { type ReactElement, type ReactNode, useId, useState } from 'react';
 import { asksOf, askWords } from '../../../../../shared/lib/bot/queue';
+import { repliesAt } from '../../../../../shared/lib/bot/replies';
 import type { BotItem, BotProfile, BotTask } from '../../../../../shared/types/bot';
 import { BOT_NEEDS_DOT_CLASS, botAccentStyle } from '@/lib/bot/bot-colours';
 import { comingWhen, pastWhen } from '@/lib/bot/bot-when';
@@ -36,6 +37,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 function NowRow({ item, onOpen }: { item: BotItem; onOpen: () => void }) {
   const isAsking = item.state === 'needs_you' || item.state === 'waiting';
+  const next = item.beginsAt ? repliesAt(item.beginsAt) : 'Next';
   const dot = (
     <span
       className={cn(
@@ -50,7 +52,7 @@ function NowRow({ item, onOpen }: { item: BotItem; onOpen: () => void }) {
       <BotRow
         icon={dot}
         label={isAsking ? askWords(item) : item.title}
-        quiet={isAsking ? item.app?.name : item.state === 'queued' ? 'Next' : undefined}
+        quiet={isAsking ? item.app?.name : item.state === 'queued' ? next : undefined}
         onClick={onOpen}
       />
     </li>

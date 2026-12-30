@@ -103,7 +103,7 @@ export type NewBotJob = Pick<
   'sourceKind' | 'sourceId' | 'sourceName' | 'key' | 'title' | 'instructions'
 > &
   Pick<BotJobRow, 'data' | 'apps' | 'sites' | 'files' | 'createdAt'> &
-  Partial<Pick<BotJobRow, 'says' | 'preview' | 'summary' | 'endedAt'>> & {
+  Partial<Pick<BotJobRow, 'says' | 'preview' | 'summary' | 'endedAt' | 'waitMs'>> & {
     state: 'waiting' | 'queued' | 'done' | 'failed';
   };
 

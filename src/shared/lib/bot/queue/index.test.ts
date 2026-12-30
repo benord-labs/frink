@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { repliesAt } from '../replies';
 import { askWords, asksOf, isLongAsk, outsideQueue, queueOf, queueTitle } from '.';
 
 const ITEMS = [
@@ -11,6 +12,13 @@ it('lists what the bot has yet to start, in its order, with the app that asked',
   expect(queueOf([...ITEMS])).toEqual([
     { id: 'red', words: 'Stockroom: List the red phone' },
     { id: 'rain', words: 'Look up the weather' },
+  ]);
+});
+
+it('says when an answer goes that waits for its time', () => {
+  const beginsAt = new Date(2026, 5, 10, 9, 2).getTime();
+  expect(queueOf([{ ...ITEMS[1], beginsAt }])).toEqual([
+    { id: 'red', words: 'Stockroom: List the red phone', when: repliesAt(beginsAt) },
   ]);
 });
 

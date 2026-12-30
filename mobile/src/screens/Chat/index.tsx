@@ -1,7 +1,7 @@
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useAnimatedHeaderHeight } from '@react-navigation/native-stack';
-import { useEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useState, type ReactNode, type RefObject } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -29,6 +29,7 @@ import { ResourceStatus } from '../../ui/resource-status';
 import { Screen } from '../../ui/screen';
 import { GUTTER, space, useTheme } from '../../ui/theme';
 import { NewChat } from '../NewChat';
+import { BotCustomize } from './Bot/customize';
 import { BotQueue } from './Bot/queue';
 import { useBotChat } from './Bot/use-bot-chat';
 import { chatPollInterval, decisionStillOpen, showsComposer } from './chat-state';
@@ -124,10 +125,12 @@ function ChatHeader({
   title,
   since,
   onDelete,
+  onCustomize,
 }: {
   title: Omit<TitleInfo, 'elapsed'>;
   since: number | null;
   onDelete: (() => Promise<void>) | null;
+  onCustomize?: () => void;
 }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -138,7 +141,7 @@ function ChatHeader({
   }, [since]);
   // Opened midway, the start is unknown, so it says no time rather than a wrong one.
   const elapsed = formatWorkingLabel(since === null ? 0 : now - since);
-  useChatHeader({ ...title, elapsed }, onDelete);
+  useChatHeader({ ...title, elapsed }, onDelete, onCustomize);
   return null;
 }
 
@@ -165,6 +168,8 @@ function ChatView({
   const resource = useChatResource(id, subChatId);
   const { data } = resource;
   const bot = useBotChat(id, data, opened);
+  const [customizing, setCustomizing] = useState(false);
+  const openCustomize = useCallback(() => setCustomizing(true), []);
   const [stripHeight, setStripHeight] = useState(0);
   const executionReady = useExecutionReady();
   const kind = data?.kind;
@@ -243,7 +248,15 @@ function ChatView({
         }}
         since={clock.since}
         onDelete={data && !bot ? actions.remove : null}
+        onCustomize={bot?.home?.replyTimes && openCustomize}
       />
+      {customizing && bot?.home?.replyTimes && (
+        <BotCustomize
+          replyTimes={bot.home.replyTimes}
+          onSaved={bot.refresh}
+          onClose={() => setCustomizing(false)}
+        />
+      )}
       <View style={{ flex: 1 }}>
         <ScrollView
           ref={scrolling.scrollRef}

@@ -17,6 +17,7 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 - "Stop checking the price." It stops.
 - "Never go below the asking price." It remembers that for everything it does.
 - "Call yourself Olive and wear a crown." It does.
+- "Don't answer anyone before 10." It keeps to those hours from then on.
 - "Go to sleep." It starts nothing until you write to it or poke it.
 
 ## Beside the chat
@@ -25,7 +26,7 @@ Click the button at the top right to open the pane. Click the bot to poke it.
 
 - **Activity**: what it is doing, what is coming up, what it has done, and what did not get done. Click something that is coming up to read exactly what it will do.
 - **Files**: the pictures and files it made or you gave it.
-- **Customize**: its browser and connections, how it looks, its standing instructions, its voice, and your phone. Click its name to change it. **Browser history** lists the pages its latest background jobs opened, in order, and how long it stayed on each. "Again" marks a page the job had been on before. Frink keeps this on your computer for 30 days.
+- **Customize**: its browser and connections, how it looks, its standing instructions, when it [answers people](#when-it-answers-people-for-you), its voice, and your phone. Click its name to change it. **Browser history** lists the pages its latest background jobs opened, in order, and how long it stayed on each. "Again" marks a page the job had been on before. Frink keeps this on your computer for 30 days.
 
 Its face says how it is doing. Glasses mean it is working. An amber dot in the sidebar means it needs you, and a blue one that there is something new. If its eyes are shut it is asleep.
 
@@ -51,6 +52,17 @@ An app you added can ask the bot to do something, such as post a listing. The bo
 
 Everything you said "always" to is one sentence under **Customize**, **Instructions**. Remove the sentence, or say "Ask me first for Stockroom", to be asked again. "Stop doing that for Stockroom" ends it.
 
+## When it answers people for you
+
+An app can have the bot answer somebody who wrote to you, such as a buyer. It does not answer right away or in the middle of the night:
+
+- **Wait before a reply**: a different time for each answer, 30 to 120 seconds unless you change it. It counts from when the app asked, and the time the bot needs to write the answer is part of it.
+- **Quiet hours**: it answers nobody between these times, midnight to 9:00 unless you change them, by the clock of your computer. What comes in then is answered in the morning, one after the other.
+
+Set both under **Customize**, **Replies**, or tell the bot: "Wait up to five minutes before you answer". On the iPhone, tap the sliders at the top of its chat.
+
+An answer that waits stands in the queue with its time, such as **Replies at 9:01am**. The app's other jobs go on meanwhile. What you decide yourself is not held back: a yes, your answer to a question, or **Try again** goes at once, at any hour. The app decides which jobs are answers, so a first message to somebody can still go out in quiet hours.
+
 ## When an app reads pages
 
 An app you added can also [read pages on sites you allowed](plugins.md#read-a-page-as-the-owner-sees-it), in Frink's browser and signed in as you. You see which sites when you add it. An app may keep one page open to notice changes at once, such as a new message. That is the app's own work, so it goes on while the bot is asleep. Each app that does is a line under **Customize**, **Instructions**, with the sites and the last time. Remove the line, or say "Stop doing that for Stockroom", to stop it, along with the jobs the app asks for. If you always allow its jobs, removing the line first only makes it ask before each one. "Let Stockroom read pages again" lets it go on, once you say yes to the sites.
@@ -63,13 +75,13 @@ Work it has not started yet stands in a queue on the message box, the next one f
 
 When it needs you, Frink sends a notification. What it needs stays just above the message box on your computer and iPhone. Longer questions expand with **Show more**. When several wait, **1 of 2** shows how many; answering or skipping the first brings up the next. Type your answer in the message box for the question shown there. Later questions show their own text in the chat. It never types a password or gets past a check. Click **Sign in**, do it yourself on the page, then click **I'm done**. Never type a password into a chat.
 
-A later job from the same app may find that an earlier question is already settled. It closes only that question and leaves a short **Already settled** note in the chat. It sends no answer and never resumes the older job. If it is unsure, the question stays open.
+A later job from the same app may find that an earlier question is already settled. It closes only that question and leaves a short **Already settled** note in the chat. It sends no answer and never resumes the older job. If it is unsure, the question stays open. An app can also say what each question is about, so that you are not asked twice about the same thing while the first question is open.
 
 [The brief](brief.md) also lists what needs you, and what failed in the last day.
 
 ## On your phone
 
-It is at the top of the chats in the iPhone app. Say yes or not now, answer it, stop it or let it try again there too. A sign-in or a check is still for the computer.
+It is at the top of the chats in the iPhone app. Say yes or not now, answer it, stop it or let it try again there too, and set when it answers people. A sign-in or a check is still for the computer.
 
 With alerts on, it messages you by name when you are away from the computer. The alert never says what it is about. Tap it to see.
 

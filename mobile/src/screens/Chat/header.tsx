@@ -5,7 +5,14 @@ import type {
 } from '@react-navigation/native-stack';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Keyboard, Platform, Pressable, ScrollView, View } from 'react-native';
-import { ChevronDown, Inbox, SquarePen, Trash2, type LucideIcon } from 'lucide-react-native';
+import {
+  ChevronDown,
+  Inbox,
+  SlidersHorizontal,
+  SquarePen,
+  Trash2,
+  type LucideIcon,
+} from 'lucide-react-native';
 import type { MobileActivity, MobileChatDetail } from '@frink/shared/types/remote/mobile';
 import { useChatChanges } from '../../lib/changes/use-chat-changes';
 import { changeCount, countTurnEnd } from '../../lib/changes/view';
@@ -243,9 +250,11 @@ function HeaderAction({
 
 function ConversationActions({
   onNewChat,
+  onCustomize,
   onQueue,
 }: {
   onNewChat?: () => void;
+  onCustomize?: () => void;
   onQueue: () => void;
 }) {
   const count = needsYouCount(useOverview().data);
@@ -253,6 +262,14 @@ function ConversationActions({
     <View style={{ flexDirection: 'row' }}>
       {onNewChat && (
         <HeaderAction label="New chat" icon={SquarePen} testID="new-chat" onPress={onNewChat} />
+      )}
+      {onCustomize && (
+        <HeaderAction
+          label="Customize"
+          icon={SlidersHorizontal}
+          testID="bot-customize"
+          onPress={onCustomize}
+        />
       )}
       <HeaderAction
         label="Queue"
@@ -277,7 +294,12 @@ function useChangeCount(chatId: string | undefined, activity: MobileActivity | u
 }
 
 /** A conversation inside any tab; its Queue button switches to the Queue tab. */
-export function useChatHeader(title: TitleInfo, onDelete: (() => Promise<void>) | null) {
+export function useChatHeader(
+  title: TitleInfo,
+  onDelete: (() => Promise<void>) | null,
+  /** Only for the bot's chat. Keep it the same function between renders. */
+  onCustomize?: () => void,
+) {
   const navigation = useRootNavigation();
   const t = useTheme();
   const count = needsYouCount(useOverview().data);
@@ -314,7 +336,11 @@ export function useChatHeader(title: TitleInfo, onDelete: (() => Promise<void>) 
       if (chatId) navigation.push('Changes', { chatId });
     };
     const actions = () => (
-      <ConversationActions onNewChat={hasChat ? newChat : undefined} onQueue={queue} />
+      <ConversationActions
+        onNewChat={hasChat ? newChat : undefined}
+        onCustomize={onCustomize}
+        onQueue={queue}
+      />
     );
     const options: NativeStackNavigationOptions = {
       headerTitle: () => (
@@ -355,11 +381,39 @@ export function useChatHeader(title: TitleInfo, onDelete: (() => Promise<void>) 
                 } satisfies NativeStackHeaderItem,
               ]
             : []),
+          ...(onCustomize
+            ? [
+                {
+                  type: 'button',
+                  label: 'Customize',
+                  accessibilityLabel: 'Customize',
+                  icon: { type: 'sfSymbol', name: 'slider.horizontal.3' },
+                  width: 44,
+                  hidesSharedBackground: true,
+                  tintColor: t.text,
+                  onPress: () => {
+                    Keyboard.dismiss();
+                    onCustomize();
+                  },
+                } satisfies NativeStackHeaderItem,
+              ]
+            : []),
         ],
       }),
     };
     navigation.setOptions(options);
-  }, [navigation, route.key, store, canDelete, chatId, hasChat, count, t.text, t.attentionSolid]);
+  }, [
+    navigation,
+    route.key,
+    store,
+    canDelete,
+    chatId,
+    hasChat,
+    onCustomize,
+    count,
+    t.text,
+    t.attentionSolid,
+  ]);
 }
 
 /** One tab per conversation in the chat. A filled dot marks a running one, a ring one parked on

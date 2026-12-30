@@ -52,7 +52,7 @@ function Queue({ bot }: { bot: BotChat }) {
       {open && (
         // About three and a half rows, so it shows that there is more.
         <ScrollView style={{ maxHeight: 156, borderTopWidth: 1, borderColor: t.border }}>
-          {bot.queue.map(({ id, words }) => (
+          {bot.queue.map(({ id, words, when }) => (
             <View
               key={id}
               style={{
@@ -66,6 +66,11 @@ function Queue({ bot }: { bot: BotChat }) {
               <Text variant="secondary" numberOfLines={1} style={{ flex: 1 }}>
                 {words}
               </Text>
+              {when && (
+                <Text variant="label" color="muted" style={{ paddingHorizontal: space.sm }}>
+                  {when}
+                </Text>
+              )}
               <IconButton
                 icon={X}
                 label={`Remove from queue: ${words}`}

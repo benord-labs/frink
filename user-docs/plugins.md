@@ -111,20 +111,23 @@ const { id } = await answer.json(); // 202
 - `tools` names tools of the app's own MCP server. The bot gets those and no others. An empty list means none.
 - `sites` must all be in `frink-app.json`.
 - `files` are files in the app's folder that the bot may attach on those sites, 10 at most. Leave it out if there are none.
+- `isReply` is `true` for a job that answers somebody who wrote to the owner. It then waits a little, and until the owner's quiet hours are over, as they [set it](bot.md#when-it-answers-people-for-you). Your other jobs go on meanwhile. Leave it out for anything else, such as a first message. A job can wait for hours, so have it look up what to answer when it runs, with one of your `tools`, instead of listing that in `instructions`.
 
 `GET /setting` answers `{ mode, paused }`: what the owner said about your app (`ask`: each request waits, `auto`: always, `off`: never), and whether the bot is asleep.
 
-`GET /jobs/<id>` answers `{ id, state, summary, question, ask }`, and `POST /jobs/<id>/cancel` stops the job. `state` is one of:
+`GET /jobs/<id>` answers `{ id, state, summary, question, ask, about }`, and `POST /jobs/<id>/cancel` stops the job. `state` is one of:
 
 | State       | What it means                                                                                                                                                                                              |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `waiting`   | The owner has to allow it first.                                                                                                                                                                           |
-| `queued`    | It starts when the app's earlier job is over, or once the bot wakes up.                                                                                                                                    |
+| `queued`    | It starts when the app's earlier job is over, once the bot wakes up, or for an `isReply` job when its time comes.                                                                                          |
 | `running`   | The bot is on it.                                                                                                                                                                                          |
 | `needs_you` | It stopped to ask the owner; `question` says what, and `ask` is `question`, `sign_in`, `human_check` or `warning`.                                                                                         |
 | `done`      | `summary` says what was done, and what the bot saw as proof.                                                                                                                                               |
 | `failed`    | `summary` says why. Part of it may have been done, so check before you retry. The owner can press **Try again**, which runs this same job again, so ask for its state once more before you send a new key. |
 | `cancelled` | The owner or the app stopped it, or the owner turned the bot off for the app.                                                                                                                              |
+
+To keep the owner from being asked twice about one thing, say in `instructions` which id each question is about: "If you need the owner for a buyer, ask with about set to that buyer's id." While they have a question about that id to answer, the bot can't ask another one about it, in this job or a later one, and goes on with the rest. `about` in the answer above is that id, up to 200 characters, so your app can leave that buyer out until the question is answered. To drop a question that no longer matters, cancel its job.
 
 A refused request answers `{ error }`: 400 for a mistake in it, 401 for a wrong token, 403 when the owner has not allowed it, 429 after 60 jobs in a day.
 

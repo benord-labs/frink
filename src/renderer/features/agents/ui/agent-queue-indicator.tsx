@@ -199,6 +199,7 @@ const QueueItemRow = memo(function QueueItemRow({
           </span>
         )}
       </span>
+      {item.when && <span className="shrink-0 text-muted-foreground">{item.when}</span>}
       {isEditing && (
         <span
           role="status"

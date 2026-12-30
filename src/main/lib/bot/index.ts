@@ -1,5 +1,6 @@
 import { TRPCError } from '@trpc/server';
 import log from 'electron-log';
+import type { BotReplyTimes } from '../../../shared/lib/bot/replies';
 import { BOT_MEMORY_MAX } from '../../../shared/types/bot';
 import type { BriefRow } from '../../../shared/types/brief';
 import { setAppsBot } from '../apps/host';
@@ -11,6 +12,7 @@ import { readProfile } from './home/store';
 import { botHost } from './host';
 import { dropOldPages } from './pages';
 import { dropReads, endReads } from './read';
+import { saveReplyTimes } from './replies';
 import { checkRoutines, dropUntold, startOnNews } from './routines';
 import { applyRule, botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
 import { type BotServer, startBotServer } from './server';
@@ -73,6 +75,8 @@ function check(): void {
   try {
     dropOldPages();
     checkRoutines();
+    // The timer for an answer that waits stands still while the computer sleeps.
+    startJobs();
   } catch (error) {
     log.warn('[bot] routines were not checked', error);
     captureContained(error, { surface: 'bot', stage: 'routines' });
@@ -136,6 +140,13 @@ export function setPaused(paused: boolean): void {
   botChanged();
   startJobs();
   check();
+}
+
+/** When it answers people from here on; an answer that waits follows the new quiet hours. */
+export function setReplyTimes(times: BotReplyTimes): void {
+  saveReplyTimes(times);
+  botChanged();
+  startJobs();
 }
 
 /** Saves the owner's edit of the instructions they were shown. Lines the bot added or dropped

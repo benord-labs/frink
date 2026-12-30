@@ -1,6 +1,7 @@
-import { Globe, History, PenLine, Smartphone, Volume2 } from 'lucide-react';
+import { Globe, History, MessageCircle, PenLine, Smartphone, Volume2 } from 'lucide-react';
 import { useAtomValue } from 'jotai';
 import { type ReactElement, useEffect, useRef } from 'react';
+import { REPLY_WORDS } from '../../../../../shared/lib/bot/replies';
 import type {
   BotConnection,
   BotCustomize as BotCustomizeData,
@@ -178,6 +179,12 @@ export function BotCustomize({ customize, onOpenPlace, row, onRow, onSlide }: Pr
           icon={<PenLine className={ICON_CLASS} strokeWidth={1.75} aria-hidden />}
           label="Instructions"
           onClick={() => onSlide('instructions')}
+        />
+        <BotRow
+          id="replies"
+          icon={<MessageCircle className={ICON_CLASS} strokeWidth={1.75} aria-hidden />}
+          label={REPLY_WORDS.title}
+          onClick={() => onSlide('replies')}
         />
         {customize && (
           <>

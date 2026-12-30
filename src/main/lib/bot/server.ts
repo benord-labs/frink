@@ -18,8 +18,8 @@ const MAX_BODY_BYTES = 256 * 1024;
 
 type Answer = { status: number; body: object };
 
-function report({ id, state, summary, question, ask }: BotJobRow): Answer {
-  return { status: 200, body: { id, state, summary, question, ask } };
+function report({ id, state, summary, question, ask, about }: BotJobRow): Answer {
+  return { status: 200, body: { id, state, summary, question, ask, about } };
 }
 
 /** What the owner chose for the app, so it need not ask for a job to find out. */

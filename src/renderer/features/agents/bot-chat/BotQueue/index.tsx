@@ -18,9 +18,10 @@ function Queue({ chatId, jobs, hasCardAbove }: Props & { hasCardAbove: boolean }
   const name = useBotLook(chatId)?.name;
   const { stop } = useBotWork();
   const timestamp = new Date();
-  const queue = jobs.map(({ id, words }) => ({
+  const queue = jobs.map(({ id, words, when }) => ({
     id,
     message: words,
+    when,
     timestamp,
     status: 'pending' as const,
   }));

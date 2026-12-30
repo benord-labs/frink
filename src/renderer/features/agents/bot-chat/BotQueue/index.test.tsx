@@ -28,6 +28,8 @@ function Chat({ chatId }: { chatId: string }): ReactNode {
   return <BotQueue chatId={chatId} jobs={useBotQueue(chatId)} />;
 }
 
+const HELD_UNTIL = new Date(2026, 5, 10, 9, 2).getTime();
+
 function renderIn(chatId: string) {
   appStore.set(noteBotHomeAtom, {
     ...BOT_HOME,
@@ -35,6 +37,7 @@ function renderIn(chatId: string) {
       { ...BOT_ITEM, id: 'now', state: 'running', title: 'Going now' },
       { ...BOT_ITEM, id: 'next', state: 'queued', title: 'List the red phone' },
       { ...BOT_ITEM, id: 'own', state: 'queued', title: 'Look up the weather', app: null },
+      { ...BOT_ITEM, id: 'held', state: 'queued', title: 'Answer Sam', beginsAt: HELD_UNTIL },
     ],
   });
   return renderWithTrpc(
@@ -52,11 +55,12 @@ function renderIn(chatId: string) {
 
 it('shows what the bot does next, in order, and removes what the person crosses out', async () => {
   const { container } = renderIn('bot-chat');
-  expect(screen.getByText(`2 in queue for ${BOT_HOME.profile.name}`)).toBeInTheDocument();
+  expect(screen.getByText(`3 in queue for ${BOT_HOME.profile.name}`)).toBeInTheDocument();
   const name = `Collapse queue for ${BOT_HOME.profile.name}`;
   expect(screen.getByRole('button', { name })).toBeInTheDocument();
   expect(container).not.toHaveTextContent('Going now');
   expect(container).toHaveTextContent(/Stockroom: List the red phone.*Look up the weather/);
+  expect(container).toHaveTextContent(/Answer SamReplies at 0?9:02/);
   // It takes them in turn, so there is nothing to edit, send or move
   expect(screen.queryByRole('button', { name: /Edit|Send now|Steer/ })).toBeNull();
   expect(container.querySelector('[aria-disabled="true"]')).toBeNull();

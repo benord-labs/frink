@@ -19,6 +19,8 @@ import {
 const SAID_MAX = 1_000;
 /** A job that posts or sends says so in one sentence; only one that looks things up may tell more. */
 const DONE_MAX = 200;
+const ASKED =
+  'The owner has a question about this to answer already, so this one was not asked. Leave it, do the rest of the job, and end it with bot_finish.';
 /** What stands between a summary and its proof. */
 export const PROOF = '\nProof: ';
 
@@ -68,6 +70,12 @@ const askSchema = z.object({
     .describe(
       'sign_in for a login, human_check for a CAPTCHA or a code, warning for a notice about the account: the owner deals with those on the page. question for anything they can answer in words.',
     ),
+  about: z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .describe('The id of what the question is about, when the job gives one to use here.'),
 });
 
 export type ToolCall = Pick<CallToolRequest['params'], 'name' | 'arguments'>;
@@ -110,8 +118,8 @@ function readOutcome(
   const parsed = name === BOT_FINISH ? finishSchema.safeParse(args) : askSchema.safeParse(args);
   if (!parsed.success) return { refusal: z.prettifyError(parsed.error) };
   if ('question' in parsed.data) {
-    const { question, kind } = parsed.data;
-    return { question: question.slice(0, SAID_MAX), ask: kind };
+    const { question, kind, about } = parsed.data;
+    return { question: question.slice(0, SAID_MAX), ask: kind, about: about || null };
   }
   const { ok, summary, proof, nothingNew = false, note = null, settledQuestionIds } = parsed.data;
   if (canChange(scope) && summary.length > DONE_MAX) {
@@ -132,6 +140,21 @@ function readOutcome(
   };
 }
 
+/** Whether the owner has a question about the same thing to answer already. */
+const isAskedAlready = ({ isAsked }: BotScope, outcome: BotOutcome): boolean =>
+  'question' in outcome && outcome.about !== null && !!isAsked?.(outcome.about);
+
+/** The agent says that its job is done, or stops it with a question. */
+async function endJob(scope: BotScope, call: ToolCall): Promise<McpToolResult> {
+  const outcome = readOutcome(scope, call);
+  if ('refusal' in outcome) return toolResult(`Invalid arguments: ${outcome.refusal}`, true);
+  if (isAskedAlready(scope, outcome)) return toolResult(ASKED, true);
+  scope.outcome = outcome;
+  // Taken now, as no tool can move the page anymore and it still is what the bot just saw.
+  if ('ok' in outcome && outcome.ok && !outcome.nothingNew) await scope.keepPicture?.();
+  return toolResult('Frink has it. End your turn now.');
+}
+
 async function callForScope(
   subChatId: string,
   call: ToolCall,
@@ -142,14 +165,7 @@ async function callForScope(
   const scope = botScope(subChatId);
   if (!scope || !verdict) return toolResult('This chat has no job.', true);
   if (!verdict.allowed) return toolResult(verdict.message, true);
-  if (name === BOT_FINISH || name === BOT_ASK) {
-    const outcome = readOutcome(scope, call);
-    if ('refusal' in outcome) return toolResult(`Invalid arguments: ${outcome.refusal}`, true);
-    scope.outcome = outcome;
-    // Taken now, as no tool can move the page anymore and it still is what the bot just saw.
-    if ('ok' in outcome && outcome.ok && !outcome.nothingNew) await scope.keepPicture?.();
-    return toolResult('Frink has it. End your turn now.');
-  }
+  if (name === BOT_FINISH || name === BOT_ASK) return endJob(scope, call);
   if (name === 'browser_act' && readsOnly(scope) && !LOOKS.has(call.arguments?.action)) {
     return toolResult('This job may only read: scroll, or go to another page.', true);
   }

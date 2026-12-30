@@ -48,6 +48,10 @@ export const botJobs = sqliteTable(
       .unique()
       .references(() => chats.id, { onDelete: 'set null' }),
     subChatId: text('sub_chat_id'),
+    /** For one that answers somebody: how long it waits after it was asked for. Null starts at once. */
+    waitMs: integer('wait_ms'),
+    /** The app's own id for what `question` is about. */
+    about: text('about'),
   },
   (table) => [uniqueIndex('bot_jobs_source_key_idx').on(table.sourceId, table.key)],
 );

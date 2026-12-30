@@ -222,6 +222,51 @@ test.describe('what it asks', () => {
     await expect(queue).toHaveCount(0);
   });
 
+  test('says in the queue when an answer goes that waits', async ({ page }) => {
+    const beginsAt = new Date(2026, 5, 10, 9, 2).getTime();
+    const held = botItem({ id: 'job-held', state: 'queued', title: 'Answer Sam', beginsAt });
+    await openBot(page, { home: botHome({ items: [held] }) });
+    const queue = page.getByTestId('bot-queue');
+    await expect(queue.getByText(/^Replies at 0?9:02/)).toBeVisible();
+    await shot(page, 'held', 'dark');
+  });
+
+  test('sets when it answers people, as on the computer', async ({ page }) => {
+    const replyTimes = { wait: { from: 30, to: 120 }, quiet: { from: '00:00', to: '09:00' } };
+    const { state } = await openBot(page, {
+      home: botHome({ replyTimes }),
+      respond: (input) => (input.type === 'botReplies' ? { ok: true } : undefined),
+    });
+    await button(page, 'Customize').click();
+    const box = (name: string) => page.getByRole('textbox', { name });
+    await expect(box('Shortest wait')).toHaveValue('30');
+    await expect(box('Quiet until')).toHaveValue('09:00');
+    await expect(page.getByText(/^When an app has it answer/)).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(400);
+    await shot(page, 'customize', 'dark');
+    await box('Quiet until').fill('1030');
+    await box('Longest wait').fill('300');
+    await page.getByRole('switch', { name: 'Quiet hours' }).click();
+    const times = () => requestsOf(state, 'botReplies').map((input) => input.times);
+    await expect.poll(times).toEqual([
+      { ...replyTimes, quiet: { from: '00:00', to: '10:30' } },
+      { wait: { from: 30, to: 300 }, quiet: { from: '00:00', to: '10:30' } },
+      { wait: { from: 30, to: 300 }, quiet: null },
+    ]);
+    await expect(box('Quiet from')).toHaveCount(0);
+    // Typed, and closed without leaving the box first.
+    await box('Shortest wait').fill('60');
+    await button(page, 'Done').click();
+    await expect.poll(times).toHaveLength(4);
+    expect(times()[3]).toEqual({ wait: { from: 60, to: 300 }, quiet: null });
+  });
+
+  test('has nothing to customize with an older computer', async ({ page }) => {
+    await openBot(page);
+    await expect(button(page, 'Queue')).toBeVisible();
+    await expect(button(page, 'Customize')).toHaveCount(0);
+  });
+
   test('shows the icon of the app that asks', async ({ page }) => {
     const { state } = await openBot(page, {
       home: asking,

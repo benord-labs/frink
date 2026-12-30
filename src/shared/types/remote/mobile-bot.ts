@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type BotReplyTimes, replyTimesSchema } from '../../lib/bot/replies';
 import type { BotItem, BotSummary } from '../bot';
 
 const id = z.string().min(1).max(64);
@@ -24,13 +25,16 @@ export const mobileBotRequests = [
   z.object({ type: z.literal('botRetry'), id }),
   z.object({ type: z.literal('botSeen') }),
   z.object({ type: z.literal('botWake') }),
+  z.object({ type: z.literal('botReplies'), times: replyTimesSchema }),
 ] as const;
 
 /** The bot's row; `chatId` is null until its chat is first opened. */
 export type MobileBot = BotSummary & { chatId: string | null };
 
 /** Background work as the phone shows it. */
-export type MobileBotItem = Omit<BotItem, 'app' | 'picture' | 'live' | 'subChatId'> & {
+export type MobileBotItem = Omit<BotItem, 'app' | 'picture' | 'live' | 'subChatId' | 'beginsAt'> & {
+  /** An older computer does not say. */
+  beginsAt?: number | null;
   app: { id: string; name: string } | null;
   /** An app only told this, in `summary`: nothing is to be done about it. */
   isNews?: boolean;
@@ -49,6 +53,8 @@ export type MobileBotHome = BotSummary & {
   doing: string | null;
   /** The newest that ended since the owner last looked. */
   news: string | null;
+  /** An older computer has no such setting. */
+  replyTimes?: BotReplyTimes;
   /** Oldest first. */
   items: MobileBotItem[];
 };
@@ -64,4 +70,5 @@ export type MobileBotResponses = {
   botRetry: { ok: true };
   botSeen: { ok: true };
   botWake: { ok: true };
+  botReplies: { ok: true };
 };
