@@ -2,6 +2,7 @@ import { Button } from '@benord-labs/frink-primitives';
 import { useAtom } from 'jotai';
 import { ChevronLeft, X } from 'lucide-react';
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
+import { REPLY_WORDS } from '../../../../shared/lib/bot/replies';
 import type { BotProfile } from '../../../../shared/types/bot';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { type BotPaneView, type BotSlide, botPaneViewAtom } from '@/lib/bot/bot-chat';
@@ -16,6 +17,7 @@ import { BotHistory, type BotHistoryProps } from './BotHistory';
 import { BotInstructions, type BotInstructionsProps } from './BotInstructions';
 import { BotName } from './BotName';
 import { BotPhone } from './BotPhone';
+import { BotReplies, type BotRepliesProps } from './BotReplies';
 import { BotVoice } from './BotVoice';
 
 export type { BotPlace } from './BotCustomize';
@@ -30,6 +32,7 @@ const SLIDE_TITLES: Record<BotSlide, string> = {
   history: 'Browser history',
   character: 'Character',
   instructions: 'Instructions',
+  replies: REPLY_WORDS.title,
   voice: 'Voice',
   phone: 'Phone',
   more: 'Connect',
@@ -43,7 +46,8 @@ type Props = BotActivityProps &
   BotFilesProps &
   BotHistoryProps &
   BotCustomizeProps &
-  BotInstructionsProps & {
+  BotInstructionsProps &
+  BotRepliesProps & {
     profile: BotProfile;
     mood: BotMood;
     onProfile: (profile: BotProfile) => void;
@@ -81,6 +85,7 @@ function Slide({ slide, onBack, children }: SlideProps) {
 type SlideBodyProps = BotCustomizeProps &
   BotHistoryProps &
   BotInstructionsProps &
+  BotRepliesProps &
   Pick<Props, 'profile' | 'onProfile'> & {
     slide: BotSlide;
     row: string | null;
@@ -95,6 +100,8 @@ function SlideBody({ slide, profile, onProfile, ...rest }: SlideBodyProps): Reac
       return <BotCharacterPicker profile={profile} onChange={onProfile} />;
     case 'instructions':
       return <BotInstructions {...rest} />;
+    case 'replies':
+      return <BotReplies {...rest} />;
     case 'voice':
       return <BotVoice />;
     case 'phone':

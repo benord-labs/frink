@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { replyTimesSchema } from '../../../../../shared/lib/bot/replies';
 import {
   BOT_BODIES,
   BOT_COLOURS,
@@ -36,6 +37,14 @@ export const schemas = {
     hat: z.enum(BOT_HATS).optional(),
   }),
   sleep: z.object({}),
+  reply_times: z.object({
+    wait: replyTimesSchema.shape.wait
+      .optional()
+      .describe('Seconds, from the shortest to the longest.'),
+    quiet: replyTimesSchema.shape.quiet
+      .optional()
+      .describe("The hours nobody is answered, in the owner's local time; null for none."),
+  }),
   remember: z.object({ text: line(BOT_MEMORY_MAX).describe('One instruction, in plain words.') }),
   forget: z.object({ text: line(BOT_MEMORY_MAX).describe('Words of the instruction to drop.') }),
   schedule: z.object({
@@ -90,6 +99,8 @@ export type Input<N extends Name> = z.output<(typeof schemas)[N]>;
 const DESCRIPTIONS: Record<Name, string> = {
   change_look: 'Changes your name, body, colour or hat. Give only what changes.',
   sleep: 'Puts you to sleep: you start nothing until they write to you or poke you.',
+  reply_times:
+    'When you answer people for an app: how long you wait first, and your quiet hours. Give only what changes, or nothing to read them.',
   remember: "Adds one line to the owner's standing instructions, which you and every job follow.",
   forget: "Drops the one line of the owner's standing instructions that has these words.",
   schedule:

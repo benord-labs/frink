@@ -4,16 +4,20 @@ import { type BotJobRow, jobsIn } from '../store';
 import type { botHost } from '../host';
 
 type Db = ReturnType<typeof botHost.getDatabase>;
-export type OpenQuestion = Pick<BotJobRow, 'id' | 'question' | 'startedAt'>;
+export type OpenQuestion = Pick<BotJobRow, 'id' | 'question' | 'about' | 'startedAt'>;
 
 /** Well under what one block of an app's words may hold, so no question is cut short in it. */
 const MOST_TEXT = 12_000;
 
+/** One question as the bot reads it. */
+export const questionText = ({ id, question, about }: OpenQuestion): string =>
+  JSON.stringify({ id, question, about: about ?? undefined });
+
 /** Only whole questions the bot will read: it may not settle one it never saw. */
 function thatFit(questions: OpenQuestion[]): OpenQuestion[] {
   let left = MOST_TEXT;
-  return questions.filter(({ id, question }) => {
-    const size = JSON.stringify({ id, question }).length;
+  return questions.filter((each) => {
+    const size = questionText(each).length;
     if (size > left) return false;
     left -= size;
     return true;
@@ -32,9 +36,15 @@ export function openQuestions(db: Db, job: BotJobRow): OpenQuestion[] {
         other.createdAt <= job.createdAt &&
         other.ask === 'question',
     )
-    .map(({ id, question, startedAt }) => ({ id, question, startedAt }));
+    .map(({ id, question, about, startedAt }) => ({ id, question, about, startedAt }));
   return thatFit(earlier);
 }
+
+/** Whether another job of the same app waits for the owner's answer about the same thing. */
+export const isAsked = (db: Db, { id, sourceId }: BotJobRow, about: string): boolean =>
+  jobsIn(db, ['needs_you']).some(
+    (other) => other.sourceId === sourceId && other.id !== id && other.about === about,
+  );
 
 /** Ends only the very asks this turn was given. No answer or new turn is made. */
 export function settleQuestions(
@@ -54,6 +64,7 @@ export function settleQuestions(
         summary: `Already settled: ${question}`,
         question: null,
         ask: null,
+        about: null,
         reply: null,
         endedAt: at,
       })

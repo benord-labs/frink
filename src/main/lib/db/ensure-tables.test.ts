@@ -46,7 +46,7 @@ describe('ensured tables', () => {
   it('adds what a bot_jobs table made by an earlier build lacks, and keeps its rows', () => {
     const db = freshDb();
     const sqlite = db.$client;
-    const added = ['says', 'preview', 'said'];
+    const added = ['says', 'preview', 'said', 'wait_ms', 'about'];
     for (const column of added) sqlite.exec(`ALTER TABLE bot_jobs DROP COLUMN ${column}`);
     sqlite.exec(`
       INSERT INTO bot_jobs (id, source_kind, source_id, source_name, key, title, instructions,
@@ -57,7 +57,15 @@ describe('ensured tables', () => {
     ensureBotJobsTable(sqlite);
 
     expect(db.select().from(botJobs).all()).toMatchObject([
-      { id: 'old', title: 'Post it', says: null, preview: null, said: null },
+      {
+        id: 'old',
+        title: 'Post it',
+        says: null,
+        preview: null,
+        said: null,
+        waitMs: null,
+        about: null,
+      },
     ]);
   });
 

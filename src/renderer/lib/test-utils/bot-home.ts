@@ -1,3 +1,4 @@
+import { BOT_REPLY_TIMES } from '../../../shared/lib/bot/replies';
 import { BOT_PROFILE, type BotHome, type BotItem } from '../../../shared/types/bot';
 
 /** The bot with nothing done and nothing connected. */
@@ -11,6 +12,7 @@ export const BOT_HOME: BotHome = {
   needsLogin: false,
   live: null,
   instructions: '',
+  replyTimes: BOT_REPLY_TIMES,
   always: [],
   items: [],
   tasks: [],
@@ -25,6 +27,7 @@ export const BOT_ITEM: BotItem = {
   says: null,
   preview: null,
   state: 'waiting',
+  beginsAt: null,
   summary: null,
   proofLink: null,
   picture: null,

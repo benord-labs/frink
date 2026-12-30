@@ -3,7 +3,7 @@ import { type McpToolResult, toolResult } from '../../../mcp/tool-result';
 import type { ToolCall } from '../../tools';
 import { answer, setApp } from './asks';
 import { type Input, type Name, schemas } from './schemas';
-import { changeLook, forget, remember, sleep } from './self';
+import { changeLook, forget, remember, replyTimes, sleep } from './self';
 import { schedule, stop, tasks, unschedule } from './tasks';
 
 export { HOME_TOOLS } from './schemas';
@@ -12,6 +12,7 @@ type Runners = { [N in Name]: (input: Input<N>) => string | Promise<string> };
 const RUN: Runners = {
   change_look: changeLook,
   sleep,
+  reply_times: replyTimes,
   remember,
   forget,
   schedule,

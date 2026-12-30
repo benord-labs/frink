@@ -97,6 +97,36 @@ it('opens the page of what is to be connected, and takes the keyboard back to it
   expect(screen.getByRole('button', { name: /^Notion/ })).toHaveFocus();
 });
 
+it('saves when it answers people as they set it, and keeps their hours while those are off', async () => {
+  renderSide();
+  await openRow('Replies');
+  const box = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name });
+  const type = (name: string, value: string): void => {
+    fireEvent.change(box(name), { target: { value } });
+    fireEvent.blur(box(name));
+  };
+  const lastSaved = () => asked.mock.lastCall;
+  type('Shortest wait', '300');
+  await vi.waitFor(() =>
+    expect(lastSaved()).toEqual([
+      'bot.setReplyTimes',
+      { wait: { from: 120, to: 300 }, quiet: { from: '00:00', to: '09:00' } },
+    ]),
+  );
+  expect([box('Shortest wait').value, box('Longest wait').value]).toEqual(['120', '300']);
+  type('Quiet until', 'soon');
+  expect(box('Quiet until').value).toBe('09:00');
+  type('Quiet until', '1030');
+  await vi.waitFor(() =>
+    expect(lastSaved()?.[1]).toMatchObject({ quiet: { from: '00:00', to: '10:30' } }),
+  );
+  fireEvent.click(screen.getByRole('switch', { name: 'Quiet hours' }));
+  await vi.waitFor(() => expect(lastSaved()?.[1]).toMatchObject({ quiet: null }));
+  expect(screen.queryByRole('textbox', { name: 'Quiet from' })).toBeNull();
+  fireEvent.click(screen.getByRole('switch', { name: 'Quiet hours' }));
+  await vi.waitFor(() => expect(lastSaved()?.[1]).toMatchObject({ quiet: { to: '10:30' } }));
+});
+
 it('keeps a sentence the bot adds while the instructions are open', async () => {
   kept.mockImplementation(({ memory }: { memory: string }) => `${memory}\nBlue is best`);
   renderSide({ instructions: 'Be kind' });

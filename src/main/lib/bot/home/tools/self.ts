@@ -1,6 +1,7 @@
 import { BOT_MEMORY_MAX } from '../../../../../shared/types/bot';
 import { botHost } from '../../host';
-import { botChanged } from '../../runner';
+import { readReplyTimes, saveReplyTimes } from '../../replies';
+import { botChanged, startJobs } from '../../runner';
 import { readMemory, saveMemory, savePaused } from '../../store';
 import { dropsLine, isTheirs, saidLately } from '../consent';
 import { readProfile, saveProfile } from '../store';
@@ -25,6 +26,18 @@ export function sleep(): string {
   savePaused(botHost.getDatabase(), true);
   botChanged();
   return 'You are asleep once this reply ends. What runs now goes on, and reminders the owner set still come, so do not promise silence if there are any. Other tasks wait until the owner writes to you: say so if there are any.';
+}
+
+export function replyTimes({ wait, quiet }: Input<'reply_times'>): string {
+  const now = readReplyTimes();
+  const times = { wait: wait ?? now.wait, quiet: quiet === undefined ? now.quiet : quiet };
+  if (wait || quiet !== undefined) {
+    saveReplyTimes(times);
+    botChanged();
+    startJobs();
+  }
+  const hours = times.quiet ? `${times.quiet.from} to ${times.quiet.to}` : 'none';
+  return `You wait ${times.wait.from} to ${times.wait.to} seconds before an answer. Quiet hours: ${hours}.`;
 }
 
 const memoryLines = (): string[] =>

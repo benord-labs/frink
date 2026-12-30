@@ -11,7 +11,8 @@ import { keepPicture } from './home/files';
 import { readProfile } from './home/store';
 import { notePages } from './pages';
 import { botPrompt, jobMessage } from './prompt';
-import { type OpenQuestion, openQuestions, settleQuestions } from './questions';
+import { isAsked, type OpenQuestion, openQuestions, settleQuestions } from './questions';
+import { beginsAt } from './replies';
 import { type BotOutcome, type BotScope, openBotScope } from './scope';
 import { PROOF } from './tools';
 import {
@@ -40,13 +41,13 @@ export const BOT_TIMING = {
 };
 
 /** How one turn of a job ended. */
-type JobEnd = Pick<BotJobRow, 'summary' | 'question' | 'ask' | 'nothingNew'> & {
+type JobEnd = Pick<BotJobRow, 'summary' | 'question' | 'ask' | 'about' | 'nothingNew'> & {
   /** What a task keeps for its next run. */
   note?: string | null;
   state: Extract<BotJobState, 'done' | 'failed' | 'cancelled' | 'needs_you'>;
 };
 
-const NOTHING_SAID = { summary: null, question: null, ask: null, nothingNew: false };
+const NOTHING_SAID = { summary: null, question: null, ask: null, about: null, nothingNew: false };
 const failed = (summary: string): JobEnd => ({ ...NOTHING_SAID, state: 'failed', summary });
 const TOO_LONG = failed('It took over 20 minutes, so I stopped.');
 const CANCELLED: JobEnd = { ...NOTHING_SAID, state: 'cancelled' };
@@ -62,6 +63,7 @@ const listeners = new Listeners();
 let stopped = true;
 let opened = 0;
 let onRoom = (): void => undefined;
+let nextLook: NodeJS.Timeout | undefined;
 
 /** When this Frink took up its work. */
 export const openedAt = (): number => opened;
@@ -168,7 +170,9 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     summary: null,
     question: null,
     ask: null,
+    about: null,
     reply: null,
+    waitMs: null,
     dismissed: false,
   });
   if (!started) return null;
@@ -181,6 +185,7 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     files: new Set(job.files),
     signal,
     keepPicture: () => keepPicture(chat),
+    isAsked: (about) => isAsked(db, job, about),
   });
   const stopNoting = notePages({ jobId: job.id, chatId: chat.chatId });
   try {
@@ -248,14 +253,25 @@ function mayStart(job: BotJobRow): boolean {
   return job.apps.every(({ appId }) => botHost.isAppRunning(appId) || !findApp(appId));
 }
 
-/** Starts what may run now: one job per app or routine, two in all, oldest first. */
+/** Looks again once the first of the answers that wait has its time. */
+function lookAgainAt(times: number[]): void {
+  clearTimeout(nextLook);
+  if (times.length === 0) return;
+  nextLook = setTimeout(startJobs, Math.min(...times) - botHost.now());
+  nextLook.unref();
+}
+
+/** Starts what may run now: one job per app or routine, two in all, oldest first. An answer that
+ * waits for its time lets the others go before it. */
 export function startJobs(): void {
   if (stopped) return;
   const db = botHost.getDatabase();
   if (readPaused(db)) return;
-  for (const job of jobsIn(db, ['queued'])) {
+  const queued = jobsIn(db, ['queued']).map((job) => ({ job, at: beginsAt(job) }));
+  lookAgainAt(queued.flatMap(({ at }) => at ?? []));
+  for (const { job, at } of queued) {
     if (working.size >= MAX_RUNNING) return;
-    if (!mayStart(job)) continue;
+    if (at !== null || !mayStart(job)) continue;
     const abort = new AbortController();
     const over = work(job, abort);
     working.set(job.id, { sourceId: job.sourceId, stop: (end) => abort.abort(end), over });
@@ -265,7 +281,7 @@ export function startJobs(): void {
 type Queued = Partial<Pick<BotJobRow, 'reply' | 'said'>>;
 
 function queue(id: string, from: 'waiting' | 'needs_you', change: Queued): void {
-  if (!moveJob(botHost.getDatabase(), id, [from], { state: 'queued', ...change })) {
+  if (!moveJob(botHost.getDatabase(), id, [from], { state: 'queued', waitMs: null, ...change })) {
     throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
   }
   botChanged();
@@ -328,6 +344,7 @@ export function openRunner(startMore: () => void): void {
 /** Ends the turns of running jobs, and settles once they are over. */
 export async function closeRunner(): Promise<void> {
   stopped = true;
+  clearTimeout(nextLook);
   const running = [...working.values()];
   for (const { stop } of running) stop(CUT_OFF);
   await Promise.all(running.map(({ over }) => over));

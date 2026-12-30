@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { BotAskKind } from '../../../../shared/types/bot';
-import { startBot, stopBot, readBotHome } from '..';
+import { answerJob, readBotHome, startBot, stopBot } from '..';
 import { jobMessage } from '../prompt';
 import { requestJob } from '../requests';
 import { BOT_TIMING } from '../runner';
@@ -46,6 +46,18 @@ function question(key: string, change: Partial<BotJobRow> = {}) {
   })!;
 }
 
+const ask = (key: string) =>
+  requestJob('stockroom', {
+    key,
+    title: 'Check the shop',
+    instructions: 'Read the shop thread.',
+    sites: [SHOP],
+    files: [],
+    tools: [],
+  });
+const reaches = (id: string, state: string) =>
+  vi.waitFor(() => expect(getJob(host.db, id)?.state).toBe(state));
+
 it('offers only earlier open questions from the same app, even with identical titles', () => {
   const first = question('blue shop');
   const second = question('red shop');
@@ -59,7 +71,12 @@ it('offers only earlier open questions from the same app, even with identical ti
   }
   question('permission', { state: 'waiting', ask: null });
   expect(openQuestions(host.db, current)).toEqual(
-    [first, second].map(({ id, question, startedAt }) => ({ id, question, startedAt })),
+    [first, second].map(({ id, question, about, startedAt }) => ({
+      id,
+      question,
+      about,
+      startedAt,
+    })),
   );
   expect(openQuestions(host.db, { ...current, sourceKind: 'routine' })).toEqual([]);
 });
@@ -127,17 +144,6 @@ it('leaves uncertain and incomplete questions open', () => {
 
 it('lets a later job close only its supplied questions, quietly and without sending an answer', async () => {
   host.addApp();
-  const ask = (key: string) =>
-    requestJob('stockroom', {
-      key,
-      title: 'Check the shop',
-      instructions: 'Read the shop thread.',
-      sites: [SHOP],
-      files: [],
-      tools: [],
-    });
-  const reaches = (id: string, state: string) =>
-    vi.waitFor(() => expect(getJob(host.db, id)?.state).toBe(state));
   host.agent = ({ call }) =>
     call('bot_ask', { kind: 'question', question: 'Does the blue shop still need a delivery?' });
   const first = await ask('first');
@@ -170,4 +176,37 @@ it('lets a later job close only its supplied questions, quietly and without send
     state: 'done',
     summary: 'Already settled: Does the blue shop still need a delivery?',
   });
+});
+
+it('has one open question of an app about one thing, and lets the job go on without it', async () => {
+  host.addApp();
+  const about = (id?: string) => ({ kind: 'question', question: 'Take 90 for it?', about: id });
+  host.agent = ({ call }) => call('bot_ask', about('phone-7'));
+  const first = await ask('first');
+  await reaches(first.id, 'needs_you');
+  expect(getJob(host.db, first.id)).toMatchObject({ about: 'phone-7' });
+  question('other app', { sourceId: 'other-stockroom', about: 'phone-8' });
+
+  host.agent = async ({ call, text }) => {
+    expect(text).toContain('"about":"phone-7"');
+    const refused = await call('bot_ask', about('phone-7'));
+    expect(refused).toMatchObject({ isError: true });
+    expect(JSON.stringify(refused.content)).toContain('to answer already');
+    return call('bot_finish', { ok: true, summary: 'Answered the rest.', proof: 'Seen.' });
+  };
+  const second = await ask('second');
+  await reaches(second.id, 'done');
+
+  host.agent = ({ call }) => call('bot_ask', about('phone-8'));
+  const third = await ask('third');
+  await reaches(third.id, 'needs_you');
+  host.agent = ({ call }) => call('bot_ask', about());
+  const fourth = await ask('fourth');
+  await reaches(fourth.id, 'needs_you');
+
+  // Answered, so it may ask about that again.
+  host.agent = ({ call }) => call('bot_ask', about('phone-7'));
+  answerJob(first.id, 'No');
+  await vi.waitFor(() => expect(host.sent).toHaveLength(5));
+  await reaches(first.id, 'needs_you');
 });

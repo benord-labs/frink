@@ -2,6 +2,7 @@ import { type ComponentProps, useState } from 'react';
 import { View } from 'react-native';
 import { Square } from 'lucide-react-native';
 import { askWords, asksOf, isLongAsk } from '@frink/shared/lib/bot/queue';
+import { repliesAt } from '@frink/shared/lib/bot/replies';
 import { sitesText } from '@frink/shared/lib/bot/sites-text';
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
 import type { MobileRequest } from '@frink/shared/types/remote/mobile';
@@ -98,9 +99,10 @@ function Permission(props: StateProps) {
 }
 
 /** The one line a job has while it works. */
-function LiveLine({ item: { id, state, doing }, busy, act }: StateProps) {
+function LiveLine({ item: { id, state, doing, beginsAt }, busy, act }: StateProps) {
   const t = useTheme();
-  const words = state === 'queued' ? 'Up next' : (doing ?? 'Getting started');
+  const next = beginsAt ? repliesAt(beginsAt) : 'Up next';
+  const words = state === 'queued' ? next : (doing ?? 'Getting started');
   return (
     <LiveWords words={words} still={state === 'queued'}>
       <Button

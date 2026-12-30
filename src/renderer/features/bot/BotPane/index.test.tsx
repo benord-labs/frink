@@ -5,6 +5,7 @@ import { type ComponentProps, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOT_PANE_START, botPaneViewAtom } from '@/lib/bot/bot-chat';
 import { appStore } from '@/lib/jotai-store';
+import { BOT_REPLY_TIMES } from '../../../../shared/lib/bot/replies';
 import { BOT_ITEM } from '@/lib/test-utils/bot-home';
 import { BOT_PROFILE, type BotConnection, type BotTask } from '../../../../shared/types/bot';
 import { BotPane } from './index';
@@ -46,6 +47,8 @@ function Pane(props: Partial<PaneProps>) {
         files={[]}
         customize={null}
         instructions=""
+        replyTimes={BOT_REPLY_TIMES}
+        onReplyTimes={() => {}}
         onOpenItem={() => {}}
         onStopTask={() => {}}
         onOpenFile={() => {}}
@@ -117,6 +120,21 @@ describe('BotPane', () => {
     expect(screen.getByText('Tell me the news').hidden).toBe(false);
   });
 
+  it('says when an answer goes that waits, and Next of any other job', () => {
+    const beginsAt = new Date(2026, 5, 10, 9, 2).getTime();
+    const job = { ...BOT_ITEM, state: 'queued' as const };
+    render(
+      <Pane
+        items={[
+          { ...job, id: 'a', beginsAt },
+          { ...job, id: 'b' },
+        ]}
+      />,
+    );
+    expect(screen.getByText(/^Replies at 0?9:02/)).toBeTruthy();
+    expect(screen.getByText('Next')).toBeTruthy();
+  });
+
   it('says what a task waits for, and leaves news to the chat', () => {
     const news = { ...BOT_ITEM, isNews: true, state: 'done' as const, title: 'You sold a phone' };
     const whenSays = 'When Stockroom says: You bought a phone';
@@ -153,7 +171,7 @@ describe('BotPane', () => {
     const { rerender } = render(<Pane />);
     const rows = (): (string | null)[] =>
       Array.from(screen.getByRole('tabpanel').querySelectorAll('button'), (b) => b.textContent);
-    expect(rows()).toEqual(['Character', 'Instructions']);
+    expect(rows()).toEqual(['Character', 'Instructions', 'Replies']);
     rerender(<Pane customize={NOTHING_YET} />);
     expect(rows()).toContain('Connect an app');
     const onOpenPlace = vi.fn();
@@ -171,6 +189,7 @@ describe('BotPane', () => {
       'Show more',
       'Character',
       'Instructions',
+      'Replies',
       'Voice',
       'PhoneConnect',
     ]);
@@ -199,6 +218,29 @@ describe('BotPane', () => {
     expect(container.querySelector('[data-mood="done"]')).not.toBeNull();
     fireEvent.keyDown(row('Back'), { key: 'Escape' });
     expect(document.activeElement).toBe(row('Character'));
+  });
+
+  it('sets when it answers people, and keeps the hours last shown while they are off', () => {
+    customizing();
+    const onReplyTimes = vi.fn();
+    const { wait } = BOT_REPLY_TIMES;
+    const { rerender } = render(<Pane onReplyTimes={onReplyTimes} />);
+    fireEvent.click(row('Replies'));
+    const longest = screen.getByRole('textbox', { name: 'Longest wait' });
+    fireEvent.change(longest, { target: { value: '300' } });
+    fireEvent.blur(longest);
+    expect(onReplyTimes).toHaveBeenLastCalledWith({
+      ...BOT_REPLY_TIMES,
+      wait: { ...wait, to: 300 },
+    });
+    // Changed on the phone meanwhile
+    const quiet = { from: '01:00', to: '10:00' };
+    rerender(<Pane onReplyTimes={onReplyTimes} replyTimes={{ wait, quiet }} />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Quiet hours' }));
+    expect(onReplyTimes).toHaveBeenLastCalledWith({ wait, quiet: null });
+    rerender(<Pane onReplyTimes={onReplyTimes} replyTimes={{ wait, quiet: null }} />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Quiet hours' }));
+    expect(onReplyTimes).toHaveBeenLastCalledWith({ wait, quiet });
   });
 
   it('comes back to the row it left, on the same tab, after a page took its place', () => {

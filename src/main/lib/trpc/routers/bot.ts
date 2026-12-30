@@ -1,5 +1,6 @@
 import { observable } from '@trpc/server/observable';
 import { z } from 'zod';
+import { replyTimesSchema } from '../../../../shared/lib/bot/replies';
 import {
   BOT_COLOURS,
   BOT_HATS,
@@ -25,6 +26,7 @@ import {
   setMemory,
   setPaused,
   setProfile,
+  setReplyTimes,
   watchBot,
 } from '../../bot';
 import { publicProcedure, router } from '../index';
@@ -60,6 +62,9 @@ export const botRouter = router({
   /** The bot's chat is in front of the owner. */
   seen: publicProcedure.mutation(() => markSeen()),
   setProfile: publicProcedure.input(profile).mutation(({ input }) => setProfile(input)),
+  setReplyTimes: publicProcedure
+    .input(replyTimesSchema)
+    .mutation(({ input }) => setReplyTimes(input)),
   files: publicProcedure.query(() => readFiles()),
   /** The pages its jobs were on. */
   pages: publicProcedure.query(() => readTrails()),

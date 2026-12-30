@@ -1,17 +1,20 @@
+import { repliesAt } from '../replies';
 import type { BotItem } from '../../../types/bot';
 
-type Job = Pick<BotItem, 'id' | 'state' | 'title'> & { app: { name: string } | null };
+type Job = Pick<BotItem, 'id' | 'state' | 'title'> &
+  Partial<Pick<BotItem, 'beginsAt'>> & { app: { name: string } | null };
 
 const isQueued = ({ state }: Pick<Job, 'state'>): boolean => state === 'queued';
 
-/** A job the bot has yet to start, and the words for it in the queue on its message box. */
-export type QueuedJob = { id: string; words: string };
+/** A job the bot has yet to start, and the words for it in the queue on its message box. `when` is
+ * for an answer that waits for its time. */
+export type QueuedJob = { id: string; words: string; when?: string };
 
 /** What the bot has yet to start, the next one first. */
 export function queueOf(items: Job[] = []): QueuedJob[] {
-  return items.filter(isQueued).map(({ id, app, title }) => {
+  return items.filter(isQueued).map(({ id, app, title, beginsAt }) => {
     const words = app ? `${app.name}: ${title}` : title;
-    return { id, words };
+    return beginsAt ? { id, words, when: repliesAt(beginsAt) } : { id, words };
   });
 }
 

@@ -1,6 +1,11 @@
 import { useAtom, useSetAtom } from 'jotai';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import {
+  BOT_REPLY_TIMES,
+  type BotReplyTimes,
+  replyTimesSchema,
+} from '../../../shared/lib/bot/replies';
 import type { BotAlways, BotProfile, BotTask } from '../../../shared/types/bot';
 import { trpc } from '../trpc';
 import { botChatAtom, botHomeAtom } from './bot-chat';
@@ -57,6 +62,22 @@ function useInstructions() {
   };
 }
 
+/** When it answers people; put back when it could not be saved. */
+function useReplyTimes() {
+  const [home, setHome] = useAtom(botHomeAtom);
+  const saved = home?.replyTimes ?? BOT_REPLY_TIMES;
+  const show = (replyTimes: BotReplyTimes): void => setHome((now) => now && { ...now, replyTimes });
+  const { mutate } = trpc.bot.setReplyTimes.useMutation({ onError });
+  return {
+    replyTimes: saved,
+    changeReplyTimes: (typed: BotReplyTimes): void => {
+      const times = replyTimesSchema.parse(typed);
+      show(times);
+      mutate(times, { onError: () => show(saved) });
+    },
+  };
+}
+
 /** What the person changes in the bot's pane, saved as they go. */
 export function useBotSettings() {
   const setChat = useSetAtom(botChatAtom);
@@ -66,6 +87,7 @@ export function useBotSettings() {
   const turnAppOff = trpc.bot.turnAppOff.useMutation({ onError });
   return {
     ...useInstructions(),
+    ...useReplyTimes(),
     changeProfile: (profile: BotProfile): void => {
       setChat((chat) => chat && { ...chat, profile });
       setProfile.mutate(profile);

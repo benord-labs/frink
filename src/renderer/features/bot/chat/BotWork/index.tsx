@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { askWords, isLongAsk } from '../../../../../shared/lib/bot/queue';
+import { repliesAt } from '../../../../../shared/lib/bot/replies';
 import type { BotDecision, BotItem } from '../../../../../shared/types/bot';
 import { cn } from '@/lib/utils';
 import { BotAppLine } from '../BotAppLine';
@@ -152,7 +153,13 @@ function ItemState(props: StateProps): ReactElement {
     case 'needs_you':
       return <NeedsYou {...props} />;
     case 'queued':
-      return <BotLiveLine doing="Up next" picture={null} onStop={() => onStop(item.id)} />;
+      return (
+        <BotLiveLine
+          doing={item.beginsAt ? repliesAt(item.beginsAt) : 'Up next'}
+          picture={null}
+          onStop={() => onStop(item.id)}
+        />
+      );
     case 'running':
       return (
         <BotLiveLine

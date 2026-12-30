@@ -172,6 +172,15 @@ describe('the bot on the phone', () => {
     await phone({ type: 'botWake' });
     expect((await home()).status).not.toBe('asleep');
   });
+
+  it('sets when it answers people, and shows what waits for that', async () => {
+    const times = { wait: { from: 60, to: 90 }, quiet: { from: '11:00', to: '13:00' } };
+    await phone({ type: 'botReplies', times });
+    host.addApp('auto');
+    const { id } = await ask({ isReply: true });
+    expect((await home()).replyTimes).toEqual(times);
+    expect((await itemOf(id))?.beginsAt).toBeGreaterThan(host.now + 3_600_000);
+  });
 });
 
 describe('what its chat opens on', () => {

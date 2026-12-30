@@ -16,6 +16,7 @@ import {
   readSummary,
   retryJob,
   setPaused,
+  setReplyTimes,
 } from '../../../bot';
 import { serveBotPicture } from '../../../bot/home/files';
 import { readHome, readSeenAt } from '../../../bot/home/store';
@@ -71,8 +72,18 @@ function newestUnseen(): string | null {
 }
 
 async function readMobileBotHome(): Promise<MobileBotHome> {
-  const { profile, status, lastLine, unread, chatId, subChatId, needsLogin, live, items } =
-    await readBotHome();
+  const {
+    profile,
+    status,
+    lastLine,
+    unread,
+    chatId,
+    subChatId,
+    needsLogin,
+    live,
+    items,
+    replyTimes,
+  } = await readBotHome();
   const summary = { profile, status, lastLine, unread };
   const doing = live?.doing ?? null;
   return {
@@ -82,6 +93,7 @@ async function readMobileBotHome(): Promise<MobileBotHome> {
     needsLogin,
     doing,
     news: newestUnseen(),
+    replyTimes,
     items: items.map(toMobileItem),
   };
 }
@@ -125,6 +137,8 @@ function act(request: Exclude<BotRequest, { type: 'botHome' | 'botPicture' }>) {
       return markSeen();
     case 'botWake':
       return setPaused(false);
+    case 'botReplies':
+      return setReplyTimes(request.times);
   }
 }
 

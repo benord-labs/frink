@@ -1,3 +1,4 @@
+import type { BotReplyTimes } from '../../lib/bot/replies';
 import type { AppBotRequest, BotAskKind, BotJobState, BotRoutineWhen, BotSites } from './index';
 
 export const BOT_BODIES = [
@@ -113,6 +114,8 @@ export type BotItem = {
   preview: string | null;
   state: BotJobState;
   summary: string | null;
+  /** Epoch ms: when it begins on an answer that waits for its time; null for anything else. */
+  beginsAt: number | null;
   /** The page that shows the job was done, when it is on a site of the job. */
   proofLink: string | null;
   picture: PictureUrl | null;
@@ -154,6 +157,8 @@ export type BotHome = BotSummary & {
   live: BotLive | null;
   /** The owner's standing instructions, one on a line. */
   instructions: string;
+  /** When it answers people for the owner's apps. */
+  replyTimes: BotReplyTimes;
   /** Apps that need no yes, for their jobs or the pages they read. */
   always: BotAlways[];
   /** Oldest first: everything open, then the newest 50 that ended. */

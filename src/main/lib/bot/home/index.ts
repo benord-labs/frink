@@ -18,6 +18,7 @@ import {
 import { subChats } from '../../db/schema';
 import { botHost } from '../host';
 import { lastReadAt } from '../read';
+import { readReplyTimes } from '../replies';
 import { comingUp } from '../routines';
 import { botChanged, onBotChanged, startJobs } from '../runner';
 import {
@@ -197,8 +198,8 @@ export async function readBotHome(): Promise<BotHome> {
   giveTools(home);
   const [summary, items, live] = await Promise.all([readSummary(), readItems(), liveReply(home)]);
   const instructions = readMemory(botHost.getDatabase());
-  const own = { ...home, needsLogin, live, instructions, always: alwaysAllowed() };
-  return { ...summary, ...own, items, tasks: comingUp() };
+  const settings = { instructions, replyTimes: readReplyTimes(), always: alwaysAllowed() };
+  return { ...summary, ...home, needsLogin, live, ...settings, items, tasks: comingUp() };
 }
 
 /** The owner has the bot's chat in front of them. */

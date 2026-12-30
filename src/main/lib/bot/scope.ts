@@ -17,7 +17,7 @@ export type BotOutcome =
       note: string | null;
       settledQuestionIds?: string[];
     }
-  | { question: string; ask: BotAskKind };
+  | { question: string; ask: BotAskKind; about: string | null };
 
 /** Named sites, or any public one but `except`, to read and change nothing. */
 type ScopeSites = ReadonlySet<string> | { except: (origin: string) => boolean };
@@ -36,6 +36,8 @@ export type BotScope = {
   readonly signal?: AbortSignal;
   /** Keeps a picture of the page the job ended on; called once, when its work is done. */
   readonly keepPicture?: () => Promise<void>;
+  /** Whether the owner has a question of this app about the same thing to answer already. */
+  readonly isAsked?: (about: string) => boolean;
   /** False once the turn is over. */
   running: boolean;
   outcome: BotOutcome | null;

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { findApp, siteSchema } from '../apps/installed';
 import { readProfile } from './home/store';
 import { botHost } from './host';
+import { drawWait } from './replies';
 import { botChanged, MOVED_ON, startJobs, tellOwner } from './runner';
 import {
   type BotJobRow,
@@ -65,6 +66,8 @@ const jobRequestSchema = z.object({
   tools: z.array(z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/)).max(50),
   sites: z.array(siteSchema).max(20),
   files: z.array(z.string().min(1).max(4_096)).max(10).default([]),
+  /** It answers somebody who wrote to the owner, so it waits as they set. */
+  isReply: z.boolean().optional(),
 });
 export type JobRequest = z.infer<typeof jobRequestSchema>;
 /** A request as it arrives, in JSON. */
@@ -115,6 +118,7 @@ export function retryJob(id: string): void {
     createdAt: botHost.now(),
     startedAt: null,
     endedAt: null,
+    waitMs: null,
   });
   if (!row) throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
   botChanged();
@@ -179,6 +183,7 @@ export async function requestJob(appId: string, request: JobRequest): Promise<Bo
     apps: [{ appId, tools }],
     sites,
     files,
+    waitMs: request.isReply ? drawWait() : null,
     state: rule.mode === 'auto' ? 'queued' : 'waiting',
   });
 }

@@ -109,6 +109,8 @@ export type AgentQueueItem = {
   codeSelectionContexts?: QueuedCodeSelectionContext[];
   pastedTexts?: QueuedPastedText[];
   timestamp: Date;
+  /** A few quiet words on when it goes out, for one that waits for a time. */
+  when?: string;
   status: 'pending' | 'processing';
   source?: typeof FLOW_DISPATCH_SOURCE;
   /** Task id of the machine dispatch that enqueued this prompt — rides metadata → send payload
