@@ -81,7 +81,7 @@ function Replies({
   // Switched off and on again, the hours are the ones they had.
   const [hours, setHours] = useState(quiet ?? QUIET_HOURS);
   const setQuiet = (next: BotReplyTimes['quiet']) => {
-    if (next) setHours(next);
+    setHours(next ?? quiet ?? hours);
     onChange({ wait, quiet: next });
   };
   const setWait = (part: Partial<BotReplyTimes['wait']>) =>
@@ -162,7 +162,7 @@ export function BotCustomize({
       await request({ type: 'botReplies', times: next });
       onSaved();
     } catch (failure) {
-      setTimes(times);
+      setTimes(replyTimes);
       setError(failure instanceof Error ? failure.message : 'Could not save that.');
     }
   };

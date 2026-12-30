@@ -143,6 +143,7 @@ describe('quiet hours', () => {
     // SAFETY: only these two are read.
     const job = { createdAt: at('23:50', 9), waitMs: 90_000 } as BotJobRow;
     expect(beginsAt(job, at('00:10'))).toBe(at('09:00') + 90_000);
+    expect(beginsAt(job, at('09:01'))).toBe(at('09:00') + 90_000);
     expect(beginsAt(job, at('12:00'))).toBeNull();
   });
 

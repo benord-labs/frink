@@ -54,7 +54,7 @@ export function BotReplies({ replyTimes, onReplyTimes }: BotRepliesProps): React
   // Switched off and on again, the hours are the ones they had.
   const [hours, setHours] = useState(quiet ?? QUIET_HOURS);
   const setQuiet = (next: BotReplyTimes['quiet']): void => {
-    if (next) setHours(next);
+    setHours(next ?? quiet ?? hours);
     onReplyTimes({ wait, quiet: next });
   };
   const setWait = (part: Partial<BotReplyTimes['wait']>): void =>

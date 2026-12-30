@@ -19,25 +19,17 @@ export function drawWait(): number {
   return Math.max(0, Math.round(seconds * 1_000) - WORK_MS);
 }
 
-/** When the quiet hours that `at` falls in are over; null outside them. */
-function quietUntil(quiet: BotReplyTimes['quiet'], at: number): number | null {
+/** When the quiet hours that last began before `at` are over, also when that has passed already. */
+function morningAt(quiet: BotReplyTimes['quiet'], at: number): number | null {
   if (!quiet || quiet.from === quiet.to) return null;
   const day = new Date(at);
-  const onDay = (time: string, daysOn = 0): number => {
+  const onDay = (time: string, days: number): number => {
     const [hours, minutes] = time.split(':').map(Number);
-    const date = new Date(
-      day.getFullYear(),
-      day.getMonth(),
-      day.getDate() + daysOn,
-      hours,
-      minutes,
-    );
-    return date.getTime();
+    const [year, month, date] = [day.getFullYear(), day.getMonth(), day.getDate() + days];
+    return new Date(year, month, date, hours, minutes).getTime();
   };
-  const [from, to] = [onDay(quiet.from), onDay(quiet.to)];
-  if (from < to) return at >= from && at < to ? to : null;
-  if (at < to) return to;
-  return at >= from ? onDay(quiet.to, 1) : null;
+  const began = at >= onDay(quiet.from, 0) ? 0 : -1;
+  return onDay(quiet.to, quiet.from < quiet.to ? began : began + 1);
 }
 
 /** When a job that has not started may begin; null for one that need not wait. Worked out each time,
@@ -45,13 +37,10 @@ function quietUntil(quiet: BotReplyTimes['quiet'], at: number): number | null {
 export function beginsAt({ createdAt, waitMs }: BotJobRow, now = botHost.now()): number | null {
   if (waitMs === null) return null;
   const { quiet } = readReplyTimes();
-  // Its own wait counts from the morning too, so answers do not all go out on the stroke.
-  const after = (at: number): number => {
-    const morning = quietUntil(quiet, at);
-    return morning === null ? at : morning + waitMs;
-  };
-  const due = after(createdAt + waitMs);
-  if (due > now) return due;
-  const at = after(now);
+  const due = createdAt + waitMs;
+  // One that comes due in quiet hours, or is still here when they begin, has its own wait after
+  // them too, so answers do not all go out on the stroke.
+  const morning = morningAt(quiet, Math.max(due, now));
+  const at = morning !== null && morning > due ? morning + waitMs : due;
   return at > now ? at : null;
 }

@@ -220,6 +220,29 @@ describe('BotPane', () => {
     expect(document.activeElement).toBe(row('Character'));
   });
 
+  it('sets when it answers people, and keeps the hours last shown while they are off', () => {
+    customizing();
+    const onReplyTimes = vi.fn();
+    const { wait } = BOT_REPLY_TIMES;
+    const { rerender } = render(<Pane onReplyTimes={onReplyTimes} />);
+    fireEvent.click(row('Replies'));
+    const longest = screen.getByRole('textbox', { name: 'Longest wait' });
+    fireEvent.change(longest, { target: { value: '300' } });
+    fireEvent.blur(longest);
+    expect(onReplyTimes).toHaveBeenLastCalledWith({
+      ...BOT_REPLY_TIMES,
+      wait: { ...wait, to: 300 },
+    });
+    // Changed on the phone meanwhile
+    const quiet = { from: '01:00', to: '10:00' };
+    rerender(<Pane onReplyTimes={onReplyTimes} replyTimes={{ wait, quiet }} />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Quiet hours' }));
+    expect(onReplyTimes).toHaveBeenLastCalledWith({ wait, quiet: null });
+    rerender(<Pane onReplyTimes={onReplyTimes} replyTimes={{ wait, quiet: null }} />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Quiet hours' }));
+    expect(onReplyTimes).toHaveBeenLastCalledWith({ wait, quiet });
+  });
+
   it('comes back to the row it left, on the same tab, after a page took its place', () => {
     customizing();
     const { unmount } = render(<Pane customize={NOTHING_YET} />);
