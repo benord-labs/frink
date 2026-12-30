@@ -1,7 +1,7 @@
 import { wrapPageText } from '../browser/safety/untrusted-content';
 import { type OpenQuestion, questionText } from './questions';
 import type { BotScope } from './scope';
-import { type BotJobRow, isNewsRun } from './store';
+import { type BotJobRow, isNewsRun, isSignedOut } from './store';
 
 const RULES = `You are Frink's bot. You do one job for the owner of this computer, on your own and out of sight: nobody watches you or approves each step, and what you do on a site is done as the owner.
 
@@ -68,7 +68,13 @@ const LOOK_AGAIN =
   'The owner says it is dealt with. Read the page again before you do anything: do not assume it is.';
 
 const ANY_SITE =
-  '\n\nYou may look at any public site, but only to read: go to pages and scroll, and change nothing. Never go to a site the standing instructions rule out.';
+  '\n\nYou may look at any public site, but only to read: go to pages and scroll, and change nothing. Never go to a site the standing instructions rule out.\n\nIn this job, a site that shows a login, a CAPTCHA or a security check, or does not load, is no reason to stop: leave it as it is, and find the same on another site.';
+
+const SIGNED_IN =
+  ' Call bot_ask about it only when no other site can have what you need. A warning about the account still stops you.';
+
+const SIGNED_OUT =
+  ' If no other site has it, end the job and say so. You are signed in nowhere, and that stays so. If only an account of the owner shows what you need, that is the answer: end the job with ok true, and tell them which account it takes and that they can ask you for it in your chat with them, where you can use it.';
 
 /** What the agent is sent: the job, or the owner's answer to what it asked. */
 export function jobMessage(job: SentJob, questions: OpenQuestion[] = []): string {
@@ -94,7 +100,9 @@ ${
     `Job from ${job.sourceName}: ${job.title}\n\n${job.instructions}`,
     dataBlock(job),
     earlier,
-    job.sites === 'any' ? ANY_SITE : list('Sites you may use', job.sites),
+    job.sites === 'any'
+      ? ANY_SITE + (isSignedOut(job) ? SIGNED_OUT : SIGNED_IN)
+      : list('Sites you may use', job.sites),
     list('Files you may attach', job.files),
     list('App tools you may use', toolsOf(job)),
   ].join('');

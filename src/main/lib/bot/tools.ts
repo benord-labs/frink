@@ -21,6 +21,8 @@ const SAID_MAX = 1_000;
 const DONE_MAX = 200;
 const ASKED =
   'The owner has a question about this to answer already, so this one was not asked. Leave it, do the rest of the job, and end it with bot_finish.';
+const NO_PAGE =
+  'The owner does not get to see a page of this job, which stays signed out. Look on another site. If no other has it, end the job with bot_finish and say so.';
 /** What stands between a summary and its proof. */
 export const PROOF = '\nProof: ';
 
@@ -149,6 +151,10 @@ async function endJob(scope: BotScope, call: ToolCall): Promise<McpToolResult> {
   const outcome = readOutcome(scope, call);
   if ('refusal' in outcome) return toolResult(`Invalid arguments: ${outcome.refusal}`, true);
   if (isAskedAlready(scope, outcome)) return toolResult(ASKED, true);
+  // On such a page the owner could sign in, and later jobs would then have that account.
+  if (scope.isSignedOut && 'ask' in outcome && outcome.ask !== 'question') {
+    return toolResult(NO_PAGE, true);
+  }
   scope.outcome = outcome;
   // Taken now, as no tool can move the page anymore and it still is what the bot just saw.
   if ('ok' in outcome && outcome.ok && !outcome.nothingNew) await scope.keepPicture?.();

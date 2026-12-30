@@ -6,6 +6,10 @@ import log from 'electron-log';
  * signed in across chats, projects and restarts. */
 export const BROWSER_PARTITION = 'persist:frink-browser';
 
+/** A profile that is signed in nowhere and forgets everything when Frink closes. For work on words
+ * that strangers may have written, which then has no account of the owner's to look into. */
+export const SIGNED_OUT_PARTITION = 'frink-signed-out';
+
 /**
  * Storage for an installed app's page, kept across restarts. The origin is part of the name: an app
  * that later claims the same id from another address must not inherit the first one's sign-in.

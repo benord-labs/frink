@@ -424,6 +424,31 @@ describe('a task that starts on it', () => {
     );
   });
 
+  it.each(['sign_in', 'human_check', 'warning'])(
+    'is signed in nowhere, so it shows the owner no page for a %s',
+    async (kind) => {
+      const answers: unknown[] = [];
+      host.agent = async (turn) => {
+        answers.push(await turn.call('bot_ask', { question: 'Please deal with this.', kind }));
+        return finishes(turn);
+      };
+      saveRoutine(PRICE);
+      tell();
+      await over(1);
+      expect(host.sent[0].text).toMatch('You are signed in nowhere');
+      expect(answers).toMatchObject([{ isError: true }]);
+      expect(JSON.stringify(answers)).toMatch('stays signed out');
+    },
+  );
+
+  it('may still ask for a sign-in on a site the owner agreed to', async () => {
+    host.agent = ({ call }) => call('bot_ask', { question: 'Sign in?', kind: 'sign_in' });
+    saveRoutine({ ...PRICE, sites: [SHOP] });
+    tell();
+    await vi.waitFor(() => expect(runs()).toMatchObject([{ state: 'needs_you' }]));
+    expect(host.sent[0].text).not.toMatch('signed in nowhere');
+  });
+
   it('counts for a task at a set time that is added later in the day', async () => {
     saveRoutine(PRICE);
     for (let n = 0; n < 40; n++) tell({ key: `phone-${n}` });

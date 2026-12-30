@@ -29,6 +29,8 @@ export type BotScope = {
   readonly systemPrompt: string;
   readonly apps: readonly BotJobApp[];
   readonly sites: ScopeSites;
+  /** Its browser is signed in nowhere, and stays so. */
+  readonly isSignedOut?: boolean;
   /** Real paths the browser may attach. */
   readonly files: ReadonlySet<string>;
   /** Aborted the moment the job is stopped: no tool works from then on, while its pages stay kept

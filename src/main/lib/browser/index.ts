@@ -11,6 +11,7 @@ import { UNSAFE_REDIRECT } from '../../../shared/lib/browser/load-error';
 import { appOfLinksKey } from '../../../shared/types/apps';
 import { appForBrowserKey, requireApp } from '../apps/installed';
 import { installBotNavigation } from '../bot/scope';
+import { isSignedOutChat } from '../bot/store';
 import { getDatabase } from '../db';
 import { getChatById } from '../db/repos/chats';
 import { captureMainMessage } from '../sentry/init';
@@ -22,7 +23,7 @@ import { type BrowserRegistryDeps, Registry } from './browser-registry';
 import { isHumanInput, onGuestInput } from './control';
 import { agentLease, BrowserCdp } from './driver';
 import { reportExternalLink } from './page-status';
-import { appPartition, BROWSER_PARTITION, keepSignedIn } from './profile';
+import { appPartition, BROWSER_PARTITION, keepSignedIn, SIGNED_OUT_PARTITION } from './profile';
 import { BROWSER_SAFETY, installBrowserCertificatePolicy, isUnseen } from './safety';
 import { savedTabsStore } from './saved-tabs';
 import type { BrowserGuestContext, BrowserPage, BrowserRegistry } from './types';
@@ -54,14 +55,17 @@ const partitionFor: BrowserRegistryDeps['partitionFor'] = async (chatId) => {
     requireApp(linkedFrom);
     return BROWSER_PARTITION;
   }
-  const chat = await getChatById(browserDeps.getDatabase(), chatId);
+  const db = browserDeps.getDatabase();
+  const chat = await getChatById(db, chatId);
   if (!chat) throw new Error('This chat no longer exists, so its browser cannot open.');
-  return BROWSER_PARTITION;
+  return isSignedOutChat(db, chatId) ? SIGNED_OUT_PARTITION : BROWSER_PARTITION;
 };
 
 let getHost: () => BrowserWindow | null = () => null;
 let registry: BrowserRegistry | null = null;
-/** The profiles of the pages opened since launch: the one chats share, and each added app's. */
+const savedTabs = savedTabsStore(() => browserDeps.getDatabase());
+/** The profiles of the pages opened since launch: the one chats share, each added app's, and the one
+ * that is signed in nowhere. */
 const profiles = new Set<Session>();
 // Every chat shares one session, so downloads are routed by the page that started them.
 const chatByContentsId = new Map<number, string>();
@@ -156,7 +160,12 @@ export function getBrowserRegistry(): BrowserRegistry {
       install: installPage,
     },
     partitionFor,
-    tabs: savedTabsStore(() => browserDeps.getDatabase()),
+    tabs: {
+      ...savedTabs,
+      // Tabs come back signed in, and an earlier Frink kept those of such a chat too.
+      read: (chatId) =>
+        isSignedOutChat(browserDeps.getDatabase(), chatId) ? null : savedTabs.read(chatId),
+    },
   });
   return registry;
 }

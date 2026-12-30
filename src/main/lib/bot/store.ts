@@ -63,6 +63,11 @@ export const newsRunKey = (newsId: string): string => RUN_KEY + newsId;
 export const isNewsRun = ({ sourceKind, key }: Pick<BotJobRow, 'sourceKind' | 'key'>): boolean =>
   sourceKind === 'routine' && key.startsWith(RUN_KEY);
 
+/** Whether a job browses signed in nowhere. What an app says may be a stranger's words, and one that
+ * may go to any site could take there what it saw in the owner's accounts. */
+export const isSignedOut = (job: Pick<BotJobRow, 'sourceKind' | 'key' | 'sites'>): boolean =>
+  isNewsRun(job) && job.sites === 'any';
+
 /** States a job can still leave. */
 export const OPEN_STATES: BotJobState[] = ['waiting', 'queued', 'running', 'needs_you'];
 
@@ -310,6 +315,12 @@ export function botSendMode(db: Db, subChatId: string): ChatMode {
 /** Whether a tab is one the bot did a job in. */
 export const isJobChat = (db: Db, subChatId: string): boolean =>
   !!db.select().from(botJobs).where(eq(botJobs.subChatId, subChatId)).get();
+
+/** Whether the browser of a chat is signed in nowhere, as the job in it is. */
+export function isSignedOutChat(db: Db, chatId: string): boolean {
+  const job = db.select().from(botJobs).where(eq(botJobs.chatId, chatId)).get();
+  return !!job && isSignedOut(job);
+}
 
 /** Whether Frink's bot works, or worked, in this chat. */
 export function isBotChat(db: Db, chatId: string): boolean {
