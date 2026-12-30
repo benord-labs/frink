@@ -56,6 +56,7 @@ export function registerBotLaunchTests(harness: Harness): void {
         prompt: () => 'You are the bot.',
         tools: [],
         shownAbove: () => null,
+        limit: () => null,
         heard: () => undefined,
         call: () => null,
       });

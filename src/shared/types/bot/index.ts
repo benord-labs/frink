@@ -52,6 +52,8 @@ export type AppBotRequest = {
   why: string;
   /** Each kind of news by its id, in the words the owner is shown: "You bought a phone". */
   tells?: Record<string, string>;
+  /** Which of that news is the owner giving the bot something to do, by id. */
+  gives?: string[];
   /** Sites whose pages the app may read with a script of its own, signed in as the owner. */
   reads?: string[];
 };

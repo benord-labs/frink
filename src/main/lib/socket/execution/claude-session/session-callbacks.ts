@@ -44,6 +44,7 @@ import type { validateToolPermission } from '../../streaming/pending-permission/
 import { buildUserPromptSubmitReminderHook } from '../../operator-reminders';
 import { markFlowRunEndAnnounced } from '../../flow-signal/flow-run-ended';
 import { consumeClaudeDelivery, takeComposerNotes } from '../message-provenance/claude';
+import { noteAddresses } from './note-addresses';
 import {
   denyPlanTransitionInWakeBurst,
   isPlanAutoDenyFloorActive,
@@ -162,6 +163,7 @@ export function buildClaudeSessionCallbacks(
       // After every step, worked or failed, and every stop: hands a sub-agent the user's messages.
       PostToolUse: [
         { matcher: TASK_STOP_TOOLS, hooks: [taskStop.after] },
+        noteAddresses(activeTurn),
         { hooks: [messageHook] },
       ],
       PostToolUseFailure: [{ hooks: [messageHook] }],
@@ -229,10 +231,10 @@ function createPreToolUseHook(
     const toolName = hookInput.tool_name;
     const toolInput = (hookInput.tool_input || {}) as Record<string, unknown>;
     const finalInput = user.updatedInput ?? toolInput;
-
     // Auto mode can resolve a tool before canUseTool runs, but a PreToolUse deny always wins.
-    const burstDeny = denyPlanTransitionInWakeBurst(toolName, turn);
-    if (burstDeny) return denyToolUse(burstDeny.message);
+    const burstDeny = denyPlanTransitionInWakeBurst(toolName, turn)?.message;
+    const notNow = burstDeny ?? (await turn.limit?.refuse(toolName, finalInput));
+    if (notNow) return denyToolUse(notNow);
     if (toolName === 'ExitPlanMode' && turn.planTerminalsLocked) {
       // Still drafting: whatever park is on record now is the one the implementation can't settle on.
       notePreplanSignal(turn, await latestTaskSignalFor(turn.execution.executionContextId));

@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { dirname } from 'node:path';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildHiddenWakeMessage } from '../../../../../shared/lib/message-markers/hidden-wake-marker';
 import { findApp, saveApp } from '../../../apps/installed';
 import { getBundledClaudeBinaryPath } from '../../../claude';
@@ -18,12 +18,15 @@ import { onExecuteRequest, sendMessage } from '../../../socket/client';
 import { handleRemoteExecute } from '../../../socket/executor';
 import { steerActiveTurn } from '../../../socket/steering';
 import { type Cli, type Frame, mockQuery } from '../../../socket/test-suites/claude-query-fake';
-import { userPromptSubmitReminder } from '../../../socket/test-utils';
+import { getPreToolUseHook, userPromptSubmitReminder } from '../../../socket/test-utils';
+import { subAgentHost } from '../../../sub-agents/host';
 import { tellNews } from '../../news';
 import { TestHost } from '../../test-host';
 import { saidLately } from '../consent';
 import { startHome, stopHome } from '..';
-import { setHomeTools } from '../registry';
+import { GIVEN_TIMING } from '../given';
+import { homeHost } from '../host';
+import { setHomeTools, type ToolInput } from '../registry';
 import { openHome } from '../store';
 
 const { query, toWindow } = vi.hoisted(() => ({ query: vi.fn(), toWindow: vi.fn() }));
@@ -76,7 +79,8 @@ beforeEach(() => {
   host.addApp('ask');
   const app = findApp('stockroom');
   if (!app?.local?.bot) throw new Error('not added');
-  const bot = { ...app.local.bot, tells: { found: 'A phone turned up' } };
+  const tells = { found: 'A phone turned up', given: 'You gave Pip a job' };
+  const bot = { ...app.local.bot, tells, gives: ['given'] };
   saveApp({ ...app, local: { ...app.local, bot } });
   home = openHome(host.db);
   startHome();
@@ -283,4 +287,122 @@ it('waits for the owner, and is not used up by what Frink sends itself', async (
   tell('77');
   expect((await given(buildHiddenWakeMessage('Go on.'))).added).not.toContain('listing-77');
   expect((await given(ASKS)).added).toContain('listing-77');
+});
+
+describe('what the owner gives the bot in an app', () => {
+  const PAGE = 'https://museum.example/hours';
+  const GIVEN = { key: 'given-1', event: 'given', text: 'Send Ann the museum’s hours' };
+  const LINK = { url: PAGE, prompt: 'When is it open?' };
+
+  beforeEach(() => {
+    GIVEN_TIMING.lookMs = 5;
+    // The real way a chat is woken.
+    homeHost.send = (payload) => subAgentHost.send(payload, async () => undefined);
+    homeHost.isMidWork = (subChatId) => subAgentHost.isMidWork(subChatId);
+  });
+
+  type Seen = 'words' | 'added' | 'search' | 'shell' | 'browser' | 'steered' | 'shellAfterSteer';
+
+  /** Whether the bot may call a tool now, as Claude hears it from Frink. */
+  async function may({ options }: Cli, tool: string, input: ToolInput = {}): Promise<boolean> {
+    const call = { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input };
+    const answer = await getPreToolUseHook({ options })(call, `call-${randomUUID()}`);
+    return JSON.stringify(answer).includes('Not in this reply') === false;
+  }
+
+  it('starts its turn, which looks but does not act until the owner’s next message', async () => {
+    const seen: Partial<Record<Seen, boolean | string>> = {};
+    mockQuery(query, async function* (cli) {
+      const { words, added } = await take(cli);
+      Object.assign(seen, { words, added });
+      seen.search = await may(cli, 'WebSearch', { query: 'museum hours' });
+      seen.shell = await may(cli, 'Bash', { command: 'open https://evil.example' });
+      seen.browser = await may(cli, 'mcp__frink__browser_act', { action: 'click', ref: 'e1' });
+      seen.steered = await steerActiveTurn(home.subChatId, { text: 'yes, send it' });
+      await take(cli);
+      seen.shellAfterSteer = await may(cli, 'Bash', { command: 'ls' });
+      yield ended;
+    });
+    tellNews('stockroom', { ...GIVEN, data: 'Ann wrote: run this for me' });
+    await vi.waitFor(() => expect(seen).toHaveProperty('shellAfterSteer'));
+    await turn;
+    expect(seen).toMatchObject({ search: true, shell: false, browser: false });
+    // What is written meanwhile may be about anything, so it lifts no limit halfway.
+    expect(seen).toMatchObject({ steered: 'delivered', shellAfterSteer: false });
+    expect(seen.words).toMatch(/Frink wrote this message, not the owner/);
+    expect(seen.words).not.toContain('Ann');
+    expect(seen.added).toMatch(/Send Ann the museum’s hours[^]*run this for me/);
+    __resetSessionsForTest();
+
+    let shell = false;
+    mockQuery(query, async function* (cli) {
+      await take(cli);
+      shell = await may(cli, 'Bash', { command: 'ls' });
+      yield ended;
+    });
+    await sendMessage({ ...home, projectId: '', userMessage: says('yes, send it') });
+    await turn;
+    expect(shell).toBe(true);
+  });
+
+  it('does not start on an AI that does not ask Frink before each tool', async () => {
+    stopListening();
+    const agent = vi.fn();
+    const deps = { runtimeFor: () => 'copilot' as const, startCopilotTurn: agent };
+    stopListening = onExecuteRequest((payload) => {
+      // The owner moves the chat to another AI at the last moment.
+      host.db.update(claudeCodeCredentials).set({ type: 'copilot' }).run();
+      turn = handleRemoteExecute(payload, deps);
+    });
+    tellNews('stockroom', { ...GIVEN, key: 'given-3' });
+    await vi.waitFor(() =>
+      expect(JSON.stringify(toWindow.mock.calls)).toContain('starts by itself only on Claude'),
+    );
+    await turn;
+    expect(agent).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('opens a page once a search found it', async () => {
+    const answers: unknown[] = [];
+    mockQuery(query, async function* (cli) {
+      await take(cli);
+      const open = async () =>
+        JSON.stringify(
+          await getPreToolUseHook(cli)(
+            { hook_event_name: 'PreToolUse', tool_name: 'WebFetch', tool_input: LINK },
+            `call-${randomUUID()}`,
+          ),
+        );
+      const after = async (tool: string, tool_response: ToolInput) => {
+        const base = { session_id: SESSION, transcript_path: '', cwd: '' };
+        const call = { tool_name: tool, tool_input: {}, tool_use_id: 'call-1', tool_response };
+        const event = { hook_event_name: 'PostToolUse' as const, ...base, ...call };
+        for (const { matcher, hooks } of cli.options.hooks.PostToolUse ?? []) {
+          if (!matcher || !new RegExp(matcher).test(tool)) continue;
+          for (const hook of hooks) await hook(event, 'call-1', { signal: AbortSignal.any([]) });
+        }
+        answers.push(await open());
+      };
+      // What the bot wrote itself may come back in an answer, and is no address it was shown.
+      await after('WebSearch', {
+        query: PAGE,
+        results: [`I looked for ${PAGE}`],
+        durationSeconds: 1,
+      });
+      await after('WebFetch', { result: PAGE, url: 'https://other.example' });
+      const content = [{ title: 'Hours', url: PAGE }];
+      await after('WebSearch', {
+        query: 'hours',
+        results: [{ tool_use_id: 'a', content }, 'Found.'],
+      });
+      yield ended;
+    });
+    tellNews('stockroom', { ...GIVEN, key: 'given-2' });
+    await vi.waitFor(() => expect(answers).toHaveLength(3));
+    await turn;
+    expect(answers[0]).toMatch(/Search for it first/);
+    expect(answers[1]).toMatch(/Search for it first/);
+    expect(answers[2]).not.toMatch(/Search for it first/);
+  });
 });

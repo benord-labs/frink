@@ -7,7 +7,7 @@ import { setAppsBot } from '../apps/host';
 import { findApp } from '../apps/installed';
 import { onAppsChanged } from '../apps/runner';
 import { captureContained } from '../sentry';
-import { startHome, stopHome } from './home';
+import { startHome, startOnGiven, stopHome } from './home';
 import { readProfile } from './home/store';
 import { botHost } from './host';
 import { dropOldPages } from './pages';
@@ -77,6 +77,7 @@ function check(): void {
     checkRoutines();
     // The timer for an answer that waits stands still while the computer sleeps.
     startJobs();
+    startOnGiven();
   } catch (error) {
     log.warn('[bot] routines were not checked', error);
     captureContained(error, { surface: 'bot', stage: 'routines' });

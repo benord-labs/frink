@@ -789,6 +789,7 @@ describe('a new launch', () => {
       subChatId: 'parent-1',
       prompt: () => '',
       shownAbove: () => null,
+      limit: () => null,
       tools: [],
       heard: () => undefined,
       call: () => null,

@@ -62,7 +62,8 @@ export function sameWork(a: Asked, b: Asked): boolean {
   return a?.why === b?.why && a?.sites.join() === b?.sites.join();
 }
 
-const newsIn = (bot: Asked): string => JSON.stringify(Object.entries(bot?.tells ?? {}).sort());
+const newsIn = (bot: Asked): string =>
+  JSON.stringify([Object.entries(bot?.tells ?? {}).sort(), bot?.gives?.toSorted()]);
 
 const sameBot = (a: Asked, b: Asked): boolean =>
   sameWork(a, b) && newsIn(a) === newsIn(b) && a?.reads?.join() === b?.reads?.join();

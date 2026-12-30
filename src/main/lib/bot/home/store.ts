@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import { canRunBot } from '../../../../shared/lib/ai-providers';
 import { BOT_PROFILE, type BotProfile } from '../../../../shared/types/bot';
 import type { getDatabase } from '../../db';
 import { getPreference, setPreference } from '../../db/repos/composer-settings';
@@ -29,14 +30,24 @@ export const readAskedAt = (db: Db): number => getPreference<number>(db, ASKED_K
 export const saveAskedAt = (db: Db, at: number): void => setPreference(db, ASKED_KEY, at);
 
 /** The login the chat runs on; null when it was removed, or there never was one. */
-function loginOf(db: Db, { chatId, subChatId }: BotChat): { login: string | null } | undefined {
+function loginOf(
+  db: Db,
+  { chatId, subChatId }: BotChat,
+): { login: string | null; type: string | null } | undefined {
   return db
-    .select({ login: claudeCodeCredentials.id })
+    .select({ login: claudeCodeCredentials.id, type: claudeCodeCredentials.type })
     .from(chats)
     .innerJoin(subChats, and(eq(subChats.chatId, chats.id), eq(subChats.id, subChatId)))
     .leftJoin(claudeCodeCredentials, eq(claudeCodeCredentials.id, chats.accountId))
     .where(eq(chats.id, chatId))
     .get();
+}
+
+/** Whether the owner moved the chat to an AI other than Claude. */
+export function isOnOtherAi(db: Db): boolean {
+  const home = readHome(db);
+  const known = home ? loginOf(db, home) : undefined;
+  return Boolean(known?.login) && !canRunBot(known?.type);
 }
 
 /** The one chat the bot has with its owner, made the first time, on the default Claude login. */

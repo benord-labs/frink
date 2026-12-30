@@ -5,7 +5,7 @@ import { BRIEF_CHANGED } from '../../../shared/types/brief';
 import type { BrowserPageState } from '../../../shared/types/browser';
 import { notify } from '../../windows/notice';
 import { isAppRunning } from '../apps/runner';
-import { readOnlyTools } from '../apps/tools';
+import { readOnlyTools, toolMarks } from '../apps/tools';
 import { disposeChatBrowser, getBrowserRegistry, openUnseenPage, readPage } from '../browser';
 import { getDatabase } from '../db';
 import { broadcastToRenderer, sendMessage } from '../socket/client';
@@ -22,6 +22,7 @@ export const botHost = {
   getDatabase: () => getDatabase(),
   isAppRunning,
   readOnlyTools,
+  toolMarks,
   now: (): number => Date.now(),
   /** Settles once the turn has started; it runs in this process, with no window needed. */
   send: ({ chatId, subChatId }: JobChat, text: string): Promise<void> =>

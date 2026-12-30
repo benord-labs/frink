@@ -1,9 +1,10 @@
 import type { BotNewsWhen } from '../../../../../shared/types/bot';
 import { setAppTells } from '../../../apps';
-import { type InstalledApp, tellsOf } from '../../../apps/installed';
+import { type InstalledApp, isWork, tellsOf } from '../../../apps/installed';
 import { botHost } from '../../host';
-import { comingUp, isTold } from '../../routines';
+import { comingUp, isGivenBy, isTold } from '../../routines';
 import { isNews, shownJobs } from '../../store';
+import { isInLine } from '../given/store';
 import { asData, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
 
@@ -18,13 +19,14 @@ export function newsOfApp({ local }: InstalledApp) {
     event,
     words,
     on: on.has(event),
+    ...(isWork(local?.bot, event) && { youStartOnItByYourself: true }),
   }));
 }
 
 /** What the apps told last, newest first. */
 export const lastNews = () =>
   shownJobs(botHost.getDatabase())
-    .filter(isNews)
+    .filter((job) => isNews(job) && !isInLine(job))
     .slice(0, NEWS_TOLD)
     .map(({ sourceName: app, summary: said, data }) => ({
       app,
@@ -48,6 +50,9 @@ export function newsWhen(app: InstalledApp, event: string): BotNewsWhen {
   const words = wordsOf(app, event);
   const when: BotNewsWhen = { kind: 'event', appId: app.id, event, words };
   if (isTold(when)) return when;
+  if (isGivenBy(when)) {
+    throw new ToolRefusal('You start on that by yourself, so it needs no task. Tell them so.');
+  }
   throw new ToolRefusal(
     `The owner turned that news of ${app.name} off, so nothing starts on it. Ask them if it may be on again, then use set_app.`,
   );

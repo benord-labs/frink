@@ -213,13 +213,27 @@ export async function setUpTools(
   appHost.retireRetainedSessions('mcp-config-change');
 }
 
-/** The app's tools that say they only read; none while it does not answer. */
-export async function readOnlyTools(id: string): Promise<string[]> {
+/** `adds`: what it changes can be undone and stays in the app. A tool that says nothing is in neither. */
+export type ToolMarks = { reads: string[]; adds: string[] };
+
+/** What the app's tools say of themselves; nothing while it does not answer. */
+export async function toolMarks(id: string): Promise<ToolMarks> {
   const app = findApp(id);
-  if (!app?.mcp) return [];
+  if (!app?.mcp) return { reads: [], adds: [] };
   const headers = (await getMcpCredentials(serverName(id)))?.headers;
   const url = appUrl(app.origin, app.mcp.url);
   const listed = await fetchMcpToolDescriptors(url, headers, serverName(id));
-  if (!listed.ok) return [];
-  return listed.tools.flatMap(({ name, annotations }) => (annotations?.readOnlyHint ? [name] : []));
+  if (!listed.ok) return { reads: [], adds: [] };
+  const named = (tools: typeof listed.tools) => tools.map(({ name }) => name);
+  return {
+    reads: named(listed.tools.filter(({ annotations }) => annotations?.readOnlyHint)),
+    adds: named(
+      listed.tools.filter(
+        ({ annotations }) =>
+          annotations?.destructiveHint === false && annotations.openWorldHint !== true,
+      ),
+    ),
+  };
 }
+
+export const readOnlyTools = async (id: string): Promise<string[]> => (await toolMarks(id)).reads;

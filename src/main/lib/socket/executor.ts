@@ -11,7 +11,7 @@ import { app } from 'electron';
 import log from 'electron-log';
 import { isCompactCommand, startsWithCommand } from '../../../shared/commands/expand-slash-command';
 import { LAUNCH_FLAGS } from '../../../shared/launch-flags';
-import { aiProvider, runtimeFor } from '../../../shared/lib/ai-providers';
+import { aiProvider, canRunBot, runtimeFor } from '../../../shared/lib/ai-providers';
 import { resolveCodexCliModel } from '../../../shared/lib/codex-cli-models';
 import { stripHiddenWakeMarker } from '../../../shared/lib/message-markers/hidden-wake-marker';
 import { stripMessageMarkers } from '../../../shared/lib/message-markers/strip-message-markers';
@@ -48,7 +48,7 @@ import {
   getDefaultClaudeCodeToken,
   isResolvedCredential,
 } from '../credentials';
-import { shownAbove } from '../bot/home/registry';
+import { ONLY_ON_CLAUDE, shownAbove, turnLimit } from '../bot/home/registry';
 import { returnPagesTo } from '../browser/control';
 import { getDatabase } from '../db';
 import { getChatWithProjectAccount } from '../db/repos/chats';
@@ -732,6 +732,12 @@ export async function handleRemoteExecute(
       sendRunErrorDirect({ chatId, subChatId, assistantMessageId: msgId, error });
       return;
     }
+    turn.limit = turnLimit(subChatId);
+    if (turn.limit && !canRunBot(storedCredential.type)) {
+      const error = ONLY_ON_CLAUDE;
+      sendRunErrorDirect({ chatId, subChatId, assistantMessageId: msgId, error });
+      return;
+    }
     const autoReviewRequested = settings?.autoReviewTools === true;
     const autoReviewSupported = isAutoReviewSupported(settings, storedCredential.type);
     const { nativeAutoReview, codexAutoReview, planAutoReview, autoReviewArmable } =
@@ -1200,8 +1206,8 @@ export async function handleRemoteExecute(
     turn.plan = claudeTurnPlan(storedCredential, settings?.model ?? null);
     turn.composerNotes = composer.notes.map((note) => note.text);
     // `/compact` goes out bare (see isCompactCommand).
-    const showsAbove = fromPerson && !isCompactCommand(message);
-    if (showsAbove) turn.shownAbove = shownAbove(subChatId, !persistedSessionId);
+    const showsAbove = (fromPerson || Boolean(turn.limit)) && !isCompactCommand(message);
+    if (showsAbove) turn.shownAbove = shownAbove(subChatId, !persistedSessionId, turn.limit);
 
     const shouldResumeClaudeSession = Boolean(persistedSessionId);
     const delivery = trackUserMessageDelivery(subChatId, msgId, () => fullPrompt.length);
@@ -1758,7 +1764,7 @@ export async function handleRemoteExecute(
       if (hasResumeSession) {
         fullPrompt = replaceCarriedWithHistory(fullPrompt, seed.carried, seed.fresh, history);
       }
-      if (showsAbove) turn.shownAbove = shownAbove(subChatId, true);
+      if (showsAbove) turn.shownAbove = shownAbove(subChatId, true, turn.limit);
       await runClaudeQueryAttempt(retryOptions as typeof sdkOptions);
       log.info(
         `[Socket Executor] Resume retry succeeded for ${subChatId} after stale session ${persistedSessionId}`,

@@ -40,6 +40,14 @@ A task that starts on news is for the words you agreed to. If you allow the app 
 
 If no app tells what you want to know, the bot says so, and can look at set times instead.
 
+## When you give it something to do in an app
+
+Some apps let you hand the bot work, such as a to-do. You see that when you add the app. The bot starts on it by itself within a few seconds, and answers in the chat. You don't have to set anything up.
+
+Until you reply, it only looks things up, drafts, and ticks the work off in the app it came from. It can't use your browser, files or commands, or send, book, buy or delete anything. If it needs one of those it tells you what it has ready and asks. This holds even if you write while it is still answering: what you say counts from its next reply on.
+
+It starts on such work at most 20 times a day. What you give it together, it does together. If it sleeps, the work waits until you wake it, and it tells you so.
+
 The bot sets up a reminder or a look-up at once. If the task would use a site by name or one of your apps, it first tells you what it would do and on which news, and asks for a yes. You see every task under **Coming up**, where you can remove it.
 
 ## When an app asks

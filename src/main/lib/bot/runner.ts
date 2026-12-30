@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server';
 import log from 'electron-log';
 import type { BotJobState } from '../../../shared/types/bot';
 import { Listeners } from '../../../shared/utils/listeners';
-import { findApp } from '../apps/installed';
+import { findApp, isWork } from '../apps/installed';
 import { captureContained } from '../sentry';
 import { botHost } from './host';
 import { rulesOut } from './home/avoid';
@@ -79,11 +79,16 @@ export function botChanged(): void {
   botHost.briefChanged();
 }
 
+/** Whether this is something the owner gave the bot to do in an app. They know, so its reply is what
+ * they hear of it. */
+const isGiven = ({ sourceId, instructions }: BotJobRow): boolean =>
+  isWork(findApp(sourceId)?.local?.bot, instructions);
+
 /** What a job has to tell the owner now, if anything. What an app asked for ends quietly; what a task
  * found, and what an app tells, is what the owner wanted to hear. */
 function newsOf(job: BotJobRow): string | null {
   const { sourceKind, sourceName, title, state, summary, nothingNew } = job;
-  if (isNews(job)) return `${sourceName}: ${summary}`;
+  if (isNews(job)) return isGiven(job) ? null : `${sourceName}: ${summary}`;
   if (state === 'waiting') return `${sourceName} asks: ${title}. Shall I?`;
   if (state === 'needs_you') return `I need you for this: ${title}`;
   if (state === 'failed') return `I couldn’t finish this: ${title}`;
