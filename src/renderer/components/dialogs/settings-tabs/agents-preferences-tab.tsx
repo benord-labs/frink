@@ -52,6 +52,11 @@ export function AgentsPreferencesTab() {
     onSettled: () => utils.power.keepAwakeWhileWorking.invalidate(),
   });
 
+  // The system can refuse at any time, so this is asked again each time the settings open.
+  const { data: notificationHelp } = trpc.tray.notificationHelp.useQuery(undefined, {
+    refetchOnMount: 'always',
+  });
+
   const { data: worktreeBasePath, refetch: refetchWorktreeBasePath } =
     trpc.claudeSettings.getWorktreeBasePath.useQuery();
   const setWorktreeBasePathMutation = trpc.claudeSettings.setWorktreeBasePath.useMutation({
@@ -108,6 +113,11 @@ export function AgentsPreferencesTab() {
                 <span className="text-xs text-muted-foreground leading-relaxed">
                   Show a system notification when work finishes while Frink is in the background
                 </span>
+                {notificationHelp && (
+                  <span className="text-xs text-foreground leading-relaxed">
+                    {notificationHelp}
+                  </span>
+                )}
               </div>
               <Switch
                 checked={desktopNotificationsEnabled}

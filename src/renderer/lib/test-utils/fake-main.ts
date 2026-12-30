@@ -1,6 +1,7 @@
 import superjson from 'superjson';
 import type { BriefShown } from '../../../shared/types/brief';
 import type { ExplainText } from '../../../shared/types/explain';
+import type { Notice } from '../../../shared/types/notice';
 import type { TalkState } from '../../../shared/types/talk';
 import type { DownloadState, VoiceChunk, VoiceEnd } from '../../../shared/types/voice';
 import type { ListeningAudio, ListeningHeard } from '../../../shared/types/voice/listening';
@@ -17,6 +18,7 @@ type Broadcast =
   | ListeningHeard
   | TalkState
   | BriefShown
+  | Notice[]
   | Record<string, never>;
 type Listener = (data: Broadcast) => void;
 type Reply = { id: number } & ({ result: { type: 'data'; data: Wire } } | { error: Wire });

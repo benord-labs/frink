@@ -4,11 +4,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider as JotaiProvider } from 'jotai';
 import { ThemeProvider } from 'next-themes';
 import ReactDOM from 'react-dom/client';
-import { BriefWindow } from './features/brief';
+import { BriefWindow, NoticeStack } from './features/brief';
 import { appStore } from './lib/jotai-store';
 import { paintStoredTheme } from './lib/themes/paint-theme';
 import { ThemeEffects } from './lib/themes/theme-effects';
 import { trpc, trpcClient } from './lib/trpc';
+import { getUrlParam } from './lib/utils/url-params';
 import './styles/globals.css';
 
 // Everything is answered on this machine, so being offline must not pause a query or an answer.
@@ -29,7 +30,7 @@ if (rootElement) {
         <ThemeEffects>
           <trpc.Provider client={trpcClient} queryClient={queryClient}>
             <QueryClientProvider client={queryClient}>
-              <BriefWindow />
+              {getUrlParam('view') === 'notice' ? <NoticeStack /> : <BriefWindow />}
             </QueryClientProvider>
           </trpc.Provider>
         </ThemeEffects>

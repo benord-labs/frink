@@ -86,6 +86,18 @@ describe('hidden QA app', () => {
     expect(electron.app.commandLine.appendSwitch).toHaveBeenCalledWith('mute-audio');
   });
 
+  it('can refuse a notification, as macOS does for an app run from source', () => {
+    vi.stubEnv('FRINK_QA_REFUSE_NOTICES', '1');
+    new Function('require', source)(() => electron);
+    vi.unstubAllEnvs();
+    const notification = Object.assign(new electron.Notification(), { emit: vi.fn() });
+
+    notification.show();
+
+    expect(notification.emit).toHaveBeenCalledExactlyOnceWith('failed', {}, expect.any(String));
+    expect(native).not.toHaveBeenCalled();
+  });
+
   it('answers a question box with its last button, so a page asking confirm() is not left waiting', async () => {
     const question = { message: 'Move to Trash?', buttons: ['OK', 'Cancel'] };
     // Electron passes the owning window first when there is one.
