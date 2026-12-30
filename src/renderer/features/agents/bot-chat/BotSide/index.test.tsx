@@ -49,7 +49,7 @@ function renderSide(home: Partial<BotHome> = {}, connections: BotConnection[] = 
     async ({ path, input }) => {
       if (path === 'bot.homeLive') return now;
       if (path === 'bot.customize') return { ...NOTHING_CONNECTED, connections };
-      if (path === 'bot.files') return [];
+      if (path === 'bot.files' || path === 'bot.pages') return [];
       if (path === 'bot.setMemory') return kept(input);
       if (path === 'voice.localState') return { kind: 'missing', size: 1 };
       asked(path, input);
@@ -116,7 +116,7 @@ it("opens the bot's browser and a connected app", async () => {
   renderSide({}, [APP]);
   await openRow(/^Stockroom/);
   expect(appStore.get(activeOverlayAtom)).toBe('app');
-  await openRow(/^Browser/);
+  await openRow(/^Browser(?! history)/);
   expect(appStore.get(botPageAtom)).toEqual({ chatId: 'bot-chat', itemId: null });
 });
 

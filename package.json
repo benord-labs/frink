@@ -310,7 +310,8 @@
           "0120_limit_waits.sql",
           "0121_restart_carry_on.sql",
           "0122_bot_jobs.sql",
-          "0123_sub_agents.sql"
+          "0123_sub_agents.sql",
+          "0124_bot_pages.sql"
         ]
       },
       {

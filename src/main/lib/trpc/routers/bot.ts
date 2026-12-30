@@ -20,6 +20,7 @@ import {
   readCustomize,
   readFiles,
   readSummary,
+  readTrails,
   retryJob,
   setMemory,
   setPaused,
@@ -60,6 +61,8 @@ export const botRouter = router({
   seen: publicProcedure.mutation(() => markSeen()),
   setProfile: publicProcedure.input(profile).mutation(({ input }) => setProfile(input)),
   files: publicProcedure.query(() => readFiles()),
+  /** The pages its jobs were on. */
+  pages: publicProcedure.query(() => readTrails()),
   customize: publicProcedure.query(() => readCustomize()),
   /** The owner's yes, always or no to what waits for them. */
   decide: publicProcedure.input(decision).mutation(({ input }) => decide(input)),

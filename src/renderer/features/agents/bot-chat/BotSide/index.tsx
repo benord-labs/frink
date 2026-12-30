@@ -61,6 +61,7 @@ function Pane({ chatId, profile, className, onClose }: PaneProps) {
   const live = { refetchOnMount: 'always', refetchInterval: REFRESH_MS } as const;
   const mood = useAtomValue(botMoodAtom);
   const files = trpc.bot.files.useQuery(undefined, live).data;
+  const trails = trpc.bot.pages.useQuery(undefined, live).data;
   const customize = trpc.bot.customize.useQuery(undefined, live).data;
   const settings = useBotSettings();
   const showItem = useSetAtom(botShownItemAtom);
@@ -90,6 +91,7 @@ function Pane({ chatId, profile, className, onClose }: PaneProps) {
         now={Date.now()}
         onOpenItem={openItem}
         onStopTask={settings.stopTask}
+        trails={trails}
         files={files ?? []}
         onOpenFile={openFile}
         customize={customize ?? null}

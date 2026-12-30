@@ -9,6 +9,7 @@ import { botHost } from './host';
 import { rulesOut } from './home/avoid';
 import { keepPicture } from './home/files';
 import { readProfile } from './home/store';
+import { notePages } from './pages';
 import { botPrompt, jobMessage } from './prompt';
 import { type OpenQuestion, openQuestions, settleQuestions } from './questions';
 import { type BotOutcome, type BotScope, openBotScope } from './scope';
@@ -181,6 +182,7 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     signal,
     keepPicture: () => keepPicture(chat),
   });
+  const stopNoting = notePages({ jobId: job.id, chatId: chat.chatId });
   try {
     await botHost.send(chat, jobMessage({ ...job, apps: limits.apps }, questions));
     await untilTurnOver(scope, signal);
@@ -192,6 +194,7 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     return endFrom(scope.outcome, chat.subChatId);
   } finally {
     scope.running = false;
+    stopNoting();
     // Its process stays idle for a next message, which this chat only gets as a new turn.
     await botHost.stopTurn(chat.subChatId);
   }

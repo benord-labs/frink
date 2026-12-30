@@ -9,6 +9,7 @@ import { captureContained } from '../sentry';
 import { startHome, stopHome } from './home';
 import { readProfile } from './home/store';
 import { botHost } from './host';
+import { dropOldPages } from './pages';
 import { dropReads, endReads } from './read';
 import { checkRoutines, dropUntold, startOnNews } from './routines';
 import { applyRule, botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
@@ -26,6 +27,7 @@ import {
 } from './store';
 
 export { deleteRoutine } from './routines';
+export { readTrails } from './pages';
 export { retryJob } from './requests';
 export { answerJob, cancelJob } from './runner';
 export { decide } from './home/answers';
@@ -69,6 +71,7 @@ function onApps(): void {
 
 function check(): void {
   try {
+    dropOldPages();
     checkRoutines();
   } catch (error) {
     log.warn('[bot] routines were not checked', error);

@@ -42,6 +42,7 @@ function Pane(props: Partial<PaneProps>) {
         items={[]}
         tasks={[]}
         now={0}
+        trails={[]}
         files={[]}
         customize={null}
         instructions=""
@@ -165,6 +166,7 @@ describe('BotPane', () => {
     );
     expect(rows()).toEqual([
       'Browser',
+      'Browser history',
       'NotionConnect',
       'Show more',
       'Character',
@@ -177,6 +179,14 @@ describe('BotPane', () => {
     expect(onOpenPlace).toHaveBeenCalledExactlyOnceWith({ kind: 'connection', connection: canva });
     fireEvent.keyDown(row('Back'), { key: 'Escape' });
     expect(document.activeElement).toBe(row('Show more'));
+  });
+
+  it('keeps the pages it opened next to its browser', () => {
+    customizing();
+    render(<Pane customize={NOTHING_YET} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Browser history' }));
+    expect(screen.getByRole('heading', { name: 'Browser history' })).toBeTruthy();
+    expect(screen.getByText('Nothing yet')).toBeTruthy();
   });
 
   it('slides to the character, wears a pick at once, and Escape goes back to the row', () => {

@@ -12,6 +12,7 @@ import { BotActivity, type BotActivityProps } from './BotActivity';
 import { BotCharacterPicker } from './BotCharacterPicker';
 import { BotCustomize, type BotCustomizeProps, BotMore } from './BotCustomize';
 import { BotFiles, type BotFilesProps } from './BotFiles';
+import { BotHistory, type BotHistoryProps } from './BotHistory';
 import { BotInstructions, type BotInstructionsProps } from './BotInstructions';
 import { BotName } from './BotName';
 import { BotPhone } from './BotPhone';
@@ -26,6 +27,7 @@ const TABS: { value: BotPaneView['tab']; label: string }[] = [
 ];
 
 const SLIDE_TITLES: Record<BotSlide, string> = {
+  history: 'Browser history',
   character: 'Character',
   instructions: 'Instructions',
   voice: 'Voice',
@@ -39,6 +41,7 @@ const MOVE_IN_CLASS = 'motion-safe:animate-in motion-safe:fade-in motion-safe:du
 
 type Props = BotActivityProps &
   BotFilesProps &
+  BotHistoryProps &
   BotCustomizeProps &
   BotInstructionsProps & {
     profile: BotProfile;
@@ -76,6 +79,7 @@ function Slide({ slide, onBack, children }: SlideProps) {
 }
 
 type SlideBodyProps = BotCustomizeProps &
+  BotHistoryProps &
   BotInstructionsProps &
   Pick<Props, 'profile' | 'onProfile'> & {
     slide: BotSlide;
@@ -85,6 +89,8 @@ type SlideBodyProps = BotCustomizeProps &
 
 function SlideBody({ slide, profile, onProfile, ...rest }: SlideBodyProps): ReactElement {
   switch (slide) {
+    case 'history':
+      return <BotHistory {...rest} />;
     case 'character':
       return <BotCharacterPicker profile={profile} onChange={onProfile} />;
     case 'instructions':

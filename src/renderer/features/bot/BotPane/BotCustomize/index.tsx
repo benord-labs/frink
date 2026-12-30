@@ -1,4 +1,4 @@
-import { Globe, PenLine, Smartphone, Volume2 } from 'lucide-react';
+import { Globe, History, PenLine, Smartphone, Volume2 } from 'lucide-react';
 import { useAtomValue } from 'jotai';
 import { type ReactElement, useEffect, useRef } from 'react';
 import type {
@@ -132,6 +132,12 @@ export function BotCustomize({ customize, onOpenPlace, row, onRow, onSlide }: Pr
             label="Browser"
             quiet={sitesWord(customize.signedInSites)}
             onClick={() => open('browser')}
+          />
+          <BotRow
+            id="history"
+            icon={<History className={ICON_CLASS} strokeWidth={1.75} aria-hidden />}
+            label="Browser history"
+            onClick={() => onSlide('history')}
           />
           {customize.connections.map((connection) => (
             <ConnectionRow

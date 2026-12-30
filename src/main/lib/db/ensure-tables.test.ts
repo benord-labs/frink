@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   ensureBotJobsTable,
+  ensureBotPagesTable,
   ensureChatLinkedProjectsTable,
   ensureLimitWaitsTable,
   ensureOpenTurnsTable,
@@ -29,6 +30,7 @@ describe('ensured tables', () => {
     ['open_turns', ensureOpenTurnsTable, 1],
     ['bot_jobs', ensureBotJobsTable, 3],
     ['sub_agents', ensureSubAgentsTable, 5],
+    ['bot_pages', ensureBotPagesTable, 1],
   ])('recreates a missing %s as migrated, and is safe to run twice', (table, ensure, indexes) => {
     const sqlite = freshDb().$client;
     const migrated = tableDefinition(sqlite, table);
