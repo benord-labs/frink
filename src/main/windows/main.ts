@@ -9,10 +9,12 @@ import { registerBrowserIpc } from '../lib/browser';
 import { registerGitWatcherIPC } from '../lib/git/watcher';
 import { shellOpenExternalGuarded } from '../lib/open-external-guarded';
 import { createAppRouter } from '../lib/trpc/routers';
+import { bringToFront } from '../lib/window';
 import { registerArtifactPreviewIpc } from '.';
 import { startBrief } from './brief';
 import { getLeaveGuard } from './leave-guard';
 import { attachAgentAbortOnRendererLifecycle } from './navigation-abort';
+import { notify } from './notice';
 import { loadRendererPage, RENDERER_WEB_PREFERENCES } from './renderer-window';
 import { revealWhenReady } from './reveal';
 import { startTray } from './tray';
@@ -83,28 +85,20 @@ function registerIpcHandlers(getWindow: () => BrowserWindow | null): void {
   });
 
   ipcMain.handle('app:show-notification', (_event, options: { title: string; body: string }) => {
-    try {
-      const { Notification } = require('electron');
-      const iconPath = join(__dirname, '../../../build/icon.ico');
-      const icon = existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : undefined;
-
-      const notification = new Notification({
+    const iconPath = join(__dirname, '../../../build/icon.ico');
+    const icon = existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : undefined;
+    notify(
+      {
         title: options.title,
         body: options.body,
         icon,
         ...(process.platform === 'win32' && { silent: false }),
-      });
-
-      notification.show();
-
-      notification.on('click', () => {
-        const win = getWindow();
-        if (win) {
-          if (win.isMinimized()) win.restore();
-          win.focus();
-        }
-      });
-    } catch (_error) {}
+      },
+      // Unlike a system banner, Frink's own card does not activate the app when clicked.
+      () => bringToFront(getWindow()),
+      // The page plays its own sound along with this.
+      { sound: false },
+    );
   });
 
   // Window controls

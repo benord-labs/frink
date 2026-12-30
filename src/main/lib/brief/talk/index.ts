@@ -1,4 +1,3 @@
-import { Notification } from 'electron';
 import {
   isTalkReady,
   TALK_STARTED,
@@ -14,6 +13,7 @@ import {
   type VoiceEngine,
 } from '../../../../shared/types/voice';
 import { hideTalk, isTalkVisible, showBrief } from '../../../windows/brief';
+import { notify } from '../../../windows/notice';
 import { showFrinkAt } from '../../../windows/tray';
 import { getDefaultCredentialForType, isResolvedCredential } from '../../credentials';
 import { broadcastToRenderer } from '../../socket/client';
@@ -102,12 +102,6 @@ export function createTalk({ ear, hasLogin, isPanelShown, ...host }: TalkHost) {
   };
 }
 
-function notify(title: string, body: string): void {
-  const notification = new Notification({ title, body });
-  notification.on('click', () => showBrief());
-  notification.show();
-}
-
 const openInFrink = (target: TrayTarget) => showFrinkAt(target);
 const readCredential = () => getDefaultCredentialForType('claude-code');
 
@@ -130,5 +124,6 @@ export const talk = createTalk({
   isPanelShown: isTalkVisible,
   hide: hideTalk,
   started: () => broadcastToRenderer(TALK_STARTED, {}),
-  notify,
+  // Talk only ever tells of a message that did not go out.
+  notify: (title, body) => notify({ title, body }, showBrief, { sound: 'failed' }),
 });

@@ -21,12 +21,16 @@ vi.hoisted(() => {
 const KEEP_AWAKE_INPUT = z.object({ enabled: z.boolean() });
 
 /** `holdFirstRead` delays the first keep-awake read, which still answers with the value at request time. */
-type TestServer = { failSave?: boolean; holdFirstRead?: Promise<void> };
+type TestServer = {
+  failSave?: boolean;
+  holdFirstRead?: Promise<void>;
+  notificationHelp?: string;
+};
 
 /** A real trpc client answering in-process: the keep-awake pair, and null for the tab's other reads. */
 function createTestClient(
   saved: { enabled: boolean },
-  { failSave = false, holdFirstRead }: TestServer,
+  { failSave = false, holdFirstRead, notificationHelp }: TestServer,
 ) {
   const save = vi.fn<(enabled: boolean) => void>();
   const heldRead = { answered: false };
@@ -55,6 +59,8 @@ function createTestClient(
                 observer.complete();
               });
               return;
+            } else if (op.path === 'tray.notificationHelp') {
+              observer.next({ result: { data: notificationHelp ?? null } });
             } else {
               const data = op.path === 'power.keepAwakeWhileWorking' ? { ...saved } : null;
               observer.next({ result: { data } });
@@ -114,6 +120,19 @@ describe('AgentsPreferencesTab — keep awake copy', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Stops your computer from going to sleep/)).toBeInTheDocument();
     expect(screen.queryByText(/Mac|battery|lid/)).not.toBeInTheDocument();
+  });
+});
+
+describe('AgentsPreferencesTab — notifications', () => {
+  it('says what to do only when the system does not show them', async () => {
+    const help = 'Your Mac is not showing them. Open System Settings.';
+    renderTab({ enabled: true }, { notificationHelp: help });
+    expect(await screen.findByText(help)).toBeInTheDocument();
+
+    cleanup();
+    const { keepAwake } = renderTab({ enabled: false });
+    await waitFor(() => expect(keepAwake()).not.toBeChecked());
+    expect(screen.queryByText(help)).not.toBeInTheDocument();
   });
 });
 

@@ -17,4 +17,9 @@ describe('trayRouter', () => {
     expect(await caller.setShowStatus({ enabled: false })).toEqual({ enabled: false });
     expect((await caller.showStatus()).enabled).toBe(false);
   });
+
+  it('has no notification help while the system has refused nothing', async () => {
+    const caller = trayRouter.createCaller({ getWindow: () => null });
+    expect(await caller.notificationHelp()).toBeNull();
+  });
 });

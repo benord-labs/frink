@@ -97,7 +97,9 @@ it('says an answer was not sent only while the panel is hidden', async () => {
   vi.useRealTimers();
   isVisible.mockReturnValue(false);
   await answerAndWait('ask:a-1');
-  expect(notify.mock.calls).toEqual([['Not sent to Chat a', 'This chat is already running.']]);
+  expect(notify.mock.calls).toEqual([
+    ['Not sent to Chat a', 'This chat is already running.', 'failed'],
+  ]);
 });
 
 it('sends a sorted message by itself only while the panel is open to show it', async () => {

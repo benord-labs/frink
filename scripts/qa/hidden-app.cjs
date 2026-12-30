@@ -13,7 +13,12 @@ const skip = (what) => console.log(`[hidden-app] Skipped opening ${what}. ${SEE_
 
 app.commandLine.appendSwitch('mute-audio');
 app.focus = noop;
-Notification.prototype.show = noop;
+// Refusing is how macOS treats an app run from source, so Frink's own cards can be driven.
+Notification.prototype.show = process.env.FRINK_QA_REFUSE_NOTICES
+  ? function refuse() {
+      this.emit('failed', {}, 'refused for QA');
+    }
+  : noop;
 
 app.on('browser-window-created', (_event, window) => {
   // A second lock: whatever still raises the window raises a transparent one.

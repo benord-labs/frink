@@ -75,6 +75,8 @@ Work it has not started yet stands in a queue on the message box, the next one f
 
 When it needs you, Frink sends a notification. What it needs stays just above the message box on your computer and iPhone. Longer questions expand with **Show more**. When several wait, **1 of 2** shows how many; answering or skipping the first brings up the next. Type your answer in the message box for the question shown there. Later questions show their own text in the chat. It never types a password or gets past a check. Click **Sign in**, do it yourself on the page, then click **I'm done**. Never type a password into a chat.
 
+If your computer refuses to show Frink's notifications, Frink shows a small card at the top right of the screen instead, for about 12 seconds. **Settings → Preferences** then says how to allow them.
+
 A later job from the same app may find that an earlier question is already settled. It closes only that question and leaves a short **Already settled** note in the chat. It sends no answer and never resumes the older job. If it is unsure, the question stays open. An app can also say what each question is about, so that you are not asked twice about the same thing while the first question is open.
 
 [The brief](brief.md) also lists what needs you, and what failed in the last day.

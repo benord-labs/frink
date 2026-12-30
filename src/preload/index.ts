@@ -6,6 +6,7 @@ import type { TranscriptTerminalDurability } from '../shared/types/assistant-mes
 import type { ChatMode } from '../shared/types/chat-mode';
 import type { DesktopBroadcastChannel } from '../shared/types/desktop-channel';
 import type { FlowConsentPromptData } from '../shared/types/flows/flow-consent';
+import { NOTICE_MESSAGE, type NoticeMessage } from '../shared/types/notice';
 import type {
   PendingMoveChatProjection,
   PromptData,
@@ -160,6 +161,7 @@ contextBridge.exposeInMainWorld('desktopApi', {
   windowIsFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
   artifactPreview: artifactPreviewApi,
   brief: createBriefApi(ipcRenderer),
+  notice: (message: NoticeMessage) => ipcRenderer.send(NOTICE_MESSAGE, message),
   listening: createListeningApi(ipcRenderer),
   browser: browserBridge,
   setWindowFramePreference: (useNativeFrame: boolean) =>
@@ -612,6 +614,8 @@ export type DesktopApi = LeaveGuardApi & {
   windowIsFullscreen: () => Promise<boolean>;
   artifactPreview: ArtifactPreviewApi;
   brief: BriefApi;
+  /** What the page with Frink's own notification cards tells main. */
+  notice: (message: NoticeMessage) => void;
   listening: ListeningApi;
   browser: typeof browserBridge;
   setWindowFramePreference: (useNativeFrame: boolean) => Promise<boolean>;

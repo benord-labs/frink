@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { Notification, powerMonitor } from 'electron';
+import { powerMonitor } from 'electron';
 import { HIDDEN_WAKE_MARKER } from '../../../shared/lib/message-markers/hidden-wake-marker';
 import { BRIEF_CHANGED } from '../../../shared/types/brief';
 import type { BrowserPageState } from '../../../shared/types/browser';
+import { notify } from '../../windows/notice';
 import { isAppRunning } from '../apps/runner';
 import { readOnlyTools } from '../apps/tools';
 import { disposeChatBrowser, getBrowserRegistry, openUnseenPage, readPage } from '../browser';
@@ -15,9 +16,6 @@ import { turnError } from '../socket/streaming/live-stream/turn-error';
 export type KeptPage = Pick<ReturnType<typeof openUnseenPage>, 'read' | 'close' | 'isOpen'>;
 
 type JobChat = { chatId: string; subChatId: string };
-
-/** Held on to, because a notification nothing refers to can lose its click. */
-let shown: Notification | null = null;
 
 /** The parts of Frink the bot acts on. Injection seam for tests; production keeps the defaults. */
 export const botHost = {
@@ -62,11 +60,10 @@ export const botHost = {
     return () => powerMonitor.off('suspend', listener);
   },
   notify: (title: string, body: string): void => {
-    shown = new Notification({ title, body });
-    shown.on('click', () => {
+    const open = () =>
       void import('../../windows/tray').then(({ showFrinkAt }) => showFrinkAt({ view: 'bot' }));
-    });
-    shown.show();
+    // Some of these are questions, and one must never sound like work that is done.
+    notify({ title, body }, open, { sound: 'needsYou' });
   },
   briefChanged: (): void => broadcastToRenderer(BRIEF_CHANGED, {}),
 };

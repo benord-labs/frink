@@ -1,4 +1,4 @@
-import { Notification, powerMonitor } from 'electron';
+import { powerMonitor } from 'electron';
 import {
   BRIEF_CHANGED,
   type Brief,
@@ -8,12 +8,14 @@ import {
   type BriefRow,
   type BriefSettings,
 } from '../../../shared/types/brief';
+import type { Notice } from '../../../shared/types/notice';
 import {
   getBriefShortcut,
   isBriefVisible,
   saveBriefShortcut,
   showBrief,
 } from '../../windows/brief';
+import { notify } from '../../windows/notice';
 import { showFrinkAt } from '../../windows/tray';
 import { dismissBotRow } from '../bot';
 import { getDatabase } from '../db';
@@ -47,8 +49,8 @@ type BriefHost = {
   isVisible: () => boolean;
   /** What the panel shows may have changed. */
   changed: () => void;
-  /** Shows a system notification that opens the brief. */
-  notify: (title: string, body: string) => void;
+  /** Shows a notification that opens the brief. */
+  notify: (title: string, body: string, sound?: Notice['sound']) => void;
   power: PowerState;
 };
 
@@ -65,7 +67,7 @@ export function createBriefService({ isVisible, changed, notify, power }: BriefH
   const awayWatch = createAwayWatch(power, recaps.onReturn);
   /** With the panel hidden, nothing else would say that an answer never left. */
   function notSent(chat: string, reason: string): void {
-    if (!isVisible()) notify(`Not sent to ${chat}`, reason);
+    if (!isVisible()) notify(`Not sent to ${chat}`, reason, 'failed');
   }
   const answers = createBriefAnswers({
     check: assertCurrent,
@@ -152,15 +154,6 @@ export function createBriefService({ isVisible, changed, notify, power }: BriefH
   };
 }
 
-/** Held on to, because a notification nothing refers to can lose its click. */
-let notification: Notification | null = null;
-
-function notify(title: string, body: string): void {
-  notification = new Notification({ title, body });
-  notification.on('click', showBrief);
-  notification.show();
-}
-
 export const {
   answerRow,
   catchUp,
@@ -178,7 +171,7 @@ export const {
 } = createBriefService({
   isVisible: isBriefVisible,
   changed: () => broadcastToRenderer(BRIEF_CHANGED, {}),
-  notify,
+  notify: (title, body, sound) => notify({ title, body }, showBrief, { sound }),
   power: {
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     state: () => powerMonitor.getSystemIdleState(1),
