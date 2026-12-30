@@ -20,7 +20,7 @@ import { BotHello } from './hello';
 import { doingNow } from './doing';
 import { eagerWork, groupTurns, startsTurn, type BotTurn } from './turns';
 import type { BotChat } from './use-bot-chat';
-import { BotWork, LiveWords } from './work';
+import { LiveWords, TimelineWork } from './work';
 
 const NO_ITEMS: MobileBotItem[] = [];
 
@@ -209,7 +209,7 @@ export function BotTranscript({
       ) : (
         renderWork(
           entry.item.id,
-          <BotWork
+          <TimelineWork
             key={`${entry.item.state}:${entry.item.at}`}
             item={entry.item}
             eager={eager.has(entry.item.id)}

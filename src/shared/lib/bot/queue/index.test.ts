@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { outsideQueue, queueOf, queueTitle } from '.';
+import { askWords, asksOf, isLongAsk, outsideQueue, queueOf, queueTitle } from '.';
 
 const ITEMS = [
   { id: 'now', state: 'running', title: 'Going now', app: null },
@@ -23,4 +23,26 @@ it('keeps the queue out of the chat, but for the job the person came to see', ()
   const ids = (shown: string | null) => outsideQueue([...ITEMS], shown).map(({ id }) => id);
   expect(ids(null)).toEqual(['now']);
   expect(ids('rain')).toEqual(['now', 'rain']);
+});
+
+it('keeps same-title questions distinct, and shows the next once the first is answered', () => {
+  const questions = ['Does the blue shop need it?', 'Does the red shop need it?'].map(
+    (question, n) => ({
+      id: `shop-${n}`,
+      title: 'Check the shop',
+      state: 'needs_you' as const,
+      ask: 'question' as const,
+      question,
+    }),
+  );
+  expect(asksOf(questions).map(askWords)).toEqual(questions.map(({ question }) => question));
+  expect(asksOf(questions)[0].id).toBe('shop-0');
+  const after = [{ ...questions[0], state: 'queued' as const }, questions[1]];
+  expect(asksOf(after)[0].id).toBe('shop-1');
+  expect(outsideQueue(questions, 'shop-0')).toEqual([questions[1]]);
+  expect(askWords({ ...questions[0], state: 'waiting' })).toBe('Check the shop. Shall I?');
+  expect(askWords({ ...questions[0], question: null })).toBe('I need you for “Check the shop”.');
+  expect(asksOf()).toEqual([]);
+  const asked = ['Blue?', 'Blue? '.repeat(40), 'Which?\nRed\nBlue', 'Which?\nRed\nBlue\nGreen'];
+  expect(asked.map(isLongAsk)).toEqual([false, true, false, true]);
 });

@@ -1,19 +1,9 @@
-import { type Atom, atom, useAtomValue, useSetAtom } from 'jotai';
+import { type Atom, atom, useAtomValue } from 'jotai';
 import { selectAtom } from 'jotai/utils';
-import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
-import { BotHello, BotWork } from '@/features/bot';
+import { createContext, type ReactNode, useContext, useMemo } from 'react';
+import { BotHello } from '@/features/bot';
 import { chatPanelsAtomFamily } from '@/lib/atoms/side-panel-dock';
-import {
-  BotColourContext,
-  botHomeAtom,
-  botPageAtom,
-  botShownItemAtom,
-  useBotLook,
-  focusMessageBox,
-} from '@/lib/bot/bot-chat';
-import { useBotWork } from '@/lib/bot/use-bot-work';
-import { useOpenJob } from '@/lib/bot/use-open-job';
-import { createBrowserActions } from '@/lib/browser/browser-actions';
+import { BotColourContext, botHomeAtom, botShownItemAtom, useBotLook } from '@/lib/bot/bot-chat';
 import {
   dayText,
   liftOpen,
@@ -24,6 +14,7 @@ import {
 } from '../../../../../shared/lib/bot/weave';
 import { outsideQueue } from '../../../../../shared/lib/bot/queue';
 import type { BotItem, BotProfile } from '../../../../../shared/types/bot';
+import { useRenderItem } from '../use-render-item';
 import { agentChatStore } from '../../stores/agent-chat-store';
 import {
   assistantIdsForSubChatMsgAtomFamily,
@@ -31,7 +22,6 @@ import {
   messageAtomFamily,
   userMessageIdsForSubChatAtomFamily,
 } from '../../stores/message-store';
-import { ImageFullscreen } from '../../ui/ImageFullscreen';
 
 function sameTurns(a: Turn[], b: Turn[]): boolean {
   return a.length === b.length && a.every(({ id, at }, i) => id === b[i].id && at === b[i].at);
@@ -110,49 +100,6 @@ type Props = {
   hasOlder: boolean;
   children: ReactNode;
 };
-
-function useRenderItem(chatId: string, items: BotItem[]) {
-  const [picture, setPicture] = useState<BotItem | null>(null);
-  const [openedAt] = useState(Date.now);
-  const work = useBotWork();
-  const openPage = useOpenJob();
-  const setPage = useSetAtom(botPageAtom);
-  const openProof = ({ proofLink }: BotItem): void => {
-    if (!proofLink) return;
-    setPage({ chatId, itemId: null });
-    createBrowserActions(chatId).openPage(proofLink);
-  };
-  const viewer = picture?.picture && (
-    <ImageFullscreen
-      images={[{ id: picture.id, filename: picture.title, url: picture.picture }]}
-      onClose={() => setPicture(null)}
-    />
-  );
-  /** The button is gone once it is pressed, so the keyboard goes back to the message box. */
-  const thenType =
-    <T,>(act: (value: T) => void) =>
-    (value: T): void => {
-      act(value);
-      focusMessageBox(chatId);
-    };
-  const question = items.find(({ state, ask }) => state === 'needs_you' && ask === 'question');
-  const renderItem = (item: BotItem): ReactNode => (
-    <BotWork
-      item={item}
-      isBusy={work.busyId === item.id}
-      isLater={item.ask === 'question' && item.id !== question?.id}
-      isNew={item.at > openedAt}
-      onDecide={thenType(work.decide)}
-      onDone={thenType((id) => work.answer(id, 'I’m done'))}
-      onStop={thenType(work.stop)}
-      onRetry={thenType(work.retry)}
-      onOpenPage={openPage}
-      onOpenPicture={setPicture}
-      onOpenProof={openProof}
-    />
-  );
-  return { renderItem, viewer };
-}
 
 function say(subChatId: string, text: string): void {
   void agentChatStore

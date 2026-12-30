@@ -1,3 +1,4 @@
+import { asksOf } from '@frink/shared/lib/bot/queue';
 import type { MobileBotHome, MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
 import type { PendingMessage } from '../../../lib/chat/pending';
 
@@ -29,14 +30,16 @@ export function groupTurns(
 
 type Work = Pick<MobileBotHome, 'news'> & { items: Pick<MobileBotItem, 'id' | 'state'>[] };
 
-/** The newest of its work that waits for the person. */
+/** The first ask is the one shown above the message box, including in voice mode. */
 export const waitsFor = ({ items }: Pick<Work, 'items'>): string | null =>
-  items.findLast(({ state }) => state === 'waiting' || state === 'needs_you')?.id ?? null;
+  asksOf(items)[0]?.id ?? null;
 
-/** The work its chat opens on: what an alert was about, else what waits, else what is new. Null for
- * the end of the chat, as after an alert about a message. */
-export const openOn = (home: Work, alerted: string | null | undefined): string | null =>
-  alerted === undefined ? (waitsFor(home) ?? home.news) : alerted;
+/** The first ask is always on the message box, so only alerts for other work need a jump. */
+export function openOn(home: Work, alerted: string | null | undefined): string | null {
+  const current = asksOf(home.items)[0]?.id;
+  if (alerted !== undefined) return alerted === current ? null : alerted;
+  return current ? null : home.news;
+}
 
 /** How many of the newest results count, beside all that waits for a yes. */
 const EAGER_RESULTS = 3;

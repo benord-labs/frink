@@ -1,7 +1,7 @@
 import { useIsFocused } from '@react-navigation/native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { queueOf } from '@frink/shared/lib/bot/queue';
+import { asksOf, queueOf } from '@frink/shared/lib/bot/queue';
 import { knownBotProfile } from '@frink/shared/types/bot';
 import type { MobileChatDetail } from '@frink/shared/types/remote/mobile';
 import type { MobileBotHome } from '@frink/shared/types/remote/mobile-bot';
@@ -9,7 +9,7 @@ import { useConnection, useResource } from '../../../lib/connection';
 import { useOverview } from '../../../lib/overview';
 import type { BotMood } from '../../../ui/BotCharacter';
 import { tell } from '../../../ui/tell';
-import { openOn, waitsFor } from './turns';
+import { openOn } from './turns';
 
 /** How long it stays pleased with a job that went well. */
 const PLEASED_MS = 2_500;
@@ -100,14 +100,13 @@ export function useBotChat(
   const isBot = opened || !!chat?.bot || row?.chatId === chatId;
   const resource = useResource({ type: 'botHome' }, { enabled: isBot });
   const { data: home, refresh } = resource;
+  const items = home?.items;
   const pleased = usePleased(home);
   // One kept from an earlier visit says nothing of what is new, and "seen" would hide that.
   const kept = useRef(resource.updatedAt);
   const fresh = resource.updatedAt === kept.current ? undefined : home;
   const { jump, setJump } = useJump(fresh, botItem);
   useSeen(fresh, resource.updatedAt, overview.refresh);
-  const latest = useRef(home);
-  latest.current = home;
   const look = useLook(home, row, chat);
   if (!isBot || !look) return null;
   const status = home?.status ?? row?.status ?? 'idle';
@@ -122,7 +121,8 @@ export function useBotChat(
   return {
     home,
     /** What it has not started yet, the next one first. */
-    queue: queueOf(home?.items),
+    queue: queueOf(items),
+    asks: asksOf(items),
     look,
     mood: moodOf(status, chat?.activity === 'running', pleased),
     hops,
@@ -131,8 +131,7 @@ export function useBotChat(
     /** Tapping it says hi, wakes it, and shows what it needs. */
     poke: () => {
       setHops((count) => count + 1);
-      const ask = latest.current && waitsFor(latest.current);
-      if (ask) setJump({ id: ask, isAsked: true });
+      setJump(null);
       if (status !== 'asleep') return;
       void wake();
     },

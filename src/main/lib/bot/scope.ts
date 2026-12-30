@@ -10,7 +10,13 @@ import type { BotJobApp } from '../db/schema/bot-jobs';
 
 /** How the agent says its job is over. */
 export type BotOutcome =
-  | { ok: boolean; summary: string; nothingNew: boolean; note: string | null }
+  | {
+      ok: boolean;
+      summary: string;
+      nothingNew: boolean;
+      note: string | null;
+      settledQuestionIds?: string[];
+    }
   | { question: string; ask: BotAskKind };
 
 /** Named sites, or any public one but `except`, to read and change nothing. */

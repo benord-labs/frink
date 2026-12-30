@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ASKS, botItem } from '../../../tests/fixtures/bot';
-import { botAsk, newsLines, overIds } from './bot';
+import { botAsk, newsLines, overIds, waitingItem } from './bot';
 
 const line = (change: Parameters<typeof botItem>[0]) => botAsk({ items: [botItem(change)] })?.line;
 
@@ -50,4 +50,16 @@ it('says what ended since, once, and an app’s news in the app’s name', () =>
     'Stockroom says: You bought a lamp for £12',
   ]);
   expect(newsLines(now, overIds(now))).toEqual([]);
+});
+
+it('reads the same first question as the message box, then advances when it is answered', () => {
+  const first = botItem({
+    id: 'blue',
+    state: 'needs_you',
+    ask: 'question',
+    question: 'Blue shop?',
+  });
+  const second = { ...first, id: 'red', question: 'Red shop?' };
+  expect(waitingItem({ items: [first, second] })?.id).toBe('blue');
+  expect(waitingItem({ items: [{ ...first, state: 'running' }, second] })?.id).toBe('red');
 });

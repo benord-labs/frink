@@ -2,7 +2,7 @@ import { setAppBotMode } from '../../../apps';
 import { findApp, type InstalledApp } from '../../../apps/installed';
 import { botHost } from '../../host';
 import { type BotJobRow, getJob } from '../../store';
-import { answerFor, askKey, rulesFor } from '../answers';
+import { answerFor, askKey, pendingJobs, rulesFor } from '../answers';
 import { namesApp } from '../avoid';
 import { answerWith, noteShown, saidLately, saidSince, saidTo, spend } from '../consent';
 import { setNews } from './news';
@@ -40,6 +40,9 @@ export async function answer({ id, reply }: Input<'answer'>): Promise<string> {
   const job = getJob(botHost.getDatabase(), id);
   if (!job || (job.state !== 'waiting' && job.state !== 'needs_you')) {
     throw new ToolRefusal('That is not waiting anymore. Call tasks to see what is.');
+  }
+  if (pendingJobs()[0]?.id !== id) {
+    throw new ToolRefusal('Answer the current ask above the message box first. This one is next.');
   }
   const own = replyFor(job, reply);
   if (job.state === 'waiting' && own.toLowerCase() === 'always') {

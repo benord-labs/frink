@@ -67,8 +67,10 @@ describe('what the chat opens on', () => {
   const item = (id: string, state: BotJobState) => ({ id, state });
   const items = [item('old', 'waiting'), item('ask', 'needs_you'), item('new', 'done')];
 
-  it('is the newest that waits, else what is new, else the end', () => {
-    expect(openOn({ items, news: 'new' }, undefined)).toBe('ask');
+  it('keeps the first ask on the message box, else opens on what is new or the end', () => {
+    expect(openOn({ items, news: 'new' }, undefined)).toBeNull();
+    expect(openOn({ items, news: 'new' }, 'old')).toBeNull();
+    expect(openOn({ items, news: 'new' }, 'ask')).toBe('ask');
     expect(openOn({ items: items.slice(2), news: 'new' }, undefined)).toBe('new');
     expect(openOn({ items: items.slice(2), news: null }, undefined)).toBeNull();
   });
