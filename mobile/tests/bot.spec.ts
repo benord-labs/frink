@@ -436,7 +436,9 @@ test.describe('how it went', () => {
     });
     await expect(page.getByText('It’s yours for £12.')).toBeVisible();
     const card = page.getByTestId('bot-result-job-1');
-    await expect(card.getByText('Message the seller', { exact: true })).toBeVisible();
+    // Its title is what the bot was asked to do, so here it would read as an order to the owner
+    await expect(card.getByText('Done', { exact: true })).toBeVisible();
+    await expect(card.getByText('Message the seller')).toHaveCount(0);
     await expect(card.getByRole('link', { name: 'See it' })).toBeVisible();
     await button(page, 'Open the picture').click();
     await expect(button(page, 'Close picture')).toBeVisible();
@@ -450,7 +452,7 @@ test.describe('how it went', () => {
       home: botHome({ items: [botItem({ proofLink: 'https://market.example/lamp' })] }),
     });
     const card = page.getByTestId('bot-result-job-1');
-    await expect(card).toHaveText(/Message the seller.*See it/);
+    await expect(card).toHaveText(/^Done.*See it/);
     await expect(card.getByRole('button')).toHaveCount(0);
   });
 
