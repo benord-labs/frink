@@ -14,6 +14,7 @@ import { BotCustomize, type BotCustomizeProps, BotMore } from './BotCustomize';
 import { BotFiles, type BotFilesProps } from './BotFiles';
 import { BotInstructions, type BotInstructionsProps } from './BotInstructions';
 import { BotName } from './BotName';
+import { BotPages, type BotPagesProps } from './BotPages';
 import { BotPhone } from './BotPhone';
 import { BotVoice } from './BotVoice';
 
@@ -21,6 +22,7 @@ export type { BotPlace } from './BotCustomize';
 
 const TABS: { value: BotPaneView['tab']; label: string }[] = [
   { value: 'activity', label: 'Activity' },
+  { value: 'pages', label: 'Pages' },
   { value: 'files', label: 'Files' },
   { value: 'customize', label: 'Customize' },
 ];
@@ -39,6 +41,7 @@ const MOVE_IN_CLASS = 'motion-safe:animate-in motion-safe:fade-in motion-safe:du
 
 type Props = BotActivityProps &
   BotFilesProps &
+  BotPagesProps &
   BotCustomizeProps &
   BotInstructionsProps & {
     profile: BotProfile;
@@ -182,6 +185,9 @@ export function BotPane({
             </TabsList>
             <TabsContent value="activity" className={cn(SCROLL_CLASS, MOVE_IN_CLASS)}>
               <BotActivity colour={profile.colour} {...rest} />
+            </TabsContent>
+            <TabsContent value="pages" className={cn(SCROLL_CLASS, MOVE_IN_CLASS)}>
+              <BotPages {...rest} />
             </TabsContent>
             <TabsContent value="files" className={cn(SCROLL_CLASS, MOVE_IN_CLASS)}>
               <BotFiles {...rest} />

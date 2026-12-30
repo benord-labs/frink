@@ -31,6 +31,8 @@ export type RootRoutes = {
     | undefined;
   /** What the agent changed in a chat's worktree. */
   Changes: { chatId: string };
+  /** The pages the bot's jobs were on. */
+  BotPages: undefined;
   Flow: { id: string };
   Run: { id: string };
   /** Hands-free voice mode for one conversation. */

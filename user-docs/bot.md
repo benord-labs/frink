@@ -24,6 +24,7 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 Click the button at the top right to open the pane. Click the bot to poke it.
 
 - **Activity**: what it is doing, what is coming up, what it has done, and what did not get done. Click something that is coming up to read exactly what it will do.
+- **Pages**: every page its background jobs opened, in order, and how long it stayed on each. Click a job to see its pages. "Again" marks a page the job had been on before. Frink keeps this on your computer for 30 days.
 - **Files**: the pictures and files it made or you gave it.
 - **Customize**: its browser and connections, how it looks, its standing instructions, its voice, and your phone. Click its name to change it.
 
@@ -69,7 +70,7 @@ A later job from the same app may find that an earlier question is already settl
 
 ## On your phone
 
-It is at the top of the chats in the iPhone app. Say yes or not now, answer it, stop it or let it try again there too. A sign-in or a check is still for the computer.
+It is at the top of the chats in the iPhone app. Say yes or not now, answer it, stop it or let it try again there too. A sign-in or a check is still for the computer. The globe at the top of its chat shows the pages it opened.
 
 With alerts on, it messages you by name when you are away from the computer. The alert never says what it is about. Tap it to see.
 

@@ -6,6 +6,7 @@ import {
 import { Platform } from 'react-native';
 import { Inbox, MessageCircle, Workflow } from 'lucide-react-native';
 import { useOverview } from '../lib/overview';
+import { BotPagesScreen } from '../screens/BotPages';
 import { ChangesScreen } from '../screens/Changes';
 import { ChatScreen } from '../screens/Chat';
 import { ChatsScreen } from '../screens/Chats';
@@ -51,11 +52,20 @@ function useStackOptions() {
     headerStyle: { backgroundColor: t.solid ? t.background : 'transparent' },
   };
   const voice: NativeStackNavigationOptions = { ...solid, title: 'Voice' };
-  return { screenOptions, solid, chat, voice };
+  // A chat opens in any tab, with what it leads to.
+  const conversation = (
+    <>
+      <Stack.Screen name="Chat" component={ChatScreen} options={chat} />
+      <Stack.Screen name="Changes" component={ChangesScreen} options={solid} />
+      <Stack.Screen name="BotPages" component={BotPagesScreen} options={solid} />
+      <Stack.Screen name="Voice" component={VoiceModeScreen} options={voice} />
+    </>
+  );
+  return { screenOptions, solid, conversation };
 }
 
 function ChatsStack() {
-  const { screenOptions, solid, chat, voice } = useStackOptions();
+  const { screenOptions, solid, conversation } = useStackOptions();
   return (
     <Stack.Navigator screenOptions={screenOptions}>
       <Stack.Screen
@@ -63,15 +73,13 @@ function ChatsStack() {
         component={ChatsScreen}
         options={{ ...solid, headerRight: computer }}
       />
-      <Stack.Screen name="Chat" component={ChatScreen} options={chat} />
-      <Stack.Screen name="Changes" component={ChangesScreen} options={solid} />
-      <Stack.Screen name="Voice" component={VoiceModeScreen} options={voice} />
+      {conversation}
     </Stack.Navigator>
   );
 }
 
 function FlowsStack() {
-  const { screenOptions, solid, chat, voice } = useStackOptions();
+  const { screenOptions, solid, conversation } = useStackOptions();
   return (
     <Stack.Navigator screenOptions={screenOptions}>
       <Stack.Screen
@@ -81,15 +89,13 @@ function FlowsStack() {
       />
       <Stack.Screen name="Flow" component={FlowScreen} options={solid} />
       <Stack.Screen name="Run" component={RunScreen} options={solid} />
-      <Stack.Screen name="Chat" component={ChatScreen} options={chat} />
-      <Stack.Screen name="Changes" component={ChangesScreen} options={solid} />
-      <Stack.Screen name="Voice" component={VoiceModeScreen} options={voice} />
+      {conversation}
     </Stack.Navigator>
   );
 }
 
 function QueueStack() {
-  const { screenOptions, solid, chat, voice } = useStackOptions();
+  const { screenOptions, solid, conversation } = useStackOptions();
   return (
     <Stack.Navigator screenOptions={screenOptions}>
       <Stack.Screen
@@ -97,9 +103,7 @@ function QueueStack() {
         component={QueueScreen}
         options={{ ...solid, headerRight: computer }}
       />
-      <Stack.Screen name="Chat" component={ChatScreen} options={chat} />
-      <Stack.Screen name="Changes" component={ChangesScreen} options={solid} />
-      <Stack.Screen name="Voice" component={VoiceModeScreen} options={voice} />
+      {conversation}
       <Stack.Screen name="Run" component={RunScreen} options={solid} />
       <Stack.Screen name="Flow" component={FlowScreen} options={solid} />
     </Stack.Navigator>
@@ -122,7 +126,7 @@ export const TABS = [
 /** A conversation, its changes and its voice mode keep the whole height. */
 export function tabBarHidden(route: RouteProp<TabRoutes>) {
   const focused = getFocusedRouteNameFromRoute(route);
-  return focused === 'Chat' || focused === 'Changes' || focused === 'Voice';
+  return ['Chat', 'Changes', 'BotPages', 'Voice'].includes(focused ?? '');
 }
 
 /** The Queue tab's badge: how many items need you, or none. */

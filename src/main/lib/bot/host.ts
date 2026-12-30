@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { Notification, powerMonitor } from 'electron';
 import { HIDDEN_WAKE_MARKER } from '../../../shared/lib/message-markers/hidden-wake-marker';
 import { BRIEF_CHANGED } from '../../../shared/types/brief';
+import type { BrowserPageState } from '../../../shared/types/browser';
 import { isAppRunning } from '../apps/runner';
 import { readOnlyTools } from '../apps/tools';
-import { disposeChatBrowser, openUnseenPage, readPage } from '../browser';
+import { disposeChatBrowser, getBrowserRegistry, openUnseenPage, readPage } from '../browser';
 import { getDatabase } from '../db';
 import { broadcastToRenderer, sendMessage } from '../socket/client';
 import { getActiveExecution } from '../socket/streaming/execution-registry';
@@ -48,6 +49,11 @@ export const botHost = {
   },
   turnError,
   closeBrowser: disposeChatBrowser,
+  /** The tabs of a chat's browser, at once and then after every change; returns the unsubscribe. */
+  onPages: (
+    chatId: string,
+    listener: (tabs: Pick<BrowserPageState, 'pageId' | 'url'>[]) => void,
+  ): (() => void) => getBrowserRegistry().onState(chatId, ({ pages }) => listener(pages)),
   readPage,
   openPage: (): KeptPage => openUnseenPage(),
   /** Runs as the computer goes to sleep; returns the unsubscribe. */

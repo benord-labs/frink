@@ -104,6 +104,7 @@ export function initDatabase() {
     ensureOpenTurnsTable(sqlite);
     ensureBotJobsTable(sqlite);
     ensureSubAgentsTable(sqlite);
+    ensureBotPagesTable(sqlite);
 
     // One-shot sweep: classify legacy OAuth-snapshot rows vs API-key rows.
     // Idempotent (guarded by user_version). Aborts safely on no-keyring / decrypt errors.
@@ -367,6 +368,21 @@ export function ensureSubAgentsTable(dbInstance: NodeSqliteDatabase): void {
     CREATE INDEX IF NOT EXISTS sub_agents_tab_idx ON sub_agents (sub_chat_id);
     CREATE INDEX IF NOT EXISTS sub_agents_parent_idx ON sub_agents (parent_chat_id);
     CREATE INDEX IF NOT EXISTS sub_agents_parent_tab_idx ON sub_agents (parent_sub_chat_id);
+  `);
+}
+
+/** Mirrors migration 0124 for the same risk; every job of the bot writes it. */
+export function ensureBotPagesTable(dbInstance: NodeSqliteDatabase): void {
+  dbInstance.exec(`
+    CREATE TABLE IF NOT EXISTS bot_pages (
+      id integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+      job_id text NOT NULL,
+      url text NOT NULL,
+      opened_at integer NOT NULL,
+      left_at integer,
+      FOREIGN KEY (job_id) REFERENCES bot_jobs(id) ON UPDATE no action ON DELETE cascade
+    );
+    CREATE INDEX IF NOT EXISTS bot_pages_job_idx ON bot_pages (job_id);
   `);
 }
 

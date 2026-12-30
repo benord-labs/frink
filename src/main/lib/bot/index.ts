@@ -26,6 +26,7 @@ import {
 } from './store';
 
 export { deleteRoutine } from './routines';
+export { readTrails } from './pages';
 export { retryJob } from './requests';
 export { answerJob, cancelJob } from './runner';
 export { decide } from './home/answers';

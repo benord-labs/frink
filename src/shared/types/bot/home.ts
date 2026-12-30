@@ -167,6 +167,18 @@ export type BotDecision =
   | { id: string; say: 'yes' | 'no' }
   | { id: string; say: 'always'; shown: AppBotRequest };
 
+/** Where a job's browser went, in order. */
+export type BotTrail = {
+  /** The job's. */
+  id: string;
+  title: string;
+  /** The app that asked for it; null for the owner's own task. */
+  app: string | null;
+  at: number;
+  /** `url` is the site and path alone; `ms` is null while it is there, or when that is not known. */
+  pages: Array<{ url: string; ms: number | null }>;
+};
+
 export type BotFile = {
   id: string;
   name: string;

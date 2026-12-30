@@ -48,6 +48,9 @@ export class TestHost {
   sleep: () => void = () => undefined;
   readonly notified: string[] = [];
   readonly closed: string[] = [];
+  /** The tabs of each chat's browser, and who is told of them. */
+  private readonly tabs = new Map<string, Array<{ pageId: string; url: string }>>();
+  private readonly telling = new Map<string, () => void>();
   readonly turns = new Map<string, AbortController>();
   /** Everything each turn was sent, in order. */
   readonly sent: AgentTurn[] = [];
@@ -73,6 +76,12 @@ export class TestHost {
       },
       turnError: () => null,
       closeBrowser: (chatId: string) => this.closed.push(chatId),
+      onPages: (chatId, listener) => {
+        const tell = (): void => listener(this.tabs.get(chatId) ?? []);
+        this.telling.set(chatId, tell);
+        tell();
+        return () => void this.telling.delete(chatId);
+      },
       readPage: (request) => this.reader(request),
       openPage: () => {
         const page = { isOpen: true };
@@ -124,6 +133,15 @@ export class TestHost {
         bot: { sites: [SHOP], why: 'Post your listings', mode },
       },
     });
+  }
+
+  /** A chat's browser is on these addresses now, one for each tab. */
+  browse(chatId: string, ...urls: string[]): void {
+    this.tabs.set(
+      chatId,
+      urls.map((url, n) => ({ pageId: `tab-${n}`, url })),
+    );
+    this.telling.get(chatId)?.();
   }
 
   /** The owner writes in the bot's chat. */

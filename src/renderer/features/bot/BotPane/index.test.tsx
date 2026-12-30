@@ -42,6 +42,7 @@ function Pane(props: Partial<PaneProps>) {
         items={[]}
         tasks={[]}
         now={0}
+        trails={[]}
         files={[]}
         customize={null}
         instructions=""

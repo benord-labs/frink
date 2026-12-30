@@ -595,3 +595,15 @@ for (const scheme of ['dark', 'light'] as const)
     await page.waitForTimeout(700);
     await shot(page, 'hello', scheme);
   });
+
+test('the globe shows the pages its jobs opened, in order', async ({ page }) => {
+  await openBot(page, { home: botHome() });
+  await page.getByTestId('bot-pages-open').click();
+  const pages = page.getByTestId('bot-pages');
+  await expect(pages.getByText('Today: 3 pages · 14s')).toBeVisible();
+  await expect(pages.getByText('market.example/people/7')).toHaveCount(0);
+  await pages.getByText('Message the seller').click();
+  await expect(pages.getByText('market.example/people/7')).toBeVisible();
+  await expect(pages.getByText('again · 2s')).toBeVisible();
+  await shot(page, 'pages', 'light');
+});

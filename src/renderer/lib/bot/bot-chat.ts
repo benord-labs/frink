@@ -58,7 +58,7 @@ export const botShownItemAtom = atom<string | null>(null);
 export type BotSlide = 'character' | 'instructions' | 'voice' | 'phone' | 'more';
 /** Where the person is in the pane, so they come back to it. */
 export type BotPaneView = {
-  tab: 'activity' | 'files' | 'customize';
+  tab: 'activity' | 'pages' | 'files' | 'customize';
   slide: BotSlide | null;
   /** The row they pressed last. */
   row: string | null;
