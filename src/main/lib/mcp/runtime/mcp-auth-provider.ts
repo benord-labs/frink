@@ -42,6 +42,13 @@ export async function reachableClientMetadataUrl(
 /** Frink's own Google app, baked in when a build is made: Google registers no app by itself, and this public repo may not carry one. */
 export const googleClientId = (): string | undefined => import.meta.env.MAIN_VITE_GOOGLE_CLIENT_ID;
 
+/** A sign-in made with an earlier Google app: this build has no secret for it, so it can never be renewed. */
+export function isReplacedGoogleClient(clientId: string): boolean {
+  const current = googleClientId();
+  // A build without the app proves nothing: another copy sharing this sign-in may still renew it.
+  return Boolean(current) && clientId !== current && clientId.endsWith('.apps.googleusercontent.com');
+}
+
 /** Google refuses an exchange or renewal without the app's secret; no other server ever gets it. */
 function pinnedClient(clientId: string): OAuthClientInformationMixed {
   const secret: string | undefined = clientId === googleClientId() ? import.meta.env.MAIN_VITE_GOOGLE_CLIENT_SECRET : undefined;

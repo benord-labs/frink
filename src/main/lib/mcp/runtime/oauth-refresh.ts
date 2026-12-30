@@ -1,7 +1,7 @@
 /** Session-start token refresh through the MCP SDK: the same provider as consent, but no browser can ever open. */
 import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
-import { FrinkMcpAuthProvider, oauthFetch } from './mcp-auth-provider';
+import { FrinkMcpAuthProvider, isReplacedGoogleClient, oauthFetch } from './mcp-auth-provider';
 
 export type RefreshInput = {
   url: string;
@@ -20,6 +20,7 @@ export class OAuthGrantRejectedError extends Error {
 
 /** Renew a stored credential: the stored client id is pinned (no re-registration) and the SDK's authorize fallback throws instead of opening a browser. */
 export async function refreshOAuthThroughSdk(input: RefreshInput): Promise<RefreshedTokens> {
+  if (isReplacedGoogleClient(input.oauth.clientId)) throw new OAuthGrantRejectedError();
   let refreshed: OAuthTokens | undefined;
   const provider = new FrinkMcpAuthProvider({
     redirectUrl: 'http://127.0.0.1/callback',

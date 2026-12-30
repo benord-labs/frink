@@ -65,6 +65,23 @@ describe('refreshOAuthThroughSdk', () => {
     }
   });
 
+  it.each([
+    { build: 'a newer Google app', clientId: 'new.apps.googleusercontent.com', reconnect: true },
+    { build: 'no Google app', clientId: '', reconnect: false },
+  ])('in a build with $build, a sign-in from an older Google app needs reconnecting: $reconnect', async ({ clientId, reconnect }) => {
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_ID', clientId);
+    try {
+      const calls = mockVendor(() => Response.json({ error: 'invalid_request', error_description: 'client_secret is missing.' }, { status: 400 }));
+      const old = { ...input, oauth: { ...input.oauth, clientId: 'old.apps.googleusercontent.com' } };
+      const failure = await refreshOAuthThroughSdk(old).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure instanceof OAuthGrantRejectedError).toBe(reconnect);
+      expect(calls.some((c) => c.url === `${AS}/token`)).toBe(!reconnect);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('takes a rotated refresh token when the vendor issues one', async () => {
     mockVendor(() => Response.json({ access_token: 'new', token_type: 'bearer', refresh_token: 'r-new' }));
     await expect(refreshOAuthThroughSdk(input)).resolves.toMatchObject({ refreshToken: 'r-new', expiresAt: undefined });
