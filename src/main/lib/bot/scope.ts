@@ -21,6 +21,8 @@ export type BotOutcome =
 
 /** What a job wants the owner to be told later. */
 export type Reminder = { words: string; at: string };
+/** What a job wants to look at again, and what it saw this time. */
+export type Look = { what: string; saw: string | null; at: string };
 
 /** Named sites, or any public one but `except`, to read and change nothing. */
 type ScopeSites = ReadonlySet<string> | { except: (origin: string) => boolean };
@@ -43,8 +45,12 @@ export type BotScope = {
   readonly keepPicture?: () => Promise<void>;
   /** Whether the owner has a question of this app about the same thing to answer already. */
   readonly isAsked?: (about: string) => boolean;
+  /** It is a look the bot set for itself, so it only reads, also on sites with a name. */
+  readonly isLook?: boolean;
   /** Sets a reminder for the owner and says when it comes; throws what is wrong with it. */
   readonly remind?: (reminder: Reminder) => string;
+  /** Sets a look for later in the same way; a job without it may set none. */
+  readonly lookAgain?: (look: Look) => string;
   /** False once the turn is over. */
   running: boolean;
   outcome: BotOutcome | null;
@@ -66,6 +72,7 @@ const BROWSER_TOOLS = [
 export const BOT_FINISH = 'bot_finish';
 export const BOT_ASK = 'bot_ask';
 export const BOT_REMIND = 'bot_remind';
+export const BOT_LOOK_AGAIN = 'bot_look_again';
 
 /** The tools of Frink's own server a job has. */
 export const BOT_FRINK_TOOLS: ReadonlySet<string> = new Set([
@@ -73,6 +80,7 @@ export const BOT_FRINK_TOOLS: ReadonlySet<string> = new Set([
   BOT_FINISH,
   BOT_ASK,
   BOT_REMIND,
+  BOT_LOOK_AGAIN,
 ]);
 
 const JOB_OVER = 'This job is over, so no tool can be used. Stop here.';
@@ -123,8 +131,8 @@ function appToolAllowed({ apps }: BotScope, fullName: string): boolean {
 const mayAct = ({ running, outcome, signal }: BotScope): boolean =>
   running && outcome === null && !signal?.aborted;
 
-/** Whether a job may use any site, and so only read. */
-export const readsOnly = ({ sites }: BotScope): boolean => 'except' in sites;
+/** Whether a job may only read: on any site, or as a look of the bot's own. */
+export const readsOnly = ({ sites, isLook }: BotScope): boolean => 'except' in sites || !!isLook;
 
 /** A site with a name on the internet, so nothing on this computer or its network. */
 export function isPublicSite(origin: string): boolean {

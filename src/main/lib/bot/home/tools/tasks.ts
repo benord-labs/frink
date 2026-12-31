@@ -44,7 +44,10 @@ function localAddress(instructions: string): string | undefined {
 }
 
 /** Sites a job may act on. The owner's instructions can rule one out for good. */
-function sitesFor({ sites, instructions }: Input<'schedule'>): BotSites {
+export function sitesFor({
+  sites,
+  instructions,
+}: Pick<Input<'schedule'>, 'sites' | 'instructions'>): BotSites {
   if (sites === 'any') {
     const local = localAddress(instructions);
     if (!local) return sites;
@@ -57,6 +60,16 @@ function sitesFor({ sites, instructions }: Input<'schedule'>): BotSites {
   return origins;
 }
 
+/** The sites and apps of these that the owner did not write about. */
+export function notNamed(sites: BotSites, appIds: string[]): string[] {
+  const said = saidLately().join('\n');
+  const known = `${said}\n${readMemory(botHost.getDatabase())}`;
+  return [
+    ...(sites === 'any' ? [] : sites.filter((origin) => !namesSite(known, origin))),
+    ...appIds.map(appName).filter((app) => !namesApp(said, app)),
+  ];
+}
+
 /** Tasks put to the owner for a yes, as they were then. */
 const asked = new Map<string, BotRoutineInput>();
 
@@ -65,12 +78,7 @@ const asked = new Map<string, BotRoutineInput>();
  * things up or reminds is saved at once, and one that uses a site or an app always takes a yes. */
 function wantedTask(task: BotRoutineInput): BotRoutineInput {
   const { id, name, instructions, when, sites, appIds, isReminder } = task;
-  const said = saidLately().join('\n');
-  const known = `${said}\n${readMemory(botHost.getDatabase())}`;
-  const news = [
-    ...(sites === 'any' ? [] : sites.filter((origin) => !namesSite(known, origin))),
-    ...appIds.map(appName).filter((app) => !namesApp(said, app)),
-  ];
+  const news = notNamed(sites, appIds);
   const onlyLooks = sites === 'any' || sites.length === 0;
   const needsNoYes =
     when.kind === 'event' ? onlyLooks && appIds.length === 0 : news.length === 0 && asksForLater();

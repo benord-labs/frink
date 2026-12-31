@@ -229,10 +229,14 @@ describe('a task that starts on it', () => {
     }
     await vi.waitFor(() => expect(host.sent).toHaveLength(2));
   }
+  // A day's forty runs take longer than waitFor's usual second on a busy machine.
   const over = (count: number) =>
-    vi.waitFor(() => {
-      expect(runs().map(({ state }) => state)).toEqual(Array(count).fill('done'));
-    });
+    vi.waitFor(
+      () => {
+        expect(runs().map(({ state }) => state)).toEqual(Array(count).fill('done'));
+      },
+      { timeout: 4_000 },
+    );
 
   beforeEach(() => {
     host.now += 1_000;

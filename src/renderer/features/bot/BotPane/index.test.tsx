@@ -29,6 +29,7 @@ const TASK: BotTask = {
   sites: [],
   appIds: [],
   isReminder: false,
+  isOwn: false,
   nextAt: 1000,
   lastRunAt: null,
 };
@@ -118,6 +119,18 @@ describe('BotPane', () => {
     expect(screen.getByText('Tell me the news').hidden).toBe(true);
     fireEvent.click(row('Morning news'));
     expect(screen.getByText('Tell me the news').hidden).toBe(false);
+  });
+
+  it('says which ones the bot set for itself, and that one waits while it is held back', () => {
+    const own = { ...TASK, title: 'Did the seller answer?', isOwn: true };
+    const { rerender } = render(<Pane tasks={[own]} />);
+    expect(screen.getByText('I set this myself')).toBeTruthy();
+    expect(screen.queryByText('Waiting')).toBeNull();
+    rerender(<Pane tasks={[own]} now={2000} />);
+    expect(screen.getByText('Waiting')).toBeTruthy();
+    rerender(<Pane tasks={[TASK]} now={2000} />);
+    expect(screen.queryByText('I set this myself')).toBeNull();
+    expect(screen.queryByText('Waiting')).toBeNull();
   });
 
   it('says when an answer goes that waits, and Next of any other job', () => {

@@ -8,9 +8,9 @@ import type {
 } from '../../../shared/types/bot';
 import { findApp, isWork, tellsOf } from '../apps/installed';
 import { captureContained } from '../sentry';
-import { mayFollowUp } from './follow-ups/limits';
+import { mayFollowUp, noteDropped } from './follow-ups/limits';
 import { botHost } from './host';
-import { ON_NEWS, REPEATS } from './prompt';
+import { lookEnds, ON_NEWS, REPEATS } from './prompt';
 import { dayHasRoom, startOfToday, takeJob, tellOnceToday } from './requests';
 import { botChanged, cancelJob, openedAt, tellOwner } from './runner';
 import {
@@ -121,11 +121,22 @@ export function comingUp(): BotTask[] {
   const db = botHost.getDatabase();
   const isPaused = readPaused(db);
   const tasks = readRoutines(db).map((routine): BotTask => {
-    const { id, name: title, instructions, when, sites, appIds, isReminder, lastRunAt } = routine;
+    const {
+      id,
+      name: title,
+      instructions,
+      when,
+      sites,
+      appIds,
+      isReminder,
+      lastRunAt,
+      own,
+    } = routine;
     const task = { id, title, instructions, when, sites, appIds, isReminder, lastRunAt };
-    if (when.kind === 'event') return { ...task, whenSays: whenSays(when), nextAt: null };
+    const isOwn = !!own;
+    if (when.kind === 'event') return { ...task, isOwn, whenSays: whenSays(when), nextAt: null };
     const next = Math.max(nextTime(routine, botHost.now()) ?? 0, retryAt(routine) ?? 0);
-    return { ...task, nextAt: (isReminder && !routine.own) || !isPaused ? next : null };
+    return { ...task, isOwn, nextAt: (isReminder && !isOwn) || !isPaused ? next : null };
   });
   return tasks.sort((a, b) => (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity));
 }
@@ -140,13 +151,14 @@ const ENDS: Record<BotRoutineWhen['kind'], string> = {
 };
 
 function jobOf(routine: StoredRoutine, key: string): Omit<NewBotJob, 'createdAt'> {
+  const { look } = routine.own ?? {};
   return {
     sourceKind: 'routine',
     sourceId: routine.id,
     sourceName: routine.name,
     key,
     title: routine.name,
-    instructions: routine.instructions + ENDS[routine.when.kind],
+    instructions: routine.instructions + (look ? lookEnds(look) : ENDS[routine.when.kind]),
     data: routine.note,
     // One of its apps may have been removed since.
     apps: routine.appIds.flatMap((appId) => (findApp(appId) ? [{ appId, tools: null }] : [])),
@@ -308,7 +320,8 @@ export function dropUntold(): void {
   }
 }
 
-const dueKey = ({ own }: StoredRoutine, due: number): string => (own ? ownKey(due) : `due:${due}`);
+const dueKey = ({ own }: StoredRoutine, due: number): string =>
+  own ? ownKey(own, due) : `due:${due}`;
 
 /** The time a routine is due for and did nothing about yet: the due time is the job's key. */
 function openDue(routine: StoredRoutine): number | null {
@@ -323,9 +336,10 @@ function checkRoutine(routine: StoredRoutine): void {
   const { id, when, isReminder } = routine;
   if (when.kind === 'event') return runOnNews(routine, when);
   const due = openDue(routine);
-  if (due === null || (routine.own && !mayFollowUp())) return;
+  if (due === null || (routine.own && !mayFollowUp(routine))) return;
   if (isReminder) return remind(routine, due);
-  if (now - due <= MAX_LATE_MS) {
+  // One of the bot's own is still worth it late, and nobody waits to hear that it was missed.
+  if (now - due <= MAX_LATE_MS || routine.own) {
     if (retryAt(routine) === null) startDue(routine, due);
     // Told, since no later time makes up for it.
   } else if (when.kind === 'once')
@@ -413,8 +427,12 @@ const isSameNews = (one: BotRoutineWhen | undefined, other: BotNewsWhen): boolea
   one.event === other.event &&
   one.words === other.words;
 
-/** Adds a routine, or changes the one it names; returns its id. Without `own` it is the owner's. */
-export function saveRoutine({ id, ...input }: BotRoutineInput, own?: StoredRoutine['own']): string {
+/** Adds a routine, or changes the one it names; returns its id. Without `own` it is the owner's; the
+ * bot's own keep the id they come with. */
+export function saveRoutine(
+  { id, ...input }: BotRoutineInput,
+  own?: Required<Pick<StoredRoutine, 'own' | 'note'>>,
+): string {
   assertFits({ id, ...input });
   const db = botHost.getDatabase();
   const routines = readRoutines(db);
@@ -425,13 +443,14 @@ export function saveRoutine({ id, ...input }: BotRoutineInput, own?: StoredRouti
   const now = botHost.now();
   const routine: StoredRoutine = {
     ...input,
-    id: known?.id ?? randomUUID(),
+    id: known?.id ?? (own && id) ?? randomUUID(),
     lastRunAt: known?.lastRunAt ?? null,
     skippedAt: known?.skippedAt ?? null,
     note: isSameWork ? known.note : null,
     since: now,
     newsSince: now,
-    own,
+    own: undefined,
+    ...own,
   };
   const goesOn = when.kind === 'event' && isSameNews(known?.when, when);
   if (goesOn) routine.newsSince = known.newsSince;
@@ -442,8 +461,15 @@ export function saveRoutine({ id, ...input }: BotRoutineInput, own?: StoredRouti
   return routine.id;
 }
 
-export function deleteRoutine(id: string): void {
+export function endRoutine(id: string): void {
   remove(id);
   dropQueued(id);
   botChanged();
+}
+
+/** The owner drops a routine. */
+export function deleteRoutine(id: string): void {
+  const isOwn = readRoutines(botHost.getDatabase()).some((each) => each.id === id && each.own);
+  if (isOwn) noteDropped(id);
+  endRoutine(id);
 }

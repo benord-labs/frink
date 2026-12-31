@@ -39,8 +39,8 @@ export type StoredRoutine = Required<BotRoutineInput> & {
   skippedAt: number | null;
   /** What the last run saw, in the bot's own words, for the next one to compare with. */
   note: string | null;
-  /** Set for one the bot set for itself, with the job or the task that did so. */
-  own?: { by: string };
+  /** Set for one the bot set for itself; for a look, with which one in a row it is. */
+  own?: { look?: number };
 };
 
 const PAUSED_KEY = 'bot.paused';
@@ -66,13 +66,18 @@ export const isNewsRun = ({ sourceKind, key }: Pick<BotJobRow, 'sourceKind' | 'k
   sourceKind === 'routine' && key.startsWith(RUN_KEY);
 
 const OWN_KEY = 'own:';
+const LOOK_KEY = `${OWN_KEY}look:`;
 /** The key of what comes of a one-off the bot set for itself. */
-export const ownKey = (due: number): string => OWN_KEY + due;
+export const ownKey = ({ look }: NonNullable<StoredRoutine['own']>, due: number): string =>
+  look === undefined ? OWN_KEY + due : `${LOOK_KEY}${look}:${due}`;
+/** Which look in a row a job is that the bot set for itself; 0 for any other. A look only reads. */
+export const lookNumber = ({ sourceKind, key }: Pick<BotJobRow, 'sourceKind' | 'key'>): number =>
+  sourceKind === 'routine' && key.startsWith(LOOK_KEY) ? parseInt(key.slice(LOOK_KEY.length)) : 0;
 
 /** Whether a job browses signed in nowhere. What an app says may be a stranger's words, and one that
  * may go to any site could take there what it saw in the owner's accounts. */
 export const isSignedOut = (job: Pick<BotJobRow, 'sourceKind' | 'key' | 'sites'>): boolean =>
-  isNewsRun(job) && job.sites === 'any';
+  (isNewsRun(job) || lookNumber(job) > 0) && job.sites === 'any';
 
 /** States a job can still leave. */
 export const OPEN_STATES: BotJobState[] = ['waiting', 'queued', 'running', 'needs_you'];
@@ -194,12 +199,23 @@ export function countNewsSince(db: Db, appId: string, since: number): number {
 /** What the bot told the owner since then because of what it had set for itself. */
 export function countOwnToldSince(db: Db, since: number): number {
   const isOwn = and(eq(botJobs.sourceKind, 'routine'), keyBegins(OWN_KEY));
+  const isTold = and(eq(botJobs.state, 'done'), eq(botJobs.nothingNew, false));
   const row = db
     .select({ told: count() })
     .from(botJobs)
-    .where(and(isOwn, gt(botJobs.endedAt, since), eq(botJobs.nothingNew, false)))
+    .where(and(isOwn, isTold, gt(botJobs.endedAt, since)))
     .get();
   return row?.told ?? 0;
+}
+
+export function countLooksSince(db: Db, since: number): number {
+  const isLook = and(eq(botJobs.sourceKind, 'routine'), keyBegins(LOOK_KEY));
+  const row = db
+    .select({ looks: count() })
+    .from(botJobs)
+    .where(and(isLook, gte(botJobs.createdAt, since)))
+    .get();
+  return row?.looks ?? 0;
 }
 
 /** News a task starts on that it has no run for; oldest first. */
@@ -255,11 +271,13 @@ export function countJobsSince(db: Db, since: number, runs?: 'timed' | 'news'): 
   return row?.jobs ?? 0;
 }
 
-/** What waits for the owner, and what failed since `failedSince`, unless they put it aside. */
+/** What waits for the owner, and what failed since `failedSince`, unless they put it aside. They did
+ * not ask for the bot's own looks, so a failed one is not their concern. */
 export function jobsForBrief(db: Db, failedSince: number): BotJobRow[] {
   return jobsIn(db, ['waiting', 'needs_you', 'failed']).filter(
-    ({ state, endedAt, dismissed }) =>
-      !dismissed && (state !== 'failed' || (endedAt ?? 0) >= failedSince),
+    ({ endedAt, dismissed, ...job }) =>
+      !dismissed &&
+      (job.state !== 'failed' || ((endedAt ?? 0) >= failedSince && lookNumber(job) === 0)),
   );
 }
 
