@@ -2,6 +2,7 @@ import { toOrigin } from '../../../../shared/lib/browser/origin';
 import type { BotItem } from '../../../../shared/types/bot';
 import { findApp } from '../../apps/installed';
 import { botHost } from '../host';
+import { heldUntil } from '../limit';
 import { beginsAt } from '../replies';
 import { type BotJobRow, isNews, shownJobs } from '../store';
 import { PROOF } from '../tools';
@@ -65,6 +66,7 @@ async function toItem(job: BotJobRow): Promise<BotItem> {
     preview,
     state,
     beginsAt: state === 'queued' ? beginsAt(job) : null,
+    heldUntil: (state === 'queued' && heldUntil()) || undefined,
     ...saidIn(job),
     picture: await pictureOf(job),
     ...(isNews(job) && { photos: photosOf(job) }),

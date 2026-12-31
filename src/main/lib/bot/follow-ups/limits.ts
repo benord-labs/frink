@@ -1,6 +1,7 @@
 import { getPreference, setPreference } from '../../db/repos/composer-settings';
 import { readSeenAt } from '../home/store';
 import { botHost } from '../host';
+import { heldUntil } from '../limit';
 import { startOfToday } from '../requests';
 import { areAppsUp } from '../runner';
 import {
@@ -53,8 +54,9 @@ export function mayFollowUp({ isReminder }: Pick<StoredRoutine, 'isReminder'>): 
   if (readPaused(db) || isNight(botHost.now())) return false;
   if (!isReminder && countLooksSince(db, startOfToday()) >= LOOKS_A_DAY) return false;
   // One that runs, or is about to, may have something to tell too.
+  const mayStart = heldUntil() === null;
   const running = jobsIn(db, OPEN_STATES).filter(
-    (job) => lookNumber(job) > 0 && (job.state === 'running' || areAppsUp(job)),
+    (job) => lookNumber(job) > 0 && (job.state === 'running' || (mayStart && areAppsUp(job))),
   ).length;
   return countOwnToldSince(db, readSeenAt(db)) + running < MAX_UNSEEN;
 }

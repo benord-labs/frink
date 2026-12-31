@@ -107,6 +107,23 @@ describe('live stream recovery registry', () => {
     expect(terminal.error).toBe(error);
   });
 
+  it('keeps when a usage limit that ended the turn resets, and drops it with the error', () => {
+    const run = { chatId: 'chat', subChatId: 'sub', assistantMessageId: 'assistant' };
+    setActiveExecution('sub', new AbortController(), undefined, run);
+    const streamEpoch = resolveLiveStreamEpoch('sub', 'assistant');
+    const limit = { type: 'error', errorText: 'Limit', debugInfo: { resetsAt: 9_000 } };
+    recordLiveStreamStart({ ...run, streamEpoch });
+    recordLiveStreamChunk({ ...run, streamEpoch, messageIndex: 0, chunk: { type: 'finish' } });
+    recordLiveStreamChunk({ ...run, streamEpoch, messageIndex: 1, chunk: limit });
+    deleteActiveExecution('sub');
+    beginLiveStreamCompletion({ ...run, streamEpoch, continuesWakeHold: false });
+    settleLiveStreamCompletion({ ...run, streamEpoch });
+    expect(getLiveStreamSeed('sub').terminals[0]).toMatchObject({
+      error: 'Limit',
+      resetsAt: 9_000,
+    });
+  });
+
   it('returns a bounded seed and transfers paint ownership after renderer loss', () => {
     setActiveExecution('sub', new AbortController(), 7, {
       chatId: 'chat',

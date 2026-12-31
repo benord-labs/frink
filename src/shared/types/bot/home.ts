@@ -116,6 +116,8 @@ export type BotItem = {
   summary: string | null;
   /** Epoch ms: when it begins on an answer that waits for its time; null for anything else. */
   beginsAt: number | null;
+  /** Epoch ms: when it is tried next, while Claude's usage limit holds it. */
+  heldUntil?: number;
   /** The page that shows the job was done, when it is on a site of the job. */
   proofLink: string | null;
   picture: PictureUrl | null;

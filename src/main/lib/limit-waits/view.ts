@@ -40,7 +40,9 @@ export const nudgePrefix = (messageId: string) => `limit-carry-on:${messageId}:`
 /** Whether the reply `messageId` answered anything; the limit notice itself is not an answer. */
 export function answered(messages: readonly TurnMessage[], messageId: string): boolean {
   // SAFETY: persisted parts are UI message parts, each an object whose `type` discriminates.
-  const parts = (messages.find((m) => m.id === messageId)?.parts ?? []) as FinalPartLike[];
+  const all = (messages.find((m) => m.id === messageId)?.parts ?? []) as FinalPartLike[];
+  // Frink's own notes, such as how the turn's goal stands, follow what the agent said.
+  const parts = all.filter(({ type }) => !type.startsWith('data-'));
   const notice = extractTrailingUsageLimitText(parts);
   const at = parts.findLastIndex((part) => part.type === 'text' && part.text === notice);
   const answer = notice === null ? parts : parts.filter((_, index) => index !== at);

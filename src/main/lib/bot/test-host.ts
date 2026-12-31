@@ -11,6 +11,7 @@ import {
 } from '../mcp/dynamic-chat-server';
 import type { McpToolResult } from '../mcp/tool-result';
 import type { BotMode } from '../../../shared/types/bot';
+import { forgetLimit } from './limit';
 import { forgetShown } from './home/consent';
 import { homeHost } from './home/host';
 import { readHome } from './home/store';
@@ -89,7 +90,11 @@ export class TestHost {
         this.turns.get(subChatId)?.abort();
         this.turns.delete(subChatId);
       },
+      isSettling: () => false,
+      dropSession: async () => undefined,
       turnError: () => null,
+      limitBeforeWork: () => null,
+      claudeAccount: () => 'owner',
       closeBrowser: (chatId: string) => this.closed.push(chatId),
       onPages: (chatId, listener) => {
         const tell = (): void => listener(this.tabs.get(chatId) ?? []);
@@ -117,6 +122,7 @@ export class TestHost {
       briefChanged: () => undefined,
     } satisfies Partial<typeof botHost>);
     forgetShown();
+    forgetLimit();
     Object.assign(homeHost, {
       send: (payload) => this.wake(payload),
       isMidWork: async () => this.isMidWork,

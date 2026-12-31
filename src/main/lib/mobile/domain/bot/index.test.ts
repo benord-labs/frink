@@ -10,6 +10,7 @@ import { findApp, saveApp } from '../../../apps/installed';
 import { resetAppRunnerForTests } from '../../../apps/runner';
 import { setPaused, startBot, stopBot } from '../../../bot';
 import { setHomeTools } from '../../../bot/home/registry';
+import { holdForLimit } from '../../../bot/limit';
 import { tellNews } from '../../../bot/news';
 import { type JobRequest, requestJob } from '../../../bot/requests';
 import { BOT_TIMING } from '../../../bot/runner';
@@ -199,6 +200,13 @@ describe('the bot on the phone', () => {
     expect((await home()).asksToSend).toBe(false);
     await phone({ type: 'botAsksToSend', on: true });
     expect((await home()).asksToSend).toBe(true);
+  });
+
+  it('says that work waits for the usage limit, and until when', async () => {
+    host.addApp('auto');
+    holdForLimit(host.now + 3_600_000);
+    const { id } = await ask();
+    expect((await itemOf(id))?.heldUntil).toBe(host.now + 3_660_000);
   });
 });
 
