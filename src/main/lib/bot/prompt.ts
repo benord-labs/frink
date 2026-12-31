@@ -2,6 +2,7 @@ import { wrapPageText } from '../browser/safety/untrusted-content';
 import { type OpenQuestion, questionText } from './questions';
 import type { BotScope } from './scope';
 import { type BotJobRow, isNewsRun, isSignedOut } from './store';
+import { localTime } from './when';
 
 const RULES = `You are Frink's bot. You do one job for the owner of this computer, on your own and out of sight: nobody watches you or approves each step, and what you do on a site is done as the owner.
 
@@ -79,7 +80,8 @@ const sitesOf = (sites: string[]): string =>
   sites.length === 0 ? '' : list('Sites you may use', sites) + NAMED_SITES;
 
 /** What the agent is sent: the job, or the owner's answer to what it asked. */
-export function jobMessage(job: SentJob, questions: OpenQuestion[] = []): string {
+export function jobMessage(job: SentJob, questions: OpenQuestion[], now: number): string {
+  const time = `\n\nIt is ${localTime(now)}.`;
   const earlier =
     questions.length === 0
       ? ''
@@ -95,11 +97,11 @@ ${
 }`;
   if (job.reply !== null) {
     const answer = job.ask === 'question' ? `The owner answered:\n${job.reply}` : LOOK_AGAIN;
-    return `${answer}\n\nThen carry on with the job.${earlier}`;
+    return `${answer}\n\nThen carry on with the job.${time}${earlier}`;
   }
   return [
     job.chatId === null ? '' : again(job),
-    `Job from ${job.sourceName}: ${job.title}\n\n${job.instructions}`,
+    `Job from ${job.sourceName}: ${job.title}\n\n${job.instructions}${time}`,
     dataBlock(job),
     earlier,
     job.sites === 'any' ? ANY_SITE + (isSignedOut(job) ? SIGNED_OUT : '') : sitesOf(job.sites),

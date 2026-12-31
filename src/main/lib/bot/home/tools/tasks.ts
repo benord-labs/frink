@@ -22,7 +22,7 @@ import {
   shownJobs,
 } from '../../store';
 import { PROOF } from '../../tools';
-import { localTime } from '../../when';
+import { laterAt, localTime } from '../../when';
 import { namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
 import { agreedTo, asksForLater, saidLately } from '../consent';
@@ -91,10 +91,7 @@ function wantedTask(task: BotRoutineInput): BotRoutineInput {
 function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
   if (when.kind === 'event') return newsWhen(findAppCalled(when.app), when.event);
   if (when.kind !== 'once') return when;
-  const at = new Date(when.at).getTime();
-  const now = botHost.now();
-  if (at > now) return { kind: 'once', at };
-  throw new ToolRefusal(`That time has passed. It is ${localTime(now)} now.`);
+  return { kind: 'once', at: laterAt(when.at, botHost.now()) };
 }
 
 export function schedule(input: Input<'schedule'>): string {

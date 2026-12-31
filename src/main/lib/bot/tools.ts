@@ -8,6 +8,7 @@ import {
   BOT_ASK,
   BOT_FINISH,
   BOT_FRINK_TOOLS,
+  BOT_REMIND,
   type BotOutcome,
   type BotScope,
   botScope,
@@ -15,6 +16,7 @@ import {
   readsOnly,
   takeBlockedNote,
 } from './scope';
+import { onceSchema } from './when';
 
 const SAID_MAX = 1_000;
 /** A job that posts or sends says so in one sentence; only one that looks things up may tell more. */
@@ -80,6 +82,11 @@ const askSchema = z.object({
     .describe('The id of what the question is about, when the job gives one to use here.'),
 });
 
+const remindSchema = z.object({
+  words: z.string().trim().min(1).max(200).describe('What the owner is told then, in their words.'),
+  at: onceSchema,
+});
+
 export type ToolCall = Pick<CallToolRequest['params'], 'name' | 'arguments'>;
 
 const TOOLS = [
@@ -93,6 +100,12 @@ const TOOLS = [
     description:
       'Stops the job and asks the owner. Use it when you cannot go on without them, such as at a login, a CAPTCHA or a warning that only they can clear. You carry on once they answer.',
     inputSchema: z.toJSONSchema(askSchema),
+  },
+  {
+    name: BOT_REMIND,
+    description:
+      'Reminds the owner of something at a later time, once, such as when an offer ends. Nothing is looked up or done then. One for each job: a second takes the place of the first. The job goes on.',
+    inputSchema: z.toJSONSchema(remindSchema),
   },
 ];
 
@@ -161,6 +174,16 @@ async function endJob(scope: BotScope, call: ToolCall): Promise<McpToolResult> {
   return toolResult('Frink has it. End your turn now.');
 }
 
+function remind(scope: BotScope, { arguments: args }: ToolCall): McpToolResult {
+  const { data, error } = remindSchema.safeParse(args);
+  if (!data) return toolResult(`Invalid arguments: ${z.prettifyError(error)}`, true);
+  try {
+    return toolResult(scope.remind?.(data) ?? 'This job can set none.', !scope.remind);
+  } catch (refusal) {
+    return toolResult(refusal instanceof Error ? refusal.message : String(refusal), true);
+  }
+}
+
 async function callForScope(
   subChatId: string,
   call: ToolCall,
@@ -172,6 +195,7 @@ async function callForScope(
   if (!scope || !verdict) return toolResult('This chat has no job.', true);
   if (!verdict.allowed) return toolResult(verdict.message, true);
   if (name === BOT_FINISH || name === BOT_ASK) return endJob(scope, call);
+  if (name === BOT_REMIND) return remind(scope, call);
   if (name === 'browser_act' && readsOnly(scope) && !LOOKS.has(call.arguments?.action)) {
     return toolResult('This job may only read: scroll, or go to another page.', true);
   }

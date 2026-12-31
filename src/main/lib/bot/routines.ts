@@ -8,6 +8,7 @@ import type {
 } from '../../../shared/types/bot';
 import { findApp, isWork, tellsOf } from '../apps/installed';
 import { captureContained } from '../sentry';
+import { mayFollowUp } from './follow-ups/limits';
 import { botHost } from './host';
 import { ON_NEWS, REPEATS } from './prompt';
 import { dayHasRoom, startOfToday, takeJob, tellOnceToday } from './requests';
@@ -24,6 +25,7 @@ import {
   newsRunKey,
   newsWithoutRun,
   OPEN_STATES,
+  ownKey,
   readPaused,
   readRoutines,
   saveRoutines,
@@ -123,7 +125,7 @@ export function comingUp(): BotTask[] {
     const task = { id, title, instructions, when, sites, appIds, isReminder, lastRunAt };
     if (when.kind === 'event') return { ...task, whenSays: whenSays(when), nextAt: null };
     const next = Math.max(nextTime(routine, botHost.now()) ?? 0, retryAt(routine) ?? 0);
-    return { ...task, nextAt: isReminder || !isPaused ? next : null };
+    return { ...task, nextAt: (isReminder && !routine.own) || !isPaused ? next : null };
   });
   return tasks.sort((a, b) => (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity));
 }
@@ -224,7 +226,7 @@ function remind(routine: StoredRoutine, due: number): void {
   const late = botHost.now() - due;
   if (late > MAX_LATE_MS && routine.when.kind !== 'once') return;
   const words = late > LATE_MS ? `${LATE} ${routine.instructions}` : routine.instructions;
-  settleAtOnce(routine, dueKey(due), 'done', words);
+  settleAtOnce(routine, dueKey(routine, due), 'done', words);
 }
 
 /** Starts a routine that is due, unless its last run is still open or the day is full. */
@@ -238,7 +240,7 @@ function startDue(routine: StoredRoutine, due: number): void {
     botChanged();
   } else if (isOnce ? dayHasRoom() : timedHasRoom(routine)) {
     spendTime(routine);
-    takeJob(jobOf(routine, dueKey(due)));
+    takeJob(jobOf(routine, dueKey(routine, due)));
   }
 }
 
@@ -306,13 +308,13 @@ export function dropUntold(): void {
   }
 }
 
-const dueKey = (due: number): string => `due:${due}`;
+const dueKey = ({ own }: StoredRoutine, due: number): string => (own ? ownKey(due) : `due:${due}`);
 
 /** The time a routine is due for and did nothing about yet: the due time is the job's key. */
 function openDue(routine: StoredRoutine): number | null {
   const due = dueTime(routine, botHost.now());
   if (due === null || due <= (routine.skippedAt ?? 0)) return null;
-  return findJobByKey(botHost.getDatabase(), routine.id, dueKey(due)) ? null : due;
+  return findJobByKey(botHost.getDatabase(), routine.id, dueKey(routine, due)) ? null : due;
 }
 
 /** Does what a routine is due for, once. */
@@ -321,12 +323,13 @@ function checkRoutine(routine: StoredRoutine): void {
   const { id, when, isReminder } = routine;
   if (when.kind === 'event') return runOnNews(routine, when);
   const due = openDue(routine);
-  if (due === null) return;
+  if (due === null || (routine.own && !mayFollowUp())) return;
   if (isReminder) return remind(routine, due);
   if (now - due <= MAX_LATE_MS) {
     if (retryAt(routine) === null) startDue(routine, due);
     // Told, since no later time makes up for it.
-  } else if (when.kind === 'once') settleAtOnce(routine, dueKey(due), 'failed', whyMissed(id));
+  } else if (when.kind === 'once')
+    settleAtOnce(routine, dueKey(routine, due), 'failed', whyMissed(id));
 }
 
 /** Starts every routine that is due. Of the times missed while Frink was closed or the computer
@@ -410,8 +413,8 @@ const isSameNews = (one: BotRoutineWhen | undefined, other: BotNewsWhen): boolea
   one.event === other.event &&
   one.words === other.words;
 
-/** Adds a routine, or changes the one it names; returns its id. */
-export function saveRoutine({ id, ...input }: BotRoutineInput): string {
+/** Adds a routine, or changes the one it names; returns its id. Without `own` it is the owner's. */
+export function saveRoutine({ id, ...input }: BotRoutineInput, own?: StoredRoutine['own']): string {
   assertFits({ id, ...input });
   const db = botHost.getDatabase();
   const routines = readRoutines(db);
@@ -428,6 +431,7 @@ export function saveRoutine({ id, ...input }: BotRoutineInput): string {
     note: isSameWork ? known.note : null,
     since: now,
     newsSince: now,
+    own,
   };
   const goesOn = when.kind === 'event' && isSameNews(known?.when, when);
   if (goesOn) routine.newsSince = known.newsSince;
