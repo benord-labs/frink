@@ -5,7 +5,7 @@ import { startBot, stopBot } from '..';
 import { requestJob } from '../requests';
 import { checkRoutines, comingUp, saveRoutine } from '../routines';
 import { BOT_TIMING } from '../runner';
-import { resetBotScopesForTests } from '../scope';
+import { type Reminder, resetBotScopesForTests } from '../scope';
 import * as store from '../store';
 import { finishes, SHOP, TestHost } from '../test-host';
 
@@ -35,10 +35,10 @@ afterEach(async () => {
 const isOver = () => vi.waitFor(() => expect(store.jobsIn(host.db, store.OPEN_STATES)).toEqual([]));
 
 /** The agent sets these reminders in the middle of its job, and then ends it. */
-function sets(...reminders: Array<{ words?: string; at: string }>): void {
+function sets(...reminders: Array<Partial<Reminder> & { at: string }>): void {
   host.agent = async (turn) => {
-    for (const { words = WORDS, at } of reminders) {
-      const { content } = await turn.call('bot_remind', { words, at });
+    for (const reminder of reminders) {
+      const { content } = await turn.call('bot_remind', { words: WORDS, ...reminder });
       said.push(content.map(({ text }) => text).join('\n'));
     }
     return finishes(turn);
@@ -103,19 +103,76 @@ describe('a reminder a job sets', () => {
     expect(comingUp()).toEqual([]);
   });
 
-  it('is one for a job, and for all runs of a task', async () => {
-    sets({ at: '2026-06-10T17:00' }, { words: 'It ends at 19:00.', at: '2026-06-10T18:00' });
-    await runJob();
-    expect(comingUp()).toMatchObject([{ title: 'It ends at 19:00.' }]);
+  /** A task of the owner's runs each hour, and its runs set these. */
+  async function runTask(...runs: Array<Parameters<typeof sets>>): Promise<void> {
     const when = { kind: 'every', minutes: 60 } as const;
     const uses = { sites: [SHOP], appIds: [], isReminder: false };
     saveRoutine({ name: 'Look', instructions: 'Look.', when, ...uses });
-    sets({ at: '2026-06-10T20:00' });
-    for (const hour of [13, 14]) {
-      goTo(hour);
+    for (const [index, run] of runs.entries()) {
+      sets(...run);
+      goTo(13 + index);
       await isOver();
     }
-    expect(comingUp().filter(({ isReminder }) => isReminder)).toHaveLength(2);
+  }
+  const waiting = () => comingUp().flatMap((task) => (task.isReminder ? [task.title] : []));
+  const at = '2026-06-10T20:00';
+  const OTHER = 'The parcel is at the shop until 21:00.';
+
+  it('about something else does not take the place of an earlier one unseen', async () => {
+    await runTask([{ at }], [{ words: OTHER, at }], [{ words: OTHER, at, replaces: 0 }]);
+    expect(said[1]).toMatch(`Not set yet. You had set these before:\n1. ${WORDS}`);
+    expect(said[2]).toMatch('Set.');
+    expect(waiting()).toEqual([WORDS, OTHER]);
+  });
+
+  it('about the same comes once, also when a later run sees it again or in other words', async () => {
+    const later = 'The offer on the lamp now ends at 19:00.';
+    await runTask([{ at }], [{ at }], [{ words: later, at, replaces: 1 }]);
+    expect(said).toEqual(Array(3).fill(expect.stringMatching(/^Set\./)));
+    expect(waiting()).toEqual([later]);
+  });
+
+  it('does not come back once the owner dropped it, and others still can', async () => {
+    await runTask([{ at }]);
+    const [{ id }] = comingUp().filter(({ isReminder }) => isReminder);
+    await caller.deleteRoutine({ id });
+    const wordings = [{ at }, { words: 'The lamp ends soon.', at }];
+    sets(...wordings, { ...wordings[1], replaces: 1 }, { words: OTHER, at, replaces: 0 });
+    goTo(14);
+    await isOver();
+    expect(said.slice(1)).toEqual([
+      expect.stringMatching('dropped this lately'),
+      expect.stringMatching('the owner dropped this one'),
+      expect.stringMatching('dropped this lately'),
+      expect.stringMatching(/^Set\./),
+    ]);
+    expect(waiting()).toEqual([OTHER]);
+  });
+
+  it('that the task asked for comes at its time, at night and with others unseen', async () => {
+    sets({ at: '2026-06-10T17:00' });
+    for (const key of ['one', 'two']) await runJob(key);
+    goTo(17);
+    expect(host.notified).toHaveLength(2);
+    const when = { kind: 'once', at: host.now } as const;
+    const uses = { sites: [SHOP], appIds: [], isReminder: false };
+    saveRoutine({ name: 'Lamp', instructions: 'Remind me before it ends.', when, ...uses });
+    sets({ at: '2026-06-10T23:30', asked: true });
+    checkRoutines();
+    await isOver();
+    expect(comingUp()).toMatchObject([{ title: WORDS, isOwn: false }]);
+    await caller.setPaused({ paused: true });
+    host.now = new Date(2026, 5, 10, 23, 30).getTime();
+    checkRoutines();
+    // After the two unseen ones and what the task found.
+    expect(host.notified).toHaveLength(4);
+    expect(host.notified[3]).toBe(`Pip: ${WORDS}`);
+  });
+
+  it('is no asked one for an app, whose words are from strangers', async () => {
+    sets({ at: '2026-06-10T23:30', asked: true });
+    await runJob();
+    expect(said).toEqual([expect.stringMatching('between 8:00 and 22:00')]);
   });
 
   it('is refused once ten wait', async () => {

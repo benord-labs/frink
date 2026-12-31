@@ -63,6 +63,12 @@ export const schemas = {
       .describe(
         'True to only tell the owner something at that time, such as "Call the bank". Nothing is looked up or done.',
       ),
+    unasked: z
+      .boolean()
+      .default(false)
+      .describe(
+        'True for a one-time reminder the owner did not ask for: you set it by yourself, for between 8:00 and 22:00.',
+      ),
     sites: sitesSchema.describe(
       "'any' to look at any public site and change nothing, or the exact sites it may also act on.",
     ),
@@ -105,15 +111,17 @@ const DESCRIPTIONS: Record<Name, string> = {
   sleep: 'Puts you to sleep: you start nothing until they write to you or poke you.',
   reply_times:
     'When you answer people for an app: how long you wait first, and your quiet hours. Give only what changes, or nothing to read them.',
-  remember: "Adds one line to the owner's standing instructions, which you and every job follow.",
+  remember:
+    "Adds one line to the owner's standing instructions, which you and every job follow. A line there does not stop what is set up already, nor an app's news, which reaches the owner without you. So when they want to hear less, look in tasks too: drop the reminders they no longer want, and turn off the news they mean, or ask which when that is not clear.",
   forget: "Drops the one line of the owner's standing instructions that has these words.",
   schedule:
-    'Sets up a reminder, or work you do later or regularly in the background. Or changes one.',
+    'Sets up a reminder, or work you do later or regularly in the background. Or changes one. When the owner brings you something of theirs with a last day still to come, such as a bill or a form, set one reminder a few days before it, without being asked, and say so in a few words. Not when it is done already, or when they have it covered.',
   look_later:
     'Has you look at something again later, once, by yourself, to follow it through, such as whether an answer or a parcel came. Call it before you reply whenever you wrote to someone for the owner and their answer is still to come, and say when you will look. It runs in the background, only reads, and the owner hears of it only if there is something to tell. It cannot reach their connected services, such as mail: do not promise to look there. For what the owner asks you to do later, use schedule.',
   own_looks:
     'Turns off that you look at things again by yourself, when the owner does not want that, or on again.',
-  unschedule: 'Drops a task that is coming up.',
+  unschedule:
+    'Drops a task, reminder or look that is coming up. When the owner tells you that something is done, paid or here, look in tasks and drop what you had set for exactly that, without being asked; leave the rest.',
   tasks:
     'What is coming up, running and waiting for the owner, what ended last, their apps with what each can tell them and told them last, and the time now.',
   stop: 'Ends a job that runs or waits.',

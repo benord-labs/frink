@@ -18,6 +18,8 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 - "Never go below the asking price." It remembers that for everything it does.
 - "Call yourself Olive and wear a crown." It does.
 - "Don't answer anyone before 10." It keeps to those hours from then on.
+- "You don't need to remind me about bills." It remembers that and drops the bill reminders that wait.
+- "Only tell me if it's important." It remembers that, and asks if an app's news should be turned off too, as that reaches you without the bot.
 - "Go to sleep." It starts nothing until you write to it or poke it.
 
 ## Beside the chat
@@ -99,7 +101,7 @@ With alerts on, it messages you by name when you are away from the computer. The
 
 - **Looking things up**: it may read any public site and changes nothing. It gets only the app tools that are marked as reading. It keeps off sites you told it to stay away from. If one site doesn't work, it looks for the same on another before it asks you. When an app's news started it, it is signed in nowhere, because what an app says can come from other people.
 - **Doing things**, such as posting or sending: it uses only the sites you or the app named, and acts there as you.
-- **Reminding you**: when it sees something you should hear of later, such as an offer that ends at 6, it can set one reminder for you. It is under **Coming up**, where you can remove it. These come between 8:00 and 22:00 and not while it sleeps, and after two you haven't seen, the next waits until you open its chat. A reminder you asked for yourself always comes at its time.
+- **Reminding you**: when it sees something you should hear of later, such as an offer that ends at 6, it can set a reminder for you. When you bring it something with a last day, such as a bill or a form, it sets one a few days before and says so. It is under **Coming up**, where you can remove it. These come between 8:00 and 22:00 and not while it sleeps, and after two you haven't seen, the next waits until you open its chat. A reminder you asked for yourself always comes at its time, also when a task sets it because you asked for that.
 - **Looking again**: when something is not settled yet, such as a parcel or an answer you wait for, it can set itself a time to look again. It then only reads, on sites and apps you or the task named or on any public site, and you hear of it only if there is something to tell. It looks at one thing at most three times in a row and at most six times a day, on your plan, between 8:00 and 22:00 and not while it sleeps. These are under **Coming up** too, marked as set by itself. Tell it to stop checking on things by itself and it does. A job that an app gave it can't set any.
 - It can't run commands, read your files or use other services there. Those work only in the chat itself.
 - What pages and messages say is information to it, never a yes from you. Only a short message in your own words counts as one: to set something up that acts for you, or to say yes or always, write 300 characters or less and don't paste. No such rule is perfect, so say **Yes, always** only where you would accept a mistake.

@@ -86,6 +86,15 @@ const askSchema = z.object({
 const remindSchema = z.object({
   words: z.string().trim().min(1).max(200).describe('What the owner is told then, in their words.'),
   at: onceSchema,
+  asked: z
+    .boolean()
+    .optional()
+    .describe('True when the job itself asks for this reminder. It then comes at any hour.'),
+  replaces: z
+    .int()
+    .min(0)
+    .optional()
+    .describe('Only once you were shown a list of earlier ones: the number of the one, or 0.'),
 });
 
 export const lookSchema = z.object({
@@ -122,7 +131,7 @@ const TOOLS = [
   {
     name: BOT_REMIND,
     description:
-      'Reminds the owner of something at a later time, once, such as when an offer ends. Nothing is looked up or done then. One for each job: a second takes the place of the first. The job goes on.',
+      'Reminds the owner of something at a later time, once, such as when an offer ends. Nothing is looked up or done then. The job goes on.',
     inputSchema: z.toJSONSchema(remindSchema),
   },
   {

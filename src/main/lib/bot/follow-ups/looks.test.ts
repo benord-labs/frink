@@ -378,9 +378,18 @@ describe('a look set in the chat', () => {
     expect(await use('look_later', { ...look, at })).not.toMatch('took the place');
     const what = 'See whether the other shop answered.';
     expect(await use('look_later', { ...look, what, at })).toMatch(
-      `took the place of the one you had set as "${look.title}": ${look.what}`,
+      `took the place of the one you had set: "${look.what}"`,
     );
     expect(comingUp()).toMatchObject([{ instructions: what }]);
+  });
+
+  it('says so too when only the sites or apps are others', async () => {
+    await host.say('I offered them 80 on Shop for the lamp, and asked in Stockroom');
+    await use('look_later', { ...look, at, sites: [SHOP] });
+    expect(await use('look_later', { ...look, at, sites: [SHOP] })).not.toMatch('took the place');
+    expect(await use('look_later', { ...look, at, apps: ['Stockroom'] })).toMatch(
+      `took the place of the one you had set: "${look.what}" (${SHOP})`,
+    );
   });
 
   it('can be turned off at once, and on again only with a yes', async () => {
