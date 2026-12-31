@@ -13,7 +13,7 @@ import { notePages } from './pages';
 import { botPrompt, jobMessage } from './prompt';
 import { isAsked, type OpenQuestion, openQuestions, settleQuestions } from './questions';
 import { beginsAt } from './replies';
-import { type BotOutcome, type BotScope, openBotScope, type Reminder } from './scope';
+import { type BotOutcome, type BotScope, type Look, openBotScope, type Reminder } from './scope';
 import { PROOF } from './tools';
 import {
   type BotJobRow,
@@ -23,6 +23,7 @@ import {
   isNews,
   isSignedOut,
   jobsIn,
+  lookNumber,
   moveJob,
   OPEN_STATES,
   readMemory,
@@ -68,6 +69,8 @@ type Hooks = {
   startMore: () => void;
   /** A job sets a reminder for the owner. */
   remind: (job: BotJobRow, reminder: Reminder) => string;
+  /** What sets another look for a job; undefined for one that may set none. */
+  lookerFor: (job: BotJobRow) => ((look: Look) => string) | undefined;
 };
 let hooks: Hooks | undefined;
 let nextLook: NodeJS.Timeout | undefined;
@@ -97,7 +100,8 @@ function newsOf(job: BotJobRow): string | null {
   if (isNews(job)) return isGiven(job) ? null : `${sourceName}: ${summary}`;
   if (state === 'waiting') return `${sourceName} asks: ${title}. Shall I?`;
   if (state === 'needs_you') return `I need you for this: ${title}`;
-  if (state === 'failed') return `I couldn’t finish this: ${title}`;
+  // Nobody asked for the bot's own look, so nobody misses it.
+  if (state === 'failed') return lookNumber(job) > 0 ? null : `I couldn’t finish this: ${title}`;
   const isTold = state === 'done' && sourceKind === 'routine' && !nothingNew;
   return isTold ? (summary?.split(PROOF)[0] ?? null) : null;
 }
@@ -144,15 +148,20 @@ async function untilTurnOver(scope: BotScope, signal: AbortSignal): Promise<void
   }
 }
 
-/** What a job may do. One that may look at any site only gets the app tools that say they read. */
-async function limitsOf({ apps, sites }: BotJobRow): Promise<Pick<BotScope, 'apps' | 'sites'>> {
-  if (sites !== 'any') return { apps, sites: new Set(sites) };
+/** What a job may do. One that only reads just gets the app tools that say they do. */
+async function limitsOf(
+  job: BotJobRow,
+): Promise<Pick<BotScope, 'apps' | 'sites' | 'isLook' | 'isSignedOut'>> {
+  const { apps, sites } = job;
+  const ways = { isLook: lookNumber(job) > 0, isSignedOut: isSignedOut(job) };
+  if (sites !== 'any' && !ways.isLook) return { ...ways, apps, sites: new Set(sites) };
   const reading = apps.map(async ({ appId }) => ({
     appId,
     tools: await botHost.readOnlyTools(appId),
   }));
   const except = (origin: string) => rulesOut(readMemory(botHost.getDatabase()), origin);
-  return { apps: await Promise.all(reading), sites: { except } };
+  const read = await Promise.all(reading);
+  return { ...ways, apps: read, sites: sites === 'any' ? { except } : new Set(sites) };
 }
 
 /** Closes the earlier questions the agent saw were settled, and the pages they were asked from. */
@@ -194,12 +203,12 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     ...chat,
     systemPrompt: botPrompt(readMemory(db)),
     ...limits,
-    isSignedOut: isSignedOut(job),
     files: new Set(job.files),
     signal,
     keepPicture: () => keepPicture(chat),
     isAsked: (about) => isAsked(db, job, about),
     remind: hooks && ((reminder) => hooks?.remind(job, reminder) ?? ''),
+    lookAgain: hooks?.lookerFor(job),
   });
   const stopNoting = notePages({ jobId: job.id, chatId: chat.chatId });
   try {

@@ -7,6 +7,7 @@ import {
   BOT_MEMORY_MAX,
   BOT_NAME_MAX,
 } from '../../../../../shared/types/bot';
+import { lookSchema } from '../../tools';
 import { onceSchema, repeatSchemas } from '../../when';
 
 const line = (max: number) => z.string().trim().min(1).max(max);
@@ -25,6 +26,11 @@ const whenSchema = z.discriminatedUnion('kind', [
     })
     .describe('Each time one of their apps tells this news, at that moment.'),
 ]);
+
+const sitesSchema = z
+  .union([z.literal('any'), z.array(z.string().max(2_048)).max(20)])
+  .default('any');
+const appsSchema = z.array(z.string().max(120)).max(20).default([]);
 
 export const schemas = {
   change_look: z.object({
@@ -48,7 +54,7 @@ export const schemas = {
     id: z.string().max(64).optional().describe('A task to change, from tasks. Leave out for new.'),
     title: line(120).describe('A few words the owner would use.'),
     instructions: line(8_000).describe(
-      'Everything the job needs to know: it runs on its own and cannot see this chat. For a reminder, the words the owner is told.',
+      'Everything the job needs to know: it runs on its own and cannot see this chat. A run that finds nothing tells the owner nothing; write that it should only if they asked for it. For a reminder, the words the owner is told.',
     ),
     when: whenSchema,
     reminder: z
@@ -57,20 +63,21 @@ export const schemas = {
       .describe(
         'True to only tell the owner something at that time, such as "Call the bank". Nothing is looked up or done.',
       ),
-    sites: z
-      .union([z.literal('any'), z.array(z.string().max(2_048)).max(20)])
-      .default('any')
-      .describe(
-        "'any' to look at any public site and change nothing, or the exact sites it may also act on.",
-      ),
-    apps: z
-      .array(z.string().max(120))
-      .max(20)
-      .default([])
-      .describe(
-        "Names of the owner's apps whose tools it needs. A run that starts on an app's news is given the news and its details: leave that app out unless the owner asked you to look something up in it.",
-      ),
+    sites: sitesSchema.describe(
+      "'any' to look at any public site and change nothing, or the exact sites it may also act on.",
+    ),
+    apps: appsSchema.describe(
+      "Names of the owner's apps whose tools it needs. A run that starts on an app's news is given the news and its details: leave that app out unless the owner asked you to look something up in it.",
+    ),
   }),
+  look_later: lookSchema.extend({
+    title: line(120).describe('A few words the owner would use.'),
+    sites: sitesSchema.describe(
+      "'any' to look at any public site, or the exact sites it needs, where you are signed in as the owner.",
+    ),
+    apps: appsSchema.describe("Names of the owner's apps it needs to look in."),
+  }),
+  own_looks: z.object({ on: z.boolean() }),
   unschedule: z.object({ id: line(64) }),
   tasks: z.object({}),
   stop: z.object({ id: line(64).describe('What runs or waits, from tasks.') }),
@@ -102,6 +109,10 @@ const DESCRIPTIONS: Record<Name, string> = {
   forget: "Drops the one line of the owner's standing instructions that has these words.",
   schedule:
     'Sets up a reminder, or work you do later or regularly in the background. Or changes one.',
+  look_later:
+    'Has you look at something again later, once, by yourself, to follow it through, such as whether an answer or a parcel came. Use it in place of telling the owner to ask you again. It runs in the background, only reads, and the owner hears of it only if there is something to tell. It cannot reach their connected services, such as mail: do not promise to look there. For what the owner asks you to do later, use schedule.',
+  own_looks:
+    'Turns off that you look at things again by yourself, when the owner does not want that, or on again.',
   unschedule: 'Drops a task that is coming up.',
   tasks:
     'What is coming up, running and waiting for the owner, what ended last, their apps with what each can tell them and told them last, and the time now.',

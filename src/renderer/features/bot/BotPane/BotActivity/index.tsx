@@ -65,8 +65,13 @@ function TaskRow({ task, now, onStop }: { task: BotTask; now: number; onStop: ()
   const detailId = useId();
   const isWatching = task.when.kind === 'every';
   const Icon = task.whenSays ? Bell : isWatching ? Eye : Clock;
-  const time = isWatching ? 'Watching' : comingWhen(task.nextAt ?? now, now);
+  const at = task.nextAt ?? now;
+  // The bot holds back what it set for itself, such as in the night.
+  const isHeld = task.isOwn && at < now;
+  const once = isHeld ? 'Waiting' : comingWhen(at, now);
+  const time = isWatching ? 'Watching' : once;
   const when = task.nextAt === null ? 'Paused' : time;
+  const says = task.isOwn ? 'I set this myself' : task.whenSays;
   return (
     <li className="group rounded-xl focus-within:bg-foreground/4 hover:bg-foreground/4">
       <div className={cn(BOT_ROW_CLASS, 'gap-0 px-0')}>
@@ -86,9 +91,9 @@ function TaskRow({ task, now, onStop }: { task: BotTask; now: number; onStop: ()
           </span>
           <span className="min-w-0 flex-1 py-1.5">
             <span className="block truncate">{task.title}</span>
-            {task.whenSays && (
+            {says && (
               <span className="block text-[13px] leading-[18px] whitespace-normal text-muted-foreground wrap-anywhere">
-                {task.whenSays}
+                {says}
               </span>
             )}
           </span>

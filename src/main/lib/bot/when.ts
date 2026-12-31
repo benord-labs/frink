@@ -28,7 +28,10 @@ export const localTime = (at: number): string =>
 
 /** The time the bot wrote, which has to be still to come. */
 export function laterAt(text: string, now: number): number {
-  const at = new Date(text).getTime();
+  const date = new Date(text);
+  // One that is not on the calendar, such as 31 February, would become a day in March.
+  if (date.getDate() !== Number(text.slice(8, 10))) throw new Error(`There is no ${text}.`);
+  const at = date.getTime();
   if (at > now) return at;
   throw new Error(`That time has passed. It is ${localTime(now)} now.`);
 }
