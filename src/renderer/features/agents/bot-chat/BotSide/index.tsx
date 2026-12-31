@@ -55,9 +55,11 @@ function scrollToItem({ id }: BotItem): void {
     ?.scrollIntoView({ block: 'center' });
 }
 
+const NOTHING_YET = { items: [], tasks: [], always: [] };
+
 /** The pane with everything in it wired to the real thing. */
 function Pane({ chatId, profile, className, onClose }: PaneProps) {
-  const home = useAtomValue(botHomeAtom);
+  const { items, tasks, always } = useAtomValue(botHomeAtom) ?? NOTHING_YET;
   const live = { refetchOnMount: 'always', refetchInterval: REFRESH_MS } as const;
   const mood = useAtomValue(botMoodAtom);
   const files = trpc.bot.files.useQuery(undefined, live).data;
@@ -86,8 +88,8 @@ function Pane({ chatId, profile, className, onClose }: PaneProps) {
       <BotPane
         profile={profile}
         mood={mood}
-        items={home?.items ?? []}
-        tasks={home?.tasks ?? []}
+        items={items}
+        tasks={tasks}
         now={Date.now()}
         onOpenItem={openItem}
         onStopTask={settings.stopTask}
@@ -100,7 +102,9 @@ function Pane({ chatId, profile, className, onClose }: PaneProps) {
         onInstructions={settings.changeInstructions}
         replyTimes={settings.replyTimes}
         onReplyTimes={settings.changeReplyTimes}
-        always={home?.always ?? []}
+        asksToSend={settings.asksToSend}
+        onAsksToSend={settings.changeAsksToSend}
+        always={always}
         onAskFirst={settings.askFirst}
         onTurnAppOff={settings.turnAppOff}
         onProfile={settings.changeProfile}

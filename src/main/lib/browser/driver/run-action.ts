@@ -1,5 +1,6 @@
 import type { WebContents } from 'electron';
 import type { BrowserActOutput } from '../../../../shared/types/browser';
+import type { Written } from '../../../../shared/lib/browser/written';
 import type { BrowserActInput } from '../../mcp/browser-tools/schemas';
 import {
   type ActTarget,
@@ -33,6 +34,7 @@ import {
   wheelAt,
   type Write,
 } from './input';
+import { type MaySend, noteTyped, writtenBefore } from './written';
 import { formatDelta, formatLog } from './output';
 import { isTooLargeForDelta, snapshotDelta, snapshotPage } from './role-snapshot';
 import {
@@ -53,6 +55,8 @@ export type BrowserActResult = BrowserActOutput & {
   text: string;
   /** The document generation `text` was read on; the caller gates that document's origin. */
   navGen: number;
+  /** The message this step would have sent; nothing was pressed. */
+  held?: Written;
 };
 
 export type RunActionOptions = {
@@ -60,6 +64,8 @@ export type RunActionOptions = {
   platform?: NodeJS.Platform;
   /** The checked document: no input is sent once the page shows another. */
   binding?: PageBinding;
+  /** Asked before a step that could send a message written on the page; without it nothing is held. */
+  maySend?: MaySend;
 };
 
 const DEFAULT_TIMEOUT_MS = 5_000;
@@ -122,6 +128,7 @@ type ActContext = {
   dispatch: Dispatch;
   mouse: MouseState;
   signal?: AbortSignal;
+  maySend?: MaySend;
   platform: NodeJS.Platform;
   timeoutMs: number;
 };
@@ -203,6 +210,7 @@ async function performType(ctx: ActContext, input: ActInputs['type']): Promise<s
   const state = await fieldState(ctx.cdp, node);
   const label = node?.label ?? 'the focused element';
   if (state !== 'ok' && state !== 'secret') throw new Error(`${label} ${state}`);
+  noteTyped(ctx.cdp, node);
   await typeText(ctx.dispatch, input.text, Boolean(input.clear));
   // Secrets are never echoed back, not even into the model's context.
   if (state === 'secret') return `✓ typed ${[...input.text].length} characters into ${label}`;
@@ -314,7 +322,7 @@ function perform<A extends keyof ActInputs>(
   return ACTIONS[action](ctx, input);
 }
 
-type StepResult = { ok: boolean; summary: string };
+type StepResult = { ok: boolean; summary: string; held?: Written };
 
 function failure(input: BrowserActInput, error: Error): StepResult {
   if (error instanceof Interrupted && error.reason === 'dialog') {
@@ -329,11 +337,21 @@ function failure(input: BrowserActInput, error: Error): StepResult {
   return { ok: false, summary: `✗ ${error.message}` };
 }
 
+/** The message this step would send without a yes; null when it may go on. */
+async function heldBefore(ctx: ActContext, input: BrowserActInput): Promise<Written | null> {
+  if (!ctx.maySend) return null;
+  const written = await writtenBefore(ctx.cdp, input, ctx.binding?.mayReadFrame);
+  if (!written || (written.isUnsure && 'sends' in input && input.sends === false)) return null;
+  return ctx.maySend(written) ? null : written;
+}
+
 async function step(ctx: ActContext, input: BrowserActInput): Promise<StepResult> {
   try {
     if (ctx.signal?.aborted) throw new Interrupted('aborted');
     const dialog = ctx.cdp.pendingDialog;
     if (dialog && input.action !== 'dialog') throw new DialogOpenError(dialog);
+    const held = await heldBefore(ctx, input);
+    if (held) return { ok: false, summary: `✗ the ${input.action} would send a message`, held };
     return { ok: true, summary: await perform(ctx, input.action, input) };
   } catch (error) {
     if (error instanceof PageNavigatedError) throw error;
@@ -441,6 +459,7 @@ export async function runActionOn(
     dispatch: dispatcher(write, interrupts),
     mouse: { down: null },
     signal: opts.signal,
+    maySend: opts.maySend,
     platform: opts.platform ?? process.platform,
     timeoutMs: ('timeoutMs' in input ? input.timeoutMs : undefined) ?? DEFAULT_TIMEOUT_MS,
   };

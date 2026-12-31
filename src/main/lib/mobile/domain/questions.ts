@@ -1,3 +1,4 @@
+import { writtenSchema, writtenText } from '../../../../shared/lib/browser/written';
 import {
   askedProject,
   type PermissionKind,
@@ -39,8 +40,9 @@ function permissionWords({
   const kind = permissionKind(tool, operation === 'bash');
   const project = pathLocation === 'in-current-project' ? askedProject(projectName) : null;
   const question = permissionQuestion({ kind, tool, path, project });
-  // A site is already named in the question.
-  const about = kind === 'browser' ? '' : path;
+  // A site is already named in the question, so only what would be sent there is left to show.
+  const written = writtenSchema.safeParse(input).data;
+  const about = kind === 'browser' ? (written ? writtenText(written) : '') : path;
   return {
     title: question.map(({ text: words }) => words).join(''),
     description: SHOWS_INPUT.has(kind) ? inputText(input) : about,

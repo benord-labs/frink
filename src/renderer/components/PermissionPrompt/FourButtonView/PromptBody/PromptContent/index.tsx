@@ -1,4 +1,5 @@
 import { memo, type ReactElement } from 'react';
+import { writtenSchema, writtenText } from '../../../../../../shared/lib/browser/written';
 import type { QuestionPart } from '../../../../../../shared/lib/permissions/mcp-question';
 import {
   type PermissionKind,
@@ -57,6 +58,17 @@ function CommandPrompt({ command }: { command: string }): ReactElement {
   );
 }
 
+/** The words a yes would send, whole; nothing for any other request. */
+function WrittenWords({ input }: { input: PromptData['input'] }): ReactElement | null {
+  const { data } = writtenSchema.safeParse(input);
+  if (!data) return null;
+  return (
+    <p className="mt-1.5 max-h-60 overflow-y-auto whitespace-pre-wrap wrap-break-word rounded bg-muted px-2 py-1.5 text-xs leading-relaxed text-foreground select-text">
+      {writtenText(data)}
+    </p>
+  );
+}
+
 export const PromptContent = memo(function PromptContent({
   kind,
   prompt,
@@ -80,6 +92,7 @@ export const PromptContent = memo(function PromptContent({
           <Part key={part.text} part={part} projectClass={paneLinkAccentClass ?? 'text-primary'} />
         ))}
       </span>
+      {kind === 'browser' && <WrittenWords input={prompt.input} />}
       {kind === 'file' && <RequestPath value={requestPath} />}
     </>
   );

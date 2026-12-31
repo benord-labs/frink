@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { Debugger, WebContents } from 'electron';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PAGE_NAVIGATED, type PageBinding, PageNavigatedError } from '../../browser/driver';
 import { stub } from '../../browser/test-stub';
 import type { BrowserPage, CdpParams } from '../../browser/types';
@@ -41,7 +41,7 @@ describe('REAL_DRIVER.evaluate', () => {
   it('returns each value as JSON text, the way the page sees it', async () => {
     const page = pageAnswering();
     const evaluate = (expression: string) =>
-      REAL_DRIVER.evaluate(page, expression, new AbortController().signal, LOCALHOST);
+      REAL_DRIVER.evaluate(page, { expression }, new AbortController().signal, LOCALHOST);
     await expect(evaluate('({ count: 3 })')).resolves.toEqual({ ok: true, json: '{"count":3}' });
     await expect(evaluate('void 0')).resolves.toEqual({ ok: true, json: 'undefined' });
     await expect(evaluate('0 / 0')).resolves.toEqual({ ok: true, json: 'NaN' });
@@ -51,7 +51,7 @@ describe('REAL_DRIVER.evaluate', () => {
   it('reports a thrown error by its description, else by the exception text', async () => {
     const page = pageAnswering();
     const evaluate = (expression: string) =>
-      REAL_DRIVER.evaluate(page, expression, new AbortController().signal, LOCALHOST);
+      REAL_DRIVER.evaluate(page, { expression }, new AbortController().signal, LOCALHOST);
     await expect(evaluate('boom()')).resolves.toEqual({
       ok: false,
       error: 'ReferenceError: boom is not defined',
@@ -64,12 +64,33 @@ const ORIGIN = 'http://localhost:3000';
 
 /** Chromium's script contexts: one per document, refused once it is gone. With `during`, two new
  * documents (A→B→A) commit as that command or evaluated expression arrives. */
+const boxWith = (text: string): CdpParams => ({
+  nodeId: '2',
+  parentId: '1',
+  role: { value: 'textbox' },
+  value: { value: text },
+  properties: [{ name: 'editable', value: { value: 'plaintext' } }],
+});
+
+/** Chromium's answer for a script it stopped because it would change something. */
+const SIDE_EFFECT: CdpParams = {
+  result: { type: 'object' },
+  exceptionDetails: {
+    text: 'Uncaught',
+    exception: { description: 'EvalError: Possible side-effect in debug-evaluate' },
+  },
+};
+
 class PageDebugger extends EventEmitter {
   /** Each expression the page ran, with the document it ran in. */
   readonly ran: string[] = [];
   private document = 0;
 
-  constructor(private during: string | null) {
+  constructor(
+    private during: string | null,
+    /** What is written in the page's one box, if it has one. */
+    private readonly written = '',
+  ) {
     super();
   }
   attach(): void {}
@@ -97,7 +118,8 @@ class PageDebugger extends EventEmitter {
       this.navigate();
     }
     if (method === 'Accessibility.getFullAXTree') {
-      return { nodes: [{ nodeId: '1', role: { value: 'RootWebArea' }, name: { value: 'B' } }] };
+      const root = { nodeId: '1', role: { value: 'RootWebArea' }, name: { value: 'B' } };
+      return { nodes: this.written ? [root, boxWith(this.written)] : [root] };
     }
     if (method === 'DOMSnapshot.captureSnapshot') return { documents: [], strings: [] };
     if (method !== 'Runtime.evaluate') return {};
@@ -106,8 +128,9 @@ class PageDebugger extends EventEmitter {
     if ((params.uniqueContextId ?? current) !== current) {
       throw new Error('uniqueContextId not found');
     }
+    if (params.throwOnSideEffect && params.expression === 'send()') return SIDE_EFFECT;
     this.ran.push(`${params.expression} in ${current}`);
-    return REPLIES.get(String(params.expression)) ?? {};
+    return REPLIES.get(String(params.expression)) ?? { result: { type: 'undefined' } };
   }
 }
 
@@ -121,12 +144,39 @@ function pageWith(dbg: PageDebugger): BrowserPage {
   return stub<BrowserPage>({ id: 'p1', webContents });
 }
 
+describe('REAL_DRIVER.evaluate beside a message', () => {
+  const { signal } = new AbortController();
+  const words = 'I will take it today';
+
+  it('lets a script read without using the yes of the owner, which the next press needs', async () => {
+    const dbg = new PageDebugger(null, words);
+    const page = pageWith(dbg);
+    const maySend = vi.fn(() => true);
+    await REAL_DRIVER.evaluate(page, { expression: 'void 0' }, signal, LOCALHOST, maySend);
+    expect(maySend).not.toHaveBeenCalled();
+    await REAL_DRIVER.evaluate(page, { expression: 'send()' }, signal, LOCALHOST, maySend);
+    expect(maySend).toHaveBeenCalledOnce();
+    expect(dbg.ran).toContain('send() in doc-0');
+  });
+
+  it.each([
+    [words, false],
+    ['Yes', true],
+  ])('holds a script that would send "%s", or runs it with its press watched', async (text, isShort) => {
+    const dbg = new PageDebugger(null, text);
+    const press = { expression: 'send()', sends: false };
+    const run = await REAL_DRIVER.evaluate(pageWith(dbg), press, signal, LOCALHOST, () => false);
+    expect('held' in run && Boolean(run.held)).toBe(!isShort);
+    expect(dbg.ran.includes('send() in doc-0')).toBe(isShort);
+  });
+});
+
 describe('REAL_DRIVER reads bound to the checked document', () => {
   it('runs a script only in the checked document, even when the page moves before it runs', async () => {
     const dbg = new PageDebugger('x');
     const evaluated = REAL_DRIVER.evaluate(
       pageWith(dbg),
-      'x',
+      { expression: 'x' },
       new AbortController().signal,
       LOCALHOST,
     );

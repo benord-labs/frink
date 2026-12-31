@@ -211,8 +211,13 @@ export type BrowserBridgeApi = {
 /** How a gated browser tool reached an origin. */
 export type BrowserGrantVia = 'loopback' | 'rule' | 'user' | 'auto';
 
-/** Permission-rule tools for a site (`BrowserOrigin(https://github.com)`) and for running code on it. */
-export const BROWSER_GRANT_TOOLS = { site: 'BrowserOrigin', script: 'BrowserEval' } as const;
+/** Permission-rule tools for a site (`BrowserOrigin(https://github.com)`), for running code on it, and
+ * for the bot sending there what the owner has not seen. */
+export const BROWSER_GRANT_TOOLS = {
+  site: 'BrowserOrigin',
+  script: 'BrowserEval',
+  send: 'BrowserSend',
+} as const;
 export type BrowserGrantKind = keyof typeof BROWSER_GRANT_TOOLS;
 export type BrowserGrantTool = (typeof BROWSER_GRANT_TOOLS)[BrowserGrantKind];
 

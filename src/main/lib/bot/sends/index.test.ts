@@ -1,0 +1,189 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Written } from '../../../../shared/lib/browser/written';
+import * as database from '../../db';
+import { setPreference } from '../../db/repos/composer-settings';
+import { seedParent, seedSubAgent } from '../../db/repos/sub-agents/test-fixtures';
+import { BOT_HOME_KEY } from '../../db/schema/bot-jobs';
+import { freshDb, type TestDb } from '../../db/test-utils/fresh-db';
+import * as client from '../../socket/client';
+import { listPendingPermissionRequests as cards } from '../../socket/streaming/pending-permission';
+import { drainPendingPermissions } from '../../socket/streaming/pending-permission/validate-tool-permission';
+import { resetDocsLoader, setDocsLoader } from '../../permissions/v2/check';
+import { resolveScopes } from '../../permissions/v2/scope-resolver';
+import { mobilePermissions } from '../../mobile/domain/questions';
+import { subAgentHost } from '../../sub-agents/host';
+import { saveAsksToSend } from './setting';
+import { type Sender, askToSend, forgetSends, gateFor, SEND_TIMING, writesForOwner } from '.';
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- Electron cannot run here
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => '/nowhere', getAppPath: () => '/nowhere' },
+  ipcMain: { on: () => undefined, handle: () => undefined },
+  BrowserWindow: { getAllWindows: () => [] },
+}));
+
+const HOST = { ...subAgentHost };
+const TIMING = { ...SEND_TIMING };
+const HOME = { chatId: 'home', subChatId: 'home-1', projectPath: '/work' };
+
+const letter = (text: string, over: Partial<Written> = {}): Written => ({
+  url: 'https://mail.example.com/inbox',
+  title: 'Mail',
+  button: 'Send',
+  fields: [{ name: 'To', value: 'desk@example.com' }],
+  messages: [{ name: 'Message Body', value: text }],
+  ...over,
+});
+
+let db: TestDb;
+let woken: Parameters<typeof subAgentHost.send>[0][];
+
+const helperOf = (parent: string, provider: 'codex' | 'cursor' | 'claude-code' = 'codex') => {
+  const { chatId, subChatId } = seedSubAgent(db, parent, { provider });
+  return { chatId, subChatId, projectPath: '/work' };
+};
+
+beforeEach(() => {
+  db = freshDb();
+  woken = [];
+  vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+  setDocsLoader((request) => resolveScopes(db, request));
+  Object.assign(SEND_TIMING, { waitMs: 20, wakeMs: 1 });
+  Object.assign(subAgentHost, {
+    isMidWork: async () => false,
+    isQuitting: () => false,
+    send: async (payload: (typeof woken)[number]) => void woken.push(payload),
+  });
+  seedParent(db, 'home');
+  seedParent(db, 'other');
+  setPreference(db, BOT_HOME_KEY, { chatId: 'home', subChatId: 'home-1' });
+  saveAsksToSend(db, true);
+});
+
+afterEach(() => {
+  drainPendingPermissions();
+  forgetSends();
+  resetDocsLoader();
+  Object.assign(SEND_TIMING, TIMING);
+  Object.assign(subAgentHost, HOST);
+  vi.restoreAllMocks();
+});
+
+const mayGo = (sender: Sender, words: Written) => gateFor(sender)?.(words);
+
+const shown = () => vi.waitFor(() => expect(cards()).toHaveLength(1));
+
+/** The owner presses a button of the card, on the desktop or the phone. */
+function answer(approved: boolean, always?: 'always'): void {
+  const [{ requestId, chatId, subChatId, prompt }] = cards();
+  client.sendPermissionResponse({
+    requestId,
+    chatId,
+    subChatId,
+    approved,
+    ...(always && { scope: 'user', ruleString: prompt?.suggestedRules?.[0], ruleType: 'allow' }),
+  });
+}
+
+describe('who writes in the name of the owner', () => {
+  it('is the bot and every agent that works for it, on any provider', () => {
+    const helper = helperOf('home');
+    expect(writesForOwner(HOME)).toBe(true);
+    expect(writesForOwner(helper)).toBe(true);
+    expect(writesForOwner(helperOf('home', 'cursor'))).toBe(true);
+    expect(writesForOwner({ chatId: 'other', subChatId: 'other-1' })).toBe(false);
+    expect(writesForOwner(helperOf('other'))).toBe(false);
+  });
+});
+
+describe('the choice to see messages first', () => {
+  it('is off until the owner makes it, and nothing is held then', () => {
+    setPreference(db, 'bot.asksToSend', null);
+    expect(gateFor(HOME)).toBeUndefined();
+    expect(gateFor(helperOf('home'))).toBeUndefined();
+    saveAsksToSend(db, true);
+    expect(gateFor(HOME)).toBeDefined();
+  });
+});
+
+describe('asking the owner', () => {
+  it('shows the whole message, and a yes is for these words only', async () => {
+    const helper = helperOf('home');
+    SEND_TIMING.waitMs = 5_000;
+    const asking = askToSend(helper, letter('Friday?'));
+    await shown();
+    expect(cards()[0].prompt?.input).toEqual(letter('Friday?'));
+    expect(mayGo(helper, letter('Friday?'))).toBe(false);
+    answer(true);
+    expect(await asking).toBeNull();
+    expect(mayGo(helper, letter('Monday?'))).toBe(false);
+    expect(mayGo(HOME, letter('Friday?'))).toBe(false);
+    expect(mayGo(helper, letter('Friday?', { button: 'Attach' }))).toBe(false);
+    expect(mayGo(helper, letter('Friday?'))).toBe(true);
+    expect(mayGo(helper, letter('Friday?')), 'a second time').toBe(false);
+    expect(await askToSend(helper, letter('Friday?'))).toContain('may have been sent');
+    expect(cards()).toEqual([]);
+    const again = askToSend(helper, letter('Friday?'));
+    await shown();
+    answer(false);
+    expect(await again).toContain('said no');
+  });
+
+  it('lets a yes run out', async () => {
+    const helper = helperOf('home');
+    Object.assign(SEND_TIMING, { waitMs: 5_000, yesMs: -1 });
+    const asking = askToSend(helper, letter('Friday?'));
+    await shown();
+    answer(true);
+    await asking;
+    expect(mayGo(helper, letter('Friday?'))).toBe(false);
+  });
+
+  it('tells the agent when the owner says no', async () => {
+    SEND_TIMING.waitMs = 5_000;
+    const asking = askToSend(helperOf('home'), letter('Friday?'));
+    await shown();
+    answer(false);
+    expect(await asking).toContain('said no');
+  });
+
+  it('keeps the card after the reply and wakes the agent with the answer', async () => {
+    const helper = helperOf('home');
+    expect(await askToSend(helper, letter('Friday?'))).toContain('Nothing was sent');
+    expect(await askToSend(helper, letter('Friday?')), 'asked twice').toContain('Nothing was sent');
+    expect(cards()).toHaveLength(1);
+    answer(true);
+    await vi.waitFor(() => expect(woken.length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(woken).toHaveLength(1);
+    expect(woken[0].subChatId).toBe(helper.subChatId);
+    expect(mayGo(helper, letter('Friday?'))).toBe(true);
+  });
+
+  it('replaces the card when the words change', async () => {
+    const helper = helperOf('home');
+    await askToSend(helper, letter('Friday?'));
+    await askToSend(helper, letter('Monday?'));
+    expect(cards().map(({ prompt }) => prompt?.input)).toEqual([letter('Monday?')]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mayGo(helper, letter('Friday?'))).toBe(false);
+    expect(woken).toEqual([]);
+  });
+});
+
+describe('on the card', () => {
+  it('the phone shows the same words, and "always" lets that site through from then on', async () => {
+    const helper = helperOf('home');
+    SEND_TIMING.waitMs = 5_000;
+    const asking = askToSend(helper, letter('Friday?'));
+    await shown();
+    expect(JSON.stringify(mobilePermissions()[0])).toContain('Friday?');
+    answer(true, 'always');
+    expect(await asking).toBeNull();
+    expect(await askToSend(helper, letter('Monday?'))).toBeNull();
+    const elsewhere = askToSend(helper, letter('Monday?', { url: 'https://chat.example.com/' }));
+    await shown();
+    answer(false);
+    expect(await elsewhere).toContain('said no');
+  });
+});

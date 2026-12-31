@@ -1,10 +1,12 @@
 import path from 'node:path';
 import { type AgentRuntime, reviewsBrowserActionsInAuto } from '../../../../shared/lib/ai-providers';
 import { OPAQUE_ORIGIN, topDocumentOrigin } from '../../../../shared/lib/browser/origin';
+import type { Written } from '../../../../shared/lib/browser/written';
 import type { BrowserGrantKind, DevServerTarget } from '../../../../shared/types/browser';
 import type { ChatArtifact } from '../../../../shared/types/chat-artifacts';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
 import { botScope } from '../../bot/scope';
+import { askToSend, gateFor } from '../../bot/sends';
 import { getBrowserRegistry } from '../../browser';
 import {
   beginAgentAction,
@@ -19,6 +21,7 @@ import {
   agentLease,
   type BrowserActResult,
   mainFrameOrigin,
+  type MaySend,
   PAGE_NAVIGATED,
   type PageBinding,
   type ResolvedPoint,
@@ -42,7 +45,7 @@ import { pastedDirFor } from '../../claude/pasted-files';
 import { type McpContentBlock, type McpToolResult, toolResult } from '../tool-result';
 import { REAL_DRIVER } from './real-driver';
 import { trackTurnPage } from './turn';
-import type { BrowserActInput } from './schemas';
+import type { BrowserActInput, BrowserEvaluateInput } from './schemas';
 
 /** The slice of the MCP server's execution context the browser tools read. */
 export type BrowserToolContext = {
@@ -59,7 +62,9 @@ export type BrowserToolContext = {
   abortSignal?: AbortSignal;
 };
 
-export type EvaluateOutcome = { ok: true; json: string } | { ok: false; error: string };
+export type EvaluateOutcome =
+  | { ok: true; json: string; held?: undefined }
+  | { ok: false; error: string; held?: Written };
 
 /** Everything the tools do to a page's contents; tests replace it with a fake. Reads and input are
  * bound to the checked document and throw PageNavigatedError once the page shows another. */
@@ -74,12 +79,15 @@ export type BrowserDriver = {
     input: BrowserActInput,
     signal: AbortSignal,
     binding: PageBinding,
+    /** Asked before a step that could send a message; without it none is held. */
+    maySend?: MaySend,
   ): Promise<BrowserActResult>;
   evaluate(
     page: BrowserPage,
-    expression: string,
+    script: Omit<BrowserEvaluateInput, 'pageId'>,
     signal: AbortSignal,
     binding: PageBinding,
+    maySend?: MaySend,
   ): Promise<EvaluateOutcome>;
   /** Where a target is, without acting on it; null when it cannot be found right now. */
   point(page: BrowserPage, target: ActTarget): Promise<ResolvedPoint | null>;
@@ -106,6 +114,11 @@ export type BrowserToolDeps = {
   publish: (executionId: string, subChatId: string, artifact: ChatArtifact) => boolean;
   /** null when the agent may read the file, else why not. */
   checkFileRead: (ctx: BrowserToolContext, filePath: string) => Promise<string | null>;
+  /** Shows the owner what the bot would send; null when they said yes. */
+  sends: {
+    gateFor: (ctx: BrowserToolContext) => MaySend | undefined;
+    ask: (ctx: BrowserToolContext, written: Written) => Promise<string | null>;
+  };
   artifactsDir: (subChatId: string) => string;
   /** Where the files the user attached to a chat are. */
   attachedDir: (subChatId: string) => Promise<string>;
@@ -154,6 +167,7 @@ export const DEFAULT_BROWSER_TOOL_DEPS: BrowserToolDeps = {
   saveScreenshot: saveScreenshotArtifact,
   publish: publishChatArtifact,
   checkFileRead: (ctx, filePath) => checkFileRead(ctx, filePath),
+  sends: { gateFor, ask: askToSend },
   artifactsDir: (subChatId) => subChatArtifactsDir(subChatId),
   attachedDir: (subChatId) => pastedDirFor(subChatId),
 };

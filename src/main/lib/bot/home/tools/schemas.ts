@@ -48,6 +48,7 @@ export const schemas = {
       .optional()
       .describe("The hours nobody is answered, in the owner's local time; null for none."),
   }),
+  show_before_sending: z.object({ on: z.boolean() }),
   remember: z.object({ text: line(BOT_MEMORY_MAX).describe('One instruction, in plain words.') }),
   forget: z.object({ text: line(BOT_MEMORY_MAX).describe('Words of the instruction to drop.') }),
   schedule: z.object({
@@ -111,6 +112,8 @@ const DESCRIPTIONS: Record<Name, string> = {
   sleep: 'Puts you to sleep: you start nothing until they write to you or poke you.',
   reply_times:
     'When you answer people for an app: how long you wait first, and your quiet hours. Give only what changes, or nothing to read them.',
+  show_before_sending:
+    "Turned on, the owner sees a message on a card and says yes before you or a sub-agent sends it in Frink's browser. For when they want to see messages before they go out.",
   remember:
     "Adds one line to the owner's standing instructions, which you and every job follow. A line there does not stop what is set up already, nor an app's news, which reaches the owner without you. So when they want to hear less, look in tasks too: drop the reminders they no longer want, and turn off the news they mean, or ask which when that is not clear.",
   forget: "Drops the one line of the owner's standing instructions that has these words.",

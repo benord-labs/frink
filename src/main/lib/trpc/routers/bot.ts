@@ -25,6 +25,7 @@ import {
   retryJob,
   setMemory,
   setPaused,
+  setAsksToSend,
   setProfile,
   setReplyTimes,
   watchBot,
@@ -65,6 +66,9 @@ export const botRouter = router({
   setReplyTimes: publicProcedure
     .input(replyTimesSchema)
     .mutation(({ input }) => setReplyTimes(input)),
+  setAsksToSend: publicProcedure
+    .input(z.object({ on: z.boolean() }))
+    .mutation(({ input }) => setAsksToSend(input.on)),
   files: publicProcedure.query(() => readFiles()),
   /** The pages its jobs were on. */
   pages: publicProcedure.query(() => readTrails()),

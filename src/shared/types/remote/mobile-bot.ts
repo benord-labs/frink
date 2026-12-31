@@ -26,6 +26,7 @@ export const mobileBotRequests = [
   z.object({ type: z.literal('botSeen') }),
   z.object({ type: z.literal('botWake') }),
   z.object({ type: z.literal('botReplies'), times: replyTimesSchema }),
+  z.object({ type: z.literal('botAsksToSend'), on: z.boolean() }),
 ] as const;
 
 /** The bot's row; `chatId` is null until its chat is first opened. */
@@ -55,6 +56,7 @@ export type MobileBotHome = BotSummary & {
   news: string | null;
   /** An older computer has no such setting. */
   replyTimes?: BotReplyTimes;
+  asksToSend?: boolean;
   /** Oldest first. */
   items: MobileBotItem[];
 };
@@ -71,4 +73,5 @@ export type MobileBotResponses = {
   botSeen: { ok: true };
   botWake: { ok: true };
   botReplies: { ok: true };
+  botAsksToSend: { ok: true };
 };

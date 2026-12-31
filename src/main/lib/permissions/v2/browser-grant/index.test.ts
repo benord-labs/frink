@@ -29,6 +29,11 @@ describe('browser grants through checkPermission', () => {
     expect(await check('BrowserOrigin', url, denyAll)).toEqual({ decision: 'allow' });
   });
 
+  it('asks about a message on this computer too: an app here can write to real people', async () => {
+    const result = await check('BrowserSend', 'http://localhost:4000/chat');
+    expect(result).toMatchObject({ decision: 'ask' });
+  });
+
   it('asks for an unknown site and suggests a rule naming exactly that origin', async () => {
     const result = await check('BrowserOrigin', 'https://GitHub.com/org/repo?q=1');
     expect(result).toMatchObject({

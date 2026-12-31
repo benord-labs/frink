@@ -321,6 +321,7 @@ function harness(overrides: Partial<BrowserToolDeps> = {}): Harness {
       return true;
     },
     checkFileRead: async () => null,
+    sends: { gateFor: () => undefined, ask: async () => null },
     artifactsDir: (subChatId) => path.join(tmpdir(), 'no-artifacts', subChatId),
     attachedDir: async (subChatId) => path.join(tmpdir(), 'no-attached', subChatId),
     ...overrides,
@@ -361,6 +362,78 @@ function texts(result: McpToolResult): string {
 afterEach(() => {
   endBrowserTurn('x1', { acquire: () => {}, release: () => {}, isHeld: () => false });
   endBrowserTurn('x2', { acquire: () => {}, release: () => {}, isHeld: () => false });
+});
+
+describe('a message the owner has not seen', () => {
+  const written = {
+    url: 'https://mail.example.com/',
+    title: 'Mail',
+    button: 'Send',
+    fields: [],
+    messages: [{ name: 'Message', value: 'Friday?' }],
+  };
+
+  /** A driver that holds a message as the real one does, and lists the presses the page got. */
+  function sending(ask: () => Promise<string | null>, isUnsure = false) {
+    const pressed: string[] = [];
+    let isApproved = false;
+    const h = harness({
+      sends: {
+        gateFor: () => () => isApproved,
+        ask: async () => {
+          const refused = await ask();
+          isApproved = refused === null;
+          return refused;
+        },
+      },
+    });
+    const words = { ...written, isUnsure };
+    const press = (name: string, maySend?: (held: typeof words) => boolean) => {
+      if (maySend && !maySend(words)) return false;
+      pressed.push(name);
+      return true;
+    };
+    const done = { pageId: 'p1', navigated: false, url: written.url, navGen: 0 };
+    h.deps.driver.act = async (_page, _input, _signal, _binding, maySend) =>
+      press('click', maySend)
+        ? { ...done, ok: true, summary: '✓ clicked', text: '✓ clicked' }
+        : { ...done, ok: false, summary: '', text: '', held: words };
+    h.deps.driver.evaluate = async (_page, _script, _signal, _binding, maySend) =>
+      press('script', maySend)
+        ? { ok: true, json: '1' }
+        : { ok: false, error: 'held', held: words };
+    h.session.add('p1', 's1', written.url);
+    return { h, pressed };
+  }
+
+  it.each<ToolCall>([
+    ['browser_act', { action: 'click', x: 5, y: 5 }],
+    ['browser_evaluate', { expression: 'document.forms[0].submit()' }],
+  ])('is not sent by %s until the owner says yes', async (name, args) => {
+    const refused = sending(async () => 'The owner said no.');
+    const result = await call(refused.h, name, args);
+    expect(texts(result)).toContain('The owner said no.');
+    expect(refused.pressed).toEqual([]);
+
+    const approved = sending(async () => null);
+    expect((await call(approved.h, name, args)).isError).toBe(false);
+    expect(approved.pressed).toHaveLength(1);
+
+    const ask = vi.fn(async () => null);
+    const unsure = sending(ask, true);
+    const question = await call(unsure.h, name, args);
+    expect(texts(question)).toContain('repeat the call with sends: true');
+    expect(ask, 'the owner is not asked what the agent can say').not.toHaveBeenCalled();
+    expect(unsure.pressed).toEqual([]);
+    expect((await call(unsure.h, name, { ...args, sends: true })).isError).toBe(false);
+    expect(ask).toHaveBeenCalledOnce();
+
+    const silent = sending(async () => 'The owner said no.', true);
+    await call(silent.h, name, args);
+    const again = await call(silent.h, name, args);
+    expect(texts(again), 'pressing again without a word is a message').toContain('said no');
+    expect(silent.pressed).toEqual([]);
+  });
 });
 
 describe('browser tool calls', () => {

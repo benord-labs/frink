@@ -16,6 +16,7 @@ import {
   readSummary,
   retryJob,
   setPaused,
+  setAsksToSend,
   setReplyTimes,
 } from '../../../bot';
 import { serveBotPicture } from '../../../bot/home/files';
@@ -83,6 +84,7 @@ async function readMobileBotHome(): Promise<MobileBotHome> {
     live,
     items,
     replyTimes,
+    asksToSend,
   } = await readBotHome();
   const summary = { profile, status, lastLine, unread };
   const doing = live?.doing ?? null;
@@ -94,6 +96,7 @@ async function readMobileBotHome(): Promise<MobileBotHome> {
     doing,
     news: newestUnseen(),
     replyTimes,
+    asksToSend,
     items: items.map(toMobileItem),
   };
 }
@@ -119,6 +122,13 @@ async function inItsWords<T>(run: () => T | Promise<T>): Promise<T> {
   }
 }
 
+type Setting = Extract<BotRequest, { type: 'botAsksToSend' | 'botReplies' }>;
+
+function change(request: Setting): void {
+  if (request.type === 'botReplies') setReplyTimes(request.times);
+  else setAsksToSend(request.on);
+}
+
 /** The same functions the computer's own buttons call, so there is one set of rules. */
 function act(request: Exclude<BotRequest, { type: 'botHome' | 'botPicture' }>) {
   switch (request.type) {
@@ -137,8 +147,8 @@ function act(request: Exclude<BotRequest, { type: 'botHome' | 'botPicture' }>) {
       return markSeen();
     case 'botWake':
       return setPaused(false);
-    case 'botReplies':
-      return setReplyTimes(request.times);
+    default:
+      return change(request);
   }
 }
 

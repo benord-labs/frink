@@ -19,6 +19,7 @@ import { subChats } from '../../db/schema';
 import { botHost } from '../host';
 import { lastReadAt } from '../read';
 import { readReplyTimes } from '../replies';
+import { asksToSend } from '../sends/setting';
 import { comingUp } from '../routines';
 import { botChanged, onBotChanged, startJobs } from '../runner';
 import {
@@ -222,7 +223,12 @@ export async function readBotHome(): Promise<BotHome> {
   giveTools(home);
   const [summary, items, live] = await Promise.all([readSummary(), readItems(), liveReply(home)]);
   const instructions = readMemory(botHost.getDatabase());
-  const settings = { instructions, replyTimes: readReplyTimes(), always: alwaysAllowed() };
+  const settings = {
+    instructions,
+    replyTimes: readReplyTimes(),
+    asksToSend: asksToSend(botHost.getDatabase()),
+    always: alwaysAllowed(),
+  };
   return { ...summary, ...home, needsLogin, live, ...settings, items, tasks: comingUp() };
 }
 

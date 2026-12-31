@@ -109,7 +109,8 @@ vi.mock('../cloud-client', () => ({
   getCloudProjectById: state.getCloudProjectById,
 }));
 
-vi.mock('../db', () => ({
+vi.mock('../db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../db')>()),
   getDatabase: vi.fn(() => ({})),
 }));
 

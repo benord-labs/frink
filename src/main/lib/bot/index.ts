@@ -17,6 +17,7 @@ import { dropReads, endReads } from './read';
 import { saveReplyTimes } from './replies';
 import { checkRoutines, dropUntold, startOnNews } from './routines';
 import { applyRule, botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
+import { saveAsksToSend } from './sends/setting';
 import { type BotServer, startBotServer } from './server';
 import {
   type BotJobRow,
@@ -151,6 +152,12 @@ export function setReplyTimes(times: BotReplyTimes): void {
   saveReplyTimes(times);
   botChanged();
   startJobs();
+}
+
+/** Whether the owner sees each message before it goes. */
+export function setAsksToSend(on: boolean): void {
+  saveAsksToSend(botHost.getDatabase(), on);
+  botChanged();
 }
 
 /** Saves the owner's edit of the instructions they were shown. Lines the bot added or dropped

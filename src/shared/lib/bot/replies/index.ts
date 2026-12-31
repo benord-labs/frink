@@ -29,6 +29,12 @@ export const REPLY_WORDS = {
   note: 'When an app has it answer somebody, it waits this long first, and never answers in quiet hours. What you say yes to goes at once.',
 };
 
+/** The words of the switch beside it. */
+export const SEND_WORDS = {
+  title: 'Show me messages first',
+  note: "Off: it sends what you ask it to. On: in Frink's browser, you see the exact words on a card, and it sends them once you press yes. Jobs from your apps and tasks at set times are not held.",
+};
+
 /** What was typed as a number of seconds; null for what is none. */
 export function secondsIn(text: string): number | null {
   const seconds = Number.parseInt(text, 10);

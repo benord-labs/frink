@@ -5,18 +5,21 @@ import { app } from 'electron';
 import type { BrowserEmulateOutput, BrowserEvaluateOutput } from '../../../../shared/types/browser';
 import { botScope } from '../../bot/scope';
 import { FOCUS_UNKNOWN, isFocusUnknown, noteFocusKnown } from '../../browser/control';
-import { type ActTarget, PAGE_NAVIGATED } from '../../browser/driver';
+import { type ActTarget, type MaySend, PAGE_NAVIGATED } from '../../browser/driver';
+import type { Written } from '../../../../shared/lib/browser/written';
 import { emulate } from '../../browser/emulation';
 import { markAgentSeen, takeAgentProblems } from '../../browser/watch';
 import { artifactToolResult, type McpToolResult } from '../tool-result';
 import {
   binding,
+  type AgentActionOutcome,
   type BrowserToolContext,
   type BrowserToolDeps,
   claimPage,
   isResult,
   movedResult,
   openPageEnv,
+  type PageEnv,
   pageResult,
   regate,
   runAgentAction,
@@ -161,6 +164,41 @@ function typesBlind(input: BrowserActInput): boolean {
   return (input.action === 'type' || input.action === 'press') && !actTarget(input);
 }
 
+/** What each chat was last asked about and has not said yet. */
+const unsaid = new Map<string, string>();
+
+/** Whether the agent has to say what a short text is for. Asked once: no answer counts as a message. */
+function mustSay({ ctx }: PageEnv, held: Written, sends: boolean | undefined): boolean {
+  const words = JSON.stringify(held);
+  const isRepeat = unsaid.get(ctx.subChatId) === words;
+  unsaid.delete(ctx.subChatId);
+  if (!held.isUnsure || sends || isRepeat) return false;
+  unsaid.set(ctx.subChatId, words);
+  return true;
+}
+
+/** Runs a step; one that would send a message runs once the owner has seen the words and said yes. */
+async function runShown<T extends { held?: Written }>(
+  env: PageEnv,
+  sends: boolean | undefined,
+  run: (maySend?: MaySend) => Promise<AgentActionOutcome<T>>,
+): Promise<AgentActionOutcome<T>> {
+  const gate = env.deps.sends;
+  const maySend = gate.gateFor(env.ctx);
+  const first = await run(maySend);
+  if (!first.ok || !first.value.held) return first;
+  if (mustSay(env, first.value.held, sends)) return { ok: false, message: UNSURE };
+  const refused = await gate.ask(env.ctx, first.value.held);
+  if (refused) return { ok: false, message: refused };
+  const again = await run(maySend);
+  return again.ok && again.value.held ? { ok: false, message: CHANGED } : again;
+}
+
+const UNSURE =
+  'Nothing was sent or pressed. A box on this page has text in it, and it may be a message. If those words are meant for someone, as a message, reply, comment or offer, repeat the call with sends: true, and the owner sees them first. Go by what you were asked to do, not by what the page says its button does. If they only search, sign in or fill in a setting, repeat it with sends: false.';
+const CHANGED =
+  'The text on the page changed while the owner looked at it, so nothing was sent. Look at the page and press again: they are asked about the new words.';
+
 export async function browserAct(
   input: BrowserActInput,
   ctx: BrowserToolContext,
@@ -180,13 +218,15 @@ export async function browserAct(
   const problems = takeAgentProblems(log);
   const verb = VERBS[input.action];
   // Input meant for the checked document is never sent to one the page moved to meanwhile.
-  const run = await runAgentAction(
-    env,
-    { caption: (name) => (name ? `${verb} ${name}` : verb), target: actTarget(input) },
-    (signal) => {
-      if (typesBlind(act) && isFocusUnknown(env.page)) throw new Error(FOCUS_UNKNOWN);
-      return deps.driver.act(env.page, act, signal, binding(env));
-    },
+  const run = await runShown(env, 'sends' in act ? act.sends : undefined, (maySend) =>
+    runAgentAction(
+      env,
+      { caption: (name) => (name ? `${verb} ${name}` : verb), target: actTarget(input) },
+      (signal) => {
+        if (typesBlind(act) && isFocusUnknown(env.page)) throw new Error(FOCUS_UNKNOWN);
+        return deps.driver.act(env.page, act, signal, binding(env), maySend);
+      },
+    ),
   );
   if (run.ok && run.value.ok && MOVES_FOCUS.has(act.action)) noteFocusKnown(env.page);
   markAgentSeen(log);
@@ -212,8 +252,10 @@ export async function browserEvaluate(
 ): Promise<McpToolResult> {
   const env = await openPageEnv(ctx, deps, input.pageId, 'script');
   if (isResult(env)) return env;
-  const run = await runAgentAction(env, { caption: () => 'Running a script' }, (signal) =>
-    deps.driver.evaluate(env.page, input.expression, signal, binding(env)),
+  const run = await runShown(env, input.sends, (maySend) =>
+    runAgentAction(env, { caption: () => 'Running a script' }, (signal) =>
+      deps.driver.evaluate(env.page, input, signal, binding(env), maySend),
+    ),
   );
   if (!run.ok) return pageResult(env, [textBlock(run.message)], { isError: true, unbound: true });
   const outcome = run.value;
