@@ -82,7 +82,7 @@ export function validateRun(label, failures, exitCode) {
     return `${label} Vitest run exited abnormally with code ${exitCode}.`;
   }
   if (exitCode === 1 && failures.length === 0) {
-    return `${label} Vitest run exited with code 1 but reported no failures.`;
+    return `${label} Vitest run exited with code 1 but reported no failures. An error was probably thrown outside a test: look for "Unhandled error" in that suite's job.`;
   }
   if (exitCode === 0 && failures.length > 0) {
     return `${label} Vitest run exited successfully but reported ${failures.length} failure(s).`;

@@ -121,6 +121,7 @@ describe('compare Vitest failures', () => {
 
     expect(validateRun('Head', failures, 2)).toContain('exited abnormally');
     expect(validateRun('Head', [], 1)).toContain('reported no failures');
+    expect(validateRun('Head', [], 1)).toContain('Unhandled error');
     expect(validateRun('Head', failures, 0)).toContain('exited successfully');
     expect(validateRun('Head', failures, 1)).toBeNull();
     expect(validateRun('Head', [], 0)).toBeNull();
