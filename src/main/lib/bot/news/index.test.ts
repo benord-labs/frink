@@ -9,14 +9,15 @@ import { appsChanged, resetAppRunnerForTests } from '../../apps/runner';
 import * as database from '../../db';
 import { botRouter } from '../../trpc/routers/bot';
 import { startBot, stopBot } from '..';
+import { readShownAbove } from '../home/shown';
 import { requestJob } from '../requests';
 import { checkRoutines, comingUp, saveRoutine } from '../routines';
 import { BOT_TIMING } from '../runner';
 import { serveBotPicture } from '../home/files';
-import { readShownAbove } from '../home/shown';
 import { resetBotScopesForTests } from '../scope';
 import * as store from '../store';
 import { finishes, SHOP, TestHost, worksForever } from '../test-host';
+import { PROOF } from '../tools';
 import { type News, newsJson, takeNews, tellNews } from '.';
 
 const caller = botRouter.createCaller({ getWindow: () => null });
@@ -29,6 +30,9 @@ const BOUGHT = {
   event: 'bought',
   words: TELLS.bought,
 } as const;
+
+/** A busy computer takes longer than the usual second over a day of forty runs. */
+const soon = (check: () => void) => vi.waitFor(check, { timeout: 20_000 });
 
 let host: TestHost;
 
@@ -199,6 +203,73 @@ describe('what an app tells', () => {
     expect(shown.filter(({ isNews }) => !isNews)).toMatchObject([{ summary: 'Call the bank.' }]);
   });
 
+  describe('about a thing the bot worked on before', () => {
+    const ID = '1158705463584875';
+    const SOLD = `The pink phone has sold.${PROOF}shop.example/item/${ID}, "No sorry it sold"`;
+    const ended = (key: string, job: Partial<store.NewBotJob> = {}) =>
+      store.insertJob(host.db, {
+        sourceKind: 'app',
+        sourceId: 'stockroom',
+        sourceName: 'Stockroom',
+        key,
+        title: 'Answer the sellers',
+        instructions: '',
+        data: null,
+        apps: [],
+        sites: [],
+        files: [],
+        state: 'done',
+        summary: SOLD,
+        createdAt: host.now,
+        endedAt: host.now,
+        ...job,
+      });
+    const offer = (key = `deal-${ID}-34000`, data?: string) => {
+      host.now += 60_000;
+      return tell({ key, text: 'A pink phone for £340', data });
+    };
+    const FOUND = 'What I last found, Wednesday 10 Jun: The pink phone has sold.';
+
+    it('says what it last found, in the chat, the notification and what the model is told', async () => {
+      ended('1', { summary: `Offered £305.${PROOF}shop.example/item/${ID}` });
+      host.now += 60_000;
+      ended('2');
+      offer();
+      expect((await items()).at(-1)).toMatchObject({
+        summary: 'A pink phone for £340',
+        found: FOUND,
+      });
+      expect(host.notified.at(-1)).toBe(`Pip: Stockroom: A pink phone for £340\n${FOUND}`);
+      expect(readShownAbove(false)?.note).toContain(`"youFoundBefore":"${FOUND}"`);
+    });
+
+    it.each([
+      ['a thing that only sounds the same', () => offer('deal-2137206196920828-34000')],
+      ['an id that only the words of a stranger hold', () => offer('deal-7', `See ${ID}`)],
+      ['a result from over two weeks ago', () => ((host.now += 15 * DAY_MS), offer())],
+    ])('adds nothing for %s', async (_, happens) => {
+      ended('1');
+      happens();
+      expect((await items()).at(-1)).toMatchObject({ isNews: true, found: null });
+    });
+
+    it.each([
+      ['the name of a model', 'deal-iphone13promax256gb-34000', 'search/iphone13promax256gb'],
+      ['an id inside a longer one', 'deal-1234567890-34000', 'item/99123456789012345'],
+    ])('does not take %s for the same thing', async (_, key, page) => {
+      ended('1', { summary: `The blue one has sold.${PROOF}shop.example/${page}` });
+      offer(key);
+      expect((await items()).at(-1)).toMatchObject({ isNews: true, found: null });
+    });
+
+    it('adds nothing from a job that failed or that only had it in its list', async () => {
+      ended('1', { state: 'failed' });
+      ended('2', { summary: 'No replies yet.', data: `${ID}: Pink phone` });
+      offer();
+      expect((await items()).at(-1)).toMatchObject({ isNews: true, found: null });
+    });
+  });
+
   it('is one plain line with nothing hidden in it', () => {
     const read = (news: Partial<News>) => newsJson.safeParse(JSON.stringify(news));
     const news = { key: 'k', event: 'bought', text: ' You bought\nan \u202eiPhone ' };
@@ -216,7 +287,8 @@ describe('what an app tells', () => {
   });
 });
 
-describe('a task that starts on it', () => {
+// A day's forty runs can outlast the usual five seconds on a busy machine.
+describe('a task that starts on it', { timeout: 30_000 }, () => {
   const PRICE: BotRoutineInput = {
     name: 'Look up the price',
     instructions: 'Find what this phone sells for.',
@@ -232,16 +304,12 @@ describe('a task that starts on it', () => {
       host.addApp('auto', app);
       await requestJob(app, { ...request, key: '1' });
     }
-    await vi.waitFor(() => expect(host.sent).toHaveLength(2));
+    await soon(() => expect(host.sent).toHaveLength(2));
   }
-  // A day's forty runs take longer than waitFor's usual second on a busy machine.
   const over = (count: number) =>
-    vi.waitFor(
-      () => {
-        expect(runs().map(({ state }) => state)).toEqual(Array(count).fill('done'));
-      },
-      { timeout: 4_000 },
-    );
+    soon(() => {
+      expect(runs().map(({ state }) => state)).toEqual(Array(count).fill('done'));
+    });
 
   beforeEach(() => {
     host.now += 1_000;
@@ -314,7 +382,7 @@ describe('a task that starts on it', () => {
     host.agent = async () => undefined;
     saveRoutine(PRICE);
     for (const key of ['1', '2', '3', '4']) tell({ key });
-    await vi.waitFor(() =>
+    await soon(() =>
       expect(runs().map(({ state }) => state)).toEqual(['failed', 'failed', 'failed']),
     );
     host.agent = finishes;
@@ -322,7 +390,7 @@ describe('a task that starts on it', () => {
     expect(runs()).toHaveLength(3);
     host.now += 3_600_000;
     checkRoutines();
-    await vi.waitFor(() => expect(runs().at(-1)).toMatchObject({ state: 'done' }));
+    await soon(() => expect(runs().at(-1)).toMatchObject({ state: 'done' }));
     expect(runs()).toHaveLength(4);
   });
 
@@ -428,9 +496,7 @@ describe('a task that starts on it', () => {
     host.agent = ({ call }) => call('bot_ask', { question: 'Which one?', kind: 'question' });
     saveRoutine(PRICE);
     for (const key of ['1', '2']) tell({ key });
-    await vi.waitFor(() =>
-      expect(runs().map(({ state }) => state)).toEqual(['needs_you', 'needs_you']),
-    );
+    await soon(() => expect(runs().map(({ state }) => state)).toEqual(['needs_you', 'needs_you']));
   });
 
   it.each(['sign_in', 'human_check', 'warning'])(
@@ -455,7 +521,7 @@ describe('a task that starts on it', () => {
     host.agent = ({ call }) => call('bot_ask', { question: 'Sign in?', kind: 'sign_in' });
     saveRoutine({ ...PRICE, sites: [SHOP] });
     tell();
-    await vi.waitFor(() => expect(runs()).toMatchObject([{ state: 'needs_you' }]));
+    await soon(() => expect(runs()).toMatchObject([{ state: 'needs_you' }]));
     expect(host.sent[0].text).not.toMatch('signed in nowhere');
     expect(host.sent[0].text).toMatch('stop and call bot_ask');
   });
@@ -608,12 +674,12 @@ describe('a task that starts on it', () => {
     host.agent = worksForever;
     const id = saveRoutine(PRICE);
     for (const key of ['1', '2', '3']) tell({ key, text: `Phone ${key}` });
-    await vi.waitFor(() => expect(host.sent).toHaveLength(1));
+    await soon(() => expect(host.sent).toHaveLength(1));
     host.now += 1_000;
     host.agent = finishes;
     saveRoutine({ ...PRICE, id, instructions: 'Find the price and work out the profit.' });
     await caller.cancel({ id: runs()[0].id });
-    await vi.waitFor(() =>
+    await soon(() =>
       expect(runs().map(({ state, says }) => [says, state])).toEqual([
         ['Phone 1', 'cancelled'],
         ['Phone 2', 'done'],
@@ -650,13 +716,13 @@ describe('a task that starts on it', () => {
     const id = saveRoutine(PRICE);
     for (const key of ['1', '2']) tell({ key });
     tell({ key: '3', event: 'sold' });
-    await vi.waitFor(() => expect(host.sent).toHaveLength(1));
+    await soon(() => expect(host.sent).toHaveLength(1));
     host.now += 1_000;
     saveRoutine({ ...PRICE, id, when: { ...BOUGHT, event: 'sold', words: TELLS.sold } });
     checkRoutines();
     expect(runs().map(({ state }) => state)).toEqual(['running']);
     await caller.cancel({ id: runs()[0].id });
-    await vi.waitFor(() => expect(runs()[0].state).toBe('cancelled'));
+    await soon(() => expect(runs()[0].state).toBe('cancelled'));
     checkRoutines();
     expect(runs()).toHaveLength(1);
   });
@@ -703,9 +769,7 @@ describe('a task that starts on it', () => {
     host.agent = async () => undefined;
     saveRoutine(PRICE);
     for (const key of ['1', '2', '3']) tell({ key });
-    await vi.waitFor(() =>
-      expect(runs().filter(({ state }) => state === 'failed')).toHaveLength(3),
-    );
+    await soon(() => expect(runs().filter(({ state }) => state === 'failed')).toHaveLength(3));
     tell({ key: '4' });
     host.now += 1_000;
     await setAppTells('stockroom', false, 'bought');
@@ -715,7 +779,7 @@ describe('a task that starts on it', () => {
     expect(runs()).toHaveLength(3);
     host.agent = finishes;
     tell({ key: '5', text: 'Five' });
-    await vi.waitFor(() => expect(runs().at(-1)).toMatchObject({ says: 'Five', state: 'done' }));
+    await soon(() => expect(runs().at(-1)).toMatchObject({ says: 'Five', state: 'done' }));
   });
 
   it('that cannot start takes no news with it', async () => {

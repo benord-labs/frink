@@ -4,6 +4,7 @@ import { clip } from '../../../brief/asks';
 import { cleanPageText } from '../../../browser/safety/untrusted-content';
 import { getPreference, setPreference } from '../../../db/repos/composer-settings';
 import { botHost } from '../../host';
+import { foundBefore } from '../../news/known';
 import { type BotJobRow, isNews, OPEN_STATES } from '../../store';
 import { PROOF } from '../../tools';
 import { localTime } from '../../when';
@@ -77,6 +78,7 @@ function describe(shown: Shown, max: number) {
     says: short(says, max),
     text: short(isAsk ? question : summary?.split(PROOF)[0], max),
     about: about ?? undefined,
+    youFoundBefore: foundBefore(shown.job) ?? undefined,
   };
 }
 
