@@ -37,6 +37,16 @@ describe('BotWork', () => {
     expect(screen.getByText(/I had asked: It has a crack\. Message them\?/)).toBeTruthy();
   });
 
+  it.each([
+    { state: 'needs_you', ask: 'question' },
+    { state: 'cancelled', said: 'no' },
+  ] as const)('shows all the words a question is about, in a box of their own: $state', (at) => {
+    const preview = `To: Ana\n\n${'Does Friday at 10 still work?\n'.repeat(12)}`;
+    show({ ...at, question: 'Shall I answer Ana?', preview }, false, true);
+    expect(screen.getByRole('blockquote').textContent).toBe(preview);
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
   it.each([true, false])('says when it reads what was written since: %s', (isReading) => {
     show({ state: 'needs_you', ask: 'question', question: 'Message them?', isReading });
     expect(screen.queryByRole('status') !== null).toBe(isReading);

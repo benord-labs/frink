@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isLongAsk } from '../../../../../shared/lib/bot/queue';
 import type { BotItem } from '../../../../../shared/types/bot';
 import type { MobileRequest, MobileResponses } from '../../../../../shared/types/remote/mobile';
 import type { MobileBotHome } from '../../../../../shared/types/remote/mobile-bot';
@@ -96,6 +97,17 @@ describe('the bot on the phone', () => {
       status: 'needs_you',
       unread: true,
     });
+  });
+
+  it('has the words a question is about in the question itself', async () => {
+    const words = { question: 'Shall I answer Ana?', words: 'Friday at 10?', to: 'Ana' };
+    host.agent = ({ call }) => call('bot_ask', { ...words, kind: 'question' });
+    const { id } = await ask();
+    await phone({ type: 'botDecide', id, say: 'yes' });
+    const question = 'Shall I answer Ana?\nTo: Ana\nFriday at 10?';
+    expect(isLongAsk(question)).toBe(false);
+    const preview = 'To: Ana\n\nFriday at 10?';
+    expect(await reaches(id, 'needs_you')).toMatchObject({ question, preview });
   });
 
   it('takes a yes once, and says why a second one does nothing', async () => {

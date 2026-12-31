@@ -82,9 +82,14 @@ it('has news, results and what waits, in the order of the chat', () => {
   // The question is given once; what comes of it is new.
   expect(readShownAbove(false)).toBeNull();
   change(asks.id, 'waiting', { state: 'running', startedAt: host.now });
-  change(asks.id, 'running', { state: 'needs_you', question: 'Which colour?', ask: 'question' });
+  const which = { question: 'Which colour?', preview: 'To: Ana\n\nHi', ask: 'question' } as const;
+  change(asks.id, 'running', { state: 'needs_you', ...which });
   expect(give().items).toMatchObject([
-    { kind: 'question that waits, on the message box now', text: 'Which colour?' },
+    {
+      kind: 'question that waits, on the message box now',
+      text: 'Which colour?',
+      preview: 'To: Ana\n\nHi',
+    },
   ]);
   change(asks.id, 'needs_you', { state: 'done', summary: 'Posted.', endedAt: host.now });
   expect(give().items).toMatchObject([{ kind: 'job done', text: 'Posted.' }]);

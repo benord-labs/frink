@@ -17,7 +17,13 @@ export type BotOutcome =
       note: string | null;
       settledQuestionIds?: string[];
     }
-  | { question: string; ask: BotAskKind; about: string | null };
+  | {
+      question: string;
+      ask: BotAskKind;
+      about: string | null;
+      /** The words it asks to send, with who gets them. */
+      preview: string | null;
+    };
 
 /** What a job wants the owner to be told later. */
 export type Reminder = { words: string; at: string };

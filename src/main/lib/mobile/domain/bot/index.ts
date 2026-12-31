@@ -46,13 +46,17 @@ function toMobileItem({
   live,
   subChatId: _subChatId,
   preview,
+  question,
   ...item
 }: BotItem): MobileBotItem {
   return {
     ...item,
     app: app && { id: app.id, name: app.name },
+    // The app shows a preview only beside a Yes, so any other question has its words in it. No blank
+    // lines: past three lines it folds.
+    question: question && preview ? `${question}\n${preview.replace('\n\n', '\n')}` : question,
     // Read again every few seconds, so it leaves out words that are only shown beside a Yes.
-    preview: item.state === 'waiting' ? preview : null,
+    preview: item.state === 'waiting' || item.state === 'needs_you' ? preview : null,
     hasPicture: picture !== null,
     doing: live?.doing ?? null,
   };

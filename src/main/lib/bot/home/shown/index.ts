@@ -80,10 +80,10 @@ function describe(shown: Shown, max: number) {
 /** With the rest there is to know of it. `data` is only news to the owner in news: a task's own is
  * what its last run noted. */
 function lineOf(shown: Shown): string {
-  const { preview, data, state } = shown.job;
+  const { preview, data } = shown.job;
   return JSON.stringify({
     ...describe(shown, TEXT_MAX),
-    preview: shown.isPinned && state === 'waiting' ? short(preview, TEXT_MAX) : undefined,
+    preview: shown.isPinned || isPutAside(shown.job) ? short(preview, TEXT_MAX) : undefined,
     details: isNews(shown.job) ? short(data, DETAILS_MAX) : undefined,
   });
 }
