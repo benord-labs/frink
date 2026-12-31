@@ -45,6 +45,7 @@ export async function readMobileBot(): Promise<MobileBot> {
 function toMobileItem({
   app,
   picture,
+  photos,
   live,
   subChatId: _subChatId,
   preview,
@@ -58,6 +59,7 @@ function toMobileItem({
     // Read again every few seconds, so it leaves out words that are only shown while it asks.
     preview: item.state === 'waiting' || item.state === 'needs_you' ? preview : null,
     hasPicture: picture !== null,
+    ...(photos && { photoCount: photos.length }),
     doing: live?.doing ?? null,
   };
 }
@@ -105,8 +107,9 @@ async function readMobileBotHome(): Promise<MobileBotHome> {
 }
 
 /** Named by its job alone, so a phone can ask for nothing but what the bot's chat shows. */
-async function readMobileBotPicture(id: string): Promise<{ image: string | null }> {
-  const picture = (await readItems()).find((item) => item.id === id)?.picture;
+async function readMobileBotPicture(id: string, index = 0): Promise<{ image: string | null }> {
+  const item = (await readItems()).find((each) => each.id === id);
+  const picture = item?.photos?.[index] ?? item?.picture;
   const served = picture ? await serveBotPicture(new URL(picture).pathname) : null;
   if (!served?.ok) return { image: null };
   const bytes = Buffer.from(await served.arrayBuffer());
@@ -162,7 +165,7 @@ export async function answerBotRequest(
   request: BotRequest,
 ): Promise<MobileBotResponses[keyof MobileBotResponses]> {
   if (request.type === 'botHome') return readMobileBotHome();
-  if (request.type === 'botPicture') return readMobileBotPicture(request.id);
+  if (request.type === 'botPicture') return readMobileBotPicture(request.id, request.index);
   await inItsWords(() => act(request));
   return { ok: true };
 }

@@ -134,6 +134,8 @@ export async function checkUpload(
   deps: UploadDeps,
   paths: readonly string[],
   words = ATTACH_WORDS,
+  /** More folders a chat without a project may take files from. */
+  more: readonly string[] = [],
 ): Promise<{ refused: string } | { paths: string[] }> {
   const general = isHomeFolder(ctx.projectPath);
   const own = [deps.artifactsDir(ctx.subChatId), await deps.attachedDir(ctx.subChatId)];
@@ -141,7 +143,7 @@ export async function checkUpload(
   const folders: UploadFolders = {
     general,
     own: await Promise.all(own.map(realOrResolved)),
-    personal: general ? await Promise.all(personalFolders().map(realOrResolved)) : [],
+    personal: general ? await Promise.all([...personalFolders(), ...more].map(realOrResolved)) : [],
   };
   const real: string[] = [];
   for (const file of paths) {

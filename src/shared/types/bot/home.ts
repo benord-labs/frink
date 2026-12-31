@@ -119,6 +119,8 @@ export type BotItem = {
   /** The page that shows the job was done, when it is on a site of the job. */
   proofLink: string | null;
   picture: PictureUrl | null;
+  /** All the photos that came with news; `picture` is the first. */
+  photos?: PictureUrl[];
   /** `permission`: a yes, always or no. Any other kind comes with `question`. */
   ask: 'permission' | BotAskKind | null;
   question: string | null;

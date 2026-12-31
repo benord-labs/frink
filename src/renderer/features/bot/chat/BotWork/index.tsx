@@ -14,6 +14,7 @@ import { BotChip } from '../BotChip';
 import { BotLiveLine } from '../BotLiveLine';
 import { BotPageAsk } from '../BotPageAsk';
 import { BotPermission } from '../BotPermission';
+import { BotPhotos } from '../BotPhotos';
 import { BotPreview } from '../BotPreview';
 import { BotResultCard } from '../BotResultCard';
 import { BOT_ARRIVE_CLASS } from '../constants';
@@ -26,7 +27,8 @@ type BotWorkActions = {
   onRetry: (id: string) => void;
   /** Shows the page the job is on, to sign in or look. */
   onOpenPage: (item: BotItem) => void;
-  onOpenPicture: (item: BotItem) => void;
+  /** `index` is the photo's place among those of news. */
+  onOpenPicture: (item: BotItem, index?: number) => void;
   /** Shows `item.proofLink`. */
   onOpenProof: (item: BotItem) => void;
 };
@@ -206,11 +208,13 @@ function ItemState(props: StateProps): ReactElement {
 }
 
 /** What an app tells, in its own words and under its own name. */
-function News({ app, summary, title }: BotItem): ReactElement {
+function News({ item, onOpenPicture }: Pick<StateProps, 'item' | 'onOpenPicture'>): ReactElement {
+  const { app, summary, title, photos = [] } = item;
   return (
     <>
       {app && <BotAppLine app={app}>says</BotAppLine>}
       <BotBubble isQuote>{summary ?? title}</BotBubble>
+      <BotPhotos photos={photos} onOpen={(index) => onOpenPicture(item, index)} />
     </>
   );
 }
@@ -223,7 +227,7 @@ export function BotWork({ isNew = false, ...props }: Props): ReactElement {
   if (isNews) {
     return (
       <div className={className}>
-        <News {...props.item} />
+        <News item={props.item} onOpenPicture={props.onOpenPicture} />
       </div>
     );
   }

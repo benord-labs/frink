@@ -142,6 +142,19 @@ describe('BotWork', () => {
     expect(screen.queryByText(BOT_ITEM.title)).toBeNull();
   });
 
+  it('shows every photo news came with, each full size when pressed', () => {
+    const photos = [
+      'frink-attachment://bot/job/job-1/0.jpg',
+      'frink-attachment://bot/job/job-1/1.jpg',
+    ];
+    const { onOpenPicture } = show({ state: 'done', isNews: true, picture: photos[0], photos });
+    press('Open photo 2 of 2');
+    expect(onOpenPicture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ photos }), 1);
+    const [first] = document.querySelectorAll('img');
+    fireEvent.error(first);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+  });
+
   it('says which job went wrong and why, and tries it again', () => {
     const { onRetry } = show({ state: 'failed', summary: 'The shop was closed.' });
     expect(

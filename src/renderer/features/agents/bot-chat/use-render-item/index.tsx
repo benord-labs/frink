@@ -10,7 +10,7 @@ import type { BotItem } from '../../../../../shared/types/bot';
 import { ImageFullscreen } from '../../ui/ImageFullscreen';
 
 export function useRenderItem(chatId: string, items: BotItem[]) {
-  const [picture, setPicture] = useState<BotItem | null>(null);
+  const [picture, setPicture] = useState<{ item: BotItem; index: number } | null>(null);
   const [openedAt] = useState(Date.now);
   const work = useBotWork();
   const openPage = useOpenJob();
@@ -20,9 +20,14 @@ export function useRenderItem(chatId: string, items: BotItem[]) {
     setPage({ chatId, itemId: null });
     createBrowserActions(chatId).openPage(proofLink);
   };
-  const viewer = picture?.picture && (
+  const urls = picture ? (picture.item.photos ?? [picture.item.picture]) : [];
+  const images = urls.flatMap((url) =>
+    url ? { id: url, filename: picture?.item.title ?? '', url } : [],
+  );
+  const viewer = picture && images.length > 0 && (
     <ImageFullscreen
-      images={[{ id: picture.id, filename: picture.title, url: picture.picture }]}
+      images={images}
+      initialIndex={picture.index}
       onClose={() => setPicture(null)}
     />
   );
@@ -46,7 +51,7 @@ export function useRenderItem(chatId: string, items: BotItem[]) {
       onStop={thenType(work.stop)}
       onRetry={thenType(work.retry)}
       onOpenPage={openPage}
-      onOpenPicture={setPicture}
+      onOpenPicture={(opened, index = 0) => setPicture({ item: opened, index })}
       onOpenProof={openProof}
     />
   );

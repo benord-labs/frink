@@ -29,11 +29,14 @@ const publish = vi.fn<ShowPicturesDeps['publish']>();
 const checkFileRead = vi.fn<ShowPicturesDeps['checkFileRead']>();
 const toJpeg = vi.fn<ShowPicturesDeps['toJpeg']>();
 
+let appFolders: string[];
+
 const show = (paths: string[], caption?: string) =>
   showPictures({ paths, ...(caption && { caption }) }, ctx, {
     artifactsDir: (id) => path.join(root, 'chat-artifacts', id),
     attachedDir: async (id) => path.join(root, 'attached', id),
     checkFileRead,
+    appFolders: () => appFolders,
     toJpeg,
     publish,
   });
@@ -57,6 +60,7 @@ beforeEach(async () => {
   project = path.join(root, 'stockroom');
   await mkdir(project);
   electron.userData = root;
+  appFolders = [];
   ctx = {
     executionId: 'e1',
     chatId: 'c1',
@@ -71,6 +75,19 @@ beforeEach(async () => {
 afterEach(() => rm(root, { recursive: true, force: true }));
 
 describe('show_pictures', () => {
+  it('shows a photo an added app keeps, in a chat without a project', async () => {
+    electron.userData = path.join(root, 'documents');
+    ctx = { ...ctx, projectPath: os.homedir() };
+    const photo = await file('phone.jpg', JPEG);
+    expect(await show([photo])).toMatchObject({ isError: true });
+    appFolders = [project];
+    expect((await show([photo])).isError).toBeFalsy();
+    expect(shown()).toHaveLength(1);
+    await mkdir(path.join(project, '.keys'));
+    const hidden = await file('.keys/phone.jpg', JPEG);
+    expect(await show([hidden])).toMatchObject({ isError: true });
+  });
+
   it('puts a copy of the photo in the chat, so it still shows once the file is gone', async () => {
     const photo = await file('blue-phone.JPG', JPEG);
     const result = await show([photo], 'Your original');
