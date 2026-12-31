@@ -1,4 +1,4 @@
-import { clock } from '../../../shared/lib/bot/clock';
+import { clock } from '../clock';
 
 const DAY_MS = 86_400_000;
 
@@ -20,6 +20,28 @@ export function comingWhen(at: number, now: number): string {
   if (days === 1) return `Tomorrow ${clock(date)}`;
   return days < 7 ? `${weekday(date)} ${clock(date)}` : dayAndMonth(date);
 }
+
+type PlannedTask = {
+  whenSays?: string;
+  isWatching: boolean;
+  /** The bot set it for itself. */
+  isOwn: boolean;
+  nextAt: number | null;
+};
+
+/** When a planned task runs, or what it waits for. */
+export function taskTime(task: PlannedTask, now: number): string {
+  const { whenSays, isWatching, isOwn, nextAt } = task;
+  if (whenSays) return whenSays;
+  if (nextAt === null) return 'Paused';
+  if (isWatching) return 'Watching';
+  // The bot holds back what it set for itself, such as in the night.
+  return isOwn && nextAt < now ? 'Waiting' : comingWhen(nextAt, now);
+}
+
+/** What stands under a planned task's title. */
+export const taskSays = ({ isOwn, whenSays }: Pick<PlannedTask, 'isOwn' | 'whenSays'>) =>
+  isOwn ? 'I set this myself' : whenSays;
 
 /** When something happened: "Now", "8am", "Mon", "14 Jan". */
 export function pastWhen(at: number, now: number): string {

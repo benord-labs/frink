@@ -1,17 +1,19 @@
 import { TRPCError } from '@trpc/server';
 import { withWords } from '../../../../../shared/lib/bot/queue';
-import type { BotItem } from '../../../../../shared/types/bot';
+import type { BotItem, BotTask } from '../../../../../shared/types/bot';
 import type { MobileRequest } from '../../../../../shared/types/remote/mobile';
 import type {
   MobileBot,
   MobileBotHome,
   MobileBotItem,
   MobileBotResponses,
+  MobileBotTask,
 } from '../../../../../shared/types/remote/mobile-bot';
 import {
   answerJob,
   cancelJob,
   decide,
+  deleteRoutine,
   markSeen,
   readBotHome,
   readSummary,
@@ -64,6 +66,15 @@ function toMobileItem({
   };
 }
 
+const toMobileTask = ({ id, title, whenSays, nextAt, when, isOwn }: BotTask): MobileBotTask => ({
+  id,
+  title,
+  whenSays,
+  nextAt,
+  isOwn,
+  isWatching: when.kind === 'every',
+});
+
 /** The newest that ended since the owner last looked, for the phone to open on. */
 function newestUnseen(): string | null {
   const db = getDatabase();
@@ -87,6 +98,7 @@ async function readMobileBotHome(): Promise<MobileBotHome> {
     subChatId,
     needsLogin,
     live,
+    tasks,
     items,
     replyTimes,
     asksToSend,
@@ -100,6 +112,7 @@ async function readMobileBotHome(): Promise<MobileBotHome> {
     needsLogin,
     doing,
     news: newestUnseen(),
+    comingUp: tasks.map(toMobileTask),
     replyTimes,
     asksToSend,
     items: items.map(toMobileItem),
@@ -146,6 +159,8 @@ function act(request: Exclude<BotRequest, { type: 'botHome' | 'botPicture' }>) {
       return answerJob(request.id, request.text);
     case 'botStop':
       return cancelJob(request.id);
+    case 'botRemoveTask':
+      return deleteRoutine(request.id);
     case 'botRetry':
       return retryJob(request.id);
     case 'botSeen':

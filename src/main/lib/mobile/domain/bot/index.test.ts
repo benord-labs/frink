@@ -11,6 +11,7 @@ import { resetAppRunnerForTests } from '../../../apps/runner';
 import { setPaused, startBot, stopBot } from '../../../bot';
 import { setHomeTools } from '../../../bot/home/registry';
 import { tellNews } from '../../../bot/news';
+import { saveRoutine } from '../../../bot/routines';
 import { type JobRequest, requestJob } from '../../../bot/requests';
 import { BOT_TIMING } from '../../../bot/runner';
 import { resetBotScopesForTests } from '../../../bot/scope';
@@ -69,6 +70,41 @@ const reaches = (id: string, state: BotItem['state']) =>
     return item;
   });
 const shown = { sites: [SHOP], why: 'Post your listings' };
+
+describe('what is coming up, on the phone', () => {
+  it('has a title and a time, and goes when the owner removes it there', async () => {
+    const at = host.now + 3_600_000;
+    const task = { sites: [], appIds: [], isReminder: true };
+    saveRoutine({
+      ...task,
+      name: 'Water the plants',
+      instructions: 'Water them.',
+      when: { kind: 'once', at },
+    });
+    saveRoutine({
+      ...task,
+      name: 'Look for a lamp',
+      instructions: 'Look.',
+      isReminder: false,
+      when: { kind: 'every', minutes: 60 },
+    });
+    const { comingUp } = await home();
+    expect(comingUp).toHaveLength(2);
+    expect(comingUp).toContainEqual({
+      id: expect.any(String),
+      title: 'Water the plants',
+      nextAt: at,
+      isOwn: false,
+      isWatching: false,
+    });
+    expect(comingUp).toContainEqual(
+      expect.objectContaining({ title: 'Look for a lamp', isWatching: true }),
+    );
+    const plants = comingUp!.find(({ title }) => title === 'Water the plants')!;
+    expect(await phone({ type: 'botRemoveTask', id: plants.id })).toEqual({ ok: true });
+    expect((await home()).comingUp).toMatchObject([{ title: 'Look for a lamp' }]);
+  });
+});
 
 describe('the bot on the phone', () => {
   it('is in the overview before it was ever opened, and opens from the phone', async () => {
