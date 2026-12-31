@@ -175,7 +175,11 @@ export function tasks(): string {
     endedAndAlreadyShown: shownJobs(db)
       .filter((job) => isOver(job) && !isNews(job))
       .slice(0, ENDED_TOLD)
-      .map(({ title, state, summary }) => ({ title, state, said: summary?.split(PROOF)[0] })),
+      .map(({ title, state, summary, question }) => ({
+        title,
+        state,
+        said: question ?? summary?.split(PROOF)[0],
+      })),
     apps: installedApps().map((app) => ({
       name: app.name,
       mayGiveYouWork: app.local?.bot?.sites.length

@@ -5,9 +5,11 @@ import { botHost } from '../host';
 import { beginsAt } from '../replies';
 import { type BotJobRow, isNews, shownJobs } from '../store';
 import { PROOF } from '../tools';
-import { requestOf } from './answers';
+import { askKey, requestOf } from './answers';
+import { saidSince } from './consent';
 import { pictureOf } from './files';
 import { homeHost } from './host';
+import { readHome } from './store';
 
 /** The page a proof names, when it is on one of the job's sites. */
 function linkIn(proof: string, sites: BotJobRow['sites']): string | null {
@@ -43,6 +45,14 @@ async function liveOf({ state, chatId, subChatId }: BotJobRow): Promise<BotItem[
 export const shownAt = ({ state, startedAt, createdAt }: BotJobRow): number =>
   state === 'queued' ? createdAt : (startedAt ?? createdAt);
 
+/** Whether the owner wrote after this was asked and the bot is still at it. Without a sign of that they
+ * press "Not now" to be rid of a question they just answered. */
+function isReading(job: BotJobRow): boolean {
+  if (job.state !== 'waiting' && job.state !== 'needs_you') return false;
+  const home = readHome(botHost.getDatabase());
+  return !!home && botHost.isTurnRunning(home.subChatId) && saidSince(askKey(job)).length > 0;
+}
+
 async function toItem(job: BotJobRow): Promise<BotItem> {
   const { id, title, says, preview, said, state, question, subChatId } = job;
   return {
@@ -59,6 +69,7 @@ async function toItem(job: BotJobRow): Promise<BotItem> {
     picture: await pictureOf(job),
     ask: state === 'waiting' ? 'permission' : job.ask,
     question,
+    isReading: isReading(job),
     always: requestOf(job),
     said,
     live: await liveOf(job),

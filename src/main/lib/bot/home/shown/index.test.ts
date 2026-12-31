@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BotJobState } from '../../../../../shared/types/bot';
 import * as database from '../../../db';
+import { cancelJob } from '../../runner';
 import { insertJob, moveJob, type NewBotJob, NEWS_KEY } from '../../store';
 import { TestHost } from '../../test-host';
 import { PROOF } from '../../tools';
@@ -184,5 +185,46 @@ describe('when there is a lot', () => {
     news('1');
     give();
     expect(tasks()).not.toMatch('shownButLeftOut');
+  });
+});
+
+describe('a question that is over', () => {
+  const asks = (): string => {
+    const { id } = add('q', { title: 'Message the sellers', state: 'queued', endedAt: null });
+    change(id, 'queued', {
+      state: 'needs_you',
+      ask: 'question',
+      question: 'The blue phone has a crack. Message them?',
+      about: 'listing-42',
+      startedAt: host.now,
+    });
+    give();
+    return id;
+  };
+
+  it('keeps its words and its subject when the owner put it aside', () => {
+    cancelJob(asks(), 'no');
+    expect(give().items).toMatchObject([
+      {
+        kind: 'question the owner put aside, not answered',
+        text: 'The blue phone has a crack. Message them?',
+        about: 'listing-42',
+      },
+    ]);
+    expect(tasks()).toContain('The blue phone has a crack');
+  });
+
+  it('is not called unanswered when the owner answered it, and then stopped the job', () => {
+    const id = asks();
+    change(id, 'needs_you', { state: 'queued', reply: 'yes, message them' });
+    cancelJob(id);
+    expect(give().items).toMatchObject([{ kind: 'job cancelled' }]);
+    expect(tasks()).not.toContain('The blue phone has a crack');
+  });
+
+  it('does not bring back why an earlier try failed', () => {
+    const { id } = add('q', { state: 'queued', endedAt: null, summary: 'The site was down.' });
+    cancelJob(id, 'no');
+    expect(tasks()).not.toContain('The site was down');
   });
 });

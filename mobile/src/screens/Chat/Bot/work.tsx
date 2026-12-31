@@ -1,7 +1,7 @@
 import { type ComponentProps, useState } from 'react';
 import { View } from 'react-native';
 import { Square } from 'lucide-react-native';
-import { askWords, asksOf, isLongAsk } from '@frink/shared/lib/bot/queue';
+import { askWords, asksOf, isLongAsk, READING_REPLY } from '@frink/shared/lib/bot/queue';
 import { repliesAt } from '@frink/shared/lib/bot/replies';
 import { sitesText } from '@frink/shared/lib/bot/sites-text';
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
@@ -231,6 +231,11 @@ export function BotWork({
       <AppLine item={item} />
       {said === 'always' && !isNews && <BotBubble>Will do, every time.</BotBubble>}
       {words && (isNews ? <Quote text={words} /> : <WorkWords words={words} folded={folded} />)}
+      {item.isReading && (
+        <Text variant="secondary" color="muted" accessibilityLiveRegion="polite">
+          {READING_REPLY}
+        </Text>
+      )}
       {!underWay && <Sight item={item} eager={eager} />}
       {underWay && !answered && <LiveLine {...props} />}
       {!answered && !underWay && <Answers {...props} />}

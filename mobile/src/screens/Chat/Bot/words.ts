@@ -1,3 +1,4 @@
+import { skippedWords } from '@frink/shared/lib/bot/queue';
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
 import type { BotMood } from '../../../ui/BotCharacter';
 import { safeWebLink } from '../../../ui/Markdown/sanitize';
@@ -52,7 +53,7 @@ export function itemWords(item: MobileBotItem): string | null {
     case 'failed':
       return `I couldn’t finish “${title}”${forNews(item)}. ${summary ?? ''}`.trim();
     case 'cancelled':
-      return said === 'no' ? `OK, skipped: ${title}.` : `Stopped: ${title}${forNews(item)}.`;
+      return said === 'no' ? skippedWords(item) : `Stopped: ${title}${forNews(item)}.`;
     default:
       return null;
   }
