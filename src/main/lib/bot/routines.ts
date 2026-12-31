@@ -9,6 +9,7 @@ import type {
 import { findApp, isWork, tellsOf } from '../apps/installed';
 import { captureContained } from '../sentry';
 import { mayFollowUp, noteDropped } from './follow-ups/limits';
+import { LOOK } from './follow-ups/rules';
 import { botHost } from './host';
 import { lookEnds, ON_NEWS, REPEATS } from './prompt';
 import { dayHasRoom, startOfToday, takeJob, tellOnceToday } from './requests';
@@ -467,9 +468,15 @@ export function endRoutine(id: string): void {
   botChanged();
 }
 
-/** The owner drops a routine. */
+/** The owner drops a routine, and with it the look the bot set about it, unless they made that theirs. */
 export function deleteRoutine(id: string): void {
-  const isOwn = readRoutines(botHost.getDatabase()).some((each) => each.id === id && each.own);
-  if (isOwn) noteDropped(id);
+  const routines = readRoutines(botHost.getDatabase());
+  const isOwn = routines.some((each) => each.id === id && each.own);
   endRoutine(id);
+  if (isOwn) return noteDropped(id);
+  const look = LOOK + id;
+  if (routines.some((each) => each.id === look && !each.own)) return;
+  // Also when none waits: a run that is not over yet could set one.
+  noteDropped(look);
+  endRoutine(look);
 }

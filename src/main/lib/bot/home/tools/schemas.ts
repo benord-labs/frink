@@ -110,7 +110,7 @@ const DESCRIPTIONS: Record<Name, string> = {
   schedule:
     'Sets up a reminder, or work you do later or regularly in the background. Or changes one.',
   look_later:
-    'Has you look at something again later, once, by yourself, to follow it through, such as whether an answer or a parcel came. Use it in place of telling the owner to ask you again. It runs in the background, only reads, and the owner hears of it only if there is something to tell. It cannot reach their connected services, such as mail: do not promise to look there. For what the owner asks you to do later, use schedule.',
+    'Has you look at something again later, once, by yourself, to follow it through, such as whether an answer or a parcel came. Call it before you reply whenever you wrote to someone for the owner and their answer is still to come, and say when you will look. It runs in the background, only reads, and the owner hears of it only if there is something to tell. It cannot reach their connected services, such as mail: do not promise to look there. For what the owner asks you to do later, use schedule.',
   own_looks:
     'Turns off that you look at things again by yourself, when the owner does not want that, or on again.',
   unschedule: 'Drops a task that is coming up.',

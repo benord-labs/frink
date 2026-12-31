@@ -208,13 +208,15 @@ export function countOwnToldSince(db: Db, since: number): number {
   return row?.told ?? 0;
 }
 
+/** Looks that ran since then or still will: one from before may have waited for its turn. */
 export function countLooksSince(db: Db, since: number): number {
   const isLook = and(eq(botJobs.sourceKind, 'routine'), keyBegins(LOOK_KEY));
-  const row = db
-    .select({ looks: count() })
-    .from(botJobs)
-    .where(and(isLook, gte(botJobs.createdAt, since)))
-    .get();
+  const isSince = or(
+    gte(botJobs.createdAt, since),
+    gte(botJobs.startedAt, since),
+    eq(botJobs.state, 'queued'),
+  );
+  const row = db.select({ looks: count() }).from(botJobs).where(and(isLook, isSince)).get();
   return row?.looks ?? 0;
 }
 

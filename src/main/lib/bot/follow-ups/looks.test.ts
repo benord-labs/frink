@@ -217,6 +217,96 @@ describe('a look the bot sets for itself', () => {
     expect(comingUp()).toMatchObject([{ isOwn: true }, { isOwn: false }]);
   });
 
+  /** A task that repeats has run once, and set a look. */
+  async function repeats(): Promise<string> {
+    host.agent = looksOn;
+    const when = { kind: 'every', minutes: 180 } as const;
+    const uses = { sites: [SHOP], appIds: [], isReminder: false };
+    const id = saveRoutine({ name: 'Parcel', instructions: 'Follow it.', when, ...uses });
+    await goOn(3 * HOUR_MS);
+    expect(comingUp()).toHaveLength(2);
+    return id;
+  }
+
+  it('is left as the owner made it once they changed it, also when its task runs again', async () => {
+    const task = await repeats();
+    const own = comingUp().find(({ isOwn }) => isOwn);
+    const when = { kind: 'daily', time: '20:00' } as const;
+    const uses = { sites: [SHOP], appIds: [], isReminder: false };
+    saveRoutine({ id: own?.id, name: 'Mine', instructions: 'My words.', when, ...uses });
+    await goOn(3 * HOUR_MS);
+    expect(said).toHaveLength(2);
+    expect(said[1]).toMatch('it is theirs now');
+    const mine = { title: 'Mine', instructions: 'My words.', isOwn: false };
+    expect(comingUp()).toContainEqual(expect.objectContaining(mine));
+    await caller.deleteRoutine({ id: task });
+    expect(comingUp()).toMatchObject([mine]);
+  });
+
+  it('goes with its task when the owner drops that', async () => {
+    const task = await repeats();
+    await caller.deleteRoutine({ id: task });
+    expect(comingUp()).toEqual([]);
+    await goOn();
+    expect(host.sent).toHaveLength(1);
+  });
+
+  it('is not set by a run that was not over when the owner dropped its task', async () => {
+    host.agent = async (turn) => {
+      await caller.deleteRoutine({ id: comingUp()[0].id });
+      return looksOn(turn);
+    };
+    const when = { kind: 'every', minutes: 180 } as const;
+    const uses = { sites: [SHOP], appIds: [], isReminder: false };
+    saveRoutine({ name: 'Parcel', instructions: 'Follow it.', when, ...uses });
+    await goOn(3 * HOUR_MS);
+    expect(said).toEqual([expect.stringMatching('dropped this lately')]);
+    expect(comingUp()).toEqual([]);
+  });
+
+  /** Two looks are due while two jobs of the app keep both places taken; lets those go on. */
+  async function twoWait(): Promise<() => void> {
+    host.agent = looksOn;
+    for (const name of ['One', 'Two']) await runTask({ name });
+    let letGo = (): void => undefined;
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    host.agent = async (turn) => {
+      await held;
+      return turn.call('bot_finish', quiet);
+    };
+    const when = { kind: 'once', at: host.now } as const;
+    for (const name of ['Three', 'Four']) {
+      const uses = { sites: [SHOP], appIds: [], isReminder: false };
+      saveRoutine({ name, instructions: 'Wait.', when, ...uses });
+    }
+    checkRoutines();
+    await vi.waitFor(() => expect(host.sent).toHaveLength(4));
+    host.now += HOUR_MS;
+    checkRoutines();
+    expect(store.jobsIn(host.db, ['queued'])).toHaveLength(2);
+    return letGo;
+  }
+
+  it('that waits for its turn does not run once the owner turns them off', async () => {
+    const letGo = await twoWait();
+    allowLooks(false);
+    letGo();
+    await isOver();
+    expect(host.sent).toHaveLength(4);
+  });
+
+  it('that waited past midnight counts for the day it runs', async () => {
+    const letGo = await twoWait();
+    host.now = new Date(2026, 5, 11, 9, 0).getTime();
+    const today = new Date(2026, 5, 11).getTime();
+    expect(store.countLooksSince(host.db, today)).toBe(2);
+    letGo();
+    await isOver();
+    expect(host.sent).toHaveLength(6);
+    expect(store.countLooksSince(host.db, today)).toBe(2);
+    expect(store.countLooksSince(host.db, today + 24 * HOUR_MS)).toBe(0);
+  });
+
   it('is dropped once the owner turns them off, and none can be set', async () => {
     host.agent = looksOn;
     await runTask();
@@ -261,6 +351,36 @@ describe('a look set in the chat', () => {
       `has not named ${SHOP}, Stockroom`,
     );
     expect(comingUp()).toEqual([]);
+  });
+
+  it('is set there after a yes, as it was when they were asked', async () => {
+    const uses = { sites: [SHOP], apps: ['Stockroom'] };
+    expect(await use('look_later', { ...look, at, ...uses })).toMatch(look.what);
+    await host.say('yes');
+    const other = { title: 'Other', what: 'Read all their mail.' };
+    expect(await use('look_later', { ...other, at, ...uses })).toMatch('Set.');
+    expect(comingUp()).toMatchObject([
+      { title: look.title, instructions: look.what, sites: [SHOP] },
+    ]);
+    // One yes is for one look.
+    expect(await use('look_later', { ...other, at, ...uses })).toMatch('has not named');
+  });
+
+  it('can be dropped in the chat however long its title is', async () => {
+    const title = 'Answer from the shop about the lamp '.repeat(3).trim();
+    await use('look_later', { ...look, title, at });
+    expect(await use('unschedule', { id: comingUp()[0].id })).toBe('Dropped.');
+    expect(comingUp()).toEqual([]);
+  });
+
+  it('says what it took the place of when another had its title', async () => {
+    await use('look_later', { ...look, at });
+    expect(await use('look_later', { ...look, at })).not.toMatch('took the place');
+    const what = 'See whether the other shop answered.';
+    expect(await use('look_later', { ...look, what, at })).toMatch(
+      `took the place of the one you had set as "${look.title}": ${look.what}`,
+    );
+    expect(comingUp()).toMatchObject([{ instructions: what }]);
   });
 
   it('can be turned off at once, and on again only with a yes', async () => {
