@@ -77,7 +77,7 @@ function check(): void {
     checkRoutines();
     // The timer for an answer that waits stands still while the computer sleeps.
     startJobs();
-    startOnGiven();
+    if (botHost.isAwakeToStay()) startOnGiven();
   } catch (error) {
     log.warn('[bot] routines were not checked', error);
     captureContained(error, { surface: 'bot', stage: 'routines' });

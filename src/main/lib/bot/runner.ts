@@ -34,7 +34,7 @@ export const MOVED_ON = 'That job has moved on. Look at it again.';
 
 /** Injection seam for tests; production keeps the defaults. */
 export const BOT_TIMING = {
-  /** How long it may work on its own; the owner's answer starts it anew. */
+  /** How long it may work on its own, with the computer awake; the owner's answer starts it anew. */
   jobLimitMs: 20 * 60_000,
   /** How long the agent may keep talking once it has ended its job. */
   lingerMs: 30_000,
@@ -238,13 +238,22 @@ async function endOfTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | 
   }
 }
 
+/** Stops a job that takes too long. While the computer sleeps the job stands still, so that time is
+ * not its own. */
+function limitTime(abort: AbortController): NodeJS.Timeout {
+  const end = botHost.awakeMs() + BOT_TIMING.jobLimitMs;
+  return setInterval(() => {
+    if (botHost.awakeMs() >= end) abort.abort(TOO_LONG);
+  }, BOT_TIMING.pollMs);
+}
+
 async function work(job: BotJobRow, abort: AbortController): Promise<void> {
-  const limit = setTimeout(() => abort.abort(TOO_LONG), BOT_TIMING.jobLimitMs);
+  const limit = limitTime(abort);
   const said = await endOfTurn(job, abort.signal);
   // Stopped by the owner right after it asked: nobody is to answer it anymore.
   const isDropped = said?.state === 'needs_you' && abort.signal.reason === CANCELLED;
   const end = isDropped ? CANCELLED : said;
-  clearTimeout(limit);
+  clearInterval(limit);
   working.delete(job.id);
   // Quitting closes the database next. The next launch marks what was running as cut off.
   if (stopped) return;
@@ -269,9 +278,10 @@ function lookAgainAt(times: number[]): void {
 }
 
 /** Starts what may run now: one job per app or routine, two in all, oldest first. An answer that
- * waits for its time lets the others go before it. */
+ * waits for its time lets the others go before it. On a computer that woke by itself for a few seconds
+ * a job would be cut off halfway, so there they wait for the check of a later minute. */
 export function startJobs(): void {
-  if (stopped) return;
+  if (stopped || !botHost.isAwakeToStay()) return;
   const db = botHost.getDatabase();
   if (readPaused(db)) return;
   const queued = jobsIn(db, ['queued']).map((job) => ({ job, at: beginsAt(job) }));

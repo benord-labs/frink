@@ -8,6 +8,7 @@ import { isAppRunning } from '../apps/runner';
 import { readOnlyTools, toolMarks } from '../apps/tools';
 import { disposeChatBrowser, getBrowserRegistry, openUnseenPage, readPage } from '../browser';
 import { getDatabase } from '../db';
+import { createAwakeClock } from '../power/awake';
 import { broadcastToRenderer, sendMessage } from '../socket/client';
 import { getActiveExecution } from '../socket/streaming/execution-registry';
 import { turnError } from '../socket/streaming/live-stream/turn-error';
@@ -17,6 +18,11 @@ export type KeptPage = Pick<ReturnType<typeof openUnseenPage>, 'read' | 'close' 
 
 type JobChat = { chatId: string; subChatId: string };
 
+const awake = createAwakeClock({
+  now: () => Date.now(),
+  idleSeconds: () => powerMonitor.getSystemIdleTime(),
+});
+
 /** The parts of Frink the bot acts on. Injection seam for tests; production keeps the defaults. */
 export const botHost = {
   getDatabase: () => getDatabase(),
@@ -24,6 +30,8 @@ export const botHost = {
   readOnlyTools,
   toolMarks,
   now: (): number => Date.now(),
+  awakeMs: awake.awakeMs,
+  isAwakeToStay: awake.isAwakeToStay,
   /** Settles once the turn has started; it runs in this process, with no window needed. */
   send: ({ chatId, subChatId }: JobChat, text: string): Promise<void> =>
     sendMessage(

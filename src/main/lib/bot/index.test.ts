@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BotJobState, BotRoutineInput } from '../../../shared/types/bot';
 import { setAppBotMode } from '../apps';
@@ -22,7 +23,7 @@ import { botBriefRows, dismissBotRow, startBot, stopBot } from '.';
 import { botHost } from './host';
 import { type JobRequest, requestJob } from './requests';
 import { checkRoutines, comingUp, saveRoutine } from './routines';
-import { BOT_TIMING } from './runner';
+import { BOT_TIMING, startJobs } from './runner';
 import { resetBotScopesForTests } from './scope';
 import * as store from './store';
 import { type AgentTurn, finishes, SHOP, TestHost, worksForever } from './test-host';
@@ -343,6 +344,28 @@ describe('a running job', () => {
     const { id } = await ask();
     expect((await reaches(id, 'failed'))?.summary).toMatch('20 minutes');
     expect(host.turns.size).toBe(0);
+  });
+
+  it('does not count time asleep towards that limit', async () => {
+    BOT_TIMING.jobLimitMs = 20;
+    host.awakeMs = () => 0;
+    host.agent = worksForever;
+    const { id } = await ask();
+    await reaches(id, 'running');
+    await sleep(60);
+    expect((await jobOf(id))?.state).toBe('running');
+    host.awakeMs = () => 20;
+    await reaches(id, 'failed');
+  });
+
+  it('waits while the computer is only up for a moment, and starts once it stays up', async () => {
+    host.isAwake = false;
+    const { id } = await ask();
+    startJobs();
+    expect(await jobOf(id)).toMatchObject({ state: 'queued', startedAt: null });
+    host.isAwake = true;
+    startJobs();
+    await reaches(id, 'done');
   });
 
   it('is stopped when it talks on after its end, which still counts', async () => {
