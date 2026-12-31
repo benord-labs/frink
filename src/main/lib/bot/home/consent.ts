@@ -161,7 +161,7 @@ export function agreedTo(key: string): boolean {
   return say === 'yes' || say === 'always';
 }
 
-const wordsOf = (text: string): string[] =>
+export const wordsOf = (text: string): string[] =>
   text.toLowerCase().match(/[\p{L}\p{N}]+(?:[.,:'’@/-][\p{L}\p{N}]+)*/gu) ?? [];
 
 /** The owner's own message, whole, that has these words in it; the newest one since it was asked. */
@@ -174,17 +174,33 @@ export function answerWith(key: string, reply: string): string | undefined {
 const SHORT = 2;
 const MOSTLY = 0.6;
 
-/** Whether a line says what the owner just wrote: mostly their words, no number, address or "not"
- * that is not theirs, and none left out. */
-export function isTheirs(line: string): boolean {
+/** The owner's own whole sentences behind this line: half of one can say the opposite.
+ * Undefined when there are none, or when a "not" after them may take them back. */
+export function theirWordsFor(line: string): string | undefined {
   const words = wordsOf(line).filter((each) => each.length > SHORT || /\d/.test(each));
-  return saidLately(3).some((message) => {
-    const theirs = new Set(wordsOf(message));
-    const added = words.filter((each) => !theirs.has(each));
-    if (words.length === 0 || added.some((each) => /[\d.@/]/.test(each))) return false;
-    if (NO.test(line) !== NO.test(message)) return false;
-    return added.length <= words.length * (1 - MOSTLY);
-  });
+  for (const message of saidLately(3).reverse()) {
+    const all = new Set(wordsOf(message));
+    const theirs = words.filter((each) => all.has(each));
+    if (theirs.length === 0 || theirs.length < words.length * MOSTLY) continue;
+    if (words.some((each) => !all.has(each) && /[\d.@/]/.test(each))) continue;
+    const sentences = message.split(/(?<=[.!?])\s+|\n+/);
+    const { from, to } = shortestWith(theirs, sentences);
+    const whole = sentences.slice(from, to).join(' ').replace(/\s+/g, ' ').trim();
+    if (NO.test(whole) || !NO.test(sentences.slice(to).join(' '))) return whole;
+  }
+  return undefined;
+}
+
+/** The fewest sentences in a row that have all these words. */
+function shortestWith(words: string[], sentences: string[]) {
+  for (let size = 1; size < sentences.length; size++) {
+    for (let from = 0; from + size <= sentences.length; from++) {
+      const to = from + size;
+      const said = new Set(wordsOf(sentences.slice(from, to).join(' ')));
+      if (words.every((each) => said.has(each))) return { from, to };
+    }
+  }
+  return { from: 0, to: sentences.length };
 }
 
 const DROPS = word(
