@@ -59,11 +59,13 @@ jobs:
 
       # Both sides collect coverage so instrumentation slows them equally. reportOnFailure keeps the
       # summary when tests fail; the floor is checked by its own step, never through Vitest's exit code.
+      # The JSON report leaves out errors thrown outside a test, so the GitHub reporter names them.
       - name: Run full suite and preserve its report
         shell: bash
         run: |
           set +e
-          bun run test:run --reporter=json --outputFile="$RUNNER_TEMP/vitest.json" \
+          bun run test:run --reporter=json --reporter=github-actions \
+            --outputFile.json="$RUNNER_TEMP/vitest.json" \
             --coverage.enabled --coverage.reportOnFailure --coverage.reporter=json-summary
           STATUS=$?
           set -e
