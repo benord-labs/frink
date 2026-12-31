@@ -63,6 +63,14 @@ const finishSchema = z.object({
     .boolean()
     .optional()
     .describe('True when you looked and there was nothing to do. The owner is then not told.'),
+  alsoSaw: z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .describe(
+      'One thing you came across that is not part of this job and that someone is waiting on the owner for, such as a person who asks when they can come. The owner is told at once, also when nothingNew is true, so leave it out of summary. One sentence: who, what they want, and when they wrote. Leave it out when nobody waits, when it can wait, or when you already told them.',
+    ),
 });
 const askSchema = z.object({
   question: z
@@ -176,7 +184,15 @@ function readOutcome(
     const { question, kind, about } = parsed.data;
     return { question: question.slice(0, SAID_MAX), ask: kind, about: about || null };
   }
-  const { ok, summary, proof, nothingNew = false, note = null, settledQuestionIds } = parsed.data;
+  const {
+    ok,
+    summary,
+    proof,
+    nothingNew = false,
+    note = null,
+    settledQuestionIds,
+    alsoSaw,
+  } = parsed.data;
   if (canChange(scope) && summary.length > DONE_MAX) {
     return { refusal: 'That summary is too long. Say it in one short sentence.' };
   }
@@ -189,6 +205,7 @@ function readOutcome(
   return {
     ok,
     settledQuestionIds,
+    alsoSaw: alsoSaw || undefined,
     summary: said.slice(0, 2 * SAID_MAX),
     nothingNew: ok && nothingNew,
     note: note && note.slice(0, SAID_MAX),

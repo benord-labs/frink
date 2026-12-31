@@ -16,6 +16,8 @@ import { beginsAt } from './replies';
 import { type BotOutcome, type BotScope, type Look, openBotScope, type Reminder } from './scope';
 import { PROOF } from './tools';
 import {
+  besideId,
+  besideSince,
   type BotJobRow,
   changeRoutine,
   claudeLogin,
@@ -31,6 +33,7 @@ import {
 } from './store';
 
 const MAX_RUNNING = 2;
+const DAY_MS = 86_400_000;
 export const MOVED_ON = 'That job has moved on. Look at it again.';
 
 /** Injection seam for tests; production keeps the defaults. */
@@ -71,6 +74,8 @@ type Hooks = {
   remind: (job: BotJobRow, reminder: Reminder) => string;
   /** What sets another look for a job; undefined for one that may set none. */
   lookerFor: (job: BotJobRow) => ((look: Look) => string) | undefined;
+  /** A job came across someone who waits for the owner. */
+  tellBeside: (job: BotJobRow, words: string) => void;
 };
 let hooks: Hooks | undefined;
 let nextLook: NodeJS.Timeout | undefined;
@@ -96,13 +101,13 @@ const isGiven = ({ sourceId, instructions }: BotJobRow): boolean =>
 /** What a job has to tell the owner now, if anything. What an app asked for ends quietly; what a task
  * found, and what an app tells, is what the owner wanted to hear. */
 function newsOf(job: BotJobRow): string | null {
-  const { sourceKind, sourceName, title, state, summary, nothingNew } = job;
+  const { sourceKind, sourceName, title, state, summary, nothingNew, dismissed } = job;
   if (isNews(job)) return isGiven(job) ? null : `${sourceName}: ${summary}`;
   if (state === 'waiting') return `${sourceName} asks: ${title}. Shall I?`;
   if (state === 'needs_you') return `I need you for this: ${title}`;
   // Nobody asked for the bot's own look, so nobody misses it.
   if (state === 'failed') return lookNumber(job) > 0 ? null : `I couldn’t finish this: ${title}`;
-  const isTold = state === 'done' && sourceKind === 'routine' && !nothingNew;
+  const isTold = state === 'done' && sourceKind === 'routine' && !nothingNew && !dismissed;
   return isTold ? (summary?.split(PROOF)[0] ?? null) : null;
 }
 
@@ -172,6 +177,12 @@ function closeSettled(sourceId: string, given: OpenQuestion[], outcome: BotOutco
   for (const { chatId } of closed) if (chatId) botHost.closeBrowser(chatId);
 }
 
+/** Not from a job on any site: nobody writes to the owner there, and any page could say so. */
+function tellBeside(job: BotJobRow, outcome: BotOutcome | null): void {
+  if (!outcome || 'question' in outcome || !outcome.alsoSaw || job.sites === 'any') return;
+  hooks?.tellBeside(job, outcome.alsoSaw);
+}
+
 /** One turn of a job; null when the job was cancelled before it could start. */
 async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | null> {
   const db = botHost.getDatabase();
@@ -199,6 +210,9 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
   if (!started) return null;
   botChanged();
   const questions = openQuestions(db, job);
+  const now = botHost.now();
+  // Only to a job of the same app or task: another has no business with what this one read.
+  const told = besideSince(db, now - DAY_MS, besideId(job)).map(({ summary }) => summary ?? '');
   const scope = openBotScope({
     ...chat,
     systemPrompt: botPrompt(readMemory(db)),
@@ -212,13 +226,16 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
   });
   const stopNoting = notePages({ jobId: job.id, chatId: chat.chatId });
   try {
-    await botHost.send(chat, jobMessage({ ...job, apps: limits.apps }, questions, botHost.now()));
+    await botHost.send(chat, jobMessage({ ...job, apps: limits.apps }, questions, now, told));
     await untilTurnOver(scope, signal);
     if (!scope.outcome && signal.aborted) {
       // SAFETY: `stop` always aborts with the end as its reason.
       return signal.reason as JobEnd;
     }
-    if (!signal.aborted) closeSettled(job.sourceId, questions, scope.outcome);
+    if (!signal.aborted) {
+      closeSettled(job.sourceId, questions, scope.outcome);
+      tellBeside(job, scope.outcome);
+    }
     return endFrom(scope.outcome, chat.subChatId);
   } finally {
     scope.running = false;

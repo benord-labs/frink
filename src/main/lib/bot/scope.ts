@@ -16,6 +16,8 @@ export type BotOutcome =
       nothingNew: boolean;
       note: string | null;
       settledQuestionIds?: string[];
+      /** Someone who waits for the owner, met beside the job. */
+      alsoSaw?: string;
     }
   | { question: string; ask: BotAskKind; about: string | null };
 

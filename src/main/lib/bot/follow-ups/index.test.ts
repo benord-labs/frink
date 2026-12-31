@@ -4,10 +4,11 @@ import { botRouter } from '../../trpc/routers/bot';
 import { startBot, stopBot } from '..';
 import { requestJob } from '../requests';
 import { checkRoutines, comingUp, saveRoutine } from '../routines';
-import { BOT_TIMING } from '../runner';
+import { BOT_TIMING, isTold } from '../runner';
 import { type Reminder, resetBotScopesForTests } from '../scope';
 import * as store from '../store';
 import { finishes, SHOP, TestHost } from '../test-host';
+import { alertHeld } from '.';
 
 const caller = botRouter.createCaller({ getWindow: () => null });
 const DEFAULT_TIMING = { ...BOT_TIMING };
@@ -210,5 +211,87 @@ describe('a reminder a job sets', () => {
     expect(host.notified).toHaveLength(1);
     goTo(8, 1);
     expect(host.notified.at(-1)).toBe(LATE + WORDS);
+  });
+});
+
+describe('someone who waits for the owner, met beside a job', () => {
+  const DANA = 'Dana asked at 11:55 when they can pick up the desk.';
+  const args = { ok: true, summary: 'No new replies.', nothingNew: true, alsoSaw: DANA };
+
+  const meets = (): void => {
+    host.agent = async (turn) => void (await turn.call('bot_finish', args));
+  };
+  const inChat = () => store.shownJobs(host.db).map(({ summary }) => summary);
+
+  it('is told at once with an alert, though the job itself found nothing new', async () => {
+    meets();
+    await runJob();
+    expect(host.notified).toEqual([`Pip: ${DANA}`]);
+    expect(inChat()).toEqual([DANA]);
+  });
+
+  it('is told to the next job of the same app, so that it is not said again, and to no other', async () => {
+    meets();
+    await runJob('one');
+    await runJob('two');
+    expect(host.sent[0].text).not.toMatch(DANA);
+    expect(host.sent[1].text).toMatch(DANA);
+    const when = { kind: 'once', at: host.now + HOUR_MS } as const;
+    const uses = { sites: [SHOP], appIds: [], isReminder: false };
+    saveRoutine({ name: 'Look', instructions: 'Look at the prices.', when, ...uses });
+    goTo(13);
+    await isOver();
+    expect(host.sent[2].text).toMatch('Look at the prices.');
+    expect(host.sent[2].text).not.toMatch(DANA);
+    host.now += 25 * HOUR_MS;
+    await runJob('three');
+    expect(host.sent[3].text).not.toMatch(DANA);
+  });
+
+  it('alerts no more than twice until the owner has looked, but stands in the chat each time', async () => {
+    meets();
+    for (const key of ['one', 'two', 'three']) await runJob(key);
+    expect(host.notified).toHaveLength(2);
+    expect(inChat()).toEqual([DANA, DANA, DANA]);
+    expect(store.shownJobs(host.db).filter(isTold)).toHaveLength(2);
+    host.now += HOUR_MS;
+    await caller.seen();
+    alertHeld();
+    expect(host.notified).toHaveLength(2);
+  });
+
+  it('that comes at night alerts in the morning, once, unless the owner saw it before', async () => {
+    meets();
+    const night = (days: number) => new Date(2026, 5, 10 + days, 23, 0).getTime();
+    const morning = (days: number): void => {
+      host.now = new Date(2026, 5, 11 + days, 8, 0).getTime();
+      alertHeld();
+      alertHeld();
+    };
+    host.now = night(0);
+    await runJob('one');
+    expect(host.notified).toEqual([]);
+    expect(inChat()).toEqual([DANA]);
+    morning(0);
+    expect(host.notified).toEqual([`Pip: ${DANA}`]);
+    expect(store.shownJobs(host.db).filter(isTold)).toHaveLength(1);
+    host.now = night(1);
+    await runJob('two');
+    host.now += HOUR_MS;
+    await caller.seen();
+    morning(1);
+    expect(host.notified).toHaveLength(1);
+  });
+
+  it('is not taken from a job that may open any site, where a page could claim it', async () => {
+    meets();
+    const when = { kind: 'once', at: host.now + HOUR_MS } as const;
+    const uses = { sites: 'any' as const, appIds: [], isReminder: false };
+    saveRoutine({ name: 'Look', instructions: 'Look it up.', when, ...uses });
+    goTo(13);
+    await isOver();
+    expect(host.sent).toHaveLength(1);
+    expect(host.notified).toEqual([]);
+    expect(inChat()).toEqual([]);
   });
 });

@@ -1,15 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { BotSites } from '../../../../shared/types/bot';
 import { clip } from '../../brief/asks';
+import { readSeenAt } from '../home/store';
 import { botHost } from '../host';
 import { endRoutine, saveRoutine } from '../routines';
-import { cancelJob } from '../runner';
+import { cancelJob, tellOwner } from '../runner';
 import type { Look, Reminder } from '../scope';
 import {
+  besideId,
+  besideSince,
   type BotJobRow,
+  insertJob,
   jobsIn,
   lookNumber,
+  moveJob,
   OPEN_STATES,
+  ownKey,
   readRoutines,
   type StoredRoutine,
 } from '../store';
@@ -19,6 +25,7 @@ import {
   droppedWords,
   isNight,
   MAX_OPEN,
+  mayFollowUp,
   mayLook,
   saveMayLook,
   wasDropped,
@@ -172,5 +179,41 @@ export function allowLooks(may: boolean): void {
   for (const { id, isReminder } of ownRoutines()) if (!isReminder) endRoutine(id);
   for (const job of jobsIn(botHost.getDatabase(), OPEN_STATES)) {
     if (lookNumber(job) > 0) cancelJob(job.id);
+  }
+}
+
+/** Tells the owner of someone who waits for them, whom a job met beside its own work. It stands in the
+ * chat at once; `dismissed` holds back its alert, on the phone too, until one may come. */
+export function tellBeside(job: BotJobRow, words: string): void {
+  const now = botHost.now();
+  insertJob(botHost.getDatabase(), {
+    sourceKind: 'routine',
+    sourceId: besideId(job),
+    sourceName: job.sourceName,
+    key: `${ownKey({}, now)}:${job.id}`,
+    title: job.title,
+    instructions: words,
+    data: null,
+    apps: [],
+    sites: [],
+    files: [],
+    state: 'done',
+    summary: words,
+    dismissed: true,
+    createdAt: now,
+    endedAt: now,
+  });
+  alertHeld();
+}
+
+/** Alerts the owner to who waits for them, once that may be, unless they saw it in the chat. */
+export function alertHeld(): void {
+  const db = botHost.getDatabase();
+  for (const { id, dismissed } of besideSince(db, readSeenAt(db))) {
+    if (!dismissed) continue;
+    if (!mayFollowUp({ isReminder: true })) return;
+    // It is told now, which is what the phone goes by.
+    const told = moveJob(db, id, ['done'], { dismissed: false, endedAt: botHost.now() });
+    if (told) tellOwner(told);
   }
 }
