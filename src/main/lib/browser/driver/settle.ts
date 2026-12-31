@@ -1,8 +1,13 @@
 import { type ActTarget, isTargetVisible, waitFrame } from './actionability';
+import type { CdpValue } from '../types';
 import type { BrowserCdp } from './cdp-session';
 
 const LOAD_START_WINDOW_MS = 150;
 const LOAD_TIMEOUT_MS = 10_000;
+/** The page has what it asked for once nothing was on its way for this long. */
+const REQUESTS_QUIET_MS = 150;
+/** About what one more look costs an agent, so a request that never ends costs no more than that. */
+const REQUESTS_TIMEOUT_MS = 3_000;
 const POLL_MS = 25;
 const WAIT_FOR_POLL_MS = 100;
 
@@ -11,7 +16,7 @@ function delay(ms: number): Promise<void> {
 }
 
 /** Polls `check` until it is true or `timeoutMs` passes; false on timeout or abort. */
-async function pollUntil(
+export async function pollUntil(
   check: () => boolean | Promise<boolean>,
   timeoutMs: number,
   intervalMs = POLL_MS,
@@ -26,20 +31,49 @@ async function pollUntil(
   }
 }
 
+/** What a page fetches to show something new. Pictures, pings and open streams do not count. */
+const CONTENT_REQUESTS: ReadonlySet<CdpValue> = new Set(['XHR', 'Fetch', 'Script', 'Document']);
+
+export type RequestWatch = { isLoading(): boolean; isQuiet(): boolean; stop(): void };
+
+/** Follows what the page asks for from now on; what was already on its way does not count. */
+export function watchRequests(cdp: Pick<BrowserCdp, 'on'>): RequestWatch {
+  const open = new Set<string>();
+  let lastEndedAt = 0;
+  const stop = cdp.on((method, params, sessionId) => {
+    const key = `${sessionId ?? ''}:${String(params.requestId)}`;
+    if (method === 'Network.requestWillBeSent' && CONTENT_REQUESTS.has(params.type)) open.add(key);
+    const isOver = method === 'Network.loadingFinished' || method === 'Network.loadingFailed';
+    if (isOver && open.delete(key)) lastEndedAt = Date.now();
+  });
+  return {
+    isLoading: () => open.size > 0,
+    isQuiet: () => open.size === 0 && Date.now() - lastEndedAt >= REQUESTS_QUIET_MS,
+    stop,
+  };
+}
+
 export type Settled = { navigated: boolean; url: string };
 
 /**
  * After a dispatch: one frame, then, if the main frame starts loading within 150 ms, until it
- * stops (at most 10 s). `navigated` means a new document replaced the one the action started on.
+ * stops (at most 10 s). With `requests`, a page that stays gets up to 3 s for what it fetches.
+ * `navigated` means a new document replaced the one the action started on.
  */
 export async function settle(
   cdp: BrowserCdp,
   startGen: number,
+  requests?: RequestWatch | null,
   signal?: AbortSignal,
 ): Promise<Settled> {
   if (!cdp.pendingDialog) await waitFrame(cdp);
   const started = () => cdp.loading || cdp.navGen !== startGen || Boolean(cdp.pendingDialog);
-  if (await pollUntil(started, LOAD_START_WINDOW_MS, POLL_MS, signal)) {
+  const fetched = () => started() || !requests || requests.isQuiet();
+  if (!(await pollUntil(started, LOAD_START_WINDOW_MS, POLL_MS, signal))) {
+    await pollUntil(fetched, REQUESTS_TIMEOUT_MS, POLL_MS, signal);
+  }
+  // What it fetched may also have sent it to another page.
+  if (started()) {
     await pollUntil(
       () => !cdp.loading || Boolean(cdp.pendingDialog),
       LOAD_TIMEOUT_MS,

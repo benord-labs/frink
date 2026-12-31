@@ -34,8 +34,12 @@ export class PageNavigatedError extends Error {
   }
 }
 
-/** The last full compact snapshot, for action deltas. */
-type SnapshotMemo = { lines: ReadonlySet<string>; axNodes: number };
+/** The last full compact snapshot, for action deltas; `whole` has its long text uncut. */
+type SnapshotMemo = {
+  lines: ReadonlySet<string>;
+  whole: ReadonlySet<string>;
+  axNodes: number;
+};
 
 export class DialogOpenError extends Error {
   constructor(readonly dialog: BrowserDialogInfo) {

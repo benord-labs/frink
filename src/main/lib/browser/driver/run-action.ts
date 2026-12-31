@@ -34,8 +34,15 @@ import {
   type Write,
 } from './input';
 import { formatDelta, formatLog } from './output';
-import { snapshotDelta, snapshotPage } from './role-snapshot';
-import { type Settled, settle, waitForCondition } from './settle';
+import { isTooLargeForDelta, snapshotDelta, snapshotPage } from './role-snapshot';
+import {
+  pollUntil,
+  type RequestWatch,
+  type Settled,
+  settle,
+  waitForCondition,
+  watchRequests,
+} from './settle';
 
 /** The page fields the driver needs; `webContents` keys its single CDP session. */
 export type DriverPage = { id: string; webContents: WebContents };
@@ -57,6 +64,11 @@ export type RunActionOptions = {
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 const TYPED_PREVIEW_MAX = 60;
+const CHANGE_WAIT_MS = 1_000;
+const CHANGE_POLL_MS = 200;
+const NOTHING_CHANGED = 'Nothing on the page has changed yet.';
+const STILL_LOADING = 'Something the page asked for is still loading.';
+const TOO_LARGE = 'The page is too large to say what changed. Take a snapshot to see.';
 
 /** A dispatch cut short: a dialog opened, or the call was aborted. The input may have landed. */
 class Interrupted extends Error {
@@ -341,17 +353,51 @@ function dialogLine(cdp: BrowserCdp): string | null {
   return `Dialog open: ${dialog.type} ${JSON.stringify(dialog.message)}. Answer it with action "dialog" before anything else.`;
 }
 
+/** Input that is meant to change something on the page. */
+const CHANGES_PAGE: ReadonlySet<BrowserActInput['action']> = new Set([
+  'click',
+  'dblclick',
+  'type',
+  'press',
+  'select',
+  'drag',
+  'upload',
+]);
+
+/** What changed. A page that answers over an open connection shows nothing on its way, so while
+ * nothing has changed yet it gets a moment more. */
+async function changesReport(
+  cdp: BrowserCdp,
+  isExpected: boolean,
+  { signal, binding }: RunActionOptions,
+): Promise<string | null> {
+  const base = cdp.lastSnapshot;
+  if (isTooLargeForDelta(base)) return isExpected ? TOO_LARGE : null;
+  const { navGen } = cdp;
+  let changes: string | null = null;
+  const isAnswered = async () => {
+    const delta = await snapshotDelta(cdp, binding?.mayReadFrame, base);
+    changes = delta && formatDelta(delta.added, delta.removed);
+    return !delta || Boolean(changes) || cdp.navGen !== navGen || Boolean(cdp.pendingDialog);
+  };
+  const waitMs = isExpected ? CHANGE_WAIT_MS : 0;
+  if (await pollUntil(isAnswered, waitMs, CHANGE_POLL_MS, signal)) return changes;
+  return isExpected && !signal?.aborted ? NOTHING_CHANGED : null;
+}
+
 async function pageReport(
   cdp: BrowserCdp,
   settled: Settled,
-  mayReadFrame?: PageBinding['mayReadFrame'],
+  requests: RequestWatch | null,
+  opts: RunActionOptions,
 ): Promise<string | null> {
   if (cdp.pendingDialog) return null;
   if (settled.navigated) {
-    return `Navigated to ${settled.url}\n${(await snapshotPage(cdp, { mayReadFrame })).text}`;
+    const { text } = await snapshotPage(cdp, { mayReadFrame: opts.binding?.mayReadFrame });
+    return `Navigated to ${settled.url}\n${text}`;
   }
-  const delta = await snapshotDelta(cdp, mayReadFrame);
-  return delta ? formatDelta(delta.added, delta.removed) : null;
+  const changes = await changesReport(cdp, requests !== null, opts);
+  return [changes, requests?.isLoading() && STILL_LOADING].filter(Boolean).join('\n') || null;
 }
 
 type AfterStep = { settled: Settled; report: string | null; navGen: number };
@@ -359,15 +405,17 @@ type AfterStep = { settled: Settled; report: string | null; navGen: number };
 async function afterStep(
   cdp: BrowserCdp,
   startGen: number,
+  /** Set when the action was meant to change the page. */
+  requests: RequestWatch | null,
   opts: RunActionOptions,
 ): Promise<AfterStep> {
   if (opts.signal?.aborted) {
     const settled = { navigated: cdp.navGen !== startGen, url: cdp.url };
     return { settled, report: null, navGen: cdp.navGen };
   }
-  const settled = await settle(cdp, startGen, opts.signal);
+  const settled = await settle(cdp, startGen, requests, opts.signal);
   const navGen = cdp.navGen;
-  const report = await pageReport(cdp, settled, opts.binding?.mayReadFrame).catch(
+  const report = await pageReport(cdp, settled, requests, opts).catch(
     (e) => `(could not read the page: ${e instanceof Error ? e.message : String(e)})`,
   );
   return { settled, report, navGen };
@@ -396,19 +444,25 @@ export async function runActionOn(
     platform: opts.platform ?? process.platform,
     timeoutMs: ('timeoutMs' in input ? input.timeoutMs : undefined) ?? DEFAULT_TIMEOUT_MS,
   };
-  const result = await step(ctx, input).finally(() => {
-    interrupts.dispose();
-    // A button pressed on a document the page has left is not released onto the new one.
-    if (cdp.isBound(opts.binding)) releaseMouse(cdp, ctx.mouse);
-  });
-  const { settled, report, navGen } = await afterStep(cdp, startGen, opts);
-  const sections = [
-    result.summary,
-    report,
-    dialogLine(cdp),
-    formatLog(cdp.log.drainSince(logCursor)),
-  ];
-  return { pageId, ...result, ...settled, navGen, text: sections.filter(Boolean).join('\n') };
+  const requests = CHANGES_PAGE.has(input.action) ? watchRequests(cdp) : null;
+  try {
+    const result = await step(ctx, input).finally(() => {
+      interrupts.dispose();
+      // A button pressed on a document the page has left is not released onto the new one.
+      if (cdp.isBound(opts.binding)) releaseMouse(cdp, ctx.mouse);
+    });
+    const after = await afterStep(cdp, startGen, result.ok ? requests : null, opts);
+    const { settled, report, navGen } = after;
+    const sections = [
+      result.summary,
+      report,
+      dialogLine(cdp),
+      formatLog(cdp.log.drainSince(logCursor)),
+    ];
+    return { pageId, ...result, ...settled, navGen, text: sections.filter(Boolean).join('\n') };
+  } finally {
+    requests?.stop();
+  }
 }
 
 /**
