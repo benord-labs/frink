@@ -176,16 +176,15 @@ describe('what the owner says', () => {
     expect(await refused('remember', { text })).toMatch('full');
   });
 
-  it('has messages shown first, and only their yes ends that', async () => {
+  it('has messages shown first, and only the switch ends that', async () => {
     await works('show_before_sending', { on: true });
     expect((await caller.home()).asksToSend).toBe(true);
-    expect(await refused('show_before_sending', { on: false })).toMatch('Ask the owner');
+    expect(await refused('show_before_sending', { on: false })).toMatch('Only the owner');
+    await host.say('Yes, keep showing me messages first');
+    await refused('show_before_sending', { on: false });
     expect((await caller.home()).asksToSend).toBe(true);
-    await host.say('yes');
-    await works('show_before_sending', { on: false });
+    await caller.setAsksToSend({ on: false });
     expect((await caller.home()).asksToSend).toBe(false);
-    await caller.setAsksToSend({ on: true });
-    expect((await caller.home()).asksToSend).toBe(true);
   });
 
   it('becomes a task that looks at any site, with no app at all', async () => {

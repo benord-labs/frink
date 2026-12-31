@@ -6,6 +6,8 @@ const named = z.object({ name: z.string(), value: z.string() });
 export const writtenSchema = z.object({
   /** Without the query and hash, which mail sites change while a draft is saved. */
   url: z.string(),
+  /** That query and hash, on a page that shows no address: they may be all that says who it goes to. */
+  thread: z.string().optional(),
   title: z.string(),
   /** What is pressed, as the page names it; null when that cannot be told. */
   button: z.string().nullable(),

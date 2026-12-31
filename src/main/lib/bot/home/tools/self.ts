@@ -41,10 +41,12 @@ export function replyTimes({ wait, quiet }: Input<'reply_times'>): string {
   return `You wait ${times.wait.from} to ${times.wait.to} seconds before an answer. Quiet hours: ${hours}.`;
 }
 
-/** Only the owner makes it looser. */
+/** Only the owner turns it off, with the switch: "Yes, keep showing me" is no yes to that. */
 export function showBeforeSending({ on }: Input<'show_before_sending'>): string {
   if (!on && asksToSend(botHost.getDatabase())) {
-    needsYes('show_before_sending', 'Ask the owner if you may send messages they have not seen.');
+    throw new ToolRefusal(
+      'Only the owner can turn this off: Show me messages first, under Customize, Replies. Tell them where it is.',
+    );
   }
   saveAsksToSend(botHost.getDatabase(), on);
   botChanged();

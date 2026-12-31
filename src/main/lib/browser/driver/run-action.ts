@@ -34,7 +34,8 @@ import {
   wheelAt,
   type Write,
 } from './input';
-import { type MaySend, noteTyped, writtenBefore } from './written';
+import { type MaySend, noteTyped } from './written';
+import { HeldMessage, shownDispatch } from './written/shown-dispatch';
 import { formatDelta, formatLog } from './output';
 import { isTooLargeForDelta, snapshotDelta, snapshotPage } from './role-snapshot';
 import {
@@ -337,23 +338,19 @@ function failure(input: BrowserActInput, error: Error): StepResult {
   return { ok: false, summary: `✗ ${error.message}` };
 }
 
-/** The message this step would send without a yes; null when it may go on. */
-async function heldBefore(ctx: ActContext, input: BrowserActInput): Promise<Written | null> {
-  if (!ctx.maySend) return null;
-  const written = await writtenBefore(ctx.cdp, input, ctx.binding?.mayReadFrame);
-  if (!written || (written.isUnsure && 'sends' in input && input.sends === false)) return null;
-  return ctx.maySend(written) ? null : written;
-}
-
 async function step(ctx: ActContext, input: BrowserActInput): Promise<StepResult> {
   try {
     if (ctx.signal?.aborted) throw new Interrupted('aborted');
     const dialog = ctx.cdp.pendingDialog;
     if (dialog && input.action !== 'dialog') throw new DialogOpenError(dialog);
-    const held = await heldBefore(ctx, input);
-    if (held) return { ok: false, summary: `✗ the ${input.action} would send a message`, held };
-    return { ok: true, summary: await perform(ctx, input.action, input) };
+    const { cdp, dispatch: raw, maySend, binding } = ctx;
+    const dispatch = maySend
+      ? await shownDispatch({ cdp, dispatch: raw, maySend, binding }, input)
+      : raw;
+    return { ok: true, summary: await perform({ ...ctx, dispatch }, input.action, input) };
   } catch (error) {
+    if (error instanceof HeldMessage)
+      return { ok: false, summary: `✗ the ${input.action} would send a message`, held: error.held };
     if (error instanceof PageNavigatedError) throw error;
     return stepFailure(ctx, input, error instanceof Error ? error : new Error(String(error)));
   }

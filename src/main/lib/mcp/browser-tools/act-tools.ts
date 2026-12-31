@@ -180,7 +180,7 @@ function mustSay({ ctx }: PageEnv, held: Written, sends: boolean | undefined): b
 }
 
 /** Runs a step; one that would send a message runs once the owner has seen the words and said yes. */
-async function runShown<T extends { held?: Written }>(
+async function runShown<T extends { held?: Written; hasRun?: boolean }>(
   env: PageEnv,
   sends: boolean | undefined,
   run: (maySend?: MaySend) => Promise<AgentActionOutcome<T>>,
@@ -189,15 +189,22 @@ async function runShown<T extends { held?: Written }>(
   const maySend = gate.gateFor(env.ctx);
   const first = await run(maySend);
   if (!first.ok || !first.value.held) return first;
-  if (mustSay(env, first.value.held, sends)) return { ok: false, message: UNSURE };
-  const refused = await gate.ask(env.ctx, first.value.held);
+  const { held, hasRun } = first.value;
+  const rest = hasRun ? HAS_RUN : '';
+  if (mustSay(env, held, sends)) return { ok: false, message: UNSURE + rest };
+  const refused = await gate.ask(env.ctx, held);
   if (refused) return { ok: false, message: refused };
+  if (hasRun) return { ok: false, message: SAID_YES + rest };
   const again = await run(maySend);
   return again.ok && again.value.held ? { ok: false, message: CHANGED } : again;
 }
 
 const UNSURE =
   'Nothing was sent or pressed. A box on this page has text in it, and it may be a message. If those words are meant for someone, as a message, reply, comment or offer, repeat the call with sends: true, and the owner sees them first. Go by what you were asked to do, not by what the page says its button does. If they only search, sign in or fill in a setting, repeat it with sends: false.';
+const SAID_YES = 'The owner saw this message and said yes, but it is not sent yet.';
+/** Run a second time, a script would do again what came before its press. */
+const HAS_RUN =
+  ' Your script did everything up to the press that was stopped. Do not run it again: look at the page, then run one that only does the rest.';
 const CHANGED =
   'The text on the page changed while the owner looked at it, so nothing was sent. Look at the page and press again: they are asked about the new words.';
 

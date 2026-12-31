@@ -78,16 +78,18 @@ function useReplyTimes() {
   };
 }
 
-/** Whether it shows messages before they go; put back when it could not be saved. */
+/** Whether it shows messages before they go; shows what is saved when a change could not be. */
 function useAsksToSend() {
   const [home, setHome] = useAtom(botHomeAtom);
   const show = (asksToSend: boolean): void => setHome((now) => now && { ...now, asksToSend });
+  const { bot } = trpc.useUtils();
+  const showSaved = async () => show((await bot.home.fetch()).asksToSend);
   const { mutate } = trpc.bot.setAsksToSend.useMutation({ onError });
   return {
     asksToSend: home?.asksToSend ?? false,
     changeAsksToSend: (on: boolean): void => {
       show(on);
-      mutate({ on }, { onError: () => show(!on) });
+      mutate({ on }, { onError: () => void showSaved().catch(() => show(!on)) });
     },
   };
 }

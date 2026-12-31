@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Written } from '../../../../../shared/lib/browser/written';
 import type { BrowserActInput } from '../../../mcp/browser-tools/schemas';
 import type { CdpParams, CdpValue } from '../../types';
 import { BrowserCdp } from '../cdp-session';
 import { type FakeWire, replayWire } from '../fixtures';
 import { runActionOn } from '../run-action';
+import type { MaySend } from '.';
 
 type Box = {
   id: number;
@@ -36,22 +37,22 @@ const domOf = (boxes: Box[]) => {
 };
 
 /** A page made of these boxes, which counts the presses it gets. */
-function pageOf(boxes: Box[], under?: number) {
+function pageOf(boxes: Box[], under?: number, onAim = () => {}) {
   const root: Box = { id: 1, role: 'RootWebArea', name: 'Mail' };
-  const nodes = [root, ...boxes].map((box) => ({
-    nodeId: String(box.id),
-    backendDOMNodeId: box.id,
-    ...(box.id !== 1 && { parentId: String(box.parent ?? 1) }),
-    role: ax(box.role),
-    name: ax(box.name ?? ''),
-    ...(box.value !== undefined && { value: ax(box.value) }),
-    properties: (['editable', 'multiline', 'focused', 'url'] as const).flatMap((name) =>
-      box[name] === undefined ? [] : [{ name, value: ax(box[name] ?? null) }],
-    ),
-  }));
+  const nodes = () =>
+    [root, ...boxes].map((box) => ({
+      nodeId: String(box.id),
+      backendDOMNodeId: box.id,
+      ...(box.id !== 1 && { parentId: String(box.parent ?? 1) }),
+      role: ax(box.role),
+      name: ax(box.name ?? ''),
+      ...(box.value !== undefined && { value: ax(box.value) }),
+      properties: (['editable', 'multiline', 'focused', 'url'] as const).flatMap((name) =>
+        box[name] === undefined ? [] : [{ name, value: ax(box[name] ?? null) }],
+      ),
+    }));
   const replies = new Map<string, CdpParams>([
     ['Page.getFrameTree', { frameTree: { frame: { id: 'main' } } }],
-    ['Accessibility.getFullAXTree', { nodes }],
     ['DOMSnapshot.captureSnapshot', domOf(boxes)],
     ['DOM.getContentQuads', { quads: [[10, 10, 30, 10, 30, 30, 10, 30]] }],
     ['DOM.resolveNode', { object: { objectId: 'node' } }],
@@ -59,6 +60,8 @@ function pageOf(boxes: Box[], under?: number) {
     ['DOM.describeNode', { node: { backendNodeId: under ?? 0 } }],
   ]);
   const fake: FakeWire = replayWire([], async (method, params) => {
+    if (method === 'Accessibility.getFullAXTree') return { nodes: nodes() };
+    if (method === 'DOM.getContentQuads') onAim();
     if (method !== 'Runtime.evaluate') return replies.get(method) ?? {};
     return String(params.expression).includes('elementFromPoint')
       ? { result: under ? { objectId: 'under' } : {} }
@@ -72,7 +75,10 @@ function pageOf(boxes: Box[], under?: number) {
   const inputs = () =>
     fake.sent.filter(({ method }) => /^Input\.dispatch(Mouse|Key)Event$/.test(method)).length;
   /** Runs a step while nobody has said yes; gives what was held, or null. */
-  const step = async (input: BrowserActInput, maySend = () => false): Promise<Written | null> => {
+  const step = async (
+    input: BrowserActInput,
+    maySend: MaySend = () => false,
+  ): Promise<Written | null> => {
     const before = inputs();
     const { held } = await runActionOn(cdp, 'p1', input, { maySend });
     expect(inputs() > before, 'the page got the press').toBe(!held);
@@ -130,6 +136,45 @@ describe('a step that would send a message', () => {
     expect(JSON.stringify(held)).not.toContain('one two three four');
   });
 
+  it('never takes a password in the same form for who it is for', async () => {
+    const login: Box = { id: 9, parent: 2, role: 'textbox', value: 'Strong@pass.word' };
+    const page = pageOf([...COMPOSE, { ...login, editable: 'plaintext', htmlName: 'password' }], 6);
+    const held = await page.step({ action: 'click', x: 20, y: 20 });
+    expect(held?.fields).toContainEqual({ name: '', value: 'desk@example.com' });
+    expect(JSON.stringify(held)).not.toContain('Strong@pass.word');
+  });
+
+  it('keeps the rest of the address only where no email address says who it is for', async () => {
+    const enter: BrowserActInput = { action: 'press', key: 'Enter' };
+    const at = async (page: ReturnType<typeof pageOf>, input: BrowserActInput) => {
+      vi.spyOn(page.cdp, 'url', 'get').mockReturnValue('http://127.0.0.1:1/inbox?with=ada#now');
+      return page.step(input);
+    };
+    expect(await at(pageOf(chat('is this one still for sale')), enter)).toMatchObject({
+      url: 'http://127.0.0.1:1/inbox',
+      thread: '?with=ada#now',
+    });
+    const mail = await at(pageOf(COMPOSE, 6), { action: 'click', x: 20, y: 20 });
+    expect(mail?.thread).toBeUndefined();
+  });
+
+  it('is held again when the owner changes the text while the button is being found', async () => {
+    const boxes = COMPOSE.map((box) => ({ ...box }));
+    const asked: [string, boolean][] = [];
+    const page = pageOf(boxes, undefined, () => {
+      boxes[3].value = 'Saturday?';
+    });
+    const held = await page.step({ action: 'click', ref: page.refOf(6) }, (words, isLook) => {
+      asked.push([words.messages[0].value, Boolean(isLook)]);
+      return words.messages[0].value === WORDS;
+    });
+    expect(held?.messages[0].value).toBe('Saturday?');
+    expect(asked).toEqual([
+      [WORDS, true],
+      ['Saturday?', false],
+    ]);
+  });
+
   it('goes once these words were approved', async () => {
     const page = pageOf(COMPOSE);
     expect(await page.step({ action: 'click', ref: page.refOf(6) }, () => true)).toBeNull();
@@ -171,6 +216,33 @@ describe('a step that would send a message', () => {
     expect(await mail.step({ action: 'click', ref: mail.refOf(6), sends: false })).not.toBeNull();
   });
 
+  it('is held in a chat line although a longer box elsewhere is filled too', async () => {
+    const [line, go] = chat('I will come on Friday');
+    const page = pageOf([
+      { id: 8, role: 'form' },
+      {
+        id: 9,
+        parent: 8,
+        role: 'textbox',
+        value: 'About me',
+        editable: 'plaintext',
+        multiline: true,
+      },
+      { id: 10, role: 'form' },
+      { ...line, parent: 10, multiline: false },
+      { ...go, parent: 10 },
+    ]);
+    expect(await page.step({ action: 'click', ref: page.refOf(3), sends: false })).toMatchObject({
+      messages: [{ value: 'I will come on Friday' }],
+      isUnsure: false,
+    });
+  });
+
+  it('is held for Shift+Enter in a one-line box, which sends its form all the same', async () => {
+    const press: BrowserActInput = { action: 'press', key: 'Enter', modifiers: ['Shift'] };
+    expect(await pageOf(chat('is this one still for sale')).step(press)).not.toBeNull();
+  });
+
   it('is held when nothing can be told about the place it presses', async () => {
     expect(await pageOf(COMPOSE).step({ action: 'click', x: 900, y: 900 })).not.toBeNull();
   });
@@ -192,7 +264,18 @@ describe('an ordinary step beside a draft', () => {
     ['a new line', { action: 'press', key: 'Enter', modifiers: ['Shift'] }],
     ['select all', { action: 'press', key: 'a', modifiers: ['Meta'] }],
   ])('presses %s', async (_key, input) => {
-    expect(await pageOf(chat('is this one still for sale')).step(input)).toBeNull();
+    const box: Box = { ...chat('is this one still for sale')[0], multiline: true };
+    expect(await pageOf([box]).step(input)).toBeNull();
+  });
+
+  it('answers a dialog, while the page can be asked nothing', async () => {
+    const page = pageOf(COMPOSE);
+    const send = vi.spyOn(page.cdp, 'send');
+    const maySend = vi.fn<MaySend>(() => false);
+    await runActionOn(page.cdp, 'p1', { action: 'dialog', accept: true }, { maySend });
+    const asked = send.mock.calls.map(([, params]) => String(params?.expression));
+    expect(asked).not.toContainEqual(expect.stringContaining('disarm'));
+    expect(maySend).not.toHaveBeenCalled();
   });
 
   it('searches', async () => {

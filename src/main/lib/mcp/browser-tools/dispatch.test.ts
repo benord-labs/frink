@@ -436,6 +436,24 @@ describe('a message the owner has not seen', () => {
   });
 });
 
+describe('a script that was stopped halfway', () => {
+  it('is not run again after the yes, as it would do its first part twice', async () => {
+    const run = vi.fn<BrowserDriver['evaluate']>(async () => ({
+      ok: false,
+      error: 'held',
+      hasRun: true,
+      held: { url: '', title: '', button: null, fields: [], messages: [] },
+    }));
+    const h = harness({ sends: { gateFor: () => () => false, ask: async () => null } });
+    h.deps.driver.evaluate = run;
+    h.session.add('p1', 's1', 'https://mail.example.com/');
+    const result = await call(h, 'browser_evaluate', { expression: 'addRow(); send()' });
+    expect(texts(result)).toContain('said yes');
+    expect(texts(result)).toContain('Do not run it again');
+    expect(run).toHaveBeenCalledOnce();
+  });
+});
+
 describe('browser tool calls', () => {
   it('gates the committed origin, then takes the lease and wakes, then reads', async () => {
     const h = harness();
