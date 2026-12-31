@@ -10,9 +10,6 @@ import type { BrowserRegistry } from './types';
 
 export const MAX_LIVE_PAGES = 6;
 
-export const BROWSERS_BUSY_MESSAGE =
-  'Too many browsers are busy right now. Close a browser tab or wait for an agent to finish, then try again.';
-
 export type BrowserRegistryDeps = BrowserPageDeps & {
   /** Where the pages of a chat or an added app keep their data; rejects once it is gone. */
   partitionFor: (chatId: string) => Promise<string>;
@@ -160,12 +157,13 @@ export class Registry implements BrowserRegistry {
       .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
   }
 
-  private reserveLivePage(): void {
+  private reserveLivePage(): boolean {
     const excess = this.liveCount + 1 - MAX_LIVE_PAGES;
-    if (excess <= 0) return;
+    if (excess <= 0) return true;
     const candidates = this.discardCandidates();
-    if (candidates.length < excess) throw new Error(BROWSERS_BUSY_MESSAGE);
+    if (candidates.length < excess) return false;
     for (const page of candidates.slice(0, excess)) page.discard();
+    return true;
   }
 
   /** A revived page may push the app past the cap; it is kept even when nothing else can go. */

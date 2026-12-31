@@ -259,15 +259,21 @@ async function openTarget(
   return choice.ok ? { url: choice.url, origin: toOrigin(choice.url) } : failure(choice.message);
 }
 
+/** This sub-chat's own page, or a new one when it has none or asks for one. */
 async function pageToOpen(
   session: BrowserSession,
   ctx: BrowserToolContext,
-  input: BrowserOpenInput,
+  input: Pick<BrowserOpenInput, 'newPage' | 'show'>,
 ): Promise<BrowserPage> {
   const own = input.newPage ? null : session.pageFor(ctx.subChatId);
   if (own) return own;
   const activate = Boolean(input.show) || session.activePageId === null;
-  return session.openPage({ url: 'about:blank', ownerSubChatId: ctx.subChatId, activate });
+  return session.openPage({
+    url: 'about:blank',
+    ownerSubChatId: ctx.subChatId,
+    activate,
+    signal: ctx.abortSignal,
+  });
 }
 
 type MoveOutcome = AgentActionOutcome<string | null>;
@@ -346,6 +352,17 @@ async function navigateHistory(
   return finishMove(env, run, () => landedResult(env, `Went ${action}`, undefined));
 }
 
+/** The page a URL move means; without one yet, a first page opens as browser_open would. */
+async function pageToNavigate(
+  input: BrowserNavigateInput,
+  ctx: BrowserToolContext,
+  deps: BrowserToolDeps,
+): Promise<{ session: BrowserSession; page: BrowserPage } | McpToolResult> {
+  if (input.pageId) return findPage(ctx, deps, input.pageId);
+  const session = await deps.registry().ensureSession(ctx.chatId);
+  return { session, page: await pageToOpen(session, ctx, {}) };
+}
+
 /** A URL move is gated on where it goes; a history move on the page it starts from. */
 export async function browserNavigate(
   input: BrowserNavigateInput,
@@ -357,7 +374,7 @@ export async function browserNavigate(
   const origin = toOrigin(url);
   const decision = origin ? await deps.gate(ctx, 'site', origin) : null;
   if (decision && !decision.allowed) return failure(decision.message);
-  const found = findPage(ctx, deps, input.pageId);
+  const found = await pageToNavigate(input, ctx, deps);
   if (isResult(found)) return found;
   const refused = await claimForLoad(ctx, deps, found.session, found.page);
   if (refused) return refused;

@@ -10,6 +10,7 @@ import type {
 import { scaleViewBounds } from '../../windows/native-view';
 import { type BrowserPageContext, type BrowserPageDeps, Page } from './browser-page';
 import { forgetPage } from './control';
+import { LEASE_GRACE_MS } from './driver/agent-lease';
 import type { SavedTabs } from './saved-tabs';
 import type { BrowserSession, OpenBrowserPageOptions } from './types';
 
@@ -17,8 +18,16 @@ const MAX_PAGES_PER_SESSION = 6;
 const STATE_COALESCE_MS = 32;
 const DOWNLOADS_KEPT = 5;
 
+/** How long an agent waits for a live page to come free. A page stays held for the grace after its
+ * turn, so a shorter wait would miss the one that was just let go. */
+export const ROOM_WAIT_MS = LEASE_GRACE_MS + 5_000;
+const ROOM_POLL_MS = 250;
+
 export const TOO_MANY_TABS_MESSAGE =
   'This chat already has 6 browser tabs open. Close one, then try again.';
+
+export const BROWSERS_BUSY_MESSAGE =
+  'Too many browsers are busy right now. Close a browser tab or wait for an agent to finish, then try again.';
 
 /** The registry's side of a session: the live-page cap, host tracking and state fan-out. */
 export type BrowserSessionContext = {
@@ -26,8 +35,8 @@ export type BrowserSessionContext = {
   chatId: string;
   partition: string;
   saved: SavedTabs | null;
-  /** Throws a plain message when no page can be discarded to make room for one more live page. */
-  reserveLivePage: () => void;
+  /** Makes room for one more live page; false when no page can be discarded for it. */
+  reserveLivePage: () => boolean;
   revived: (page: Page) => void;
   attached: (host: BrowserWindow) => void;
   publish: (state: BrowserState) => void;
@@ -71,10 +80,15 @@ export class Session implements BrowserSession {
   }
 
   async openPage(opts: OpenBrowserPageOptions): Promise<Page> {
-    // A page a site opens while the chat's browser is closing would outlive it.
-    if (this.disposed) throw new Error("This chat's browser was closed.");
-    const stale = this.pageList.length >= MAX_PAGES_PER_SESSION ? this.staleAgentPage() : null;
-    this.ctx.reserveLivePage();
+    const giveUpAt = Date.now() + (opts.ownerSubChatId ? ROOM_WAIT_MS : 0);
+    let room = this.roomForPage();
+    while (!room) {
+      if (Date.now() >= giveUpAt) throw new Error(BROWSERS_BUSY_MESSAGE);
+      await new Promise((resolve) => setTimeout(resolve, ROOM_POLL_MS));
+      opts.signal?.throwIfAborted();
+      room = this.roomForPage();
+    }
+    const { stale } = room;
     if (stale) this.closePage(stale.id);
     const page = new Page(this.pageContext(), randomUUID(), opts.ownerSubChatId);
     this.pageList.push(page);
@@ -192,6 +206,14 @@ export class Session implements BrowserSession {
       },
       emulation: () => this.emulation,
     };
+  }
+
+  /** Room for one more page, and the tab that has to go for it; null while every live page is busy. */
+  private roomForPage(): { stale: Page | null } | null {
+    // A page a site opens while the chat's browser is closing would outlive it.
+    if (this.disposed) throw new Error("This chat's browser was closed.");
+    const stale = this.pageList.length >= MAX_PAGES_PER_SESSION ? this.staleAgentPage() : null;
+    return this.ctx.reserveLivePage() ? { stale } : null;
   }
 
   /** What can make room at the tab limit: the tab an agent opened that has gone unused longest. */

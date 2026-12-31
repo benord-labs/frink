@@ -10,9 +10,10 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserState } from '../../../shared/types/browser';
 import { DISCARD_AFTER_MS, FREEZE_AFTER_MS, type BrowserView } from './browser-page';
-import { BROWSERS_BUSY_MESSAGE, MAX_LIVE_PAGES, Registry } from './browser-registry';
-import { TOO_MANY_TABS_MESSAGE } from './browser-session';
+import { MAX_LIVE_PAGES, Registry } from './browser-registry';
+import { BROWSERS_BUSY_MESSAGE, ROOM_WAIT_MS, TOO_MANY_TABS_MESSAGE } from './browser-session';
 import { returnPagesTo, takeOver, beginAgentAction } from './control';
+import { LEASE_GRACE_MS } from './driver/agent-lease';
 import { emulate } from './emulation';
 import { BROWSER_PARTITION } from './profile';
 import type { SavedTabs } from './saved-tabs';
@@ -716,9 +717,73 @@ describe('tabs across a restart', () => {
     const busy = await openPages(h, 'chat-b', MAX_LIVE_PAGES);
     for (const page of busy.pages) h.leased.add(page.webContents);
     await expect(
-      session.openPage({ url: 'https://new.test', ownerSubChatId: 's3', activate: false }),
+      session.openPage({ url: 'https://new.test', ownerSubChatId: null, activate: false }),
     ).rejects.toThrow(BROWSERS_BUSY_MESSAGE);
     expect(session.pages).toHaveLength(6);
+  });
+});
+
+describe('an agent opening a page while every live page is busy', () => {
+  /** Every live page held by another chat's agent, and an agent of `chat-a` asking for one more. */
+  async function allBusy(signal?: AbortSignal) {
+    const h = harness();
+    const busy = await openPages(h, 'chat-b', MAX_LIVE_PAGES);
+    for (const page of busy.pages) h.leased.add(page.webContents);
+    const session = await h.registry.ensureSession('chat-a');
+    const opts = { url: 'https://new.test', ownerSubChatId: 's1', activate: false, signal };
+    // An agent holds its page as soon as it has it.
+    const opening = session.openPage(opts).then(
+      (page) => {
+        h.leased.add(page.webContents);
+        return 'opened';
+      },
+      (error: Error) => error.message,
+    );
+    return { h, busy, session, opening };
+  }
+
+  it('gets the page another agent lets go of just after its turn', async () => {
+    const { h, busy, session, opening } = await allBusy();
+    await vi.advanceTimersByTimeAsync(LEASE_GRACE_MS);
+    h.leased.delete(busy.pages[0].webContents);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await opening).toBe('opened');
+    expect(session.pages).toHaveLength(1);
+    expect(h.registry.liveCount).toBe(MAX_LIVE_PAGES);
+  });
+
+  it('gives one freed page to one of two agents that wait', async () => {
+    const { h, busy, session, opening } = await allBusy();
+    const second = session
+      .openPage({ url: 'https://other.test', ownerSubChatId: 's2', activate: false })
+      .catch((error: Error) => error.message);
+    h.leased.delete(busy.pages[0].webContents);
+    await vi.advanceTimersByTimeAsync(ROOM_WAIT_MS + 1_000);
+    expect(await opening).toBe('opened');
+    expect(await second).toBe(BROWSERS_BUSY_MESSAGE);
+    expect(h.registry.liveCount).toBe(MAX_LIVE_PAGES);
+  });
+
+  it('gives up after the wait, and at once when its turn is stopped', async () => {
+    const { opening } = await allBusy();
+    await vi.advanceTimersByTimeAsync(ROOM_WAIT_MS + 1_000);
+    expect(await opening).toBe(BROWSERS_BUSY_MESSAGE);
+
+    const turn = new AbortController();
+    const stopped = await allBusy(turn.signal);
+    turn.abort();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await stopped.opening).not.toBe('opened');
+    expect(stopped.session.pages).toHaveLength(0);
+  });
+
+  it('opens nothing once its chat is closed', async () => {
+    const { h, busy, session, opening } = await allBusy();
+    h.registry.disposeSession('chat-a');
+    h.leased.delete(busy.pages[0].webContents);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await opening).toContain('closed');
+    expect(session.pages).toHaveLength(0);
   });
 });
 

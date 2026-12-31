@@ -920,6 +920,30 @@ describe('browser_navigate', () => {
     ]);
   });
 
+  it('opens a first page for a URL when it has none, and leaves the page the user opened alone', async () => {
+    const h = harness();
+    const theirs = h.session.add('p1', null, 'https://mail.test/');
+    const went = await call(h, 'browser_navigate', { url: 'http://localhost:4000/inbox' });
+    expect(went.isError).toBe(false);
+    expect(texts(went)).toMatch(/^Opened \{"pageId":"p2","url":"http:\/\/localhost:4000\/inbox"/);
+    expect(h.session.pageFor('s1')?.id).toBe('p2');
+    expect(theirs.state().url).toBe('https://mail.test/');
+    expect(h.order.indexOf('gate:site:http://localhost:4000')).toBe(0);
+  });
+
+  it('opens no page for a history move, a pageId that is gone or a refused site', async () => {
+    const h = harness({ gate: async () => ({ allowed: false, message: 'Not that site.' }) });
+    const moves = [
+      { action: 'back' },
+      { url: 'http://localhost:4000/', pageId: 'gone' },
+      { url: 'https://refused.test/' },
+    ];
+    for (const move of moves) {
+      expect((await call(h, 'browser_navigate', move)).isError).toBe(true);
+    }
+    expect(h.session.pages).toHaveLength(0);
+  });
+
   it("waits for the new document's DOMContentLoaded, not the one of the page it replaces", async () => {
     const h = harness();
     const page = h.session.add('p1', 's1', 'http://localhost:3000/');
