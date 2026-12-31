@@ -13,6 +13,7 @@ import { heldUntil, holdForLimit, loginNow } from './limit';
 import { rulesOut } from './home/avoid';
 import { keepPicture } from './home/files';
 import { readProfile } from './home/store';
+import { foundBefore } from './news/known';
 import { notePages } from './pages';
 import { botPrompt, jobMessage } from './prompt';
 import { isAsked, type OpenQuestion, openQuestions, settleQuestions } from './questions';
@@ -119,7 +120,11 @@ const isGiven = ({ sourceId, instructions }: BotJobRow): boolean =>
  * found, and what an app tells, is what the owner wanted to hear. */
 function newsOf(job: BotJobRow): string | null {
   const { sourceKind, sourceName, title, state, summary, nothingNew, dismissed } = job;
-  if (isNews(job)) return isGiven(job) ? null : `${sourceName}: ${summary}`;
+  if (isNews(job)) {
+    if (isGiven(job)) return null;
+    const found = foundBefore(job);
+    return `${sourceName}: ${summary}${found ? `\n${found}` : ''}`;
+  }
   if (state === 'waiting') return `${sourceName} asks: ${title}. Shall I?`;
   if (state === 'needs_you') return `I need you for this: ${title}`;
   // Nobody asked for the bot's own look, so nobody misses it.

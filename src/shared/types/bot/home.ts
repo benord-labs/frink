@@ -108,6 +108,8 @@ export type BotItem = {
   title: string;
   /** News the app told, word for word in `summary`; nothing is to be done about it. */
   isNews?: boolean;
+  /** Set for news of something the bot worked on before: what it last found, in its own words. */
+  found?: string | null;
   /** What happened, in the app's words, to follow its name: "you bought an iPhone 13". */
   says: string | null;
   /** The exact words or listing the job will send, as the app gives them. */

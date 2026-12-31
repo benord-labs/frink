@@ -200,6 +200,13 @@ describe('BotWork', () => {
     expect(screen.queryAllByRole('button')).toEqual([]);
   });
 
+  it('says what the bot last found under the news, as its own words', () => {
+    const found = 'What I last found, Wednesday 10 Jun: The pink phone has sold.';
+    show({ isNews: true, state: 'done', ask: null, summary: 'A pink phone for £340', found });
+    expect(screen.getByText('A pink phone for £340').className).toMatch(/\bring-1\b/);
+    expect(screen.getByText(found).className).not.toMatch(/\bring-1\b/);
+  });
+
   it('says it understood "always"', () => {
     show({ state: 'queued', said: 'always' });
     expect(screen.getByText('Will do, every time.')).toBeTruthy();

@@ -328,6 +328,20 @@ export function lastRuns(db: Db, routineId: string, since: number, limit: number
     .all();
 }
 
+/** The last job, news aside, that ended well between two times and names this id in its result, by
+ * itself and not as a part of a longer one. The id is letters and digits only. */
+export function resultNaming(db: Db, id: string, from: number, to: number) {
+  const ended = and(gte(botJobs.endedAt, from), lte(botJobs.endedAt, to));
+  const alone = `*[^a-zA-Z0-9]${id}[^a-zA-Z0-9]*`;
+  const names = sql`' ' || ${botJobs.summary} || ' ' glob ${alone}`;
+  return db
+    .select()
+    .from(botJobs)
+    .where(and(eq(botJobs.state, 'done'), ended, names, not(isNewsRow)))
+    .orderBy(desc(botJobs.endedAt))
+    .get();
+}
+
 /** Jobs that took an agent, or may yet; a reminder is done without having started. `runs` counts only
  * runs of tasks: those at set times, or those on news. */
 export function countJobsSince(db: Db, since: number, runs?: 'timed' | 'news'): number {

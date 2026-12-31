@@ -207,14 +207,15 @@ function ItemState(props: StateProps): ReactElement {
   }
 }
 
-/** What an app tells, in its own words and under its own name. */
+/** What an app tells, in its own words and under its own name, then what the bot knows of it. */
 function News({ item, onOpenPicture }: Pick<StateProps, 'item' | 'onOpenPicture'>): ReactElement {
-  const { app, summary, title, photos = [] } = item;
+  const { app, summary, title, found, photos = [] } = item;
   return (
     <>
       {app && <BotAppLine app={app}>says</BotAppLine>}
       <BotBubble isQuote>{summary ?? title}</BotBubble>
       <BotPhotos photos={photos} onOpen={(index) => onOpenPicture(item, index)} />
+      {found && <BotBubble>{found}</BotBubble>}
     </>
   );
 }

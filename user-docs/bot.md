@@ -35,7 +35,7 @@ Its face says how it is doing. Glasses mean it is working. An amber dot in the s
 
 ## When an app has news
 
-An app you added can tell you things, such as "You bought a phone". You see which when you add it. News shows in the chat with the app's icon and name, in the app's own words, and Frink sends a notification. Nothing needs to be set up. While the bot is asleep, news still shows in the chat, but quietly.
+An app you added can tell you things, such as "You bought a phone". You see which when you add it. News shows in the chat with the app's icon and name, in the app's own words, and Frink sends a notification. Nothing needs to be set up. While the bot is asleep, news still shows in the chat, but quietly. When the news is about the very thing the bot worked on for you in the last two weeks, such as the same listing, it adds what it last found, so you know an offer has already sold.
 
 Say "Stop telling me when I buy phones" to turn that off, and "Tell me when I buy phones again" to turn it back on. While it is off, nothing starts on it either, and what you missed is not made up for.
 
