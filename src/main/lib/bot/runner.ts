@@ -5,6 +5,7 @@ import type { BotJobState } from '../../../shared/types/bot';
 import { Listeners } from '../../../shared/utils/listeners';
 import { findApp, isWork } from '../apps/installed';
 import { captureContained } from '../sentry';
+import { isNight } from './follow-ups/rules';
 import { botHost } from './host';
 import { rulesOut } from './home/avoid';
 import { keepPicture } from './home/files';
@@ -81,6 +82,8 @@ type Hooks = {
   lookerFor: (job: BotJobRow) => ((look: Look) => string) | undefined;
   /** A job came across someone who waits for the owner. */
   tellBeside: (job: BotJobRow, words: string) => void;
+  /** Tells what the bot found by itself, once that may be. */
+  alertHeld: () => void;
 };
 let hooks: Hooks | undefined;
 let nextLook: NodeJS.Timeout | undefined;
@@ -257,8 +260,11 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
 function settle(job: BotJobRow, { note, ...end }: JobEnd): void {
   const db = botHost.getDatabase();
   const over = end.state !== 'needs_you';
+  const isLook = lookNumber(job) > 0;
   const row = moveJob(db, job.id, ['queued', 'running'], {
     ...end,
+    // It may have run into the night, so its alert comes once one may.
+    dismissed: isLook,
     endedAt: over ? botHost.now() : null,
   });
   if (!row) return;
@@ -266,7 +272,8 @@ function settle(job: BotJobRow, { note, ...end }: JobEnd): void {
   // Kept open for a question: the owner may have to sign in on that very page.
   if (over && row.chatId) botHost.closeBrowser(row.chatId);
   log.info(`[bot] job ${job.id}: ${end.state}`);
-  tellOwner(row);
+  if (isLook) hooks?.alertHeld();
+  else tellOwner(row);
 }
 
 /** One turn, whose own trouble is an end too. */
@@ -305,10 +312,14 @@ async function work(job: BotJobRow, abort: AbortController): Promise<void> {
   hooks?.startMore();
 }
 
+/** After a restart the apps are still coming up, and a job needs their tools. */
+export const areAppsUp = ({ apps }: BotJobRow): boolean =>
+  apps.every(({ appId }) => botHost.isAppRunning(appId) || !findApp(appId));
+
 function mayStart(job: BotJobRow): boolean {
   for (const { sourceId } of working.values()) if (sourceId === job.sourceId) return false;
-  // After a restart the apps are still coming up, and the job needs their tools.
-  return job.apps.every(({ appId }) => botHost.isAppRunning(appId) || !findApp(appId));
+  // A look may have waited for its turn until the night.
+  return areAppsUp(job) && !(lookNumber(job) > 0 && isNight(botHost.now()));
 }
 
 /** Looks again once the first of the answers that wait has its time. */

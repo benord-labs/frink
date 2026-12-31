@@ -117,7 +117,7 @@ export async function startBot(): Promise<void> {
   };
   // Frink may have closed right after the owner turned some news off.
   dropUntold();
-  openRunner({ startMore: startOnNews, remind: remindFromJob, lookerFor, tellBeside });
+  openRunner({ startMore: startOnNews, remind: remindFromJob, lookerFor, tellBeside, alertHeld });
   startHome();
   check();
   await botUrl();

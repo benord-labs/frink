@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetAppRunnerForTests } from '../../apps/runner';
 import { botRouter } from '../../trpc/routers/bot';
 import { startBot, stopBot } from '..';
+import { botHost } from '../host';
 import { requestJob } from '../requests';
 import { checkRoutines, comingUp, saveRoutine } from '../routines';
 import { BOT_TIMING, isTold } from '../runner';
 import { type Reminder, resetBotScopesForTests } from '../scope';
 import * as store from '../store';
 import { finishes, SHOP, TestHost } from '../test-host';
-import { alertHeld } from '.';
+import { alertHeld, remindFromJob } from '.';
 
 const caller = botRouter.createCaller({ getWindow: () => null });
 const DEFAULT_TIMING = { ...BOT_TIMING };
@@ -176,11 +177,82 @@ describe('a reminder a job sets', () => {
     expect(said).toEqual([expect.stringMatching('between 8:00 and 22:00')]);
   });
 
-  it('is refused once ten wait', async () => {
+  it('stays one that was asked for, whoever sets it again', async () => {
+    const due = '2026-06-10T21:00';
+    await runTask([{ at: due, asked: true }], [{ at: due }]);
+    await caller.setPaused({ paused: true });
+    const before = host.notified.length;
+    goTo(21);
+    expect(host.notified.slice(before)).toEqual([`Pip: ${WORDS}`]);
+  });
+
+  it('that a task on news asked for is held behind nothing, but not set for the night', () => {
+    const { db } = host;
+    const input = {
+      sourceKind: 'routine',
+      sourceId: 'buyers',
+      key: store.newsRunKey('1'),
+    } as const;
+    const job = store.insertJob(db, {
+      ...input,
+      state: 'queued',
+      createdAt: host.now,
+      sourceName: 'Pip',
+      title: 'Buyers',
+      instructions: 'Remind me the evening before we meet.',
+      data: null,
+      apps: [],
+      sites: [],
+      files: [],
+    });
+    const asks = { words: 'Meet Sam tomorrow.', asked: true };
+    expect(() => remindFromJob(job, { ...asks, at: '2026-06-11T03:00' })).toThrow('8:00 and 22:00');
+    remindFromJob(job, { ...asks, at: '2026-06-11T18:00' });
+    expect(comingUp()).toMatchObject([{ title: asks.words, isOwn: false }]);
+  });
+
+  it('says what it took the place of when the same words had another time', async () => {
+    const later = '2026-06-20T20:00';
+    await runTask([{ at }], [{ at }], [{ at: later, replaces: 0 }]);
+    expect(said[1]).not.toMatch('took the place');
+    expect(said[2]).toMatch('It took the place of the same one on Wed, 10 Jun 2026, 20:00.');
+  });
+
+  it('is refused once ten wait, but one that was asked for still finds room', async () => {
     sets({ at: '2026-06-10T17:00' });
     for (let n = 0; n < 11; n++) await runJob(`phone-${n}`);
     expect(comingUp()).toHaveLength(10);
     expect(said.at(-1)).toMatch('Too many');
+    await runTask([{ at, asked: true }]);
+    expect(said.at(-1)).toMatch(/^Set\./);
+  });
+
+  it('does not come twice when a later run sees the same, unless it is about something else', async () => {
+    const [soon, next] = ['2026-06-10T13:30', '2026-06-17T13:30'];
+    const again = [{ at }, { words: 'The lamp ends at 18:00.', at, replaces: 1 }];
+    await runTask([{ at: soon }], [...again, { at: next, replaces: 0 }]);
+    expect(said.slice(1)).toEqual([
+      expect.stringContaining(`1. ${WORDS} (the owner was told this on Wed, 10 Jun 2026, 14:00)`),
+      expect.stringMatching('heard this already'),
+      expect.stringMatching(/^Set\./),
+    ]);
+    expect(waiting()).toEqual([WORDS]);
+  });
+
+  it('is not held back by looks that wait for an app that is not running', async () => {
+    sets({ at: '2026-06-10T17:00' });
+    await runJob();
+    botHost.isAppRunning = () => false;
+    const when = { kind: 'once', at: host.now } as const;
+    const uses = { sites: [], appIds: ['stockroom'], isReminder: false };
+    for (const name of ['one', 'two']) {
+      const look = { ...uses, id: `look:${name}`, name, instructions: 'Look again.', when };
+      saveRoutine(look, { own: { look: 1 }, note: null });
+    }
+    goTo(16);
+    expect(store.jobsIn(host.db, ['queued'])).toHaveLength(2);
+    goTo(17);
+    expect(host.notified).toEqual([`Pip: ${WORDS}`]);
   });
 
   it('waits while two are unseen, and comes once the owner has looked', async () => {
