@@ -157,7 +157,7 @@ test.describe('questions and permissions', () => {
     await page.screenshot({ path: 'test-results/chat-permission-long.png' });
     await card.getByRole('button', { name: 'Show more' }).click();
     await expect(card.getByRole('button', { name: 'Show less' })).toBeVisible();
-    expect(await end()).toBeGreaterThan(0);
+    await expect.poll(end).toBeGreaterThan(0);
   });
 
   test('a permission is allowed this time from the phone', async ({ page }) => {
