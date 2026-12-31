@@ -88,6 +88,24 @@ function told(): string {
 }
 
 describe('work the owner gives the bot in an app', () => {
+  it('waits while the computer is only up for a moment, also between two turns', async () => {
+    host.isAwake = false;
+    give('Find a lamp');
+    await settled();
+    expect(host.woken).toEqual([]);
+    expect(host.notified).toEqual([]);
+
+    host.isAwake = true;
+    await nextMinute();
+    await turns(1);
+    give('Find a desk');
+    host.isAwake = false;
+    await turns(1);
+    host.isAwake = true;
+    await nextMinute();
+    await turns(2);
+  });
+
   it('starts it in its own chat, which need not have been opened, with nothing set up', async () => {
     host.reply = 'takes long';
     expect(readHome(host.db)).toBeNull();

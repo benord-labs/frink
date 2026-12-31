@@ -53,6 +53,10 @@ export class TestHost {
   reply: 'works' | 'fails' | 'refuses' | 'takes long' = 'works';
   /** The bot's own chat is in the middle of a reply. */
   isMidWork = false;
+  /** Off while the computer is only up by itself for a moment. */
+  isAwake = true;
+  /** How long it has been awake, standing still while it sleeps. */
+  awakeMs = (): number => performance.now();
   /** The owner presses Stop in a chat. */
   stop: (chat: { chatId: string; subChatId: string }) => void = () => undefined;
   readonly closed: string[] = [];
@@ -76,6 +80,8 @@ export class TestHost {
       readOnlyTools: async () => ['get_phone'],
       toolMarks: async () => ({ reads: ['get_phone'], adds: ['tick_off'] }),
       now: () => this.now,
+      awakeMs: () => this.awakeMs(),
+      isAwakeToStay: () => this.isAwake,
       send: async (chat: { chatId: string; subChatId: string }, text: string) =>
         this.run(chat, text),
       isTurnRunning: (subChatId: string) => this.turns.has(subChatId),
