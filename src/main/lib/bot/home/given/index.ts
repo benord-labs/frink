@@ -150,6 +150,9 @@ function giveUpOrWait(): void {
 
 /** Starts the bot's turn for the work that goes first; false when it could not start. */
 async function begin({ chatId, subChatId }: BotChat): Promise<boolean> {
+  // On a computer that woke by itself for a moment the turn would be cut off halfway, so there it
+  // waits for the check of a later minute.
+  if (!botHost.isAwakeToStay()) return false;
   const db = botHost.getDatabase();
   const message = randomUUID();
   const turns = turnsToday(db) + 1;
