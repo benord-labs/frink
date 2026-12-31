@@ -1,9 +1,21 @@
+import { getPreference, setPreference } from '../../db/repos/composer-settings';
 import { readSeenAt } from '../home/store';
 import { botHost } from '../host';
-import { countOwnToldSince, readPaused } from '../store';
+import { startOfToday } from '../requests';
+import {
+  countLooksSince,
+  countOwnToldSince,
+  jobsIn,
+  lookNumber,
+  OPEN_STATES,
+  readPaused,
+  type StoredRoutine,
+} from '../store';
 
 /** What waits longer than this is a list nobody reads. */
 export const MAX_OPEN = 10;
+/** Each look is a run of an agent on the owner's plan, which they did not ask for. */
+const LOOKS_A_DAY = 6;
 /** Told this often without a look from the owner, a third would be nagging. */
 const MAX_UNSEEN = 2;
 /** The owner did not pick these times, so none is in the night. */
@@ -11,14 +23,37 @@ const DAY_BEGINS = 8;
 const DAY_ENDS = 22;
 export const DAYTIME = `${DAY_BEGINS}:00 and ${DAY_ENDS}:00`;
 
+const LOOKS_KEY = 'bot.ownLooks';
+/** Whether the bot may look at things again by itself; the owner can turn it off. */
+export const mayLook = (): boolean =>
+  getPreference<boolean>(botHost.getDatabase(), LOOKS_KEY) ?? true;
+export const saveMayLook = (may: boolean): void =>
+  setPreference(botHost.getDatabase(), LOOKS_KEY, may);
+
+const DROPPED_KEY = 'bot.ownDropped';
+/** A task that repeats may see something else worth it by then. */
+const DROPPED_FOR_MS = 7 * 24 * 60 * 60_000;
+type Dropped = { id: string; at: number };
+const dropped = (): Dropped[] =>
+  (getPreference<Dropped[]>(botHost.getDatabase(), DROPPED_KEY) ?? []).filter(
+    ({ at }) => botHost.now() - at < DROPPED_FOR_MS,
+  );
+/** What the owner dropped does not soon come back by itself. */
+export const wasDropped = (id: string): boolean => dropped().some((each) => each.id === id);
+export const noteDropped = (id: string): void =>
+  setPreference(botHost.getDatabase(), DROPPED_KEY, [...dropped(), { id, at: botHost.now() }]);
+
 export function isNight(at: number): boolean {
   const hour = new Date(at).getHours();
   return hour < DAY_BEGINS || hour >= DAY_ENDS;
 }
 
-/** Whether the bot may now do what it set for itself. What may not waits, and is not lost. */
-export function mayFollowUp(): boolean {
+/** Whether the bot may now do this, which it set for itself. What may not waits, and is not lost. */
+export function mayFollowUp({ isReminder }: Pick<StoredRoutine, 'isReminder'>): boolean {
   const db = botHost.getDatabase();
   if (readPaused(db) || isNight(botHost.now())) return false;
-  return countOwnToldSince(db, readSeenAt(db)) < MAX_UNSEEN;
+  if (!isReminder && countLooksSince(db, startOfToday()) >= LOOKS_A_DAY) return false;
+  // One that still runs may have something to tell too.
+  const running = jobsIn(db, OPEN_STATES).filter((job) => lookNumber(job) > 0).length;
+  return countOwnToldSince(db, readSeenAt(db)) + running < MAX_UNSEEN;
 }

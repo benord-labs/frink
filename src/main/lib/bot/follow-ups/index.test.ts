@@ -87,11 +87,17 @@ describe('a reminder a job sets', () => {
   });
 
   it('is refused at a time that has passed or is none, and in the night', async () => {
-    sets({ at: '2026-06-10T11:00' }, { at: 'tomorrow' }, { at: '2026-06-10T23:00' });
+    sets(
+      { at: '2026-06-10T11:00' },
+      { at: 'tomorrow' },
+      { at: '2026-06-31T12:00' },
+      { at: '2026-06-10T23:00' },
+    );
     await runJob();
     expect(said).toEqual([
       expect.stringMatching('It is Wed, 10 Jun 2026, 12:00 now'),
       expect.stringMatching('Once is like'),
+      expect.stringMatching('There is no 2026-06-31'),
       expect.stringMatching('between 8:00 and 22:00'),
     ]);
     expect(comingUp()).toEqual([]);

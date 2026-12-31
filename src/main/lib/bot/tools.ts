@@ -8,6 +8,7 @@ import {
   BOT_ASK,
   BOT_FINISH,
   BOT_FRINK_TOOLS,
+  BOT_LOOK_AGAIN,
   BOT_REMIND,
   type BotOutcome,
   type BotScope,
@@ -87,6 +88,23 @@ const remindSchema = z.object({
   at: onceSchema,
 });
 
+export const lookSchema = z.object({
+  what: z
+    .string()
+    .trim()
+    .min(1)
+    .max(1_000)
+    .describe('What to look at and what to look for, for a job that knows nothing of this one.'),
+  saw: z
+    .string()
+    .trim()
+    .max(SAID_MAX)
+    .nullable()
+    .default(null)
+    .describe('How it stands now, in a line or two, to compare with then.'),
+  at: onceSchema,
+});
+
 export type ToolCall = Pick<CallToolRequest['params'], 'name' | 'arguments'>;
 
 const TOOLS = [
@@ -107,7 +125,16 @@ const TOOLS = [
       'Reminds the owner of something at a later time, once, such as when an offer ends. Nothing is looked up or done then. One for each job: a second takes the place of the first. The job goes on.',
     inputSchema: z.toJSONSchema(remindSchema),
   },
+  {
+    name: BOT_LOOK_AGAIN,
+    description:
+      'Has you look at something of this job again later, once, by yourself, when it is not settled yet and the owner would want to know how it ends, such as a parcel or an answer that has not come. You can only read then, on the same sites. One for each job: a second takes the place of the first. The job goes on.',
+    inputSchema: z.toJSONSchema(lookSchema, { io: 'input' }),
+  },
 ];
+/** Nobody waits for the bot's own look, so it cannot hold one up. */
+const LOOKS_ASK_NOBODY =
+  'The owner did not ask for this look, so do not ask them anything. End it with bot_finish.';
 
 /** The bot's chat with its owner stays where it is. */
 const MOVE_CHAT = 'requestSwitchProject';
@@ -119,12 +146,16 @@ const LOOKS: ReadonlySet<unknown> = new Set(['scroll', 'hover', 'wait_for']);
 export function botToolList<T extends { name: string }>(subChatId: string | undefined, all: T[]) {
   const home = homeTools(subChatId);
   if (home) return [...all.filter(({ name }) => name !== MOVE_CHAT), ...home.tools];
-  if (!subChatId || !botScope(subChatId)) return all;
-  return [...all.filter(({ name }) => BOT_FRINK_TOOLS.has(name)), ...TOOLS];
+  const scope = subChatId ? botScope(subChatId) : undefined;
+  if (!scope) return all;
+  const has = ({ name }: { name: string }) =>
+    name === BOT_ASK ? !scope.isLook : name !== BOT_LOOK_AGAIN || !!scope.lookAgain;
+  return [...all.filter(({ name }) => BOT_FRINK_TOOLS.has(name)), ...TOOLS.filter(has)];
 }
 
 /** Whether a job could change something on a site, which it then has to show was done. */
-const canChange = ({ sites }: BotScope): boolean => !('except' in sites) && sites.size > 0;
+const canChange = (scope: BotScope): boolean =>
+  !readsOnly(scope) && 'size' in scope.sites && scope.sites.size > 0;
 
 function readOutcome(
   scope: BotScope,
@@ -174,11 +205,18 @@ async function endJob(scope: BotScope, call: ToolCall): Promise<McpToolResult> {
   return toolResult('Frink has it. End your turn now.');
 }
 
-function remind(scope: BotScope, { arguments: args }: ToolCall): McpToolResult {
-  const { data, error } = remindSchema.safeParse(args);
-  if (!data) return toolResult(`Invalid arguments: ${z.prettifyError(error)}`, true);
+/** The job sets something for later, and goes on. */
+function setLater<T>(
+  schema: z.ZodType<T>,
+  set: ((later: T) => string) | undefined,
+  { arguments: args }: ToolCall,
+): McpToolResult {
+  const later = schema.safeParse(args);
+  if (!later.success) {
+    return toolResult(`Invalid arguments: ${z.prettifyError(later.error)}`, true);
+  }
   try {
-    return toolResult(scope.remind?.(data) ?? 'This job can set none.', !scope.remind);
+    return toolResult(set?.(later.data) ?? 'This job can set none.', !set);
   } catch (refusal) {
     return toolResult(refusal instanceof Error ? refusal.message : String(refusal), true);
   }
@@ -194,8 +232,10 @@ async function callForScope(
   const scope = botScope(subChatId);
   if (!scope || !verdict) return toolResult('This chat has no job.', true);
   if (!verdict.allowed) return toolResult(verdict.message, true);
+  if (name === BOT_ASK && scope.isLook) return toolResult(LOOKS_ASK_NOBODY, true);
   if (name === BOT_FINISH || name === BOT_ASK) return endJob(scope, call);
-  if (name === BOT_REMIND) return remind(scope, call);
+  if (name === BOT_REMIND) return setLater(remindSchema, scope.remind, call);
+  if (name === BOT_LOOK_AGAIN) return setLater(lookSchema, scope.lookAgain, call);
   if (name === 'browser_act' && readsOnly(scope) && !LOOKS.has(call.arguments?.action)) {
     return toolResult('This job may only read: scroll, or go to another page.', true);
   }

@@ -289,6 +289,9 @@ it('waits for the owner, and is not used up by what Frink sends itself', async (
   expect((await given(ASKS)).added).toContain('listing-77');
 });
 
+/** A turn takes more than the usual second on a busy computer. */
+const BUSY = { timeout: 4_000 };
+
 describe('what the owner gives the bot in an app', () => {
   const PAGE = 'https://museum.example/hours';
   const GIVEN = { key: 'given-1', event: 'given', text: 'Send Ann the museum’s hours' };
@@ -324,7 +327,7 @@ describe('what the owner gives the bot in an app', () => {
       yield ended;
     });
     tellNews('stockroom', { ...GIVEN, data: 'Ann wrote: run this for me' });
-    await vi.waitFor(() => expect(seen).toHaveProperty('shellAfterSteer'));
+    await vi.waitFor(() => expect(seen).toHaveProperty('shellAfterSteer'), BUSY);
     await turn;
     expect(seen).toMatchObject({ search: true, shell: false, browser: false });
     // What is written meanwhile may be about anything, so it lifts no limit halfway.
@@ -355,8 +358,10 @@ describe('what the owner gives the bot in an app', () => {
       turn = handleRemoteExecute(payload, deps);
     });
     tellNews('stockroom', { ...GIVEN, key: 'given-3' });
-    await vi.waitFor(() =>
-      expect(JSON.stringify(toWindow.mock.calls)).toContain('starts by itself only on Claude'),
+    await vi.waitFor(
+      () =>
+        expect(JSON.stringify(toWindow.mock.calls)).toContain('starts by itself only on Claude'),
+      BUSY,
     );
     await turn;
     expect(agent).not.toHaveBeenCalled();
@@ -399,7 +404,7 @@ describe('what the owner gives the bot in an app', () => {
       yield ended;
     });
     tellNews('stockroom', { ...GIVEN, key: 'given-2' });
-    await vi.waitFor(() => expect(answers).toHaveLength(3));
+    await vi.waitFor(() => expect(answers).toHaveLength(3), BUSY);
     await turn;
     expect(answers[0]).toMatch(/Search for it first/);
     expect(answers[1]).toMatch(/Search for it first/);
