@@ -1,6 +1,6 @@
-import { and, eq, inArray, not, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
-import { type AnySQLiteColumn, union } from 'drizzle-orm/sqlite-core';
-import { isPastFanOutLane } from '../../../flows/fan-out/sql';
+import { and, eq, gt, inArray, not, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
+import { type AnySQLiteColumn, union, unionAll } from 'drizzle-orm/sqlite-core';
+import { fanOutItemChatRunIds, isPastFanOutLane } from '../../../flows/fan-out/sql';
 import type { getDatabase } from '../../index';
 import { flowRuns, nodeRuns, tasks } from '../../schema';
 
@@ -60,3 +60,11 @@ export function linkedFlowRunIds(
       ),
   );
 }
+
+/** Runs the sidebar folds into one group: batch members, and Fan Out runs that opened item chats.
+ * UNION ALL, and `> ''` over IS NOT NULL, so SQLite searches the indexes instead of scanning runs. */
+export const groupedRunIds = (db: Db) =>
+  unionAll(
+    db.select({ id: flowRuns.id }).from(flowRuns).where(gt(flowRuns.batchId, '')),
+    db.select({ id: sql<string>`flow_run_id` }).from(sql`(${fanOutItemChatRunIds})`),
+  );
