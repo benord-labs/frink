@@ -424,7 +424,7 @@ export const BROWSER_TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   ),
   readTool(
     'browser_navigate',
-    'Go to a url in a page, or go back, forward or reload. Pass exactly one of url and action. Returns a compact snapshot of the page you land on; refs from earlier snapshots stop working.',
+    'Go to a url in a page, or go back, forward or reload. Pass exactly one of url and action. A url opens your first page if you have none. Returns a compact snapshot of the page you land on; refs from earlier snapshots stop working.',
     browserNavigateInputSchema,
   ),
   readTool(

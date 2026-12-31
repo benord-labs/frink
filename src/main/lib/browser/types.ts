@@ -114,6 +114,8 @@ export type OpenBrowserPageOptions = {
   ownerSubChatId: string | null;
   /** Make it the page the panel shows. */
   activate: boolean;
+  /** Ends an agent's wait for room, once its turn is stopped. */
+  signal?: AbortSignal;
 };
 
 /**
@@ -127,7 +129,7 @@ export interface BrowserSession {
   /** The page this sub-chat's agent opened most recently, or null before its first browser_open. */
   pageFor(subChatId: string): BrowserPage | null;
   /** Resolves once the page exists and its load has started. Rejects with a plain message when
-   * the chat already has 6 pages or every live page is leased. */
+   * the chat already has 6 pages or every live page stays leased; an agent waits a while for one. */
   openPage(opts: OpenBrowserPageOptions): Promise<BrowserPage>;
   closePage(pageId: string): void;
   selectPage(pageId: string): void;
