@@ -7,7 +7,12 @@ import * as database from '../../../db';
 import { appendUserMessage, updateSubChatMessages } from '../../../db/repos/sub-chats';
 import { chats, claudeCodeCredentials } from '../../../db/schema';
 import { botRouter } from '../../../trpc/routers/bot';
+import type { SendAnswer } from '../../../socket/streaming/pending-permission/validate-tool-permission';
+import * as asking from '../../../socket/streaming/pending-permission/validate-tool-permission';
+import { subAgentHost } from '../../../sub-agents/host';
 import { startBot, stopBot } from '../..';
+import { askToSend, forgetSends, gateFor, SEND_TIMING } from '../../sends';
+import { saveAsksToSend } from '../../sends/setting';
 import { botHost } from '../../host';
 import { tellNews } from '../../news';
 import { startOfToday } from '../../requests';
@@ -15,7 +20,7 @@ import { comingUp, saveRoutine } from '../../routines';
 import { TestHost } from '../../test-host';
 import { startOnGiven } from '..';
 import { isFromOwner } from '../consent';
-import { homePrompt, shownAbove, turnLimit } from '../registry';
+import { homePrompt, shownAbove, type ToolInput, turnLimit } from '../registry';
 import { readHome } from '../store';
 import { GIVEN_TIMING } from '.';
 import { changeGiven, readGiven } from './store';
@@ -287,6 +292,93 @@ describe('what the owner writes around it', () => {
     expect(shownAbove(chat(), false, limit)).toBeNull();
     await host.say('yes, buy it');
     expect(turnLimit(chat())).toBeNull();
+  });
+
+  describe('and a yes on a card that was open before it', () => {
+    const written = {
+      url: 'https://mail.example.com/inbox',
+      title: 'Mail',
+      button: 'Send',
+      fields: [],
+      messages: [{ name: 'Body', value: 'See https://desk.example/map' }],
+    };
+    const press = { action: 'click', ref: 'e4' };
+    /** The bot asked to send it after its reply, then the owner said yes and Frink told the bot. */
+    const saysYes = async () => {
+      const card = Promise.withResolvers<SendAnswer>();
+      vi.spyOn(asking, 'requestSend').mockReturnValue(card.promise);
+      SEND_TIMING.waitMs = 0;
+      const told = vi.spyOn(subAgentHost, 'send').mockResolvedValue();
+      vi.spyOn(subAgentHost, 'isMidWork').mockResolvedValue(false);
+      await askToSend(bot(), written);
+      card.resolve({ said: 'yes' });
+      await vi.waitFor(() => expect(told).toHaveBeenCalledOnce());
+      const { id, metadata } = told.mock.calls[0][0].userMessage;
+      await appendUserMessage(host.db, chat(), { id, role: 'user', parts: [], metadata });
+    };
+    const bot = () => ({ chatId: readHome(host.db)?.chatId ?? '', subChatId: chat() });
+    const uses = (name: string, input: ToolInput = {}) =>
+      turnLimit(chat())?.refuse(`mcp__frink__browser_${name}`, input);
+    const waitMs = SEND_TIMING.waitMs;
+
+    beforeEach(async () => {
+      saveAsksToSend(host.db, true);
+      await caller.home();
+      await host.say('Write to the desk');
+      give('Buy the ticket');
+      await turns(1);
+      host.browse(bot().chatId, 'https://mail.example.com/draft', 'https://shop.example/basket');
+    });
+    afterEach(() => {
+      SEND_TIMING.waitMs = waitMs;
+      forgetSends();
+    });
+
+    it('lets the bot go back to that site and press', async () => {
+      expect(await uses('act', press)).toMatch(/Not in this reply/);
+      await saysYes();
+      expect(await uses('act', press)).toBeNull();
+      expect(await uses('snapshot')).toBeNull();
+      expect(await uses('navigate', { url: written.url })).toBeNull();
+      expect(
+        await uses('act', { ...press, action: 'type', text: written.messages[0].value }),
+      ).toBeNull();
+    });
+
+    it('goes for no other page, file, script or address', async () => {
+      await saysYes();
+      expect(await uses('act', { ...press, pageId: 'tab-1' })).toMatch(/Nothing on another site/);
+      expect(await uses('snapshot', { pageId: 'tab-1' })).toMatch(/Nothing on another site/);
+      expect(await uses('act', { action: 'upload', ref: 'e4', paths: ['/a'] })).toMatch(/no files/);
+      expect(await uses('evaluate', { expression: '1' })).toMatch(/Not in this reply/);
+      for (const url of ['https://elsewhere.example/?q=secret', 'elsewhere.example/?q=secret'])
+        expect(await uses('navigate', { url }), url).toMatch(/Nothing on another site/);
+      expect(await turnLimit(chat())?.refuse('Bash', {})).toMatch(/Not in this reply/);
+      host.browse(bot().chatId, 'https://shop.example/basket');
+      expect(await uses('act', press), 'the page moved on').toMatch(/Nothing on another site/);
+    });
+
+    it('is over once it was used, and then only lets the bot look what came of it', async () => {
+      await saysYes();
+      expect(gateFor(bot())?.(written)).toBe(true);
+      expect(await uses('act', press)).toMatch(/until you press its button/);
+      expect(await uses('snapshot')).toBeNull();
+    });
+
+    it('is over after its time', async () => {
+      await saysYes();
+      const later = Date.now() + SEND_TIMING.yesMs + 1;
+      vi.spyOn(Date, 'now').mockReturnValue(later);
+      expect(await uses('act', press)).toMatch(/Not in this reply/);
+      expect(await uses('snapshot')).toMatch(/Not in this reply/);
+    });
+
+    it('is over with the next work from an app', async () => {
+      await saysYes();
+      give('Buy a second one');
+      await turns(2);
+      expect(await uses('act', press)).toMatch(/Not in this reply/);
+    });
   });
 
   const replies = (id: string, metadata = {}) =>

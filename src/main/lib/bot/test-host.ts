@@ -97,6 +97,9 @@ export class TestHost {
         tell();
         return () => void this.telling.delete(chatId);
       },
+      /** The chat's own page is its first tab. */
+      pageUrl: ({ chatId }, pageId = 'tab-0') =>
+        this.tabs.get(chatId)?.find((tab) => tab.pageId === pageId)?.url ?? null,
       readPage: (request) => this.reader(request),
       openPage: () => {
         const page = { isOpen: true };

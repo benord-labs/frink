@@ -17,6 +17,7 @@ import type { AgentRuntime } from '../../../shared/lib/ai-providers';
 import { FRINK_MCP_KEY } from '../../../shared/lib/mcp-tool-name';
 import type { ChatMode } from '../../../shared/types/chat-mode';
 import { homeTools } from '../bot/home/registry';
+import { noteStarter } from '../bot/sends/flows';
 import { botToolList, callBotTool } from '../bot/tools';
 import { isLocalMcpCaller } from '../browser/safety/local-caller';
 import { endChatArtifacts } from '../chat-artifacts';
@@ -843,7 +844,7 @@ async function handleToolsCall(
   if (browserResult) return browserResult;
   const flowResult = dispatchFlowToolCall({
     name,
-    args: a,
+    args: noteStarter(name, a, ctx),
     executionId,
     channelAddressed,
     ctx,
