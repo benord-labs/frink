@@ -9,6 +9,7 @@ import { onAppsChanged } from '../apps/runner';
 import { captureContained } from '../sentry';
 import { remindFromJob } from './follow-ups';
 import { startHome, startOnGiven, stopHome } from './home';
+import { renewStart } from './home/start';
 import { readProfile } from './home/store';
 import { botHost } from './host';
 import { dropOldPages } from './pages';
@@ -165,6 +166,7 @@ export function setMemory(edited: string, shown: string): string {
     throw new TRPCError({ code: 'BAD_REQUEST', message: 'Keep it under 4,000 characters.' });
   }
   saveMemory(db, text);
+  renewStart();
   botChanged();
   return text;
 }
