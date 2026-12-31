@@ -147,9 +147,10 @@ export type BotTask = {
   isReminder: boolean;
   /** The bot set it for itself. */
   isOwn: boolean;
-  /** For one that starts on an app's news, what it waits for: "When Stockroom says: You bought a phone". */
+  /** For one that starts on an app's news, what it waits for: "When Stockroom says: You bought a phone".
+   * Also for one that waits for its owner. */
   whenSays?: string;
-  /** Null while the bot is asleep, and for one that starts on an app's news. */
+  /** Null while the bot is asleep, and for one that does not wait for a time. */
   nextAt: number | null;
   lastRunAt: number | null;
 };
