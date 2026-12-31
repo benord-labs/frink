@@ -160,11 +160,31 @@ export function answerWith(key: string, reply: string): string | undefined {
 const SHORT = 2;
 const MOSTLY = 0.6;
 
+const SENTENCE_ENDS = /[.!?;]+(?=\s|$)|\n/u;
+const NEXT_WISH = /,\s+(?:and|but)\s+/iu;
+/** Asks no more than a message to the owner. */
+const TELL_ME = /^(?:please\s+)?(?:let me know|(?:tell|warn|remind|ping|ask) me)\b/iu;
+
+/** Whether a line is one whole wish of a message, word for word. A "never" may be meant for what comes
+ * after it in the sentence too, and then only what asks to tell the owner something is taken. */
+function isWholeWish(line: string, message: string): boolean {
+  const words = wordsOf(line).join(' ');
+  if (!words) return false;
+  const isIt = (wish: string) => wordsOf(wish).join(' ') === words;
+  return message.split(SENTENCE_ENDS).some((sentence) => {
+    const wishes = sentence.split(NEXT_WISH);
+    const at = wishes.findIndex(isIt);
+    if (at < 0) return isIt(sentence);
+    return TELL_ME.test(line.trim()) || !wishes.slice(0, at).some((wish) => NO.test(wish));
+  });
+}
+
 /** Whether a line says what the owner just wrote: mostly their words, no number, address or "not"
  * that is not theirs, and none left out. */
 export function isTheirs(line: string): boolean {
   const words = wordsOf(line).filter((each) => each.length > SHORT || /\d/.test(each));
   return saidLately(3).some((message) => {
+    if (isWholeWish(line, message)) return true;
     const theirs = new Set(wordsOf(message));
     const added = words.filter((each) => !theirs.has(each));
     if (words.length === 0 || added.some((each) => /[\d.@/]/.test(each))) return false;

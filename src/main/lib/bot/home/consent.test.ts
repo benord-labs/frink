@@ -197,6 +197,26 @@ describe('the standing instructions', () => {
     expect(await memory()).toBe('Never go under 100.\nKeep it short.');
   });
 
+  it('take one whole wish of a message that says no to something else', async () => {
+    const wish = 'Let me know if you ever see a cheaper phone plan';
+    await host.say(
+      `Never go under 1.500, and ${wish.toLowerCase()}. Do not post, message or call Sam`,
+    );
+    for (const text of [
+      'Never go under 1.',
+      'Message or call Sam.',
+      'Post.',
+      'See a cheaper phone plan.',
+    ])
+      expect(await works('remember', { text }), text).toBe(false);
+    expect(await works('remember', { text: `${wish}.` })).toBe(true);
+    await host.say('Never share my number, and send it only when I say yes');
+    expect(await works('remember', { text: 'Send it.' })).toBe(false);
+    await host.say('Never tell them where I live, and give them my number');
+    expect(await works('remember', { text: 'Give them my number.' })).toBe(false);
+    expect(await memory()).toBe(`${wish}.`);
+  });
+
   it('lose a line only when the owner asks', async () => {
     await caller.setMemory({ memory: 'Never use Bazaar.', shown: '' });
     await host.say('What does this page say about Bazaar?');
