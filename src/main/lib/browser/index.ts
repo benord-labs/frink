@@ -23,7 +23,13 @@ import { type BrowserRegistryDeps, Registry } from './browser-registry';
 import { isHumanInput, onGuestInput } from './control';
 import { agentLease, BrowserCdp } from './driver';
 import { reportExternalLink } from './page-status';
-import { appPartition, BROWSER_PARTITION, keepSignedIn, SIGNED_OUT_PARTITION } from './profile';
+import {
+  appPartition,
+  browseAsChrome,
+  BROWSER_PARTITION,
+  keepSignedIn,
+  SIGNED_OUT_PARTITION,
+} from './profile';
 import { BROWSER_SAFETY, installBrowserCertificatePolicy, isUnseen } from './safety';
 import { savedTabsStore } from './saved-tabs';
 import type { BrowserGuestContext, BrowserPage, BrowserRegistry } from './types';
@@ -86,8 +92,10 @@ function watchPageErrors(wc: WebContents, ctx: BrowserGuestContext): void {
 }
 
 /** The policy of a profile, installed once by whichever page is the first to use it. */
-function installProfile(profile: Session): void {
+function installProfile(wc: WebContents): void {
+  const profile = wc.session;
   profiles.add(profile);
+  browseAsChrome(wc);
   BROWSER_SAFETY.installSessionPolicy(profile, {
     onDownload: (downloadingId) => {
       const chatId = chatByContentsId.get(downloadingId);
@@ -101,7 +109,7 @@ function installPage(wc: WebContents, ctx: BrowserGuestContext): void {
   const contentsId = wc.id;
   chatByContentsId.set(contentsId, ctx.chatId);
   wc.once('destroyed', () => chatByContentsId.delete(contentsId));
-  installProfile(wc.session);
+  installProfile(wc);
   installGuestInput(wc, ctx.chatId, ctx.host);
   const clicks = recentClicks();
   wc.on('input-event', (_event, input) => {
@@ -189,7 +197,7 @@ export function openUnseenPage(): UnseenPage {
         partition: BROWSER_PARTITION,
       }),
     install: (wc) => {
-      installProfile(wc.session);
+      installProfile(wc);
       BROWSER_SAFETY.installGuestPolicy(wc, {
         openPage: () => undefined,
         mayOpenWindow: () => false,

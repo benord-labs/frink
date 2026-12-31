@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Cookie, Session } from 'electron';
+import type { Cookie, Session, WebContents } from 'electron';
 import log from 'electron-log';
 
 /** Every chat's browser shares this one profile, kept on disk, so a site signed in to once stays
@@ -18,6 +18,22 @@ export function appPartition(id: string, origin: string): string {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error(`Unexpected app id: ${id}`);
   const site = createHash('sha256').update(origin).digest('hex').slice(0, 12);
   return `persist:frink-app-${id}-${site}`;
+}
+
+/** Chrome's own user agent, from the one Electron makes by adding its name and the app's to it. */
+export function chromeUserAgent(electronUserAgent: string): string {
+  return electronUserAgent.replace(
+    /(like Gecko\)).* Chrome\/(\d+).* Safari\//,
+    '$1 Chrome/$2.0.0.0 Safari/',
+  );
+}
+
+/** Some sites turn away a browser they do not know. The session's user agent reaches only the pages
+ * made after it is set, so this page needs its own. */
+export function browseAsChrome(page: Pick<WebContents, 'session' | 'setUserAgent'>): void {
+  const userAgent = chromeUserAgent(page.session.getUserAgent());
+  page.session.setUserAgent(userAgent);
+  page.setUserAgent(userAgent);
 }
 
 export const KEEP_SIGNED_IN_S = 30 * 24 * 60 * 60;

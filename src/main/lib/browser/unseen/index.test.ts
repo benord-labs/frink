@@ -62,6 +62,7 @@ class FakePage extends EventEmitter {
   readonly printed: string[] = [];
   readonly ran: string[] = [];
   muted = false;
+  userAgent = '';
   frameRate: number | null = null;
   closed = false;
   private destroyed = false;
@@ -76,6 +77,9 @@ class FakePage extends EventEmitter {
   private readonly session: Session = stub<Session>({
     on: () => this.session,
     off: () => this.session,
+    getUserAgent: () =>
+      '(KHTML, like Gecko) Frink/1.0 Chrome/152.0.1.2 Electron/44.4.3 Safari/537.36',
+    setUserAgent: () => undefined,
     setPermissionRequestHandler: () => undefined,
     setPermissionCheckHandler: () => undefined,
     setDevicePermissionHandler: () => undefined,
@@ -114,6 +118,7 @@ class FakePage extends EventEmitter {
         this.openWindow = (details) => handler(stub<HandlerDetails>(details));
       },
       setAudioMuted: (muted) => void (this.muted = muted),
+      setUserAgent: (userAgent) => void (this.userAgent = userAgent),
       setFrameRate: (rate) => void (this.frameRate = rate),
       loadURL: (url) => this.load(url),
       getURL: () => this.shown.url,
@@ -368,6 +373,7 @@ describe('a read', () => {
     await read();
     const page = newest();
     expect(page.muted).toBe(true);
+    expect(page.userAgent).toBe('(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36');
     const paramsOf = (method: string) => page.sent.find((sent) => sent.method === method)?.params;
     expect(paramsOf('Emulation.setDeviceMetricsOverride')).toMatchObject({
       width: 1280,
