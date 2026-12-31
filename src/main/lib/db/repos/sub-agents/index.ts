@@ -110,7 +110,7 @@ export function updateSubAgent(
   return db.update(subAgents).set(patch).where(unchanged).returning().get();
 }
 
-/** The owner wrote in this tab, so its sub-agents may wake it again. */
+/** The owner wrote in this tab or answered a card of its sub-agents, so they may wake it again. */
 export function forgetWakes(db: Db, parentSubChatId: string): void {
   db.update(subAgents)
     .set({ wakes: 0 })

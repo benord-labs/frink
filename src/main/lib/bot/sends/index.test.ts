@@ -5,6 +5,7 @@ import type { Written } from '../../../../shared/lib/browser/written';
 import type { SubAgentSending } from '../../../../shared/types/sub-agents';
 import * as database from '../../db';
 import { setPreference } from '../../db/repos/composer-settings';
+import { getSubAgent } from '../../db/repos/sub-agents';
 import { seedParent, seedSubAgent } from '../../db/repos/sub-agents/test-fixtures';
 import { BOT_HOME_KEY } from '../../db/schema/bot-jobs';
 import { freshDb, type TestDb } from '../../db/test-utils/fresh-db';
@@ -351,6 +352,24 @@ describe('asking the owner', () => {
     expect(woken[0].subChatId).toBe(helper.subChatId);
     expect(mayGo(helper, letter('Friday?'))).toBe(true);
     expect(woken[0].userMessage.metadata).toMatchObject({ yesTo: expect.any(String) });
+  });
+
+  it.each([
+    ['yes', 0],
+    ['no', 0],
+    ['yes', 5_000],
+  ])('lets the bot hear of it again after five answers: %s, waiting %d ms', async (say, waitMs) => {
+    const wakes = 5;
+    const { id, chatId, subChatId } = seedSubAgent(db, 'home', { provider: 'codex' }, { wakes });
+    const other = seedSubAgent(db, 'other', { provider: 'codex' }, { wakes });
+    SEND_TIMING.waitMs = waitMs;
+    const asking = askToSend({ chatId, subChatId, projectPath: '/work' }, letter('Friday?'));
+    await shown();
+    expect(getSubAgent(db, id)?.wakes).toBe(wakes);
+    answer(say === 'yes');
+    await vi.waitFor(() => expect(getSubAgent(db, id)?.wakes).toBe(0));
+    await asking;
+    expect(getSubAgent(db, other.id)?.wakes).toBe(wakes);
   });
 
   it('replaces the card when the words change', async () => {
