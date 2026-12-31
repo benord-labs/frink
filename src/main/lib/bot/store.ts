@@ -25,6 +25,7 @@ import { getPreference, setPreference } from '../db/repos/composer-settings';
 import { chats, claudeCodeCredentials, subChats } from '../db/schema';
 import { botJobs } from '../db/schema/bot-jobs';
 import { createId } from '../db/utils';
+import { LOOK } from './follow-ups/rules';
 
 type Db = ReturnType<typeof getDatabase>;
 /** A chat of the bot's, and its one tab. */
@@ -203,8 +204,13 @@ export function countNewsSince(db: Db, appId: string, since: number): number {
 const isOwn = and(eq(botJobs.sourceKind, 'routine'), keyBegins(OWN_KEY));
 
 const BESIDE = 'beside:';
-/** Where what a job met beside its own work belongs: with the app or the task the job was for. */
-export const besideId = ({ sourceId }: Pick<BotJobRow, 'sourceId'>): string => BESIDE + sourceId;
+/** Where what a job met beside its own work belongs: with the app or the task the job was for. A look
+ * goes with what set it, so that neither says again what the other said. */
+export const besideId = ({ sourceId }: Pick<BotJobRow, 'sourceId'>): string =>
+  BESIDE + (sourceId.startsWith(LOOK) ? sourceId.slice(LOOK.length) : sourceId);
+
+export const isBeside = ({ sourceId }: Pick<BotJobRow, 'sourceId'>): boolean =>
+  sourceId.startsWith(BESIDE);
 
 /** Who the bot said since then waits for the owner, oldest first: of one app or task, or of all. */
 export function besideSince(db: Db, since: number, from?: string): BotJobRow[] {

@@ -243,9 +243,30 @@ describe('someone who waits for the owner, met beside a job', () => {
     await isOver();
     expect(host.sent[2].text).toMatch('Look at the prices.');
     expect(host.sent[2].text).not.toMatch(DANA);
-    host.now += 25 * HOUR_MS;
+    // On Monday what was said on Friday is still no news. After a week they may have forgotten.
+    host.now += 72 * HOUR_MS;
     await runJob('three');
-    expect(host.sent[3].text).not.toMatch(DANA);
+    expect(host.sent[3].text).toMatch(DANA);
+    host.now += 8 * 24 * HOUR_MS;
+    await runJob('four');
+    expect(host.sent[4].text).not.toMatch(DANA);
+  });
+
+  it('is told to the look a task set for itself too, so that it is not said again', async () => {
+    meets();
+    const uses = { name: 'Shop', sites: [SHOP], appIds: [], isReminder: false };
+    const at = (hours: number) => ({ kind: 'once', at: host.now + hours * HOUR_MS }) as const;
+    saveRoutine({ ...uses, instructions: 'Read the replies.', when: at(1) });
+    const id = `look:${comingUp()[0].id}`;
+    const look = { ...uses, id, instructions: 'Read them again.', when: at(2) };
+    saveRoutine(look, { own: { look: 1 }, note: null });
+    goTo(13);
+    await isOver();
+    goTo(14);
+    await isOver();
+    expect(host.sent[0].text).not.toMatch(DANA);
+    expect(host.sent[1].text).toMatch('Read them again.');
+    expect(host.sent[1].text).toMatch(DANA);
   });
 
   it('alerts no more than twice until the owner has looked, but stands in the chat each time', async () => {
@@ -281,6 +302,19 @@ describe('someone who waits for the owner, met beside a job', () => {
     await caller.seen();
     morning(1);
     expect(host.notified).toHaveLength(1);
+  });
+
+  it('still stands in the chat when its alert comes after a busy night', async () => {
+    meets();
+    host.now = new Date(2026, 5, 10, 23, 0).getTime();
+    await runJob('one');
+    host.agent = finishes;
+    for (let each = 0; each < 50; each++) await runJob(`later-${each}`);
+    expect(inChat()).not.toContain(DANA);
+    host.now = new Date(2026, 5, 11, 8, 0).getTime();
+    alertHeld();
+    expect(host.notified.at(-1)).toBe(`Pip: ${DANA}`);
+    expect(inChat()[0]).toBe(DANA);
   });
 
   it('is not taken from a job that may open any site, where a page could claim it', async () => {

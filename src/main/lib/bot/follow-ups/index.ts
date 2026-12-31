@@ -212,8 +212,9 @@ export function alertHeld(): void {
   for (const { id, dismissed } of besideSince(db, readSeenAt(db))) {
     if (!dismissed) continue;
     if (!mayFollowUp({ isReminder: true })) return;
-    // It is told now, which is what the phone goes by.
-    const told = moveJob(db, id, ['done'], { dismissed: false, endedAt: botHost.now() });
+    // It is told now. The phone goes by that, and the chat shows the newest only.
+    const now = botHost.now();
+    const told = moveJob(db, id, ['done'], { dismissed: false, endedAt: now, createdAt: now });
     if (told) tellOwner(told);
   }
 }

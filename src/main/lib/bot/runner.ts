@@ -31,9 +31,12 @@ import {
   readMemory,
   readPaused,
 } from './store';
+import { localTime } from './when';
 
 const MAX_RUNNING = 2;
-const DAY_MS = 86_400_000;
+/** Someone who still waits after this may be told of again, as the owner can have forgotten. */
+const TOLD_MS = 7 * 86_400_000;
+const TOLD_MAX = 20;
 export const MOVED_ON = 'That job has moved on. Look at it again.';
 
 /** Injection seam for tests; production keeps the defaults. */
@@ -216,7 +219,9 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
   const questions = openQuestions(db, job);
   const now = botHost.now();
   // Only to a job of the same app or task: another has no business with what this one read.
-  const told = besideSince(db, now - DAY_MS, besideId(job)).map(({ summary }) => summary ?? '');
+  const told = besideSince(db, now - TOLD_MS, besideId(job))
+    .slice(-TOLD_MAX)
+    .map(({ endedAt, summary }) => `${localTime(endedAt ?? now)}: ${summary}`);
   const scope = openBotScope({
     ...chat,
     systemPrompt: botPrompt(readMemory(db)),
