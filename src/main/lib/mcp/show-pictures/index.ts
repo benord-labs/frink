@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { nativeImage } from 'electron';
 import { z } from 'zod';
 import type { ChatArtifact } from '../../../../shared/types/chat-artifacts';
+import { installedApps } from '../../apps/installed';
 import { publishChatArtifact } from '../../chat-artifacts';
 import { subChatArtifactsDir, writeArtifactFile } from '../../chat-artifacts/store';
 import { pastedDirFor } from '../../claude/pasted-files';
@@ -53,6 +54,8 @@ const DEFAULT_DEPS = {
   attachedDir: (subChatId: string) => pastedDirFor(subChatId),
   checkFileRead: (ctx: BrowserToolContext, file: string) =>
     checkFileRead(ctx, file, 'Show this picture in the chat'),
+  /** An app keeps the photos of what it is about in its own folder. */
+  appFolders: () => installedApps().flatMap(({ local }) => local?.folder ?? []),
   toJpeg: convertToJpeg,
   publish: publishChatArtifact,
 };
@@ -116,7 +119,7 @@ export async function showPictures(
   if (!parsed.success)
     return toolResult(`Invalid arguments: ${z.prettifyError(parsed.error)}`, true);
   if (!ctx) return toolResult(`${SHOW_PICTURES} needs a live chat turn.`, true);
-  const checked = await checkUpload(ctx, deps, parsed.data.paths, SHOW_WORDS);
+  const checked = await checkUpload(ctx, deps, parsed.data.paths, SHOW_WORDS, deps.appFolders());
   if ('refused' in checked) return toolResult(checked.refused, true);
   const problems: string[] = [];
   // One after the other, so they show in the order asked for.

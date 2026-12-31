@@ -10,7 +10,8 @@ export const mobileBotRequests = [
   // Reads its chat's work, and makes the chat the first time, as opening it on the computer does.
   z.object({ type: z.literal('botHome') }),
   // Apart from the rest, as a picture is far bigger than everything else about a job.
-  z.object({ type: z.literal('botPicture'), id }),
+  // `index` is for one of the photos of news. An older computer leaves it out and sends the first.
+  z.object({ type: z.literal('botPicture'), id, index: z.number().int().min(0).max(9).optional() }),
   z.object({ type: z.literal('botDecide'), id, say: z.enum(['yes', 'no']) }),
   // `shown` is what stood under the button; the computer refuses if the app now asks for anything else.
   z.object({
@@ -33,7 +34,10 @@ export const mobileBotRequests = [
 export type MobileBot = BotSummary & { chatId: string | null };
 
 /** Background work as the phone shows it. */
-export type MobileBotItem = Omit<BotItem, 'app' | 'picture' | 'live' | 'subChatId' | 'beginsAt'> & {
+export type MobileBotItem = Omit<
+  BotItem,
+  'app' | 'picture' | 'photos' | 'live' | 'subChatId' | 'beginsAt'
+> & {
   /** An older computer does not say. */
   beginsAt?: number | null;
   app: { id: string; name: string } | null;
@@ -41,6 +45,8 @@ export type MobileBotItem = Omit<BotItem, 'app' | 'picture' | 'live' | 'subChatI
   isNews?: boolean;
   /** `botPicture` answers it. */
   hasPicture: boolean;
+  /** How many photos came with news. An older computer does not say. */
+  photoCount?: number;
   /** What it does right now, in a few words. */
   doing: string | null;
 };

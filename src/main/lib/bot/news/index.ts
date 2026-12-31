@@ -2,7 +2,15 @@ import { z } from 'zod';
 import { findApp, isWork, tellsOf } from '../../apps/installed';
 import { handOver } from '../home';
 import { botHost } from '../host';
-import { BotRefusal, dataSchema, oneLine, requestText, startOfToday } from '../requests';
+import {
+  BotRefusal,
+  dataSchema,
+  fileInside,
+  filesSchema,
+  oneLine,
+  requestText,
+  startOfToday,
+} from '../requests';
 import { startOnNews } from '../routines';
 import { botChanged, tellOwner } from '../runner';
 import {
@@ -21,6 +29,7 @@ const newsSchema = z.object({
   event: z.string().max(32),
   text: oneLine.pipe(z.string().min(1).max(200)),
   data: dataSchema,
+  files: filesSchema.optional(),
 });
 export type News = z.output<typeof newsSchema>;
 /** News as it arrives, in JSON. */
@@ -43,8 +52,12 @@ function allowedWords(appId: string, event: string) {
 }
 
 /** Puts an app's news in the chat, tells the owner, and starts what waits for it. The same key is
- * told once. It arrives done, so it takes none of the day's jobs. */
-export function tellNews(appId: string, { key: name, event, text, data }: News): BotJobRow {
+ * told once. It arrives done, so it takes none of the day's jobs. `files` are real paths. */
+export function tellNews(
+  appId: string,
+  { key: name, event, text, data }: Omit<News, 'files'>,
+  files: string[] = [],
+): BotJobRow {
   const db = botHost.getDatabase();
   const key = NEWS_KEY + name;
   const known = findJobByKey(db, appId, key);
@@ -64,7 +77,7 @@ export function tellNews(appId: string, { key: name, event, text, data }: News):
     data: data?.trim() || null,
     apps: [],
     sites: [],
-    files: [],
+    files,
     state: 'done',
     summary: text,
     createdAt: now,
@@ -76,4 +89,13 @@ export function tellNews(appId: string, { key: name, event, text, data }: News):
   botChanged();
   startOnNews();
   return news;
+}
+
+/** News as an app sends it. Told once also when it comes twice at the same time, or again after its
+ * photos are gone. */
+export async function takeNews(appId: string, { files = [], ...news }: News): Promise<BotJobRow> {
+  const folder = findApp(appId)?.local?.folder;
+  const isKnown = findJobByKey(botHost.getDatabase(), appId, NEWS_KEY + news.key);
+  if (isKnown || folder === undefined) return tellNews(appId, news);
+  return tellNews(appId, news, await Promise.all(files.map((file) => fileInside(folder, file))));
 }

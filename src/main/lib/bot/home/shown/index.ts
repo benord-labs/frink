@@ -1,3 +1,4 @@
+import { dirname, relative } from 'node:path';
 import { asksOf } from '../../../../../shared/lib/bot/queue';
 import { clip } from '../../../brief/asks';
 import { cleanPageText } from '../../../browser/safety/untrusted-content';
@@ -79,14 +80,23 @@ function describe(shown: Shown, max: number) {
   };
 }
 
+/** The files news came with, so that the bot can look at a photo or show it again. The folder is said
+ * once, as all of them share the room there is. */
+function filesOf(files: string[]) {
+  if (files.length === 0) return undefined;
+  const folder = dirname(files[0]);
+  return { folder, names: files.map((file) => relative(folder, file)) };
+}
+
 /** With the rest there is to know of it. `data` is only news to the owner in news: a task's own is
  * what its last run noted. */
 function lineOf(shown: Shown): string {
-  const { preview, data } = shown.job;
+  const { preview, data, files } = shown.job;
   return JSON.stringify({
     ...describe(shown, TEXT_MAX),
     preview: shown.isPinned || isPutAside(shown.job) ? short(preview, TEXT_MAX) : undefined,
     details: isNews(shown.job) ? short(data, DETAILS_MAX) : undefined,
+    files: isNews(shown.job) ? filesOf(files) : undefined,
   });
 }
 
@@ -141,9 +151,15 @@ const GIVEN_TEXT_MAX = 1_200;
 /** What the owner gave the bot in an app, for the turn that is for it. One text for whatever it is: the
  * bot knows its tools, and Frink refuses what may not be done yet. */
 function noteOfGiven(work: BotJobRow[]): string {
-  const lines = work.map(({ sourceName: app, title: says, summary: text, data }) =>
+  const lines = work.map(({ sourceName: app, title: says, summary: text, data, files }) =>
     cleanPageText(
-      JSON.stringify({ app, says, text, details: short(data, GIVEN_TEXT_MAX) }),
+      JSON.stringify({
+        app,
+        says,
+        text,
+        details: short(data, GIVEN_TEXT_MAX),
+        files: filesOf(files),
+      }),
       CHARS_MAX / work.length,
     ),
   );

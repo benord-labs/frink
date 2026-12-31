@@ -1,3 +1,6 @@
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BotItem, BotRoutineInput } from '../../../../shared/types/bot';
 import { setAppBotMode, setAppTells } from '../../apps';
@@ -9,10 +12,12 @@ import { startBot, stopBot } from '..';
 import { requestJob } from '../requests';
 import { checkRoutines, comingUp, saveRoutine } from '../routines';
 import { BOT_TIMING } from '../runner';
+import { serveBotPicture } from '../home/files';
+import { readShownAbove } from '../home/shown';
 import { resetBotScopesForTests } from '../scope';
 import * as store from '../store';
 import { finishes, SHOP, TestHost, worksForever } from '../test-host';
-import { type News, newsJson, tellNews } from '.';
+import { type News, newsJson, takeNews, tellNews } from '.';
 
 const caller = botRouter.createCaller({ getWindow: () => null });
 const DEFAULT_TIMING = { ...BOT_TIMING };
@@ -722,5 +727,51 @@ describe('a task that starts on it', () => {
     broken.mockRestore();
     checkRoutines();
     await over(1);
+  });
+});
+
+describe('the photos news comes with', () => {
+  const NEWS = { key: 'phone-1', event: 'bought', text: 'You bought an iPhone 13' };
+  let folder: string;
+
+  beforeEach(() => {
+    folder = realpathSync(mkdtempSync(join(tmpdir(), 'bot-news-')));
+    for (const name of ['front.jpg', 'notes.txt', 'back.png'])
+      writeFileSync(join(folder, name), name);
+    host.addApp('ask', 'stockroom', folder);
+    addApp();
+  });
+  afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+  const serve = (url = '') => serveBotPicture(new URL(url).pathname);
+
+  it('are all in the chat, and the bot knows where they are', async () => {
+    await takeNews('stockroom', { ...NEWS, files: ['front.jpg', 'notes.txt', 'back.png'] });
+    const [{ picture, photos = [] }] = await items();
+    expect(photos).toHaveLength(2);
+    expect(picture).toBe(photos[0]);
+    expect(await (await serve(photos[1])).text()).toBe('back.png');
+    const names = ['front.jpg', 'notes.txt', 'back.png'];
+    expect(readShownAbove(true)?.note).toContain(JSON.stringify({ folder, names }));
+  });
+
+  it('can only be files of the app itself', async () => {
+    const sent = takeNews('stockroom', { ...NEWS, files: ['../other.jpg'] });
+    await expect(sent).rejects.toThrow('is not a file in the app');
+    expect(await items()).toEqual([]);
+  });
+
+  it('do not have it told twice, also when it comes twice at once', async () => {
+    const news = { ...NEWS, files: ['front.jpg'] };
+    const [one, two] = await Promise.all([
+      takeNews('stockroom', news),
+      takeNews('stockroom', news),
+    ]);
+    expect(two.id).toBe(one.id);
+    const { photos } = (await items())[0];
+    rmSync(join(folder, 'front.jpg'));
+    expect((await takeNews('stockroom', news)).id).toBe(one.id);
+    expect((await serve(photos?.[0])).status).toBe(404);
+    expect(host.notified).toHaveLength(1);
   });
 });

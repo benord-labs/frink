@@ -7,7 +7,7 @@ import { type BotJobRow, isNews, shownJobs } from '../store';
 import { PROOF } from '../tools';
 import { askKey, requestOf } from './answers';
 import { saidSince } from './consent';
-import { pictureOf } from './files';
+import { photosOf, pictureOf } from './files';
 import { homeHost } from './host';
 import { readHome } from './store';
 
@@ -67,6 +67,7 @@ async function toItem(job: BotJobRow): Promise<BotItem> {
     beginsAt: state === 'queued' ? beginsAt(job) : null,
     ...saidIn(job),
     picture: await pictureOf(job),
+    ...(isNews(job) && { photos: photosOf(job) }),
     ask: state === 'waiting' ? 'permission' : job.ask,
     question,
     isReading: isReading(job),

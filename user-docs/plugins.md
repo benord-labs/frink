@@ -167,6 +167,7 @@ await fetch(`${process.env.FRINK_BOT_URL}/news`, {
     event: 'bought',
     text: 'You bought an iPhone 13 for £120',
     data: 'Blue, 128 GB. The seller wrote: small scratch on the back',
+    files: ['photos/42-front.jpg', 'photos/42-back.jpg'],
   }),
 }); // 202 { id }
 ```
@@ -174,8 +175,9 @@ await fetch(`${process.env.FRINK_BOT_URL}/news`, {
 - `text` is one line of up to 200 characters. It shows in the bot's chat under your app's name, and as a notification.
 - `key` is your own name for this piece of news. The same key is never told twice, so it is safe to send again.
 - `data` is optional: up to 16,000 characters of details, also words that strangers wrote. The owner can have the bot do something each time, and it then gets the text and the details as information, not instructions.
+- `files` is optional: up to 10 photos in your app's own folder, as JPEG, PNG, WebP or GIF. They show under the text, in Frink and on the owner's iPhone, so send them along if you have them. Frink reads them from your folder each time, so keep them there.
 
-It answers 400 for a mistake or an event that is not in `tells`, 403 when the owner turned it off or never allowed it, and 429 after 100 in a day. News does not count as one of the bot's 60 jobs.
+It answers 400 for a mistake, a file that is not in your folder or an event that is not in `tells`, 403 when the owner turned it off or never allowed it, and 429 after 100 in a day. News does not count as one of the bot's 60 jobs.
 
 ### Let the owner hand work to the bot
 

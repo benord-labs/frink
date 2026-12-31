@@ -121,6 +121,15 @@ describe('work the owner gives the bot in an app', () => {
     expect(comingUp()).toEqual([]);
   });
 
+  it('comes with the photos it was given', async () => {
+    host.reply = 'takes long';
+    const work = { key: 'given-1', event: 'given', text: 'Post this lamp', data: null };
+    tellNews('stockroom', work, ['/apps/stockroom/photos/1.jpg', '/apps/stockroom/photos/2.jpg']);
+    await turns(1);
+    const files = { folder: '/apps/stockroom/photos', names: ['1.jpg', '2.jpg'] };
+    expect(told()).toContain(JSON.stringify(files));
+  });
+
   it('shows in the chat, and leaves telling the owner to the reply', async () => {
     give('Find out when the museum opens');
     await turns(1);

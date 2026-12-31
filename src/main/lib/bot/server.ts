@@ -7,7 +7,7 @@ import { appOfToken } from '../apps/runner';
 import { isLocalMcpCaller } from '../browser/safety/local-caller';
 import { captureContained } from '../sentry';
 import { botHost } from './host';
-import { newsJson, tellNews } from './news';
+import { newsJson, takeNews } from './news';
 import { READ_BODY_MAX_BYTES, readForApp, readJson } from './read';
 import { BotRefusal, jobRequestJson, requestJob } from './requests';
 import { cancelJob } from './runner';
@@ -86,7 +86,7 @@ async function answer(request: IncomingMessage, appId: string, gone: AbortSignal
     case 'GET setting':
       return setting(appId);
     case 'POST news': {
-      const news = tellNews(appId, await readRequest(request, newsJson));
+      const news = await takeNews(appId, await readRequest(request, newsJson));
       return { status: 202, body: { id: news.id } };
     }
     case 'POST read': {

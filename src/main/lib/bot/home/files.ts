@@ -102,14 +102,17 @@ export async function keepPicture(chat: BotChat): Promise<void> {
   }
 }
 
+/** The photos among the files a job or an app's news came with. */
+export const photosOf = ({ id, files }: Pick<BotJobRow, 'id' | 'files'>): string[] =>
+  files.flatMap((path, index) => (kindOf(path) === 'image' ? jobFileUrl(id, index, path) : []));
+
 /** The page a job ended on, else the first photo it was given. A screenshot the bot took on the way
  * is not shown for it, as it can be of a sign-in. */
 export async function pictureOf({ id, subChatId, files }: BotJobRow): Promise<string | null> {
   const shots = subChatId ? await artifactsOf(subChatId) : [];
   const shot = shots.find(({ name }) => name.endsWith(PROOF_NAME));
   if (shot && subChatId) return artifactUrl(subChatId, shot.name);
-  const index = files.findIndex((path) => kindOf(path) === 'image');
-  return index === -1 ? null : jobFileUrl(id, index, files[index]);
+  return photosOf({ id, files }).at(0) ?? null;
 }
 
 const partSchema = z.object({
@@ -210,7 +213,9 @@ type Picture = { bytes: Buffer; mime: string };
 async function pictureAt(path: string | undefined): Promise<Picture | null> {
   const mime = path === undefined ? undefined : mimeOf(path);
   if (path === undefined || !mime) return null;
-  return { bytes: await readFile(path), mime };
+  // The app may have removed it since.
+  const bytes = await readFile(path).catch(() => null);
+  return bytes && { bytes, mime };
 }
 
 function chatPicture(messageId: string, index: number): Picture | null {

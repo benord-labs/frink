@@ -48,6 +48,8 @@ const UNSEEN = /(?![\n\t])[\p{Cc}\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\uf
 /** Words by strangers. */
 export const dataSchema = z.string().max(BOT_DATA_MAX).nullish();
 
+export const filesSchema = z.array(z.string().min(1).max(4_096)).max(10);
+
 const jobRequestSchema = z.object({
   key: z
     .string()
@@ -65,7 +67,7 @@ const jobRequestSchema = z.object({
     .nullish(),
   tools: z.array(z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/)).max(50),
   sites: z.array(siteSchema).max(20),
-  files: z.array(z.string().min(1).max(4_096)).max(10).default([]),
+  files: filesSchema.default([]),
   /** It answers somebody who wrote to the owner, so it waits as they set. */
   isReply: z.boolean().optional(),
 });
@@ -126,7 +128,7 @@ export function retryJob(id: string): void {
 }
 
 /** The file's real path. A link is followed first, so none leads out of the app's folder. */
-async function fileInside(folder: string, file: string): Promise<string> {
+export async function fileInside(folder: string, file: string): Promise<string> {
   const real = await realpath(resolve(folder, file)).catch(() => null);
   const path = real && relative(await realpath(folder), real);
   const inside = !!path && path.split(sep)[0] !== '..' && !isAbsolute(path);

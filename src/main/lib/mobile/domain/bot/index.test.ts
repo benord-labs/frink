@@ -10,6 +10,7 @@ import { findApp, saveApp } from '../../../apps/installed';
 import { resetAppRunnerForTests } from '../../../apps/runner';
 import { setPaused, startBot, stopBot } from '../../../bot';
 import { setHomeTools } from '../../../bot/home/registry';
+import { tellNews } from '../../../bot/news';
 import { type JobRequest, requestJob } from '../../../bot/requests';
 import { BOT_TIMING } from '../../../bot/runner';
 import { resetBotScopesForTests } from '../../../bot/scope';
@@ -242,6 +243,22 @@ describe('a picture', () => {
     });
     expect(await phone({ type: 'botPicture', id: 'another' })).toEqual({ image: null });
     expect(await phone({ type: 'botPicture', id: '../secret' })).toEqual({ image: null });
+  });
+
+  it('goes to the phone for each photo that came with news', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'bot-phone-'));
+    const files = ['a.jpg', 'b.jpg'].map((name) => join(folder, name));
+    for (const file of files) writeFileSync(file, file);
+    host.addApp('ask');
+    const app = findApp('stockroom');
+    if (!app?.local?.bot) throw new Error('not added');
+    const bot = { ...app.local.bot, tells: { found: 'It found a phone' } };
+    saveApp({ ...app, local: { ...app.local, bot } });
+    const news = { key: 'n1', event: 'found', text: 'A phone', data: null };
+    const { id } = tellNews('stockroom', news, files);
+    expect(await itemOf(id)).toMatchObject({ hasPicture: true, photoCount: 2 });
+    const image = `data:image/jpeg;base64,${Buffer.from(files[1]).toString('base64')}`;
+    expect(await phone({ type: 'botPicture', id, index: 1 })).toEqual({ image });
   });
 
   it('in a message goes to the phone for the chat that holds it, and for no other', async () => {
