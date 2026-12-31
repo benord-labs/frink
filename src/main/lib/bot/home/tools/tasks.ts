@@ -21,6 +21,7 @@ import {
   readMemory,
   readPaused,
   shownJobs,
+  wasReminded,
 } from '../../store';
 import { PROOF } from '../../tools';
 import { laterAt, localTime } from '../../when';
@@ -188,10 +189,12 @@ export function tasks(): string {
     endedAndAlreadyShown: shownJobs(db)
       .filter((job) => isOver(job) && !isNews(job))
       .slice(0, ENDED_TOLD)
-      .map(({ title, state, summary, question }) => ({
-        title,
-        state,
-        said: question ?? summary?.split(PROOF)[0],
+      .map((job) => ({
+        title: job.title,
+        state: wasReminded(job)
+          ? `reminder went off at ${localTime(job.endedAt ?? job.createdAt)}; whether they did it is not known`
+          : job.state,
+        said: job.question ?? job.summary?.split(PROOF)[0],
       })),
     apps: installedApps().map((app) => ({
       name: app.name,

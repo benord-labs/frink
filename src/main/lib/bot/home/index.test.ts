@@ -326,6 +326,24 @@ describe('what the owner says', () => {
     expect((await caller.home()).tasks).toMatchObject([{ isReminder: true, sites: [] }]);
   });
 
+  it('is not called done once it went off, as nobody knows whether they did it', async () => {
+    const tell = { instructions: 'Say it.', reminder: true };
+    const once = { kind: 'once', at: '2026-06-10T13:00' };
+    await host.say('Remind me at 1 to call the bank, and to stand up every hour');
+    await works('schedule', { ...tell, title: 'Bank', when: once });
+    await works('schedule', { ...tell, title: 'Stand up', when: { kind: 'every', minutes: 60 } });
+    host.now = new Date(2026, 5, 10, 13, 0).getTime();
+    checkRoutines();
+    const said = await works('tasks');
+    expect(said).toMatch(
+      /"Bank","state":"reminder went off at [^"]*13:00; whether they did it is not/,
+    );
+    expect(said).toMatch('"title":"Stand up","state":"done"');
+    // Dropping one that repeats does not make it something they still have to do.
+    await works('unschedule', { id: (await caller.home()).tasks[0].id });
+    expect(await works('tasks')).toMatch('"title":"Stand up","state":"done"');
+  });
+
   it('changes a task, and says so when there is none', async () => {
     const task = { title: 'Look', instructions: 'Look.', when: { kind: 'every', minutes: 60 } };
     await host.say('Have a look every hour');

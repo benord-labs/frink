@@ -72,6 +72,14 @@ const LOOK_KEY = `${OWN_KEY}look:`;
 /** The key of what comes of a one-off the bot set for itself. */
 export const ownKey = ({ look }: NonNullable<StoredRoutine['own']>, due: number): string =>
   look === undefined ? OWN_KEY + due : `${LOOK_KEY}${look}:${due}`;
+/** Begins the key of a reminder for one time that was told. */
+export const REMINDED_KEY = 'once:';
+/** Whether a job is a reminder for one time that was told, whoever set it. It is over then, but what
+ * it was about may not be. */
+export const wasReminded = ({ sourceKind, key, startedAt, state }: BotJobRow): boolean =>
+  sourceKind === 'routine' &&
+  state === 'done' &&
+  (key.startsWith(REMINDED_KEY) || (startedAt === null && /^own:\d+$/.test(key)));
 /** Whether nobody asked for it, so that it may only come in the day and not too often. */
 export const isUnasked = ({ own }: Pick<StoredRoutine, 'own'>): boolean => !!own && !own.asked;
 /** Which look in a row a job is that the bot set for itself; 0 for any other. A look only reads. */
