@@ -361,15 +361,16 @@ export async function snapshotPage(
   return { ...capSnapshot(linesToText(lines, mode, query), null), mode, axNodes, asksSecret };
 }
 
-/** Delta bases above this many accessibility nodes are skipped: re-reading them is too slow. */
-const DELTA_MAX_AX_NODES = 2_000;
+/** Delta bases above this many accessibility nodes are skipped: re-reading them is too slow. At 3,600
+ * a read took about 0.2 s, at 12,000 about 1 s; an agent told nothing takes another look instead. */
+const DELTA_MAX_AX_NODES = 6_000;
 
 /** Lines new since the last unscoped snapshot, and how many went away; null without a base. */
 export async function snapshotDelta(
   cdp: BrowserCdp,
   mayReadFrame?: MayReadFrame,
+  base = cdp.lastSnapshot,
 ): Promise<{ added: string[]; removed: number } | null> {
-  const base = cdp.lastSnapshot;
   if (!base || base.axNodes >= DELTA_MAX_AX_NODES) return null;
   const capture = await captureStable(cdp, {}, mayReadFrame);
   const lines = renderCapture(capture, cdp.refs, 'compact');
