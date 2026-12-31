@@ -28,6 +28,7 @@ import {
   OPEN_STATES,
   isUnasked,
   ownKey,
+  REMINDED_KEY,
   readPaused,
   readRoutines,
   saveRoutines,
@@ -312,8 +313,12 @@ export function dropUntold(): void {
   }
 }
 
-const dueKey = (routine: StoredRoutine, due: number): string =>
-  routine.own && isUnasked(routine) ? ownKey(routine.own, due) : `due:${due}`;
+/** A reminder for one time has a key of its own, as the routine that says what it was is gone by then. */
+function dueKey(routine: StoredRoutine, due: number): string {
+  const { own, when, isReminder } = routine;
+  if (own && isUnasked(routine)) return ownKey(own, due);
+  return isReminder && when.kind === 'once' ? REMINDED_KEY + due : `due:${due}`;
+}
 
 /** The time a routine is due for and did nothing about yet: the due time is the job's key. */
 function openDue(routine: StoredRoutine): number | null {
