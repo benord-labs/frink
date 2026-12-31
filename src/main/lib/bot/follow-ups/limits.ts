@@ -2,7 +2,15 @@ import { getPreference, setPreference } from '../../db/repos/composer-settings';
 import { readSeenAt } from '../home/store';
 import { botHost } from '../host';
 import { startOfToday } from '../requests';
-import { countLooksSince, countOwnToldSince, readPaused, type StoredRoutine } from '../store';
+import {
+  countLooksSince,
+  countOwnToldSince,
+  jobsIn,
+  lookNumber,
+  OPEN_STATES,
+  readPaused,
+  type StoredRoutine,
+} from '../store';
 
 /** What waits longer than this is a list nobody reads. */
 export const MAX_OPEN = 10;
@@ -45,5 +53,7 @@ export function mayFollowUp({ isReminder }: Pick<StoredRoutine, 'isReminder'>): 
   const db = botHost.getDatabase();
   if (readPaused(db) || isNight(botHost.now())) return false;
   if (!isReminder && countLooksSince(db, startOfToday()) >= LOOKS_A_DAY) return false;
-  return countOwnToldSince(db, readSeenAt(db)) < MAX_UNSEEN;
+  // One that still runs may have something to tell too.
+  const running = jobsIn(db, OPEN_STATES).filter((job) => lookNumber(job) > 0).length;
+  return countOwnToldSince(db, readSeenAt(db)) + running < MAX_UNSEEN;
 }
