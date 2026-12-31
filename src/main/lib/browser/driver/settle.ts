@@ -34,7 +34,7 @@ export async function pollUntil(
 /** What a page fetches to show something new. Pictures, pings and open streams do not count. */
 const CONTENT_REQUESTS: ReadonlySet<CdpValue> = new Set(['XHR', 'Fetch', 'Script', 'Document']);
 
-export type RequestWatch = { isQuiet(): boolean; stop(): void };
+export type RequestWatch = { isLoading(): boolean; isQuiet(): boolean; stop(): void };
 
 /** Follows what the page asks for from now on; what was already on its way does not count. */
 export function watchRequests(cdp: Pick<BrowserCdp, 'on'>): RequestWatch {
@@ -47,6 +47,7 @@ export function watchRequests(cdp: Pick<BrowserCdp, 'on'>): RequestWatch {
     if (isOver && open.delete(key)) lastEndedAt = Date.now();
   });
   return {
+    isLoading: () => open.size > 0,
     isQuiet: () => open.size === 0 && Date.now() - lastEndedAt >= REQUESTS_QUIET_MS,
     stop,
   };

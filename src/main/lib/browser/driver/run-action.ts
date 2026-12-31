@@ -34,7 +34,7 @@ import {
   type Write,
 } from './input';
 import { formatDelta, formatLog } from './output';
-import { snapshotDelta, snapshotPage } from './role-snapshot';
+import { isTooLargeForDelta, snapshotDelta, snapshotPage } from './role-snapshot';
 import {
   pollUntil,
   type RequestWatch,
@@ -67,6 +67,8 @@ const TYPED_PREVIEW_MAX = 60;
 const CHANGE_WAIT_MS = 1_000;
 const CHANGE_POLL_MS = 200;
 const NOTHING_CHANGED = 'Nothing on the page has changed yet.';
+const STILL_LOADING = 'Something the page asked for is still loading.';
+const TOO_LARGE = 'The page is too large to say what changed. Take a snapshot to see.';
 
 /** A dispatch cut short: a dialog opened, or the call was aborted. The input may have landed. */
 class Interrupted extends Error {
@@ -370,6 +372,7 @@ async function changesReport(
   { signal, binding }: RunActionOptions,
 ): Promise<string | null> {
   const base = cdp.lastSnapshot;
+  if (isTooLargeForDelta(base)) return isExpected ? TOO_LARGE : null;
   const { navGen } = cdp;
   let changes: string | null = null;
   const isAnswered = async () => {
@@ -385,7 +388,7 @@ async function changesReport(
 async function pageReport(
   cdp: BrowserCdp,
   settled: Settled,
-  isExpected: boolean,
+  requests: RequestWatch | null,
   opts: RunActionOptions,
 ): Promise<string | null> {
   if (cdp.pendingDialog) return null;
@@ -393,7 +396,8 @@ async function pageReport(
     const { text } = await snapshotPage(cdp, { mayReadFrame: opts.binding?.mayReadFrame });
     return `Navigated to ${settled.url}\n${text}`;
   }
-  return changesReport(cdp, isExpected, opts);
+  const changes = await changesReport(cdp, requests !== null, opts);
+  return [changes, requests?.isLoading() && STILL_LOADING].filter(Boolean).join('\n') || null;
 }
 
 type AfterStep = { settled: Settled; report: string | null; navGen: number };
@@ -411,7 +415,7 @@ async function afterStep(
   }
   const settled = await settle(cdp, startGen, requests, opts.signal);
   const navGen = cdp.navGen;
-  const report = await pageReport(cdp, settled, requests !== null, opts).catch(
+  const report = await pageReport(cdp, settled, requests, opts).catch(
     (e) => `(could not read the page: ${e instanceof Error ? e.message : String(e)})`,
   );
   return { settled, report, navGen };

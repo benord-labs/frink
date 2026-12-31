@@ -349,7 +349,10 @@ export async function snapshotPage(
   const compact = render('compact');
   const axNodes = countNodes(capture);
   const asksSecret = showsSecretField(capture);
-  if (!scope) cdp.lastSnapshot = { lines: new Set(compact), axNodes };
+  if (!scope) {
+    const whole = new Set(render('compact', FULL_TEXT));
+    cdp.lastSnapshot = { lines: new Set(compact), whole, axNodes };
+  }
   const { interactiveOnly, query, fullText } = opts;
   if (!interactiveOnly && !fullText) {
     const interactive = () => linesToText(render('interactive'), 'interactive', query);
@@ -364,19 +367,31 @@ export async function snapshotPage(
 /** Delta bases above this many accessibility nodes are skipped: re-reading them is too slow. At 3,600
  * a read took about 0.2 s, at 12,000 about 1 s; an agent told nothing takes another look instead. */
 const DELTA_MAX_AX_NODES = 6_000;
+export const isTooLargeForDelta = (base: BrowserCdp['lastSnapshot']): boolean =>
+  !!base && base.axNodes >= DELTA_MAX_AX_NODES;
 
-/** Lines new since the last unscoped snapshot, and how many went away; null without a base. */
+function newLines(lines: string[], before: ReadonlySet<string>) {
+  const current = new Set(lines);
+  const removed = [...before].filter((line) => !current.has(line)).length;
+  return { added: lines.filter((line) => !before.has(line)), removed };
+}
+
+/** Lines new since the last unscoped snapshot, and how many went away; null without a base. A change
+ * in the part of a text that is cut off shows it whole. */
 export async function snapshotDelta(
   cdp: BrowserCdp,
   mayReadFrame?: MayReadFrame,
   base = cdp.lastSnapshot,
 ): Promise<{ added: string[]; removed: number } | null> {
-  if (!base || base.axNodes >= DELTA_MAX_AX_NODES) return null;
+  if (!base || isTooLargeForDelta(base)) return null;
   const capture = await captureStable(cdp, {}, mayReadFrame);
   const lines = renderCapture(capture, cdp.refs, 'compact');
-  const current = new Set(lines);
-  cdp.lastSnapshot = { lines: current, axNodes: countNodes(capture) };
-  let removed = 0;
-  for (const line of base.lines) if (!current.has(line)) removed += 1;
-  return { added: lines.filter((line) => !base.lines.has(line)), removed };
+  const whole = renderCapture(capture, cdp.refs, 'compact', undefined, FULL_TEXT);
+  cdp.lastSnapshot = {
+    lines: new Set(lines),
+    whole: new Set(whole),
+    axNodes: countNodes(capture),
+  };
+  const delta = newLines(lines, base.lines);
+  return delta.added.length || delta.removed ? delta : newLines(whole, base.whole);
 }

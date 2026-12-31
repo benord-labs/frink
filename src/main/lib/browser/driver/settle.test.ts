@@ -119,12 +119,37 @@ describe("what a click's reply says of the page", () => {
     expect((await page.click()).text).toContain('Order 7 is ready');
   });
 
+  it('holds a change in the part of a long text that is cut off', async () => {
+    const start = 'All orders of this week, with what each of them is waiting for. '.repeat(3);
+    const page = shop((self) => self.say(`${start}Order 7 is ready`));
+    page.say(`${start}No orders`);
+    await look(page.cdp);
+    const { text } = await page.click();
+    expect(text).toContain('Order 7 is ready');
+    expect(text).not.toContain('Nothing on the page has changed yet.');
+  });
+
+  it('says that a page is too large to compare', async () => {
+    const page = shop((self) => self.say('Order 7 is ready'), 7_000);
+    await look(page.cdp);
+    expect((await page.click()).text).toContain('too large to say what changed');
+  });
+
   it('says so when nothing changed, about a second later', async () => {
     const page = shop(() => {});
     await look(page.cdp);
     const { text, ms } = await page.click();
     expect(text).toContain('Nothing on the page has changed yet.');
+    expect(text).not.toContain('still loading');
     expect(ms).toBeLessThan(1_600);
+  });
+
+  it('says so when what the click asked for is still loading', async () => {
+    const page = shop((self) => fetches(self, 'Order 7 is ready', 9_000));
+    await look(page.cdp);
+    const { text } = await page.click();
+    expect(text).toContain('Nothing on the page has changed yet.');
+    expect(text).toContain('still loading');
   });
 
   it('gives up on a request that never ends, and does not wait for a picture', async () => {
