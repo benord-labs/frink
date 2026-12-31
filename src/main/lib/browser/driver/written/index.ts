@@ -10,8 +10,9 @@ import {
   type MayReadFrame,
 } from '../frames';
 
-/** Whether these words may leave the page now. */
-export type MaySend = (written: Written) => boolean;
+/** Whether these words may leave the page now. A yes is for one time and is used up by asking,
+ * unless this is only a look ahead. */
+export type MaySend = (written: Written, isLook?: boolean) => boolean;
 
 type Field = { node: AxNode; frame: Frame; name: string; text: string; isMessage: boolean };
 type Frame = { capture: FrameCapture; byId: Map<string, AxNode> };
@@ -49,12 +50,15 @@ const nearest = (spot: Spot, roles: ReadonlySet<string>): AxNode | undefined =>
 
 const words = (text: string): number => text.split(/\s+/).filter(Boolean).length;
 
+const isSecret = (node: AxNode, { capture }: Frame): boolean =>
+  Boolean(capture.hints.byNode.get(node.backendDOMNodeId ?? 0)?.secret);
+
 /** Whether someone can write here, other than a password. */
-const isBox = (node: AxNode, { capture }: Frame): boolean =>
+const isBox = (node: AxNode, frame: Frame): boolean =>
   !node.ignored &&
   Boolean(propOf(node, 'editable')) &&
   !propOf(node, 'readonly') &&
-  !capture.hints.byNode.get(node.backendDOMNodeId ?? 0)?.secret;
+  !isSecret(node, frame);
 
 const isLong = (node: AxNode): boolean =>
   propOf(node, 'multiline') === true || propOf(node, 'editable') === 'richtext';
@@ -78,11 +82,13 @@ function fieldsIn(frames: Frame[]): Field[] {
   const all = frames.flatMap((frame) =>
     frame.capture.nodes.flatMap((node) => fieldOf(node, frame) ?? []),
   );
-  // Where a longer box is filled too, a one-line one is its subject or its title.
+  // Where a longer box beside it is filled too, a one-line one is its subject or its title.
   const long = all.filter(
     ({ node, isMessage }) => isMessage && propOf(node, 'multiline') !== false,
   );
-  return long.length > 0 ? all.map((each) => ({ ...each, isMessage: long.includes(each) })) : all;
+  const besides = new Set(long.map((each) => nearest(each, HOLDERS)));
+  const isTitle = (each: Field) => !long.includes(each) && besides.has(nearest(each, HOLDERS));
+  return all.map((each) => ({ ...each, isMessage: each.isMessage && !isTitle(each) }));
 }
 
 // What the agent itself typed into, by document: the page put any other text there.
@@ -165,9 +171,9 @@ type Press = Extract<BrowserActInput, { action: 'press' }>;
 const isInField = (target: Spot | null): boolean =>
   Boolean(target && propOf(target.node, 'editable'));
 
-/** In a search box Enter finds something, and with Shift it starts a new line. */
+/** In a search box Enter finds something, and with Shift it starts a new line where there can be one. */
 const enterSends = (target: Spot | null, isShifted: boolean): boolean =>
-  !(isShifted && isInField(target)) && !(target && isLookupBox(target));
+  !(target && (isLookupBox(target) || (isShifted && isLong(target.node))));
 
 /** Whether a key can send what is written: Enter, a shortcut, or Space on a button. */
 function keySends({ key, modifiers = [] }: Press, target: Spot | null): boolean {
@@ -200,7 +206,8 @@ function addressesBeside(message: Field): string[] {
   const shown = frame.capture.nodes.filter(
     (node) => !node.ignored && upFrom({ node, frame }).some((each) => each === holder),
   );
-  const isOwn = (node: AxNode) => upFrom({ node, frame }).some((each) => each === message.node);
+  const isOwn = (node: AxNode) =>
+    upFrom({ node, frame }).some((each) => each === message.node || isSecret(each, frame));
   const found = shown.flatMap((node) =>
     isOwn(node) ? [] : (`${axString(node.name)} ${axString(node.value)}`.match(ADDRESS) ?? []),
   );
@@ -229,8 +236,12 @@ function describe(
     (address) => !known.some(({ value }) => value.includes(address)),
   );
   const pressed = spot && (nearest(spot, PRESSABLE) ?? spot.node);
+  const [url] = cdp.url.split(/[?#]/);
+  const thread = cdp.url.slice(url.length);
+  const isAddressed = addresses.length > 0 || known.some(({ value }) => value.search(ADDRESS) >= 0);
   return {
-    url: cdp.url.split(/[?#]/)[0],
+    url,
+    thread: isAddressed || !thread ? undefined : thread,
     title: axString(frames[0].capture.nodes[0]?.name),
     button: (pressed && axString(pressed.name)) || null,
     fields: [...known, ...(addresses.length ? [{ name: '', value: addresses.join(', ') }] : [])],

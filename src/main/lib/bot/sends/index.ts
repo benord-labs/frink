@@ -3,9 +3,11 @@ import log from 'electron-log';
 import type { Written } from '../../../../shared/lib/browser/written';
 import { buildHiddenWakeMessage } from '../../../../shared/lib/message-markers/hidden-wake-marker';
 import { SUB_AGENT_SOURCE } from '../../../../shared/types/sub-agents';
+import type { MaySend } from '../../browser/driver';
 import { getDatabase } from '../../db';
 import { getChatById } from '../../db/repos/chats';
 import { captureContained } from '../../sentry';
+import { ChatBusyError } from '../../socket/execution/send-admission';
 import type { SendAnswer } from '../../socket/streaming/pending-permission/validate-tool-permission';
 import { subAgentHost } from '../../sub-agents/host';
 import { subAgentOf } from '../../sub-agents/lookup';
@@ -64,22 +66,22 @@ type Asked = {
 const asked = new Map<string, Asked>();
 
 /** The button too: a yes to attaching a file beside these words is not one to sending them. */
-const keyOf = (subChatId: string, { url, button, fields, messages }: Written): string =>
-  JSON.stringify([subChatId, url, button, fields, messages]);
+const keyOf = (subChatId: string, { url, thread, button, fields, messages }: Written): string =>
+  JSON.stringify([subChatId, url, thread, button, fields, messages]);
 
 /** What holds a message in this chat; undefined where none is held. */
-export function gateFor(sender: Sender): ((written: Written) => boolean) | undefined {
+export function gateFor(sender: Sender): MaySend | undefined {
   const rule = sendRule(sender);
   if (rule === 'free') return undefined;
-  return (written) => rule === 'show' && mayGo(sender.subChatId, written);
+  return (written, isLook) => rule === 'show' && mayGo(sender.subChatId, written, isLook);
 }
 
-/** Whether the owner said yes to exactly this. */
-function mayGo(subChatId: string, written: Written): boolean {
+/** Whether the owner said yes to exactly this, which is then used unless it is only a look. */
+function mayGo(subChatId: string, written: Written, isLook = false): boolean {
   const entry = asked.get(keyOf(subChatId, written));
   if (!entry?.approvedAt || entry.isUsed) return false;
   if (Date.now() - entry.approvedAt > SEND_TIMING.yesMs) return false;
-  entry.isUsed = true;
+  entry.isUsed = !isLook;
   return true;
 }
 
@@ -92,17 +94,17 @@ const PRESSED =
 const REFUSED =
   'The owner looked at these exact words and said no. Nothing was sent. Do not send it another way; ask what they want changed.';
 const APPROVED =
-  'The owner has seen the exact words you wrote and said yes. Go back to the page, check that they are still there unchanged, and press the same button again. Changed words are asked about again. Frink wrote this message, not the owner.';
+  'The owner has seen the exact words you wrote and said yes. Go back to the page, check that they are still there unchanged, and press the same button again. If a script wrote them, run one that only presses. Changed words are asked about again. Frink wrote this message, not the owner.';
 
 /** Tells the chat that asked, once it is idle: its reply was over before the owner answered. */
 async function tellAsker({ chatId, subChatId }: Sender, text: string): Promise<void> {
-  const chat = await getChatById(getDatabase(), chatId);
   while (await subAgentHost.isMidWork(subChatId)) {
     await sleep(SEND_TIMING.wakeMs, undefined, { ref: false });
     if (subAgentHost.isQuitting()) return;
   }
+  const chat = await getChatById(getDatabase(), chatId);
   if (!chat || chat.archivedAt || subAgentOf(subChatId)?.state === 'stopped') return;
-  await subAgentHost.send(
+  const sending = subAgentHost.send(
     {
       chatId,
       subChatId,
@@ -116,6 +118,17 @@ async function tellAsker({ chatId, subChatId }: Sender, text: string): Promise<v
     },
     async () => undefined,
   );
+  const isTold = await sending.then(
+    () => true,
+    (error) => {
+      if (error instanceof ChatBusyError) return false;
+      throw error;
+    },
+  );
+  if (isTold) return;
+  // Another turn got in first: this waits for that one too.
+  await sleep(SEND_TIMING.wakeMs, undefined, { ref: false });
+  if (!subAgentHost.isQuitting()) await tellAsker({ chatId, subChatId }, text);
 }
 
 function ask(sender: Sender, written: Written, key: string): Asked {
@@ -130,8 +143,11 @@ function ask(sender: Sender, written: Written, key: string): Asked {
     .then(({ requestSend }) => requestSend(sender, written, close.signal, SEND_TIMING.cardMs))
     .then((said) => {
       if (said.said === 'yes') entry.approvedAt = Date.now();
-      else if (asked.get(key) === entry) asked.delete(key);
       return said;
+    })
+    .finally(() => {
+      // Not a yes, or it could not be shown at all: the next try asks again.
+      if (!entry.approvedAt && asked.get(key) === entry) asked.delete(key);
     });
   const entry: Asked = {
     subChatId: sender.subChatId,

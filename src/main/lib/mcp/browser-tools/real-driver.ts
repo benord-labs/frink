@@ -5,6 +5,7 @@ import type { BrowserPage } from '../../browser/types';
 import type { BrowserDriver, EvaluateOutcome } from './runtime';
 
 const EVALUATE_TIMEOUT_MS = 10_000;
+const WOULD_SEND = 'It would send a message.';
 /** Chromium's words for a script it stopped because it would change something. */
 const SIDE_EFFECT = /^EvalError: Possible side-effect/;
 
@@ -63,21 +64,26 @@ export const REAL_DRIVER: BrowserDriver = {
           EVALUATE_TIMEOUT_MS + 2_000,
         );
       if (!maySend) return evaluateReplyText(await run(false));
-      const written = await writtenOn(cdp, binding.mayReadFrame);
+      let written = await writtenOn(cdp, binding.mayReadFrame);
       if (written) {
         // A script that only reads cannot send; Chromium stops any other before it changes a thing.
         const read = evaluateReplyText(await run(true));
         if (read.ok || !SIDE_EFFECT.test(read.error)) return read;
-        if (!written.isUnsure)
-          return maySend(written)
-            ? evaluateReplyText(await run(false))
-            : { ...read, held: written };
+        // The owner may have typed while the script was tried.
+        written = await writtenOn(cdp, binding.mayReadFrame);
       }
-      const asksShort = sends !== false && !(written && maySend(written));
-      const { outcome, held } = await runGuarded(cdp, context, () => run(false), asksShort);
+      const isShort = written?.isUnsure && sends === false;
+      const isApproved = Boolean(written && !isShort && maySend(written, true));
+      if (written && !written.isUnsure && !isApproved)
+        return { ok: false, error: WOULD_SEND, held: written };
+      const { outcome, held } = await runGuarded(cdp, context, () => run(false), {
+        asksShort: sends !== false,
+        isApproved,
+        onUsed: () => void (written && maySend(written)),
+      });
       const wrote = held ? await writtenOn(cdp, binding.mayReadFrame) : null;
       return wrote
-        ? { ok: false, error: 'It would send a message.', held: wrote }
+        ? { ok: false, error: WOULD_SEND, held: wrote, hasRun: true }
         : evaluateReplyText(outcome);
     }, signal);
   },

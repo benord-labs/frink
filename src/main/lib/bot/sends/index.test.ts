@@ -12,6 +12,8 @@ import { drainPendingPermissions } from '../../socket/streaming/pending-permissi
 import { resetDocsLoader, setDocsLoader } from '../../permissions/v2/check';
 import { resolveScopes } from '../../permissions/v2/scope-resolver';
 import { mobilePermissions } from '../../mobile/domain/questions';
+import { ChatBusyError } from '../../socket/execution/send-admission';
+import * as asking from '../../socket/streaming/pending-permission/validate-tool-permission';
 import { subAgentHost } from '../../sub-agents/host';
 import { saveAsksToSend } from './setting';
 import { type Sender, askToSend, forgetSends, gateFor, SEND_TIMING, sendRule } from '.';
@@ -161,6 +163,55 @@ describe('asking the owner', () => {
     await shown();
     answer(false);
     expect(await again).toContain('said no');
+  });
+
+  it('is not asked about by a yes for another conversation at the same address', async () => {
+    const helper = helperOf('home');
+    SEND_TIMING.waitMs = 5_000;
+    const asked = askToSend(helper, letter('Friday?', { thread: '?with=ada' }));
+    await shown();
+    answer(true);
+    await asked;
+    expect(mayGo(helper, letter('Friday?', { thread: '?with=bob' }))).toBe(false);
+    expect(mayGo(helper, letter('Friday?', { thread: '?with=ada' }))).toBe(true);
+  });
+
+  it('keeps the yes when it is only looked at', async () => {
+    const helper = helperOf('home');
+    SEND_TIMING.waitMs = 5_000;
+    const asked = askToSend(helper, letter('Friday?'));
+    await shown();
+    answer(true);
+    await asked;
+    expect(gateFor(helper)?.(letter('Friday?'), true)).toBe(true);
+    expect(mayGo(helper, letter('Friday?'))).toBe(true);
+    expect(gateFor(helper)?.(letter('Friday?'), true)).toBe(false);
+  });
+
+  it('asks again after a card that could not be shown', async () => {
+    const helper = helperOf('home');
+    SEND_TIMING.waitMs = 5_000;
+    vi.spyOn(asking, 'requestSend').mockRejectedValueOnce(new Error('no database'));
+    await expect(askToSend(helper, letter('Friday?'))).rejects.toThrow('no database');
+    const again = askToSend(helper, letter('Friday?'));
+    await shown();
+    answer(true);
+    expect(await again).toBeNull();
+  });
+
+  it('tells the agent once its next turn is over, if that got in first', async () => {
+    const helper = helperOf('home');
+    await askToSend(helper, letter('Friday?'));
+    const send = subAgentHost.send;
+    let tries = 0;
+    subAgentHost.send = async (...sending) => {
+      tries += 1;
+      if (tries === 1) throw new ChatBusyError();
+      await send(...sending);
+    };
+    answer(true);
+    await vi.waitFor(() => expect(woken).toHaveLength(1));
+    expect(tries).toBe(2);
   });
 
   it('lets a yes run out', async () => {

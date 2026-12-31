@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { Debugger, WebContents } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
-import { PAGE_NAVIGATED, type PageBinding, PageNavigatedError } from '../../browser/driver';
+import { type MaySend, PAGE_NAVIGATED, type PageBinding, PageNavigatedError } from '../../browser/driver';
 import { stub } from '../../browser/test-stub';
 import type { BrowserPage, CdpParams } from '../../browser/types';
 import { REAL_DRIVER } from './real-driver';
@@ -151,11 +151,11 @@ describe('REAL_DRIVER.evaluate beside a message', () => {
   it('lets a script read without using the yes of the owner, which the next press needs', async () => {
     const dbg = new PageDebugger(null, words);
     const page = pageWith(dbg);
-    const maySend = vi.fn(() => true);
+    const maySend = vi.fn<MaySend>(() => true);
     await REAL_DRIVER.evaluate(page, { expression: 'void 0' }, signal, LOCALHOST, maySend);
     expect(maySend).not.toHaveBeenCalled();
     await REAL_DRIVER.evaluate(page, { expression: 'send()' }, signal, LOCALHOST, maySend);
-    expect(maySend).toHaveBeenCalledOnce();
+    expect(maySend.mock.calls.map(([, isLook]) => isLook)).toEqual([true, undefined]);
     expect(dbg.ran).toContain('send() in doc-0');
   });
 

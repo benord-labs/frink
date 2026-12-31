@@ -99,21 +99,21 @@ With alerts on, it messages you by name when you are away from the computer. The
 
 ## See messages before it sends them
 
-The bot sends what you ask it to send. To see each message first, turn on **Show me messages first** under **Customize**, **Replies**, or tell the bot: "Show me every message before you send it". It is off unless you turn it on. Only you can turn it off again.
+The bot sends what you ask it to send. To see each message first, turn on **Show me messages first** under **Customize**, **Replies**, or tell the bot: "Show me every message before you send it". It is off unless you turn it on. Only you can turn it off again, with the same switch.
 
 When the bot gives a sub-agent work that may end in a message, it also says what that sub-agent may do: only write a draft, show you the message first, or send it. One that may only write a draft can't send in Frink's browser, also with this off.
 
-With it on, the bot and every sub-agent that works for it show you a message on a card before they send it in Frink's browser. The card has the whole text, who it is for and the site, on your computer and your iPhone.
+With it on, the bot and every sub-agent that works for it show you a message on a card before they send it in Frink's browser. The card has the whole text and the site, and who it is for when the page shows an email address or has a box for it, on your computer and your iPhone.
 
 - Only a button on the card counts as a yes. A "yes" in the chat, on a page or from another agent does not.
 - A yes is for those exact words, once, and runs out after an hour. If the words change, it asks again.
 - The card waits for up to a day. When you answer, the bot carries on.
-- Frink can miss a page that sends as soon as a file is attached, and a script that sends by itself instead of pressing the page's button.
+- Frink can miss a page that sends as soon as a file is attached, and a script that sends by itself instead of pressing the page's button, or presses it only once something else on the page has answered.
 - **Always allow** lets it send on that site without showing you, for example where it answers buyers. You can remove that in [Settings → Permissions](permissions.md).
 - It can't always tell what a button does. While its text is on the page it may also ask before a button that sends nothing.
 - A few words in a one-line box can be an answer to someone, or only a name or a price. The bot then has to say which before it goes on, and it can get that wrong.
 
-An app's jobs and your tasks work differently: they send only on the sites that you or the app named, as described below.
+An app's jobs and your tasks are not shown to you first, also with this on. They send only on the sites that you or the app named, as described below.
 
 ## What it can and can't do in the background
 

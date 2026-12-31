@@ -39,7 +39,11 @@ const APP: BotConnection = {
 const asked = vi.fn();
 const kept = vi.fn();
 
-function renderSide(home: Partial<BotHome> = {}, connections: BotConnection[] = []) {
+function renderSide(
+  home: Partial<BotHome> = {},
+  connections: BotConnection[] = [],
+  saveSwitch = async (): Promise<null> => null,
+) {
   const now = { ...BOT_HOME, ...home };
   appStore.set(noteBotHomeAtom, now);
   renderWithTrpc(
@@ -51,9 +55,10 @@ function renderSide(home: Partial<BotHome> = {}, connections: BotConnection[] = 
       if (path === 'bot.customize') return { ...NOTHING_CONNECTED, connections };
       if (path === 'bot.files' || path === 'bot.pages') return [];
       if (path === 'bot.setMemory') return kept(input);
+      if (path === 'bot.setAsksToSend') return saveSwitch();
       if (path === 'voice.localState') return { kind: 'missing', size: 1 };
       asked(path, input);
-      return null;
+      return path === 'bot.home' ? now : null;
     },
   );
   act(() => appStore.set(chatPanelsAtomFamily('bot-chat'), { open: true }));
@@ -125,6 +130,20 @@ it('saves when it answers people as they set it, and keeps their hours while tho
   expect(screen.queryByRole('textbox', { name: 'Quiet from' })).toBeNull();
   fireEvent.click(screen.getByRole('switch', { name: 'Quiet hours' }));
   await vi.waitFor(() => expect(lastSaved()?.[1]).toMatchObject({ quiet: { to: '10:30' } }));
+});
+
+it('shows what is saved when a change of the switch for messages could not be', async () => {
+  const failing: (() => void)[] = [];
+  renderSide({ asksToSend: false }, [], () => new Promise<null>((_, fail) => failing.push(fail)));
+  await openRow('Replies');
+  const box = () => screen.getByRole('switch', { name: 'Show me messages first' });
+  fireEvent.click(box());
+  fireEvent.click(box());
+  await vi.waitFor(() => expect(failing).toHaveLength(2));
+  for (const fail of failing) fail();
+  await vi.waitFor(() => expect(asked).toHaveBeenCalledWith('bot.home', undefined));
+  await act(async () => {});
+  expect(box()).not.toBeChecked();
 });
 
 it('keeps a sentence the bot adds while the instructions are open', async () => {

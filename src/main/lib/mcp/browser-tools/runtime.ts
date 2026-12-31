@@ -64,7 +64,8 @@ export type BrowserToolContext = {
 
 export type EvaluateOutcome =
   | { ok: true; json: string; held?: undefined }
-  | { ok: false; error: string; held?: Written };
+  /** `hasRun` when the script did everything up to the press that was stopped. */
+  | { ok: false; error: string; held?: Written; hasRun?: boolean };
 
 /** Everything the tools do to a page's contents; tests replace it with a fake. Reads and input are
  * bound to the checked document and throw PageNavigatedError once the page shows another. */
