@@ -1,4 +1,4 @@
-import { allowLooks, assertMayLook, chatSubject, lookAgain, waitingLook } from '../../follow-ups';
+import { allowLooks, assertMayLook, chatSubject, lookAgain } from '../../follow-ups';
 import { mayLook } from '../../follow-ups/limits';
 import { agreedTo } from '../consent';
 import { findAppCalled, needsYes } from './refusal';
@@ -30,10 +30,7 @@ export function lookLater(input: Input<'look_later'>): string {
     words = asked.get(key) ?? words;
   }
   const { title, what, saw } = words;
-  const before = waitingLook(title);
-  const set = lookAgain({ title, what, saw, at, sites, appIds, about: chatSubject(title) });
-  if (!before || before.instructions === what) return set;
-  return `${set} It took the place of the one you had set as "${title}": ${before.instructions} If that was about something else, set it again under a title of its own.`;
+  return lookAgain({ title, what, saw, at, sites, appIds, about: chatSubject(title) });
 }
 
 export function ownLooks({ on }: Input<'own_looks'>): string {

@@ -5,7 +5,8 @@ import type {
   BotRoutineWhen,
   BotSites,
 } from '../../../../../shared/types/bot';
-import { type InstalledApp, installedApps, requireApp } from '../../../apps/installed';
+import { type InstalledApp, installedApps } from '../../../apps/installed';
+import { remindFromChat } from '../../follow-ups';
 import { botHost } from '../../host';
 import { beginsAt } from '../../replies';
 import { assertFits, comingUp, deleteRoutine, saveRoutine } from '../../routines';
@@ -74,14 +75,18 @@ export function notNamed(sites: BotSites, appIds: string[]): string[] {
 const asked = new Map<string, BotRoutineInput>();
 
 /** The task to save: one the owner asked for, on sites and with apps they wrote about, or the one
- * they said yes to, in the words it had when they were asked. On an app's news, one that only looks
- * things up or reminds is saved at once, and one that uses a site or an app always takes a yes. */
+ * they said yes to, in the words it had when they were asked. A one-time reminder only tells them
+ * something, so it takes no yes. On an app's news, one that only looks things up or reminds is saved
+ * at once, and one that uses a site or an app always takes a yes. */
 function wantedTask(task: BotRoutineInput): BotRoutineInput {
   const { id, name, instructions, when, sites, appIds, isReminder } = task;
   const news = notNamed(sites, appIds);
   const onlyLooks = sites === 'any' || sites.length === 0;
+  const onlyTells = isReminder && when.kind === 'once';
   const needsNoYes =
-    when.kind === 'event' ? onlyLooks && appIds.length === 0 : news.length === 0 && asksForLater();
+    when.kind === 'event'
+      ? onlyLooks && appIds.length === 0
+      : onlyTells || (news.length === 0 && asksForLater());
   if (needsNoYes) return task;
   const wish = when.kind === 'event' ? 'said yes to this' : 'asked for anything later';
   const lacks = news.length > 0 ? `named ${news.join(', ')}` : wish;
@@ -105,6 +110,9 @@ function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
 export function schedule(input: Input<'schedule'>): string {
   const { id, title: name, instructions, reminder: isReminder, apps } = input;
   if (id !== undefined && !comingUp().some((task) => task.id === id)) throw noTask(id);
+  if (input.unasked && isReminder && !id && input.when.kind === 'once') {
+    return remindFromChat(name, instructions, input.when.at);
+  }
   const when = whenFor(input.when);
   const uses = isReminder
     ? { sites: [], appIds: [] }

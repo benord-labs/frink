@@ -219,6 +219,48 @@ describe('what the owner says', () => {
     expect(await items()).toHaveLength(1);
   });
 
+  it('gets a reminder it did not ask for, within the limits of what the bot sets itself', async () => {
+    await host.say('This bill came: 60 pounds, due 21 June. Is that a lot for fibre?');
+    const bill = { title: 'Fibre bill', instructions: 'Your fibre bill is due on 21 June.' };
+    const at = (time: string) => ({ ...bill, reminder: true, when: { kind: 'once', at: time } });
+    const unasked = (time: string) => ({ ...at(time), unasked: true });
+    expect(await refused('schedule', unasked('2026-06-18T23:00'))).toMatch('between 8:00');
+    expect(await works('schedule', unasked('2026-06-17T09:00'))).toMatch('did not ask for it');
+    await works('schedule', unasked('2026-06-18T09:00'));
+    const [task, ...others] = (await caller.home()).tasks;
+    expect(task).toMatchObject({ title: 'Fibre bill', isReminder: true, isOwn: true });
+    expect(others).toEqual([]);
+    host.now = new Date(2026, 5, 18, 9, 0).getTime();
+    checkRoutines();
+    expect(host.notified.at(-1)).toMatch('Your fibre bill is due on 21 June.');
+  });
+
+  it('gets a reminder it asked for in words of its own, at any hour and without a yes', async () => {
+    await host.say('ping me friday about the van');
+    const van = { title: 'Van', instructions: 'Book the van.', reminder: true };
+    await works('schedule', { ...van, when: { kind: 'once', at: '2026-06-12T23:00' } });
+    const [task] = (await caller.home()).tasks;
+    expect(task).toMatchObject({ title: 'Van', isReminder: true, isOwn: false });
+    const daily = { kind: 'daily', time: '09:00' };
+    expect(await refused('schedule', { ...van, when: daily })).toMatch('asked for anything later');
+  });
+
+  it('is asked first about work it did not ask for, whatever the bot calls it', async () => {
+    await host.say('This bill came: 60 pounds, due 21 June.');
+    const when = { kind: 'once', at: '2026-06-18T09:00' };
+    const work = { title: 'Pay', instructions: 'Look it up.', when, sites: 'any', unasked: true };
+    expect(await refused('schedule', work)).toMatch('asked for anything later');
+  });
+
+  it('can drop a reminder the bot set, and it does not come back', async () => {
+    await host.say('This bill came: 60 pounds, due 21 June.');
+    const when = { kind: 'once', at: '2026-06-18T09:00' };
+    const bill = { title: 'Fibre bill', instructions: 'It is due.', when, reminder: true };
+    await works('schedule', { ...bill, unasked: true });
+    await works('unschedule', { id: (await caller.home()).tasks[0].id });
+    expect(await refused('schedule', { ...bill, unasked: true })).toMatch('dropped this lately');
+  });
+
   it('owns up to a one-off that Frink slept through', async () => {
     const when = { kind: 'once', at: '2026-06-10T13:00' };
     await host.say('Say hello at 1');

@@ -20,7 +20,14 @@ export type BotOutcome =
   | { question: string; ask: BotAskKind; about: string | null };
 
 /** What a job wants the owner to be told later. */
-export type Reminder = { words: string; at: string };
+export type Reminder = {
+  words: string;
+  at: string;
+  /** The job's own text asks for it. */
+  asked?: boolean;
+  /** Which of the earlier ones it takes the place of, by its number in the list; 0 for none. */
+  replaces?: number;
+};
 /** What a job wants to look at again, and what it saw this time. */
 export type Look = { what: string; saw: string | null; at: string };
 

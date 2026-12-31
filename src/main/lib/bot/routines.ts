@@ -26,6 +26,7 @@ import {
   newsRunKey,
   newsWithoutRun,
   OPEN_STATES,
+  isUnasked,
   ownKey,
   readPaused,
   readRoutines,
@@ -122,19 +123,9 @@ export function comingUp(): BotTask[] {
   const db = botHost.getDatabase();
   const isPaused = readPaused(db);
   const tasks = readRoutines(db).map((routine): BotTask => {
-    const {
-      id,
-      name: title,
-      instructions,
-      when,
-      sites,
-      appIds,
-      isReminder,
-      lastRunAt,
-      own,
-    } = routine;
+    const { id, name: title, instructions, when, sites, appIds, isReminder, lastRunAt } = routine;
     const task = { id, title, instructions, when, sites, appIds, isReminder, lastRunAt };
-    const isOwn = !!own;
+    const isOwn = isUnasked(routine);
     if (when.kind === 'event') return { ...task, isOwn, whenSays: whenSays(when), nextAt: null };
     const next = Math.max(nextTime(routine, botHost.now()) ?? 0, retryAt(routine) ?? 0);
     return { ...task, isOwn, nextAt: (isReminder && !isOwn) || !isPaused ? next : null };
@@ -321,8 +312,8 @@ export function dropUntold(): void {
   }
 }
 
-const dueKey = ({ own }: StoredRoutine, due: number): string =>
-  own ? ownKey(own, due) : `due:${due}`;
+const dueKey = (routine: StoredRoutine, due: number): string =>
+  routine.own && isUnasked(routine) ? ownKey(routine.own, due) : `due:${due}`;
 
 /** The time a routine is due for and did nothing about yet: the due time is the job's key. */
 function openDue(routine: StoredRoutine): number | null {
@@ -337,7 +328,7 @@ function checkRoutine(routine: StoredRoutine): void {
   const { id, when, isReminder } = routine;
   if (when.kind === 'event') return runOnNews(routine, when);
   const due = openDue(routine);
-  if (due === null || (routine.own && !mayFollowUp(routine))) return;
+  if (due === null || (isUnasked(routine) && !mayFollowUp(routine))) return;
   if (isReminder) return remind(routine, due);
   // One of the bot's own is still worth it late, and nobody waits to hear that it was missed.
   if (now - due <= MAX_LATE_MS || routine.own) {
@@ -471,9 +462,9 @@ export function endRoutine(id: string): void {
 /** The owner drops a routine, and with it the look the bot set about it, unless they made that theirs. */
 export function deleteRoutine(id: string): void {
   const routines = readRoutines(botHost.getDatabase());
-  const isOwn = routines.some((each) => each.id === id && each.own);
+  const own = routines.find((each) => each.id === id && each.own);
   endRoutine(id);
-  if (isOwn) return noteDropped(id);
+  if (own) return noteDropped(id, own.instructions);
   const look = LOOK + id;
   if (routines.some((each) => each.id === look && !each.own)) return;
   // Also when none waits: a run that is not over yet could set one.

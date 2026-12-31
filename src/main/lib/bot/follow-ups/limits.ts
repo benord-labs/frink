@@ -33,15 +33,21 @@ export const saveMayLook = (may: boolean): void =>
 const DROPPED_KEY = 'bot.ownDropped';
 /** A task that repeats may see something else worth it by then. */
 const DROPPED_FOR_MS = 7 * 24 * 60 * 60_000;
-type Dropped = { id: string; at: number };
+type Dropped = { id: string; at: number; words?: string };
 const dropped = (): Dropped[] =>
   (getPreference<Dropped[]>(botHost.getDatabase(), DROPPED_KEY) ?? []).filter(
     ({ at }) => botHost.now() - at < DROPPED_FOR_MS,
   );
 /** What the owner dropped does not soon come back by itself. */
 export const wasDropped = (id: string): boolean => dropped().some((each) => each.id === id);
-export const noteDropped = (id: string): void =>
-  setPreference(botHost.getDatabase(), DROPPED_KEY, [...dropped(), { id, at: botHost.now() }]);
+export const noteDropped = (id: string, words?: string): void =>
+  setPreference(botHost.getDatabase(), DROPPED_KEY, [
+    ...dropped(),
+    { id, at: botHost.now(), words },
+  ]);
+/** What those with an id that begins so said, before the owner dropped them. */
+export const droppedWords = (idStart: string): string[] =>
+  dropped().flatMap(({ id, words }) => (words && id.startsWith(idStart) ? [words] : []));
 
 export function isNight(at: number): boolean {
   const hour = new Date(at).getHours();

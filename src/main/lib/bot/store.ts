@@ -39,8 +39,9 @@ export type StoredRoutine = Required<BotRoutineInput> & {
   skippedAt: number | null;
   /** What the last run saw, in the bot's own words, for the next one to compare with. */
   note: string | null;
-  /** Set for one the bot set for itself; for a look, with which one in a row it is. */
-  own?: { look?: number };
+  /** Set for one the bot set for itself; for a look, with which one in a row it is. `asked`: a task of
+   * the owner's asked for this reminder, so it comes at its time like one of theirs. */
+  own?: { look?: number; asked?: boolean };
 };
 
 const PAUSED_KEY = 'bot.paused';
@@ -70,6 +71,8 @@ const LOOK_KEY = `${OWN_KEY}look:`;
 /** The key of what comes of a one-off the bot set for itself. */
 export const ownKey = ({ look }: NonNullable<StoredRoutine['own']>, due: number): string =>
   look === undefined ? OWN_KEY + due : `${LOOK_KEY}${look}:${due}`;
+/** Whether nobody asked for it, so that it may only come in the day and not too often. */
+export const isUnasked = ({ own }: Pick<StoredRoutine, 'own'>): boolean => !!own && !own.asked;
 /** Which look in a row a job is that the bot set for itself; 0 for any other. A look only reads. */
 export const lookNumber = ({ sourceKind, key }: Pick<BotJobRow, 'sourceKind' | 'key'>): number =>
   sourceKind === 'routine' && key.startsWith(LOOK_KEY) ? parseInt(key.slice(LOOK_KEY.length)) : 0;
