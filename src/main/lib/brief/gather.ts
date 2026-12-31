@@ -1,4 +1,3 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
 import { answersOneShots } from '../../../shared/lib/ai-providers';
 import { limitWaitCopy } from '../../../shared/lib/limit-wait';
 import type { Brief, BriefLine, BriefRow } from '../../../shared/types/brief';
@@ -9,21 +8,19 @@ import type { TrayTarget } from '../../../shared/types/tray';
 import { buildTrayModel, chatIdsIn, type TrayRow } from '../../windows/tray/model';
 import { readTrayLive, readTraySaved } from '../../windows/tray/sources';
 import { botBriefRows } from '../bot';
-import { readHome } from '../bot/home/store';
 import { getDatabase } from '../db';
 import { getActiveFlowRunForSubChat, listChatIdsWithActiveFlowRun } from '../db/repos/flow-runs';
 import { listPrWatchRows } from '../db/repos/pr-watches';
 import { type NewestReply, newestReplies, readTranscriptTail } from '../db/repos/sub-chat-messages';
 import { listAwaitingApprovals } from '../db/repos/task-queries/work-queue-overview-filter';
 import { getTaskById } from '../db/repos/tasks';
-import { chats, projects, subChats } from '../db/schema';
-import { notASubAgent } from '../db/schema/sub-agents';
 import { parseSnapshot } from '../git/github/pr-watch';
 import { awaitsLimit, listLimitWaits } from '../limit-waits';
 import { subChatActivity } from '../mobile/domain/chat';
 import { executionReady } from '../mobile/domain/context';
 import { mobileQuestions } from '../mobile/domain/questions';
 import { clip, DETAIL_CHARS, findAsk, openingLine, plainLine } from './asks';
+import { listOpenTabs, type OpenTab } from './open-tabs';
 import { hashText, readClosedAt, readStoredRows, replyKey, type StoredRow } from './store';
 
 const DAY_MS = 86_400_000;
@@ -33,6 +30,8 @@ const PLAN_MESSAGES = 50;
 const PLAN_CHARS = 1_500;
 /** A scheduled Flow names each run's chat after the Flow and the time it started. */
 export const RUN_TIME = /\s+\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
+
+export { listOpenTabs, type OpenTab };
 
 export const APPROVE_PLAN = 'Approve the plan';
 
@@ -53,48 +52,10 @@ export type GatheredRow = {
 };
 
 type Db = ReturnType<typeof getDatabase>;
-export type OpenTab = ReturnType<typeof listOpenTabs>[number];
 export type Tab = OpenTab & { reply: NewestReply };
 type Stored = Record<string, StoredRow>;
 /** Tabs stopped at their usage limit, by tab. */
 type Waits = Map<string, LimitWait>;
-
-/** Every tab of every chat that is not archived, newest first. A sub-agent's news comes from its
- * parent, so it has no tab here. */
-export function listOpenTabs(db: Db) {
-  const home = readHome(db);
-  return db
-    .select({
-      id: subChats.id,
-      name: subChats.name,
-      chatId: subChats.chatId,
-      mode: subChats.mode,
-      updatedAt: subChats.updatedAt,
-      createdAt: subChats.createdAt,
-      chat: chats.name,
-      taskId: chats.taskId,
-      accountId: chats.accountId,
-      provider: chats.provider,
-      worktreePath: chats.worktreePath,
-      worktreeHistory: chats.worktreeHistory,
-      baseBranch: chats.baseBranch,
-      prUrl: chats.prUrl,
-      project: projects.name,
-      projectPath: projects.path,
-    })
-    .from(subChats)
-    .innerJoin(chats, eq(chats.id, subChats.chatId))
-    .leftJoin(projects, eq(projects.id, chats.projectId))
-    .where(and(isNull(chats.archivedAt), notASubAgent))
-    .orderBy(desc(subChats.updatedAt))
-    .all()
-    .map((tab) => ({
-      ...tab,
-      chat: tab.chat || 'Untitled chat',
-      at: tab.updatedAt?.getTime() ?? 0,
-      isBotHome: tab.chatId === home?.chatId,
-    }));
-}
 
 export function withReplies(db: Db, tabs: OpenTab[]): Tab[] {
   const replies = newestReplies(

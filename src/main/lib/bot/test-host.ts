@@ -131,6 +131,7 @@ export class TestHost {
       look: async () => 'data:image/jpeg;base64,AA==',
       page: () => null,
       isAsking: () => false,
+      isUnread: () => true,
       connectorTools: async () => ({ connected: [], awaitingAuth: [] }),
       cookies: async () => [],
       isPhonePaired: async () => false,

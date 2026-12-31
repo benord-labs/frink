@@ -11,6 +11,7 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 - "Put this photo on a clean background." It asks Codex, if you are [signed in to ChatGPT](ai-accounts.md#asking-another-agent), as Claude can't make pictures.
 - "Send me the photo of the blue phone." The photo itself shows in the chat, on your phone too.
 - "Ask Codex to fix the search in Stockroom." It starts [another agent](ai-accounts.md#asking-another-agent) in that project, and tells you what came of it.
+- "What was I doing before lunch?" It looks at what you last wrote in your other chats in Frink, and when. It can't see what you do outside Frink. Chats that use another login are only named.
 - "Remind me on Friday at 3." It does that once. Reminders come even while it is asleep.
 - "Tell me when I buy a phone." If one of your apps tells that, it says yes, and you hear it the moment you do.
 - "Every time I buy a phone, look up what it sells for." It does that right then, each time.
