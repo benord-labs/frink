@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { AI_PROVIDER_IDS } from '../../../../shared/lib/ai-providers';
-import { SUB_AGENT_FILES_MAX, SUB_AGENT_WAIT_MAX_S } from '../../../../shared/types/sub-agents';
+import {
+  SUB_AGENT_FILES_MAX,
+  SUB_AGENT_SENDING,
+  SUB_AGENT_WAIT_MAX_S,
+} from '../../../../shared/types/sub-agents';
 
 const idSchema = z.string().min(1).describe('The id ask_agent gave you.');
 
@@ -18,7 +22,7 @@ export const schemas = {
       .min(1)
       .optional()
       .describe(
-        'The id of a sub-agent whose job is over, to give it another one: it still knows what it did. Pass only `task` and `files` with it. Leave out to start a new sub-agent.',
+        'The id of a sub-agent whose job is over, to give it another one: it still knows what it did. Pass only `task`, `files` and `sending` with it. Leave out to start a new sub-agent.',
       ),
     agent: z
       .enum(AI_PROVIDER_IDS)
@@ -52,6 +56,12 @@ export const schemas = {
       .optional()
       .describe(
         "Only in the bot's own chat: the project to work in, by its id from searchProjects. Any other chat's sub-agents work where the chat does.",
+      ),
+    sending: z
+      .enum(SUB_AGENT_SENDING)
+      .optional()
+      .describe(
+        "Only in the bot's own chat, and needed there with every job, also with `id` and also when it only looks something up (then draft): what may happen to a message, email, post or form the job writes. draft: it only writes, and Frink stops it from sending. Pick this when the owner asked for a draft, asked what to say, or did not clearly ask for it to be sent. show: it may send once the owner saw the exact words on a card and said yes. Pick this when they asked to see or check it first, now or in their standing instructions. send: it may send without that. Only when the owner clearly asked for this to be sent.",
       ),
   }),
   check_agent: z.strictObject({

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { SUB_AGENT_SAVED_STATES } from '../../../../shared/types/sub-agents';
+import { SUB_AGENT_SAVED_STATES, SUB_AGENT_SENDING } from '../../../../shared/types/sub-agents';
 import { createId } from '../utils';
 import { chats, subChats } from './index';
 
@@ -34,6 +34,8 @@ export const subAgents = sqliteTable(
     wakes: integer('wakes').notNull().default(0),
     /** The pictures of the current job are in the parent's chat. */
     picturesShown: integer('pictures_shown', { mode: 'boolean' }).notNull().default(false),
+    /** What it may do with a message to somebody in the current job; null for one the bot did not give. */
+    sending: text('sending', { enum: SUB_AGENT_SENDING }),
     startedAt: integer('started_at').notNull(),
     endedAt: integer('ended_at'),
   },

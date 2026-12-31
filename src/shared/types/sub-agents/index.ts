@@ -5,6 +5,11 @@ import type { AiProviderId } from '../../lib/ai-providers';
 export const SUB_AGENT_SAVED_STATES = ['working', 'done', 'failed', 'stopped', 'cut_off'] as const;
 export type SubAgentSavedState = (typeof SUB_AGENT_SAVED_STATES)[number];
 
+/** What a sub-agent of the bot may do with a message to somebody: only write it, send it once the owner
+ * saw the exact words and said yes, or send it. */
+export const SUB_AGENT_SENDING = ['draft', 'show', 'send'] as const;
+export type SubAgentSending = (typeof SUB_AGENT_SENDING)[number];
+
 /** `needs_permission` is `working` while a request of it waits for the owner. Never saved. */
 export const SUB_AGENT_STATES = [...SUB_AGENT_SAVED_STATES, 'needs_permission'] as const;
 export type SubAgentState = (typeof SUB_AGENT_STATES)[number];
@@ -72,9 +77,11 @@ export type SubAgentJob = {
   files: string[];
   /** Only from Pip's own chat; null works where the parent works. */
   projectId: string | null;
+  /** Only from Pip's own chat. */
+  sending: SubAgentSending | null;
 };
 
-export type SubAgentFollowUp = { id: string; task: string; files: string[] };
+export type SubAgentFollowUp = Pick<SubAgentJob, 'task' | 'files' | 'sending'> & { id: string };
 
 /** What `check_agent` hands back. `pictures` and `files` are full paths. */
 export type SubAgentReading = {

@@ -89,7 +89,7 @@ function notNow(ctx: BrowserToolContext): string | null {
 
 function followUpRefusal(input: AskInput, id: string, row?: SubAgentRow): string | null {
   if (input.agent || input.model || input.title || input.project_id) {
-    return 'With `id`, pass only `task` and `files`: a sub-agent stays who it is and where it works. Leave out `id` to start a new one.';
+    return 'With `id`, pass only `task`, `files` and `sending`: a sub-agent stays who it is and where it works. Leave out `id` to start a new one.';
   }
   if (!row) return notYours(id);
   if (row.state === 'working') {
@@ -108,12 +108,23 @@ async function projectRefusal(subChatId: string, projectId?: string): Promise<st
   return `There is no project ${projectId}. searchProjects gives the ids.`;
 }
 
+/** The bot always says it, so that a draft is never sent because nobody thought of it. */
+function sendingRefusal(subChatId: string, sending: AskInput['sending']): string | null {
+  const isBot = homeTools(subChatId) !== null;
+  if (isBot === Boolean(sending)) return null;
+  return isBot
+    ? 'Say in `sending` what may happen to a message this job writes: draft, show or send. Nobody was asked yet.'
+    : "Only the bot's own chat can set `sending`. Leave it out, and say in the task what may be sent.";
+}
+
 type Give = (engine: Engine, files: string[]) => Promise<SubAgentLink | Refused>;
 
 function planFollowUp(input: AskInput, id: string, ctx: BrowserToolContext): Give | Refused {
-  const refused = followUpRefusal(input, id, ownSubAgent(ctx, id));
+  const { task, sending = null } = input;
+  const refused =
+    followUpRefusal(input, id, ownSubAgent(ctx, id)) ?? sendingRefusal(ctx.subChatId, input.sending);
   if (refused) return { refused };
-  return (engine, files) => engine.followUp(ctx, { id, task: input.task, files });
+  return (engine, files) => engine.followUp(ctx, { id, task, files, sending });
 }
 
 async function planStart(input: AskInput, { ctx, deps }: AgentToolEnv): Promise<Give | Refused> {
@@ -121,12 +132,13 @@ async function planStart(input: AskInput, { ctx, deps }: AgentToolEnv): Promise<
   const agent = input.agent ?? aiProvider(chat?.provider)?.id;
   if (!chat || !agent) return { refused: 'Frink could not find this chat, so nobody was asked.' };
   const refused =
+    sendingRefusal(ctx.subChatId, input.sending) ??
     (await projectRefusal(ctx.subChatId, input.project_id)) ??
     (await agentRefusal(deps.lookups, agent, input.model));
   if (refused) return { refused };
-  const { task, model = null, title = null, project_id: projectId = null } = input;
+  const { task, model = null, title = null, project_id: projectId = null, sending = null } = input;
   return (engine, files) =>
-    engine.startSubAgent(ctx, { task, agent, model, title, files, projectId });
+    engine.startSubAgent(ctx, { task, agent, model, title, files, projectId, sending });
 }
 
 let last: Promise<unknown> = Promise.resolve();

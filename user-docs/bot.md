@@ -101,6 +101,8 @@ With alerts on, it messages you by name when you are away from the computer. The
 
 The bot sends what you ask it to send. To see each message first, turn on **Show me messages first** under **Customize**, **Replies**, or tell the bot: "Show me every message before you send it". It is off unless you turn it on. Only you can turn it off again.
 
+When the bot gives a sub-agent work that may end in a message, it also says what that sub-agent may do: only write a draft, show you the message first, or send it. One that may only write a draft can't send in Frink's browser, also with this off.
+
 With it on, the bot and every sub-agent that works for it show you a message on a card before they send it in Frink's browser. The card has the whole text, who it is for and the site, on your computer and your iPhone.
 
 - Only a button on the card counts as a yes. A "yes" in the chat, on a page or from another agent does not.
