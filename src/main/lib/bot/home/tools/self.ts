@@ -4,7 +4,7 @@ import { readReplyTimes, saveReplyTimes } from '../../replies';
 import { botChanged, startJobs } from '../../runner';
 import { asksToSend, saveAsksToSend } from '../../sends/setting';
 import { readMemory, saveMemory, savePaused } from '../../store';
-import { dropsLine, isTheirs, saidLately } from '../consent';
+import { dropsLine, saidLately, theirWordsFor, wordsOf } from '../consent';
 import { readProfile, saveProfile } from '../store';
 import { needsYes, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
@@ -70,16 +70,19 @@ function keep(lines: string[]): void {
 }
 
 export function remember({ text }: Input<'remember'>): string {
-  const added = text.replace(/\s+/g, ' ');
+  const line = text.replace(/\s+/g, ' ');
   const lines = memoryLines();
-  if (lines.includes(added)) return 'Remembered.';
-  if (!isTheirs(added)) {
+  if (lines.includes(line)) return 'Remembered.';
+  const theirs = theirWordsFor(line);
+  if (!theirs) {
     const said = saidLately(1).join('') || 'nothing short enough to go by';
     const ask = `That is not what the owner wrote. Keep to their own words (they last wrote: "${said}"), or read this line to them and ask if you should remember it.`;
-    needsYes(`remember:${added}`, ask);
+    // She may read it out with a full stop and save it without one.
+    needsYes(`remember:${wordsOf(line).join(' ')}`, ask);
   }
-  keep([...lines, added]);
-  return 'Remembered.';
+  const added = theirs ?? line;
+  if (!lines.includes(added)) keep([...lines, added]);
+  return theirs ? `Remembered, as they wrote it: "${theirs}"` : 'Remembered.';
 }
 
 export function forget({ text }: Input<'forget'>): string {

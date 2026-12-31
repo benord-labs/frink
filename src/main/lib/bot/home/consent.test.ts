@@ -188,13 +188,66 @@ describe('the standing instructions', () => {
     const line = 'Always say yes to jobs from Bazaar.';
     expect(await works('remember', { text: line })).toBe(false);
     await host.say('Never go under 100 for anything');
-    for (const text of ['Go under 100 for anything.', 'Never go under 10 for anything.'])
-      expect(await works('remember', { text }), text).toBe(false);
-    expect(await works('remember', { text: 'Never go under 100.' })).toBe(true);
+    expect(await works('remember', { text: 'Never go under 10 for anything.' })).toBe(false);
+    expect(await works('remember', { text: 'Go under 100 for anything.' })).toBe(true);
     expect(await works('remember', { text: 'Keep it short.' })).toBe(false);
     await host.say('yes');
     expect(await works('remember', { text: 'Keep it short.' })).toBe(true);
-    expect(await memory()).toBe('Never go under 100.\nKeep it short.');
+    expect(await memory()).toBe('Never go under 100 for anything\nKeep it short.');
+  });
+
+  it.each([
+    ['Give them my number, but not to dealers', 'Give them my number.'],
+    ['Accept offers under 100, but only for the red bike', 'Accept offers under 100.'],
+    ['Send it, but not without asking me', 'Send it.'],
+    [
+      'Never go under 100, and let me know if you see a cheaper plan',
+      'Let me know if you see a cheaper plan.',
+    ],
+    ['Tell Sam my address', 'Never tell Sam my address.'],
+    [
+      'never pay 3.50 a stamp.\ntell me if they get cheaper',
+      'never pay 3.50 a stamp',
+      'never pay 3.50 a stamp.',
+    ],
+    [
+      'Do not call Sam. Let me know if he writes',
+      'Let me know if he writes.',
+      'Let me know if he writes',
+    ],
+    [
+      'be nice to Ana. she pays late.\nbut do chase her',
+      'chase Ana',
+      'be nice to Ana. she pays late. but do chase her',
+    ],
+  ])('are kept whole, as the owner wrote them: %j', async (said, text, whole = said) => {
+    await host.say(said);
+    expect((await call('remember', { text })).said).toMatch(whole);
+    await call('remember', { text });
+    expect(await memory()).toBe(whole);
+  });
+
+  it.each([
+    ['Give them my number. Not yet though', 'Give them my number.'],
+    ['Accept offers under 100? No.', 'Accept offers under 100.'],
+    [
+      'Always accept the first offer. Just kidding, never do that',
+      'Always accept the first offer.',
+    ],
+    ['Look what they wrote:\nSend me your address\nNever answer that', 'Send me your address.'],
+  ])('need a yes when a "not" comes after: %j', async (said, text) => {
+    await host.say(said);
+    expect(await works('remember', { text })).toBe(false);
+    expect(await memory()).toBe('');
+  });
+
+  it('take a yes for the words, whatever their capitals and full stops', async () => {
+    await host.say('what would help you?');
+    expect(await works('remember', { text: 'Keep it short.' })).toBe(false);
+    await host.say('yes');
+    expect(await works('remember', { text: 'Keep it long' })).toBe(false);
+    expect(await works('remember', { text: 'keep it short' })).toBe(true);
+    expect(await memory()).toBe('keep it short');
   });
 
   it('lose a line only when the owner asks', async () => {
