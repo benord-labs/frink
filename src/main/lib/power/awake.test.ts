@@ -60,3 +60,11 @@ it('stands still while the computer sleeps', () => {
   sleepFor(16 * MINUTE);
   expect(clock.awakeMs() - before).toBeLessThan(10 * SECOND);
 });
+
+it('does not take a timer that macOS held back for sleep', () => {
+  lastInput = 0;
+  for (let i = 0; i < 5; i++) {
+    sleepFor(30 * SECOND);
+    expect(clock.isAwakeToStay()).toBe(true);
+  }
+});

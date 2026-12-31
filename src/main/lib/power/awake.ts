@@ -1,8 +1,9 @@
 import type { PowerState } from './away';
 
 const TICK_MS = 5_000;
-/** A tick this late means the computer slept: nothing in Frink runs meanwhile. */
-const SLEPT_MS = 3 * TICK_MS;
+/** A tick this late means the computer slept: nothing in Frink runs meanwhile. A Mac sleeps for
+ * minutes at a time, while macOS may hold back the timers of an app with no window for seconds. */
+const SLEPT_MS = 60_000;
 /** A Mac wakes by itself for up to 45 seconds at a time to fetch mail and the like, then sleeps on. */
 const SETTLED_MS = 60_000;
 
