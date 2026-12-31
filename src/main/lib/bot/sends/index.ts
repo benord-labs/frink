@@ -7,6 +7,7 @@ import type { MaySend } from '../../browser/driver';
 import { getDatabase } from '../../db';
 import { getChatById } from '../../db/repos/chats';
 import { getActiveFlowRunForSubChat } from '../../db/repos/flow-runs';
+import { forgetWakes } from '../../db/repos/sub-agents';
 import { captureContained } from '../../sentry';
 import { ChatBusyError } from '../../socket/execution/send-admission';
 import type { SendAnswer } from '../../socket/streaming/pending-permission/validate-tool-permission';
@@ -183,6 +184,10 @@ function ask(sender: Sender, written: Written, key: string): Asked {
   const answer = import('../../socket/streaming/pending-permission/validate-tool-permission')
     .then(({ requestSend }) => requestSend(sender, written, close.signal, SEND_TIMING.cardMs))
     .then((said) => {
+      // An answer is their word as much as a message: without this, five leave the bot unwoken.
+      const helper =
+        said.said === 'yes' || said.said === 'no' ? subAgentOf(sender.subChatId) : null;
+      if (helper) forgetWakes(getDatabase(), helper.parentSubChatId);
       if (said.said !== 'yes') return said;
       entry.approvedAt = Date.now();
       yeses.set(entry.id, entry);

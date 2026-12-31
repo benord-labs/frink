@@ -23,8 +23,10 @@ export { isAgentTool } from './definition';
 
 const STILL_WORKING =
   'It is not done yet. End your turn: you will be woken when the job is over. Do not keep checking.';
-const NEEDS_PERMISSION =
-  'It waits for the owner to allow something. Tell them so in a few words, then end your turn: you will be woken when the job is over.';
+/** Without it the bot sent the owner to another chat for a card they had in front of them. */
+const ON_A_CARD =
+  'Something of it waits for the owner on a card. They see that card already, in this chat and anywhere else in Frink, so do not send them to another chat. Only its own button counts, not a yes in words.';
+const NEEDS_PERMISSION = `${ON_A_CARD} Tell them so in a few words, then end your turn: you will be woken when the job is over.`;
 
 async function listAgents({ ctx, deps }: AgentToolEnv): Promise<McpToolResult> {
   const engine = await deps.engine();
@@ -58,7 +60,7 @@ async function handOver(
   if (given.shown && !picturesShown && state !== 'needs_permission') {
     updateSubAgent(getDatabase(), row.id, { picturesShown: true }, state);
   }
-  const note = given.notes.join(' ');
+  const note = [...(reading.isAsking ? [ON_A_CARD] : []), ...given.notes].join(' ');
   return artifactToolResult(
     {
       state,

@@ -12,7 +12,7 @@ import { findNewestInTranscript, proseFrom } from '../db/repos/sub-chat-messages
 import { getSubAgent, type SubAgentRow, updateSubAgent } from '../db/repos/sub-agents';
 import { drawnPicture } from '../mobile/domain/pictures/drawn';
 import { SUB_AGENT_TIMING, subAgentHost } from './host';
-import { stateOf } from './view';
+import { isAsking, stateOf } from './view';
 
 /** The live turn that asks. An id is only accepted from the tab that started it. */
 export type SubAgentCaller = { chatId: string; subChatId: string };
@@ -117,13 +117,14 @@ export async function readSubAgent(
   if (!row) return notYours(id);
   const { problem, picturesShown } = row;
   const state = stateOf(row);
+  const now = { state, problem, picturesShown, isAsking: isAsking(row) };
   if (row.state === 'working') {
-    return { state, answer: '', pictures: [], files: [], problem, picturesShown };
+    return { ...now, answer: '', pictures: [], files: [] };
   }
   const made = await madeIn(row);
   // A turn that was stopped meanwhile never sees this answer.
   if (!wait.signal?.aborted) {
     updateSubAgent(getDatabase(), id, { toldAt: subAgentHost.now() }, row.state);
   }
-  return { state, ...made, problem, picturesShown };
+  return { ...now, ...made };
 }
