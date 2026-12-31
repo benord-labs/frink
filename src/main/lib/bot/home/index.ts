@@ -26,6 +26,8 @@ import {
   type BotJobRow,
   isNews,
   jobsIn,
+  noteJobsSeen,
+  noteOwnerWrote,
   readMemory,
   readPaused,
   savePaused,
@@ -82,7 +84,9 @@ function giveTools(home: BotChat): void {
   setHomeTools({
     subChatId,
     heard: (message) => {
-      if (isFromOwner(message)) wake();
+      if (!isFromOwner(message)) return;
+      noteOwnerWrote(botHost.getDatabase(), botHost.now());
+      wake();
     },
     prompt: () => {
       const db = botHost.getDatabase();
@@ -232,7 +236,9 @@ export async function readBotHome(): Promise<BotHome> {
 /** The owner has the bot's chat in front of them. */
 export function markSeen(): void {
   const db = botHost.getDatabase();
-  saveSeenAt(db, botHost.now());
+  const now = botHost.now();
+  noteJobsSeen(db, readSeenAt(db), now);
+  saveSeenAt(db, now);
   const home = readHome(db);
   if (home) noteSeen(home.subChatId);
   botChanged();

@@ -52,6 +52,10 @@ export const botJobs = sqliteTable(
     waitMs: integer('wait_ms'),
     /** The app's own id for what `question` is about. */
     about: text('about'),
+    /** When the owner first had the chat open after it ended, and when they next wrote there. Kept to
+     * see later whether what the bot says unasked is of use. */
+    seenAt: integer('seen_at'),
+    wroteAt: integer('wrote_at'),
   },
   (table) => [uniqueIndex('bot_jobs_source_key_idx').on(table.sourceId, table.key)],
 );

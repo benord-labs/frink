@@ -331,6 +331,8 @@ export function ensureBotJobsTable(dbInstance: NodeSqliteDatabase): void {
       sub_chat_id text,
       wait_ms integer,
       about text,
+      seen_at integer,
+      wrote_at integer,
       FOREIGN KEY (chat_id) REFERENCES chats(id) ON UPDATE no action ON DELETE set null
     );
     CREATE UNIQUE INDEX IF NOT EXISTS bot_jobs_source_key_idx ON bot_jobs (source_id, key);
@@ -340,7 +342,15 @@ export function ensureBotJobsTable(dbInstance: NodeSqliteDatabase): void {
   const hasColumn = dbInstance.prepare(
     "SELECT 1 FROM pragma_table_info('bot_jobs') WHERE name = ?",
   );
-  const added = { says: 'text', preview: 'text', said: 'text', wait_ms: 'integer', about: 'text' };
+  const added = {
+    says: 'text',
+    preview: 'text',
+    said: 'text',
+    wait_ms: 'integer',
+    about: 'text',
+    seen_at: 'integer',
+    wrote_at: 'integer',
+  };
   for (const [column, type] of Object.entries(added)) {
     if (hasColumn.get(column)) continue;
     dbInstance.exec(`ALTER TABLE bot_jobs ADD COLUMN ${column} ${type}`);
