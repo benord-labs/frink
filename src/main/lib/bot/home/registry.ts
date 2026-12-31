@@ -1,6 +1,7 @@
 import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk';
 import { FRINK_MCP_KEY } from '../../../../shared/lib/mcp-tool-name';
 import type { McpToolResult } from '../../mcp/tool-result';
+import type { FrinkMcpServerConfig } from '../../mcp/types';
 import { botScope, botServers, isAppServer } from '../scope';
 import type { ToolCall } from '../tools';
 
@@ -69,15 +70,18 @@ const CLAUDE_TOOLS = [
   'Write',
 ];
 
-/** The tool servers a chat connects to. The bot's own never ends, so there the names of all their
- * tools would come before every message: a sub-agent, which has them all, does that work. */
-export function serversFor<T extends object>(
+/** The tool servers a chat connects to. The bot's own has the owner's apps and the services they
+ * connected in Frink. It never ends, so work with any other server is for a sub-agent. */
+export function serversFor<T extends { managedBy?: FrinkMcpServerConfig['managedBy'] }>(
   subChatId: string,
   servers: Record<string, T> | undefined,
 ): Record<string, T> | undefined {
   if (!servers || !homeTools(subChatId)) return botServers(subChatId, servers);
   return Object.fromEntries(
-    Object.entries(servers).filter(([name]) => name === FRINK_MCP_KEY || isAppServer(name)),
+    Object.entries(servers).filter(
+      ([name, { managedBy }]) =>
+        name === FRINK_MCP_KEY || isAppServer(name) || managedBy === 'vendor_plugin',
+    ),
   );
 }
 

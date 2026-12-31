@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setHomeTools } from '../../../bot/home/registry';
 import { openBotScope, resetBotScopesForTests } from '../../../bot/scope';
 import { getGlobalMcpServers } from '../../../mcp/config';
+import { vendorPluginServerConfig } from '../../../mcp/types';
 import * as lookup from '../../../sub-agents/lookup';
 import { __resetSessionsForTest } from '../../claude-session-registry';
 import { mockQuery } from '../claude-query-fake';
@@ -14,7 +15,8 @@ type Harness = Pick<ExecutorPermissionHarness, 'basePayload' | 'handleRemoteExec
   claudeQueryMock: ReturnType<typeof vi.fn>;
 };
 
-const NAMES = ['app_stockroom', 'mail', 'calendar'];
+const CONNECTED = 'plugin_mail_mail';
+const NAMES = ['app_stockroom', 'mail', 'calendar', CONNECTED];
 
 /** Registers the cases proving what Claude is started with in the bot's chats. */
 export function registerBotLaunchTests(harness: Harness): void {
@@ -38,9 +40,10 @@ export function registerBotLaunchTests(harness: Harness): void {
   describe("what Claude is started with in the bot's chats", () => {
     beforeEach(() => {
       const server = { type: 'custom', authType: 'none', command: 'npx' } as const;
-      vi.mocked(getGlobalMcpServers).mockResolvedValue(
-        Object.fromEntries(NAMES.map((name) => [name, { ...server, name }])),
-      );
+      vi.mocked(getGlobalMcpServers).mockResolvedValue({
+        ...Object.fromEntries(NAMES.map((name) => [name, { ...server, name }])),
+        [CONNECTED]: vendorPluginServerConfig('mail', 'https://mail.example/mcp'),
+      });
     });
     afterEach(() => {
       vi.mocked(getGlobalMcpServers).mockReset();
@@ -49,7 +52,7 @@ export function registerBotLaunchTests(harness: Harness): void {
       __resetSessionsForTest();
     });
 
-    it("its own chat has the apps' tools and a short list of Claude's, and room to go on", async () => {
+    it("its own chat has the tools of apps and connected services, a short list of Claude's, and room to go on", async () => {
       const subChatId = randomUUID();
       setHomeTools({
         subChatId,
@@ -61,7 +64,7 @@ export function registerBotLaunchTests(harness: Harness): void {
         call: () => null,
       });
       const { options, servers } = await launch(subChatId);
-      expect(servers).toEqual(['app_stockroom']);
+      expect(servers).toEqual(['app_stockroom', CONNECTED]);
       expect(options).toMatchObject({ strictMcpConfig: true, skills: [], agents: {} });
       // What it needs for the owner's files and the web, and to find a tool or ask them.
       expect(options.tools).toEqual(
