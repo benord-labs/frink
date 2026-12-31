@@ -44,6 +44,21 @@ export function askWords({ state, question, title }: Ask): string {
   return state === 'waiting' ? `${title}. Shall I?` : (question ?? `I need you for “${title}”.`);
 }
 
+/** No blank lines: past three lines an older phone app folds it. */
+const wordsBelow = (preview: string): string => `\n${preview.replace('\n\n', '\n')}`;
+
+type Asked = Pick<BotItem, 'question' | 'preview'>;
+
+/** A question with what it asks to send below it, for a phone app that shows that nowhere else. */
+export const withWords = ({ question, preview }: Asked): string | null =>
+  question && preview ? question + wordsBelow(preview) : question;
+
+/** The question by itself again, where what it asks to send has its own box. */
+export function withoutWords({ question, preview }: Asked): string | null {
+  const below = preview ? wordsBelow(preview) : '';
+  return below && question?.endsWith(below) ? question.slice(0, -below.length) : question;
+}
+
 /** What stands in place of a question or request the owner put aside. It names what was asked, as one
  * title can cover many things: they may still write about it. */
 export const skippedWords = ({ question, title }: Pick<Ask, 'question' | 'title'>): string =>

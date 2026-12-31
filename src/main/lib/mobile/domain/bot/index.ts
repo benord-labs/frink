@@ -1,4 +1,5 @@
 import { TRPCError } from '@trpc/server';
+import { withWords } from '../../../../../shared/lib/bot/queue';
 import type { BotItem } from '../../../../../shared/types/bot';
 import type { MobileRequest } from '../../../../../shared/types/remote/mobile';
 import type {
@@ -52,10 +53,8 @@ function toMobileItem({
   return {
     ...item,
     app: app && { id: app.id, name: app.name },
-    // The app shows a preview only beside a Yes, so any other question has its words in it. No blank
-    // lines: past three lines it folds.
-    question: question && preview ? `${question}\n${preview.replace('\n\n', '\n')}` : question,
-    // Read again every few seconds, so it leaves out words that are only shown beside a Yes.
+    question: withWords({ question, preview }),
+    // Read again every few seconds, so it leaves out words that are only shown while it asks.
     preview: item.state === 'waiting' || item.state === 'needs_you' ? preview : null,
     hasPicture: picture !== null,
     doing: live?.doing ?? null,
