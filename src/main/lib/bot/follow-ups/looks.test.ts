@@ -144,7 +144,8 @@ describe('a look the bot sets for itself', () => {
     host.agent = looksOn;
     for (let n = 0; n < 8; n++) await runTask({ name: `Parcel ${n}` });
     host.agent = (turn) => turn.call('bot_finish', quiet);
-    await goOn();
+    // Two at a time, as each may have something to tell.
+    for (let n = 0; n < 4; n++) await goOn();
     expect(host.sent).toHaveLength(8 + 6);
     await stopBot();
     await startBot();
@@ -224,6 +225,15 @@ describe('a look the bot sets for itself', () => {
     await runTask();
     expect(said.at(-1)).toBe('This job can set none.');
     expect(comingUp()).toEqual([]);
+  });
+
+  it('tells no more than two before the owner looks, also when many are due at once', async () => {
+    host.agent = looksOn;
+    for (let n = 0; n < 5; n++) await runTask({ name: `Parcel ${n}` });
+    host.agent = (turn) => turn.call('bot_finish', { ok: true, summary: 'It came.' });
+    await goOn();
+    await goOn();
+    expect(host.notified).toHaveLength(2);
   });
 });
 
