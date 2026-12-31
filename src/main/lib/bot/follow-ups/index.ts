@@ -8,29 +8,31 @@ import { cancelJob, tellOwner } from '../runner';
 import type { Look, Reminder } from '../scope';
 import {
   besideId,
-  besideSince,
   type BotJobRow,
+  heldSince,
   insertJob,
+  isNewsRun,
+  isUnasked,
   jobsIn,
   lookNumber,
   moveJob,
   OPEN_STATES,
   ownKey,
   readRoutines,
+  remindersTold,
   type StoredRoutine,
 } from '../store';
 import { laterAt, localTime } from '../when';
 import {
-  DAYTIME,
+  DROPPED_FOR_MS,
   droppedWords,
-  isNight,
   MAX_OPEN,
   mayFollowUp,
   mayLook,
   saveMayLook,
   wasDropped,
 } from './limits';
-import { LOOK, MAX_LOOKS } from './rules';
+import { DAYTIME, isNight, LOOK, MAX_LOOKS } from './rules';
 
 // What the bot sets for itself is a one-off like the owner's own. Pages it read may have put it up to
 // it, so how much, when and what it may do is limited here, not in its instructions.
@@ -50,9 +52,9 @@ export const chatSubject = (title: string): string =>
   `chat:${createHash('sha256').update(title.toLowerCase()).digest('hex').slice(0, 32)}`;
 
 /** The time of one that may be set; refuses any other. */
-function timeFor(id: string, time: string, { asked }: Own = {}): number {
+function timeFor(id: string, time: string, own: Own = {}, mayBeNight = false): number {
   const at = laterAt(time, botHost.now());
-  if (isNight(at) && !asked)
+  if (isNight(at) && !mayBeNight)
     throw new Error(`Pick a time between ${DAYTIME}, when the owner is awake.`);
   if (wasDropped(id)) throw new Error('The owner dropped this lately, so do not set it again.');
   const known = readRoutines(botHost.getDatabase()).find((each) => each.id === id);
@@ -61,17 +63,25 @@ function timeFor(id: string, time: string, { asked }: Own = {}): number {
       'The owner changed the one you had set, so it is theirs now. Leave it as it is.',
     );
   }
-  if (!known && ownRoutines().length >= MAX_OPEN) {
+  // Those that were asked for have room of their own, so the bot's own never keep one out.
+  const alike = ownRoutines().filter((each) => isUnasked(each) === isUnasked({ own }));
+  if (!known && alike.length >= MAX_OPEN) {
     throw new Error('Too many you set yourself wait already. Say it to the owner instead.');
   }
   return at;
 }
 
 /** Saves one, in place of the earlier one about the same; says when it is due. */
-function save({ note, ...wish }: Wish, time: string, about: string, own: Own): string {
+function save(
+  { note, ...wish }: Wish,
+  time: string,
+  about: string,
+  own: Own,
+  mayBeNight = false,
+): string {
   const isReminder = own.look === undefined;
   const id = (isReminder ? REMINDER : LOOK) + about;
-  const at = timeFor(id, time, own);
+  const at = timeFor(id, time, own, mayBeNight);
   const when = { kind: 'once', at } as const;
   saveRoutine({ ...wish, id, when, isReminder }, { own, note });
   return localTime(at);
@@ -103,35 +113,58 @@ function subjectOf({ id, sourceKind, sourceId }: BotJobRow): string {
 function reminderSubject(job: BotJobRow, { words, replaces }: Reminder): string {
   const about = `${subjectOf(job)}:`;
   const idStart = REMINDER + about;
-  const waiting = readRoutines(botHost.getDatabase()).filter(({ id }) => id.startsWith(idStart));
+  const db = botHost.getDatabase();
+  const waiting = readRoutines(db).filter(({ id }) => id.startsWith(idStart));
   // First, so that one set in between does not move the numbers.
   const dropped = droppedWords(idStart);
+  const told = remindersTold(db, idStart, botHost.now() - DROPPED_FOR_MS);
+  const index = (replaces ?? 0) - 1;
   const known =
     waiting.find(({ instructions }) => instructions === words) ??
-    waiting[(replaces ?? 0) - 1 - dropped.length];
+    waiting[index - dropped.length - told.length];
   if (known) return known.id.slice(REMINDER.length);
-  if (dropped.includes(words) || dropped[(replaces ?? 0) - 1]) {
+  if (dropped.includes(words) || dropped[index]) {
     throw new Error('The owner dropped this lately, so do not set it again.');
+  }
+  if (told[index - dropped.length]) {
+    throw new Error('The owner heard this already, so leave it. Only for a new occasion, use 0.');
   }
   const before = [
     ...dropped.map((each) => `${each} (the owner dropped this one)`),
+    ...told.map(
+      ({ instructions, endedAt }) =>
+        `${instructions} (the owner was told this on ${localTime(endedAt ?? 0)})`,
+    ),
     ...waiting.map(({ instructions }) => instructions),
   ];
   if (before.length === 0 || replaces === 0) return about + randomUUID().slice(0, 8);
-  const list = before.map((line, index) => `${index + 1}. ${line}`).join('\n');
+  const list = before.map((line, at) => `${at + 1}. ${line}`).join('\n');
   throw new Error(
-    `Not set yet. You had set these before:\n${list}\nIs yours about one of them? Then call this again with its number as replaces. If it is about something else, use 0.`,
+    `Not set yet. You had set these before:\n${list}\nIs yours about one of them, in whatever words? Then call this again with its number as replaces. If it is about something else, or about another time it happens, use 0.`,
   );
 }
 
+/** Says that the same words were set for another time, as the bot may have meant something else. */
+function sameElsewhen(before: StoredRoutine | undefined, words: string, due: string): string {
+  if (before?.when.kind !== 'once' || before.instructions !== words) return '';
+  const earlier = localTime(before.when.at);
+  if (earlier === due) return '';
+  return ` It took the place of the same one on ${earlier}. If that was about something else, set it again in words of its own.`;
+}
+
 /** Sets a reminder for the owner in the middle of a job. Only a task has a text the owner agreed to,
- * so only there can it be one they asked for. */
+ * so only there can it be one they asked for, and it stays that when a later run sets it again. On an
+ * app's news a task reads strangers' words too, so then not even an asked one is for the night. */
 export function remindFromJob(job: BotJobRow, reminder: Reminder): string {
-  const { words, at, asked } = reminder;
+  const { words, at } = reminder;
   const wish = { name: clip(words, TITLE_MAX), instructions: words, sites: [], appIds: [] };
-  const own = asked && job.sourceKind === 'routine' && lookNumber(job) === 0 ? { asked } : {};
-  const due = save({ ...wish, note: null }, at, reminderSubject(job, reminder), own);
-  return `Set. The owner is told on ${due}. Go on with the job.`;
+  const about = reminderSubject(job, reminder);
+  const before = ownRoutines().find(({ id }) => id === REMINDER + about);
+  const isTask = job.sourceKind === 'routine' && lookNumber(job) === 0;
+  const asked = before?.own?.asked || (isTask && reminder.asked);
+  const mayBeNight = asked && isTask && !isNewsRun(job);
+  const due = save({ ...wish, note: null }, at, about, asked ? { asked } : {}, mayBeNight);
+  return `Set. The owner is told on ${due}. Go on with the job.${sameElsewhen(before, words, due)}`;
 }
 
 /** Sets a reminder the owner did not ask for, about something they wrote to the bot. */
@@ -206,15 +239,20 @@ export function tellBeside(job: BotJobRow, words: string): void {
   alertHeld();
 }
 
-/** Alerts the owner to who waits for them, once that may be, unless they saw it in the chat. */
+/** Alerts the owner to who waits for them and to what a look found, once that may be, unless they saw
+ * it in the chat. */
 export function alertHeld(): void {
   const db = botHost.getDatabase();
-  for (const { id, dismissed } of besideSince(db, readSeenAt(db))) {
-    if (!dismissed) continue;
+  for (const { id, startedAt, createdAt } of heldSince(db, readSeenAt(db))) {
     if (!mayFollowUp({ isReminder: true })) return;
-    // It is told now. The phone goes by that, and the chat shows the newest only.
+    // It is told now. The phone goes by that, and the chat shows the newest only. A look keeps the day
+    // it ran, which the limits of a day go by.
     const now = botHost.now();
-    const told = moveJob(db, id, ['done'], { dismissed: false, endedAt: now, createdAt: now });
+    const told = moveJob(db, id, ['done'], {
+      dismissed: false,
+      endedAt: now,
+      createdAt: startedAt === null ? now : createdAt,
+    });
     if (told) tellOwner(told);
   }
 }

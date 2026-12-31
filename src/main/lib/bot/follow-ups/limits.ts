@@ -2,6 +2,7 @@ import { getPreference, setPreference } from '../../db/repos/composer-settings';
 import { readSeenAt } from '../home/store';
 import { botHost } from '../host';
 import { startOfToday } from '../requests';
+import { areAppsUp } from '../runner';
 import {
   countLooksSince,
   countOwnToldSince,
@@ -11,6 +12,7 @@ import {
   readPaused,
   type StoredRoutine,
 } from '../store';
+import { isNight } from './rules';
 
 /** What waits longer than this is a list nobody reads. */
 export const MAX_OPEN = 10;
@@ -18,10 +20,6 @@ export const MAX_OPEN = 10;
 const LOOKS_A_DAY = 6;
 /** Told this often without a look from the owner, a third would be nagging. */
 const MAX_UNSEEN = 2;
-/** The owner did not pick these times, so none is in the night. */
-const DAY_BEGINS = 8;
-const DAY_ENDS = 22;
-export const DAYTIME = `${DAY_BEGINS}:00 and ${DAY_ENDS}:00`;
 
 const LOOKS_KEY = 'bot.ownLooks';
 /** Whether the bot may look at things again by itself; the owner can turn it off. */
@@ -32,7 +30,7 @@ export const saveMayLook = (may: boolean): void =>
 
 const DROPPED_KEY = 'bot.ownDropped';
 /** A task that repeats may see something else worth it by then. */
-const DROPPED_FOR_MS = 7 * 24 * 60 * 60_000;
+export const DROPPED_FOR_MS = 7 * 24 * 60 * 60_000;
 type Dropped = { id: string; at: number; words?: string };
 const dropped = (): Dropped[] =>
   (getPreference<Dropped[]>(botHost.getDatabase(), DROPPED_KEY) ?? []).filter(
@@ -49,17 +47,14 @@ export const noteDropped = (id: string, words?: string): void =>
 export const droppedWords = (idStart: string): string[] =>
   dropped().flatMap(({ id, words }) => (words && id.startsWith(idStart) ? [words] : []));
 
-export function isNight(at: number): boolean {
-  const hour = new Date(at).getHours();
-  return hour < DAY_BEGINS || hour >= DAY_ENDS;
-}
-
 /** Whether the bot may now do this, which it set for itself. What may not waits, and is not lost. */
 export function mayFollowUp({ isReminder }: Pick<StoredRoutine, 'isReminder'>): boolean {
   const db = botHost.getDatabase();
   if (readPaused(db) || isNight(botHost.now())) return false;
   if (!isReminder && countLooksSince(db, startOfToday()) >= LOOKS_A_DAY) return false;
-  // One that still runs may have something to tell too.
-  const running = jobsIn(db, OPEN_STATES).filter((job) => lookNumber(job) > 0).length;
+  // One that runs, or is about to, may have something to tell too.
+  const running = jobsIn(db, OPEN_STATES).filter(
+    (job) => lookNumber(job) > 0 && (job.state === 'running' || areAppsUp(job)),
+  ).length;
   return countOwnToldSince(db, readSeenAt(db)) + running < MAX_UNSEEN;
 }

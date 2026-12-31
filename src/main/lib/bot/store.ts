@@ -7,7 +7,6 @@ import {
   gte,
   inArray,
   isNotNull,
-  like,
   lte,
   ne,
   not,
@@ -212,13 +211,38 @@ export const besideId = ({ sourceId }: Pick<BotJobRow, 'sourceId'>): string =>
 export const isBeside = ({ sourceId }: Pick<BotJobRow, 'sourceId'>): boolean =>
   sourceId.startsWith(BESIDE);
 
-/** Who the bot said since then waits for the owner, oldest first: of one app or task, or of all. */
-export function besideSince(db: Db, since: number, from?: string): BotJobRow[] {
-  const ofIt = from ? eq(botJobs.sourceId, from) : like(botJobs.sourceId, `${BESIDE}%`);
+/** Who the bot said since then waits for the owner, oldest first, for one app or task. */
+export function besideSince(db: Db, since: number, from: string): BotJobRow[] {
   return db
     .select()
     .from(botJobs)
-    .where(and(isOwn, ofIt, gt(botJobs.endedAt, since)))
+    .where(and(isOwn, eq(botJobs.sourceId, from), gt(botJobs.endedAt, since)))
+    .orderBy(botJobs.endedAt)
+    .all();
+}
+
+/** What the bot found by itself since then and gave no alert of yet, oldest first. */
+export function heldSince(db: Db, since: number): BotJobRow[] {
+  const isHeld = and(
+    eq(botJobs.state, 'done'),
+    eq(botJobs.nothingNew, false),
+    eq(botJobs.dismissed, true),
+  );
+  return db
+    .select()
+    .from(botJobs)
+    .where(and(isOwn, isHeld, gt(botJobs.endedAt, since)))
+    .orderBy(botJobs.endedAt)
+    .all();
+}
+
+/** The reminders told since then whose id begins so, oldest first. */
+export function remindersTold(db: Db, idStart: string, since: number): BotJobRow[] {
+  const isOfIt = sql`substr(${botJobs.sourceId}, 1, ${idStart.length}) = ${idStart}`;
+  return db
+    .select()
+    .from(botJobs)
+    .where(and(isOfIt, eq(botJobs.state, 'done'), gt(botJobs.endedAt, since)))
     .orderBy(botJobs.endedAt)
     .all();
 }

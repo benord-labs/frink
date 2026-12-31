@@ -6,11 +6,11 @@ import { startBot, stopBot } from '..';
 import { botToolList } from '../tools';
 import { requestJob } from '../requests';
 import { checkRoutines, comingUp, saveRoutine } from '../routines';
-import { BOT_TIMING } from '../runner';
+import { BOT_TIMING, startJobs } from '../runner';
 import { botScope, resetBotScopesForTests } from '../scope';
 import * as store from '../store';
 import { type AgentTurn, finishes, SHOP, TestHost } from '../test-host';
-import { allowLooks } from '.';
+import { alertHeld, allowLooks } from '.';
 
 const caller = botRouter.createCaller({ getWindow: () => null });
 const DEFAULT_TIMING = { ...BOT_TIMING };
@@ -184,6 +184,41 @@ describe('a look the bot sets for itself', () => {
     checkRoutines();
     await isOver();
     expect(host.sent).toHaveLength(2);
+  });
+
+  it('that ends at night is in the chat at once, and alerts in the morning', async () => {
+    host.now = new Date(2026, 5, 10, 20, 55).getTime();
+    host.agent = looksOn;
+    await runTask();
+    host.agent = (turn) => {
+      host.now = new Date(2026, 5, 10, 22, 8).getTime();
+      return turn.call('bot_finish', { ok: true, summary: 'Your parcel came.' });
+    };
+    await goOn();
+    expect(store.shownJobs(host.db)).toMatchObject([{ summary: 'Your parcel came.' }]);
+    expect(host.notified).toEqual([]);
+    host.now = new Date(2026, 5, 11, 8, 0).getTime();
+    alertHeld();
+    alertHeld();
+    expect(host.notified).toEqual(['Pip: Your parcel came.']);
+    // It ran the day before, so it takes none of today's.
+    const today = new Date(2026, 5, 11).getTime();
+    expect(store.countLooksSince(host.db, today)).toBe(0);
+    expect(store.countJobsSince(host.db, today)).toBe(0);
+  });
+
+  it('that waited for its turn until the night runs in the morning', async () => {
+    host.now = new Date(2026, 5, 10, 20, 50).getTime();
+    const letGo = await twoWait();
+    host.now = new Date(2026, 5, 10, 23, 30).getTime();
+    letGo();
+    await vi.waitFor(() => expect(store.jobsIn(host.db, ['running'])).toEqual([]));
+    startJobs();
+    expect(host.sent).toHaveLength(4);
+    host.now = new Date(2026, 5, 11, 8, 0).getTime();
+    startJobs();
+    await isOver();
+    expect(host.sent).toHaveLength(6);
   });
 
   it('is not for the job of an app, whose words are from strangers', async () => {
