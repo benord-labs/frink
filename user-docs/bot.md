@@ -53,6 +53,8 @@ It starts on such work at most 20 times a day. What you give it together, it doe
 
 The bot sets up a reminder or a look-up at once. If the task would use a site by name or one of your apps, it first tells you what it would do and on which news, and asks for a yes. You see every task under **Coming up**, where you can remove it.
 
+Times go by the clock of your computer. If you are somewhere else, say so, as in "I'm in New York until the 9th, remind me every day at 9", and it works out the hour for you. It does not know where you are unless you tell it.
+
 ## When an app asks
 
 An app you added can ask the bot to do something, such as post a listing. The bot asks you in the chat first:
