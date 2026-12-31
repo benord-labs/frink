@@ -111,6 +111,7 @@ export function addressSuggestions(
 const BROWSER_RULE_LABELS: ReadonlyMap<string, (host: string) => string> = new Map([
   [BROWSER_GRANT_TOOLS.site, (host: string) => `${host} in the browser`],
   [BROWSER_GRANT_TOOLS.script, (host: string) => `Run scripts on ${host}`],
+  [BROWSER_GRANT_TOOLS.send, (host: string) => `Send on ${host} without showing me`],
 ]);
 
 /** A browser permission rule in plain words, e.g. "example.com in the browser"; null for others. */

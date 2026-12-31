@@ -140,6 +140,7 @@ function refuse(message: string): BrowserGrantDecision {
 }
 
 function grantCopy(kind: BrowserGrantKind, host: string): string {
+  if (kind === 'send') return `send on ${host}`;
   return kind === 'script' ? `run code on ${host}` : `use ${host}`;
 }
 

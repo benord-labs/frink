@@ -243,6 +243,7 @@ function harness() {
   const deps: BrowserToolDeps = {
     registry: () => registry,
     lease: LEASE,
+    sends: { gateFor: () => undefined, ask: async () => null },
     gate: async () => ({ allowed: true, via: 'loopback' }),
     mayRead: async () => true,
     devServers: async () => [],

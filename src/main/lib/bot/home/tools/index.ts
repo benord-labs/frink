@@ -4,7 +4,7 @@ import type { ToolCall } from '../../tools';
 import { answer, setApp } from './asks';
 import { lookLater, ownLooks } from './looks';
 import { type Input, type Name, schemas } from './schemas';
-import { changeLook, forget, remember, replyTimes, sleep } from './self';
+import { changeLook, forget, remember, replyTimes, showBeforeSending, sleep } from './self';
 import { schedule, stop, tasks, unschedule } from './tasks';
 
 export { HOME_TOOLS } from './schemas';
@@ -14,6 +14,7 @@ const RUN: Runners = {
   change_look: changeLook,
   sleep,
   reply_times: replyTimes,
+  show_before_sending: showBeforeSending,
   remember,
   forget,
   schedule,

@@ -78,6 +78,20 @@ function useReplyTimes() {
   };
 }
 
+/** Whether it shows messages before they go; put back when it could not be saved. */
+function useAsksToSend() {
+  const [home, setHome] = useAtom(botHomeAtom);
+  const show = (asksToSend: boolean): void => setHome((now) => now && { ...now, asksToSend });
+  const { mutate } = trpc.bot.setAsksToSend.useMutation({ onError });
+  return {
+    asksToSend: home?.asksToSend ?? false,
+    changeAsksToSend: (on: boolean): void => {
+      show(on);
+      mutate({ on }, { onError: () => show(!on) });
+    },
+  };
+}
+
 /** What the person changes in the bot's pane, saved as they go. */
 export function useBotSettings() {
   const setChat = useSetAtom(botChatAtom);
@@ -88,6 +102,7 @@ export function useBotSettings() {
   return {
     ...useInstructions(),
     ...useReplyTimes(),
+    ...useAsksToSend(),
     changeProfile: (profile: BotProfile): void => {
       setChat((chat) => chat && { ...chat, profile });
       setProfile.mutate(profile);

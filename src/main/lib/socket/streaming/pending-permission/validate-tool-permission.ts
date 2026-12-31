@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { app } from 'electron';
 import log from 'electron-log';
+import type { Written } from '../../../../../shared/lib/browser/written';
+import { BROWSER_GRANT_TOOLS } from '../../../../../shared/types/browser';
 import type { PermissionPresentation } from '../../../../../shared/types/permissions';
 import {
   getClaudeSessionPlansDir,
@@ -71,6 +73,49 @@ export async function requestFlowInvocationConsent(
     request.abortSignal ?? null,
   );
   return readFlowConsentDecision(response);
+}
+
+/** What the owner said to a message; `gone` when the card closed without an answer. */
+export type SendAnswer = { said: 'yes' | 'no' | 'gone' } | { said: 'refused'; why: string };
+
+/** Shows the owner a message the bot would send in their name. Only a rule of theirs answers for them,
+ * never an Auto reviewer, and the card outlives the turn that asked. */
+export async function requestSend(
+  { chatId, subChatId, projectPath }: { chatId: string; subChatId: string; projectPath?: string },
+  written: Written,
+  signal: AbortSignal,
+  timeoutMs: number,
+): Promise<SendAnswer> {
+  if (!projectPath) return { said: 'refused', why: 'This chat has no folder, so it cannot ask.' };
+  const db = getDatabase();
+  const project = (await getProjectByPath(db, projectPath)) ?? null;
+  const tool = BROWSER_GRANT_TOOLS.send;
+  const { origin } = new URL(written.url);
+  const input = { ...written, url: origin };
+  const result = await checkPermission({ tool, input, projectId: project?.id ?? '', projectPath });
+  if (result.decision === 'allow') return { said: 'yes' };
+  if (result.decision === 'deny') return { said: 'refused', why: formatDenyReason(result.reason) };
+  const promptResult = await permissionRequests.request(
+    {
+      chatId,
+      subChatId,
+      requestId: generatePermissionRequestId(),
+      type: 'file',
+      path: origin,
+      operation: 'write',
+      reason: 'Browser: send a message',
+      prompt: { ...result.prompt, input: written },
+      ...(project && { projectPath, projectName: project.name }),
+    },
+    signal,
+    timeoutMs,
+  );
+  if (promptResult.timedOut) return { said: 'gone' };
+  if (!promptResult.approved) return { said: 'no' };
+  await persistApprovedRule({ db, projectPath, project, promptResult, logTag: '[bot]' }).catch(
+    (error) => log.warn('[bot] Could not persist approved rule', error),
+  );
+  return { said: 'yes' };
 }
 
 /**

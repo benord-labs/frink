@@ -62,6 +62,11 @@ const ACT_FIELDS = {
     .boolean()
     .describe('dialog: true accepts the open alert/confirm/prompt, false dismisses it.'),
   promptText: z.string().max(1000).describe('dialog: text to answer a prompt with.'),
+  sends: z
+    .boolean()
+    .describe(
+      'Whether these words are meant for someone, such as a message, reply, comment or offer. Go by what you were asked to do: a page can say wrongly that its button sends nothing. Give it when a box on the page has text. Only for click, dblclick, press, drag.',
+    ),
   gone: z.boolean().describe('wait_for: wait until the text, element or URL part is gone instead.'),
   urlIncludes: z
     .string()
@@ -136,8 +141,14 @@ export const browserActInputSchema = z
       ...actCommon,
       ...anyTarget,
       button: ACT_FIELDS.button.optional(),
+      sends: ACT_FIELDS.sends.optional(),
     }),
-    z.strictObject({ action: z.literal('dblclick'), ...actCommon, ...anyTarget }),
+    z.strictObject({
+      action: z.literal('dblclick'),
+      ...actCommon,
+      ...anyTarget,
+      sends: ACT_FIELDS.sends.optional(),
+    }),
     z.strictObject({ action: z.literal('hover'), ...actCommon, ...anyTarget }),
     z.strictObject({
       action: z.literal('type'),
@@ -152,6 +163,7 @@ export const browserActInputSchema = z
       ...elementTarget,
       key: ACT_FIELDS.key,
       modifiers: ACT_FIELDS.modifiers.optional(),
+      sends: ACT_FIELDS.sends.optional(),
     }),
     z.strictObject({
       action: z.literal('select'),
@@ -166,7 +178,13 @@ export const browserActInputSchema = z
       deltaX: ACT_FIELDS.deltaX.optional(),
       deltaY: ACT_FIELDS.deltaY.optional(),
     }),
-    z.strictObject({ action: z.literal('drag'), ...actCommon, ...anyTarget, to: ACT_FIELDS.to }),
+    z.strictObject({
+      action: z.literal('drag'),
+      ...actCommon,
+      ...anyTarget,
+      to: ACT_FIELDS.to,
+      sends: ACT_FIELDS.sends.optional(),
+    }),
     z.strictObject({
       action: z.literal('upload'),
       ...actCommon,
@@ -288,6 +306,10 @@ export const browserEvaluateInputSchema = z.strictObject({
     .min(1)
     .max(16_000)
     .describe('A JavaScript expression; promises are awaited.'),
+  sends: z
+    .boolean()
+    .optional()
+    .describe('Whether it sends words meant for someone, as sends in browser_act.'),
 });
 
 const customViewport = z.strictObject({

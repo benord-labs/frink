@@ -50,6 +50,8 @@ function Pane(props: Partial<PaneProps>) {
         instructions=""
         replyTimes={BOT_REPLY_TIMES}
         onReplyTimes={() => {}}
+        asksToSend={false}
+        onAsksToSend={() => {}}
         onOpenItem={() => {}}
         onStopTask={() => {}}
         onOpenFile={() => {}}
@@ -254,6 +256,17 @@ describe('BotPane', () => {
     rerender(<Pane onReplyTimes={onReplyTimes} replyTimes={{ wait, quiet: null }} />);
     fireEvent.click(screen.getByRole('switch', { name: 'Quiet hours' }));
     expect(onReplyTimes).toHaveBeenLastCalledWith({ wait, quiet });
+  });
+
+  it('has messages shown first only when the person turns it on', () => {
+    customizing();
+    const onAsksToSend = vi.fn();
+    render(<Pane onAsksToSend={onAsksToSend} />);
+    fireEvent.click(row('Replies'));
+    const showFirst = screen.getByRole('switch', { name: 'Show me messages first' });
+    expect(showFirst.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(showFirst);
+    expect(onAsksToSend).toHaveBeenCalledWith(true);
   });
 
   it('comes back to the row it left, on the same tab, after a page took its place', () => {

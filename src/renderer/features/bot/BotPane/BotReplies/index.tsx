@@ -3,6 +3,7 @@ import {
   type BotReplyTimes,
   QUIET_HOURS,
   REPLY_WORDS,
+  SEND_WORDS,
   secondsIn,
   timeIn,
 } from '../../../../../shared/lib/bot/replies';
@@ -11,6 +12,8 @@ import { Switch } from '@/components/ui/switch';
 export type BotRepliesProps = {
   replyTimes: BotReplyTimes;
   onReplyTimes: (times: BotReplyTimes) => void;
+  asksToSend: boolean;
+  onAsksToSend: (on: boolean) => void;
 };
 
 type BoxProps<T> = {
@@ -48,8 +51,9 @@ const Row = ({ children }: { children: ReactNode }) => (
   <div className="flex items-center gap-2.5 text-[15px] text-muted-foreground">{children}</div>
 );
 
-/** When it answers people for an app. */
-export function BotReplies({ replyTimes, onReplyTimes }: BotRepliesProps): ReactElement {
+/** When it answers people for an app, and whether the person sees messages first. */
+export function BotReplies(props: BotRepliesProps): ReactElement {
+  const { replyTimes, onReplyTimes, asksToSend, onAsksToSend } = props;
   const { wait, quiet } = replyTimes;
   // Switched off and on again, the hours are the ones they had.
   const [hours, setHours] = useState(quiet ?? QUIET_HOURS);
@@ -108,6 +112,17 @@ export function BotReplies({ replyTimes, onReplyTimes }: BotRepliesProps): React
         )}
       </div>
       <p className="text-sm leading-5 text-muted-foreground">{REPLY_WORDS.note}</p>
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h4 className="font-normal">{SEND_WORDS.title}</h4>
+          <Switch
+            aria-label={SEND_WORDS.title}
+            checked={asksToSend}
+            onCheckedChange={onAsksToSend}
+          />
+        </div>
+        <p className="text-sm leading-5 text-muted-foreground">{SEND_WORDS.note}</p>
+      </div>
     </div>
   );
 }

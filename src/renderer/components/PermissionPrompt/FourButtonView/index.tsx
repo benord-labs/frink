@@ -1,6 +1,7 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { askedProject } from '../../../../shared/lib/permissions/question';
+import { BROWSER_GRANT_TOOLS } from '../../../../shared/types/browser';
 import { PATH_TOOLS, type PromptData } from '../../../../shared/types/permissions';
 import type { ApprovalDecision, PermissionRequest } from '../../../hooks/usePermissionPrompts';
 import { cn } from '../../../lib/utils';
@@ -16,6 +17,10 @@ type FourButtonViewProps = {
   primaryCtaClassName?: string;
   paneLinkAccentClass?: string;
 };
+
+/** Where a key means something else: text being written, such as a chat message, or a button, which
+ * takes Enter itself. */
+const OWN_KEYS = 'input, textarea, button, [role="combobox"], [contenteditable="true"]';
 
 /**
  * Renders the v2 permission prompt. Branches on tool type:
@@ -84,6 +89,8 @@ export const FourButtonView = memo(function FourButtonView({
     [onApprove, selectedRule],
   );
 
+  const isSend = prompt.tool === BROWSER_GRANT_TOOLS.send;
+
   // Keyboard:
   //   Enter  → primary action. For Bash / MCP / generic that's the
   //            least-permissive "Allow this time" (research: the fastest click
@@ -92,16 +99,11 @@ export const FourButtonView = memo(function FourButtonView({
   //   Escape → Deny.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      const target = e.target;
-      if (target instanceof HTMLElement) {
-        if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
-        if (target.getAttribute('role') === 'combobox') return;
-        // A focused button handles Enter natively — let it, so the global
-        // default doesn't fire a second onApprove on top of the click.
-        if (target.tagName === 'BUTTON') return;
-      }
+      if (e.target instanceof HTMLElement && e.target.closest(OWN_KEYS)) return;
 
       if (e.key === 'Enter') {
+        // A message in the owner's name goes on a press of its own button only.
+        if (isSend) return;
         e.preventDefault();
         if (isFileOpTool && canPersistFileOp) handleApproveProject();
         else handleApproveOnce();
@@ -112,7 +114,7 @@ export const FourButtonView = memo(function FourButtonView({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [isFileOpTool, canPersistFileOp, handleApproveProject, handleApproveOnce, onDeny]);
+  }, [isSend, isFileOpTool, canPersistFileOp, handleApproveProject, handleApproveOnce, onDeny]);
 
   return (
     <>

@@ -163,6 +163,8 @@ export type BotHome = BotSummary & {
   instructions: string;
   /** When it answers people for the owner's apps. */
   replyTimes: BotReplyTimes;
+  /** Whether the owner sees each message before it goes. */
+  asksToSend: boolean;
   /** Apps that need no yes, for their jobs or the pages they read. */
   always: BotAlways[];
   /** Oldest first: everything open, then the newest 50 that ended. */

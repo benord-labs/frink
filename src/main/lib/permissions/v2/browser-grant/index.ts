@@ -28,13 +28,16 @@ export function browserGrantOrigin(input: PermissionRequest['input']): string | 
 /**
  * Rule check for one origin. Loopback is always allowed; anything else goes through the
  * policy, project and user rules, matched literally against the origin string.
+ *
+ * A send is asked about on loopback too: an app on this computer can write to real people.
  */
 export function checkBrowserGrant(
   tool: BrowserGrantTool,
   origin: string | null,
   docs: ScopedDocs,
 ): PermissionResult {
-  if (origin !== null && isLoopbackOrigin(origin)) return { decision: 'allow' };
+  const isSend = tool === BROWSER_GRANT_TOOLS.send;
+  if (!isSend && origin !== null && isLoopbackOrigin(origin)) return { decision: 'allow' };
   const subject = origin ?? '';
   const result = resultFromCombined(
     combineScopes(

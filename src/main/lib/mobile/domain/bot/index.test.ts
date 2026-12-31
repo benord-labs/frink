@@ -181,6 +181,12 @@ describe('the bot on the phone', () => {
     expect((await home()).replyTimes).toEqual(times);
     expect((await itemOf(id))?.beginsAt).toBeGreaterThan(host.now + 3_600_000);
   });
+
+  it('sets whether they see messages before they go, which is off at first', async () => {
+    expect((await home()).asksToSend).toBe(false);
+    await phone({ type: 'botAsksToSend', on: true });
+    expect((await home()).asksToSend).toBe(true);
+  });
 });
 
 describe('what its chat opens on', () => {

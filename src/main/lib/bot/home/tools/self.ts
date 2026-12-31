@@ -2,6 +2,7 @@ import { BOT_MEMORY_MAX } from '../../../../../shared/types/bot';
 import { botHost } from '../../host';
 import { readReplyTimes, saveReplyTimes } from '../../replies';
 import { botChanged, startJobs } from '../../runner';
+import { asksToSend, saveAsksToSend } from '../../sends/setting';
 import { readMemory, saveMemory, savePaused } from '../../store';
 import { dropsLine, isTheirs, saidLately } from '../consent';
 import { readProfile, saveProfile } from '../store';
@@ -38,6 +39,18 @@ export function replyTimes({ wait, quiet }: Input<'reply_times'>): string {
   }
   const hours = times.quiet ? `${times.quiet.from} to ${times.quiet.to}` : 'none';
   return `You wait ${times.wait.from} to ${times.wait.to} seconds before an answer. Quiet hours: ${hours}.`;
+}
+
+/** Only the owner makes it looser. */
+export function showBeforeSending({ on }: Input<'show_before_sending'>): string {
+  if (!on && asksToSend(botHost.getDatabase())) {
+    needsYes('show_before_sending', 'Ask the owner if you may send messages they have not seen.');
+  }
+  saveAsksToSend(botHost.getDatabase(), on);
+  botChanged();
+  return on
+    ? 'On. Frink shows them a message you or a sub-agent would send in its browser, before it goes. Tasks from schedule and jobs from their apps are not held: say so in a few words.'
+    : 'Off. You send what they ask you to send.';
 }
 
 const memoryLines = (): string[] =>
