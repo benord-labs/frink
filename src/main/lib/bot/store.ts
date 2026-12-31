@@ -7,6 +7,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  like,
   lte,
   ne,
   not,
@@ -122,7 +123,7 @@ export type NewBotJob = Pick<
   'sourceKind' | 'sourceId' | 'sourceName' | 'key' | 'title' | 'instructions'
 > &
   Pick<BotJobRow, 'data' | 'apps' | 'sites' | 'files' | 'createdAt'> &
-  Partial<Pick<BotJobRow, 'says' | 'preview' | 'summary' | 'endedAt' | 'waitMs'>> & {
+  Partial<Pick<BotJobRow, 'says' | 'preview' | 'summary' | 'endedAt' | 'waitMs' | 'dismissed'>> & {
     state: 'waiting' | 'queued' | 'done' | 'failed';
   };
 
@@ -199,10 +200,30 @@ export function countNewsSince(db: Db, appId: string, since: number): number {
   return row?.news ?? 0;
 }
 
+const isOwn = and(eq(botJobs.sourceKind, 'routine'), keyBegins(OWN_KEY));
+
+const BESIDE = 'beside:';
+/** Where what a job met beside its own work belongs: with the app or the task the job was for. */
+export const besideId = ({ sourceId }: Pick<BotJobRow, 'sourceId'>): string => BESIDE + sourceId;
+
+/** Who the bot said since then waits for the owner, oldest first: of one app or task, or of all. */
+export function besideSince(db: Db, since: number, from?: string): BotJobRow[] {
+  const ofIt = from ? eq(botJobs.sourceId, from) : like(botJobs.sourceId, `${BESIDE}%`);
+  return db
+    .select()
+    .from(botJobs)
+    .where(and(isOwn, ofIt, gt(botJobs.endedAt, since)))
+    .orderBy(botJobs.endedAt)
+    .all();
+}
+
 /** What the bot told the owner since then because of what it had set for itself. */
 export function countOwnToldSince(db: Db, since: number): number {
-  const isOwn = and(eq(botJobs.sourceKind, 'routine'), keyBegins(OWN_KEY));
-  const isTold = and(eq(botJobs.state, 'done'), eq(botJobs.nothingNew, false));
+  const isTold = and(
+    eq(botJobs.state, 'done'),
+    eq(botJobs.nothingNew, false),
+    eq(botJobs.dismissed, false),
+  );
   const row = db
     .select({ told: count() })
     .from(botJobs)

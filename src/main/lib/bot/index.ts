@@ -7,7 +7,7 @@ import { setAppsBot } from '../apps/host';
 import { findApp } from '../apps/installed';
 import { onAppsChanged } from '../apps/runner';
 import { captureContained } from '../sentry';
-import { lookerFor, remindFromJob } from './follow-ups';
+import { alertHeld, lookerFor, remindFromJob, tellBeside } from './follow-ups';
 import { startHome, startOnGiven, stopHome } from './home';
 import { renewStart } from './home/start';
 import { readProfile } from './home/store';
@@ -77,6 +77,7 @@ function check(): void {
   try {
     dropOldPages();
     checkRoutines();
+    alertHeld();
     // The timer for an answer that waits stands still while the computer sleeps.
     startJobs();
     startOnGiven();
@@ -115,7 +116,7 @@ export async function startBot(): Promise<void> {
   };
   // Frink may have closed right after the owner turned some news off.
   dropUntold();
-  openRunner({ startMore: startOnNews, remind: remindFromJob, lookerFor });
+  openRunner({ startMore: startOnNews, remind: remindFromJob, lookerFor, tellBeside });
   startHome();
   check();
   await botUrl();
