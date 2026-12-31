@@ -1,5 +1,10 @@
 import { useState, type ReactElement } from 'react';
-import { askWords, isLongAsk } from '../../../../../shared/lib/bot/queue';
+import {
+  askWords,
+  isLongAsk,
+  READING_REPLY,
+  skippedWords,
+} from '../../../../../shared/lib/bot/queue';
 import { repliesAt } from '../../../../../shared/lib/bot/replies';
 import type { BotDecision, BotItem } from '../../../../../shared/types/bot';
 import { cn } from '@/lib/utils';
@@ -51,6 +56,11 @@ function AskText({ item, folded }: Pick<StateProps, 'item' | 'folded'>): ReactEl
       </BotBubble>
       {canFold && (
         <BotChip onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</BotChip>
+      )}
+      {item.isReading && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {READING_REPLY}
+        </p>
       )}
     </>
   );
@@ -175,9 +185,7 @@ function ItemState(props: StateProps): ReactElement {
     case 'cancelled':
       return (
         <BotBubble>
-          {item.said === 'no'
-            ? `OK, skipped: ${item.title}.`
-            : `Stopped: ${item.title}${forNews(item)}.`}
+          {item.said === 'no' ? skippedWords(item) : `Stopped: ${item.title}${forNews(item)}.`}
         </BotBubble>
       );
   }

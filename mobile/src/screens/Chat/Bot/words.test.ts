@@ -50,6 +50,10 @@ describe('itemWords', () => {
       'I couldn’t finish “List the lamp”. The site was down.',
     ],
     [{ state: 'cancelled', said: 'no' }, 'OK, skipped: List the lamp.'],
+    [
+      { state: 'cancelled', said: 'no', question: 'It has a crack. Message them?' },
+      'OK, I’ll leave it. I had asked: It has a crack. Message them?',
+    ],
     [{ state: 'cancelled' }, 'Stopped: List the lamp.'],
     [
       { app: null, state: 'failed', says: 'You bought a lamp' },

@@ -439,6 +439,20 @@ describe('an app that asks', () => {
     await works('answer', { id, reply: 'The blue one' });
     await reaches(id, 'done');
   });
+
+  it('shows that it reads what the owner wrote after a question', async () => {
+    host.agent = ({ call }) => call('bot_ask', { question: 'Which one?', kind: 'question' });
+    const { id } = await ask();
+    await caller.decide({ id, say: 'yes' });
+    await reaches(id, 'needs_you');
+    const { subChatId } = await caller.home();
+    host.turns.set(subChatId, new AbortController());
+    expect((await items())[0].isReading).toBe(false);
+    await host.say('maybe the blue one?');
+    expect((await items())[0].isReading).toBe(true);
+    host.turns.delete(subChatId);
+    expect((await items())[0].isReading).toBe(false);
+  });
 });
 
 describe('news of an app', () => {

@@ -44,6 +44,9 @@ function shownNow(): Shown[] {
 
 const isOpen = ({ state }: BotJobRow): boolean => OPEN_STATES.includes(state);
 
+const isPutAside = ({ state, question }: BotJobRow): boolean =>
+  state === 'cancelled' && question !== null;
+
 /** One time the chat shows something of a job: its question, once more when its turn comes, or how
  * it ended. */
 const keyOf = ({ job, isPinned }: Shown): string =>
@@ -51,6 +54,7 @@ const keyOf = ({ job, isPinned }: Shown): string =>
 
 function kindOf({ job, isPinned }: Shown): string {
   if (isNews(job)) return 'news';
+  if (isPutAside(job)) return 'question the owner put aside, not answered';
   if (!isOpen(job)) return `job ${job.state}`;
   const asks = job.state === 'waiting' ? 'asks for a yes, always or no' : 'question that waits';
   return `${asks}, ${isPinned ? 'on the message box now' : 'after the one on the message box'}`;
@@ -60,14 +64,16 @@ const short = (text: string | null | undefined, max: number): string | undefined
   text ? clip(text, max) : undefined;
 
 function describe(shown: Shown, max: number) {
-  const { sourceName: from, title, says, question, summary } = shown.job;
+  const { sourceName: from, title, says, question, about, summary } = shown.job;
+  const isAsk = isOpen(shown.job) || isPutAside(shown.job);
   return {
     at: localTime(shownAt(shown.job)),
     from,
     kind: kindOf(shown),
     title,
     says: short(says, max),
-    text: short(isOpen(shown.job) ? question : summary?.split(PROOF)[0], max),
+    text: short(isAsk ? question : summary?.split(PROOF)[0], max),
+    about: about ?? undefined,
   };
 }
 

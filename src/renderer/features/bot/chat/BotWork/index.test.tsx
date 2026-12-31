@@ -32,6 +32,16 @@ const press = (name: string): void => {
 };
 
 describe('BotWork', () => {
+  it('keeps the words of a question the owner put aside', () => {
+    show({ state: 'cancelled', said: 'no', question: 'It has a crack. Message them?' });
+    expect(screen.getByText(/I had asked: It has a crack\. Message them\?/)).toBeTruthy();
+  });
+
+  it.each([true, false])('says when it reads what was written since: %s', (isReading) => {
+    show({ state: 'needs_you', ask: 'question', question: 'Message them?', isReading });
+    expect(screen.queryByRole('status') !== null).toBe(isReading);
+  });
+
   it('shows what "always" covers beside it, and sends back exactly that', () => {
     const { onDecide } = show({ always: ALWAYS });
     const button = screen.getByRole('button', { name: 'Yes, always' });

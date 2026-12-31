@@ -122,6 +122,8 @@ export type BotItem = {
   /** `permission`: a yes, always or no. Any other kind comes with `question`. */
   ask: 'permission' | BotAskKind | null;
   question: string | null;
+  /** The bot is at work on what the owner wrote since this was asked. */
+  isReading?: boolean;
   /** Set with `permission`: what "always" is a yes to. Show it, and send it back. */
   always: AppBotRequest | null;
   /** The owner's last answer to the request, by a button or in the chat. */

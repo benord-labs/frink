@@ -302,15 +302,17 @@ export const allowJob = (id: string, said: 'yes' | 'always'): void =>
 export const answerJob = (id: string, text: string): void =>
   queue(id, 'needs_you', { reply: text });
 
-/** Ends a job that is not over yet; `said` when that is the owner's answer to it. */
+/** Ends a job that is not over yet; `said` when that is the owner's answer to it. A question they put
+ * aside stays with it: right after a "Not now" they often write what they want done about it. */
 export function cancelJob(id: string, said: 'no' | null = null): void {
   const running = working.get(id);
   if (running) return running.stop(CANCELLED);
-  const row = moveJob(botHost.getDatabase(), id, ['waiting', 'queued', 'needs_you'], {
-    ...CANCELLED,
-    ...(said && { said }),
-    endedAt: botHost.now(),
-  });
+  const db = botHost.getDatabase();
+  const { question, about, ...over } = CANCELLED;
+  const end = { ...over, ...(said && { said }), endedAt: botHost.now() };
+  const row =
+    (said && moveJob(db, id, ['needs_you'], end)) ||
+    moveJob(db, id, ['waiting', 'queued', 'needs_you'], { ...end, question, about });
   if (row?.chatId) botHost.closeBrowser(row.chatId);
   if (row) botChanged();
 }

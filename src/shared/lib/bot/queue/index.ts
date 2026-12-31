@@ -44,6 +44,14 @@ export function askWords({ state, question, title }: Ask): string {
   return state === 'waiting' ? `${title}. Shall I?` : (question ?? `I need you for “${title}”.`);
 }
 
+/** What stands in place of a question or request the owner put aside. It names what was asked, as one
+ * title can cover many things: they may still write about it. */
+export const skippedWords = ({ question, title }: Pick<Ask, 'question' | 'title'>): string =>
+  question ? `OK, I’ll leave it. I had asked: ${question}` : `OK, skipped: ${title}.`;
+
+/** On a question while the bot reads what the owner wrote after it, which may be its answer. */
+export const READING_REPLY = 'Got it, reading your reply…';
+
 /** Longer than a card shows at once, which is about three lines. */
 export const isLongAsk = (words: string): boolean =>
   words.length > 150 || words.split('\n').length > 3;
