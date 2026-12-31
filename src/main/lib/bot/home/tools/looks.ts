@@ -1,6 +1,7 @@
 import { allowLooks, assertMayLook, chatSubject, lookAgain } from '../../follow-ups';
-import { mayLook } from '../../follow-ups/limits';
-import { agreedTo } from '../consent';
+import { mayLookDaily, takeBack } from '../../follow-ups/limits';
+import { LOOK } from '../../follow-ups/rules';
+import { agreedTo, newestWords } from '../consent';
 import { findAppCalled, needsYes } from './refusal';
 import type { Input } from './schemas';
 import { notNamed, sitesFor } from './tasks';
@@ -17,6 +18,7 @@ export function lookLater(input: Input<'look_later'>): string {
   const sites = sitesFor({ sites: input.sites, instructions: input.what });
   const appIds = input.apps.map((app) => findAppCalled(app).id);
   let words: Words = input;
+  takeBack(LOOK + chatSubject(words.title), newestWords());
   // Before the owner is asked for a yes, which is for one time.
   assertMayLook({ about: chatSubject(words.title), at });
   const strange = notNamed(sites, appIds);
@@ -34,7 +36,7 @@ export function lookLater(input: Input<'look_later'>): string {
 }
 
 export function ownLooks({ on }: Input<'own_looks'>): string {
-  if (on && !mayLook()) {
+  if (on && !mayLookDaily()) {
     needsYes('own_looks', 'Ask the owner if you may look at things again by yourself.');
   }
   allowLooks(on);

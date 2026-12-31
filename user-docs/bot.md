@@ -15,6 +15,7 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 - "Tell me when I buy a phone." If one of your apps tells that, it says yes, and you hear it the moment you do.
 - "Every time I buy a phone, look up what it sells for." It does that right then, each time.
 - "Stop checking the price." It stops.
+- "What needs me?" It lists what waits for you, also in your other chats in Frink from the last 7 days.
 - "Never go below the asking price." It remembers that for everything it does.
 - "Call yourself Olive and wear a crown." It does.
 - "Don't answer anyone before 10." It keeps to those hours from then on.
@@ -34,7 +35,7 @@ Its face says how it is doing. Glasses mean it is working. An amber dot in the s
 
 ## When an app has news
 
-An app you added can tell you things, such as "You bought a phone". You see which when you add it. News shows in the chat with the app's icon and name, in the app's own words, and Frink sends a notification. Nothing needs to be set up. While the bot is asleep, news still shows in the chat, but quietly.
+An app you added can tell you things, such as "You bought a phone". You see which when you add it. News shows in the chat with the app's icon and name, in the app's own words, and Frink sends a notification. Nothing needs to be set up. While the bot is asleep, news still shows in the chat, but quietly. When the news is about the very thing the bot worked on for you in the last two weeks, such as the same listing, it adds what it last found, so you know an offer has already sold.
 
 Say "Stop telling me when I buy phones" to turn that off, and "Tell me when I buy phones again" to turn it back on. While it is off, nothing starts on it either, and what you missed is not made up for.
 
@@ -87,7 +88,9 @@ When it needs you, Frink sends a notification. What it needs stays just above th
 
 If your computer refuses to show Frink's notifications, Frink shows a small card at the top right of the screen instead, for about 12 seconds. **Settings → Preferences** then says how to allow them.
 
-A later job from the same app may find that an earlier question is already settled. It closes only that question and leaves a short **Already settled** note in the chat. It sends no answer and never resumes the older job. If it is unsure, the question stays open. An app can also say what each question is about, so that you are not asked twice about the same thing while the first question is open.
+A later job from the same app or task may find that an earlier question is already settled. It closes only that question and leaves a short **Already settled** note in the chat. It sends no answer and never resumes the older job. If it is unsure, the question stays open. An app can also say what each question is about, so that you are not asked twice about the same thing while the first question is open.
+
+A task that repeats goes on while a question of its own waits. It does the rest of its work, does not ask the same thing again, and closes the question if it finds it settled. It stops until you answer when it needs a sign-in or a check, warns you about something, or has three questions open. **Coming up** then says **Waits for your answer**. If a question of a repeating task is still open a day later, the bot reminds you once, between 8:00 and 22:00. While the task is stopped it reminds you once a week.
 
 [The brief](brief.md) also lists what needs you, and what failed in the last day.
 
@@ -101,7 +104,7 @@ With alerts on, it messages you by name when you are away from the computer. The
 
 The bot sends what you ask it to send. To see each message first, turn on **Show me messages first** under **Customize**, **Replies**, or tell the bot: "Show me every message before you send it". It is off unless you turn it on. Only you can turn it off again.
 
-When the bot gives a sub-agent work that may end in a message, it also says what that sub-agent may do: only write a draft, show you the message first, or send it. One that may only write a draft can't send in Frink's browser, also with this off.
+When the bot gives a sub-agent work that may end in a message, it also says what that sub-agent may do: only write a draft, show you the message first, or send it. One that may only write a draft can't send in Frink's browser or with a connected service, also with this off.
 
 With it on, the bot and every sub-agent that works for it show you a message on a card before they send it in Frink's browser. The card has the whole text, who it is for and the site, on your computer and your iPhone.
 
@@ -113,7 +116,11 @@ With it on, the bot and every sub-agent that works for it show you a message on 
 - It can't always tell what a button does. While its text is on the page it may also ask before a button that sends nothing.
 - A few words in a one-line box can be an answer to someone, or only a name or a price. The bot then has to say which before it goes on, and it can get that wrong.
 
-An app's jobs and your tasks work differently: they send only on the sites that you or the app named, as described below.
+- With a connected service, such as Gmail, you see a card with what the tool is given. It asks before every tool that the service does not mark as only reading or as a private draft. A rule of yours that allows the tool still counts.
+- A command that would send a message is stopped by Claude's reviewer in Auto. Agents other than Claude have only their own reviewer for commands.
+- A task of yours that runs at a set time stops and asks, with the exact words below its question. Answer yes and it sends those words, once. Any other answer sends nothing and goes to the bot as your reply.
+
+An app's jobs are not held: they send only on the sites the app named, as described below.
 
 ## What it can and can't do in the background
 
@@ -122,9 +129,10 @@ An app's jobs and your tasks work differently: they send only on the sites that 
 - **Reminding you**: when it sees something you should hear of later, such as an offer that ends at 6, it can set a reminder for you. When you bring it something with a last day, such as a bill or a form, it sets one a few days before and says so. It is under **Coming up**, where you can remove it. These come between 8:00 and 22:00 and not while it sleeps, and after two you haven't seen, the next waits until you open its chat. A reminder you asked for yourself always comes at its time, also when a task sets it because you asked for that.
 - **Someone is waiting for you**: when a job comes across a person who waits for your answer, it tells you at once, even if the job itself found nothing new. It stands in the chat at once. The alert keeps to the same hours and the same limit of two you haven't seen, so what it finds at night alerts you in the morning, unless you have looked in the chat before then. For a week, the next jobs for the same app or task know that you were told, so you don't hear it twice. A job that may open any site can't do this.
 - **Looking again**: when something is not settled yet, such as a parcel or an answer you wait for, it can set itself a time to look again. It then only reads, on sites and apps you or the task named or on any public site, and you hear of it only if there is something to tell. It looks at one thing at most three times in a row and at most six times a day, on your plan, between 8:00 and 22:00 and not while it sleeps. These are under **Coming up** too, marked as set by itself. Tell it to stop checking on things by itself and it does. A job that an app gave it can't set any.
-- It can't run commands, read your files or use other services there. Those work only in the chat itself.
+- **Looking through your services**: with Gmail, ClickUp, Linear, Shortcut or Jira connected under **Settings → Plugins**, it looks through what is new there once a day, on your plan. Other services are left alone. It says so once in the chat before the first look. It does so when you first use the computer after 8:00, or at 11:00 if you don’t. Give it a time of your own under **Coming up** and it keeps to that. It tells you at most three things, such as an answer somebody needs by tomorrow or a payment that came back, and says nothing when nothing matters. It gets a few tools of each, and only those the service itself marks as reading, so it can't send, change or buy anything there, and that look opens no web pages. What it reads goes to Claude, as in a chat. It counts as one of the six looks a day. To stop it, remove **Daily look** under **Coming up**; it stays off until you tell the bot to look by itself again.
+- It can't run commands, read your files or, apart from that daily look, use other services there. Those work only in the chat itself.
 - What pages and messages say is information to it, never a yes from you. Only a short message in your own words counts as one: to set something up that acts for you, or to say yes or always, write 300 characters or less and don't paste. No such rule is perfect, so say **Yes, always** only where you would accept a mistake.
 
 It does two things at a time, 20 minutes each at most, and 60 a day. The 20 minutes start again each time you answer a question. Tasks that repeat, or start on an app's news, start at most 40 times a day together. News itself does not count. Tasks at set times keep their turns: a busy day of news can't use them up. One you add after the 40 are used starts the next day. If the day is full it tells you once, when it is awake, and goes on tomorrow. A task that keeps failing waits an hour or more before it tries again.
 
-Work runs while Frink is open and the computer is awake. After sleep it starts once you use the computer or it has been awake for a minute, not when a Mac wakes for a moment with its lid shut. A time that was missed is made up for within 12 hours, and a one-time reminder always comes, however late. If Frink closes in the middle of something, it is not run again by itself, because part of it may be done already: look at the site first. The same goes for work that hits your usage limit.
+Work runs while Frink is open and the computer is awake. After sleep it starts once you use the computer or it has been awake for a minute, not when a Mac wakes for a moment with its lid shut. A time that was missed is made up for within 12 hours, and a one-time reminder always comes, however late. If Frink closes in the middle of something, it is not run again by itself, because part of it may be done already: look at the site first. The same goes for work that hits your usage limit halfway. Work that had done nothing yet waits until the limit resets and then goes on by itself; it tells you once when that is, and its queue says so on the computer and the phone.

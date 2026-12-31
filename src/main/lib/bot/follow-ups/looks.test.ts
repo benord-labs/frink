@@ -373,6 +373,20 @@ describe('a look set in the chat', () => {
     expect(comingUp()).toEqual([]);
   });
 
+  it('can be dropped and set again upon one message, but not after what the owner dropped', async () => {
+    await host.say('Look on Tuesday whether they answered');
+    await use('look_later', { ...look, at });
+    await use('unschedule', { id: comingUp()[0].id });
+    expect(await use('look_later', { ...look, at })).toMatch('Set.');
+    await use('unschedule', { id: comingUp()[0].id });
+    await host.say('Thanks');
+    expect(await use('look_later', { ...look, at })).toMatch('dropped this lately');
+    const other = { ...look, title: 'The parcel' };
+    await use('look_later', { ...other, at });
+    await caller.deleteRoutine({ id: comingUp()[0].id });
+    expect(await use('look_later', { ...other, at })).toMatch('dropped this lately');
+  });
+
   it('says what it took the place of when another had its title', async () => {
     await use('look_later', { ...look, at });
     expect(await use('look_later', { ...look, at })).not.toMatch('took the place');

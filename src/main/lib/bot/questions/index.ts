@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { botJobs } from '../../db/schema/bot-jobs';
-import { type BotJobRow, jobsIn } from '../store';
+import { type BotJobRow, isNewsRun, jobsIn } from '../store';
 import type { botHost } from '../host';
 
 type Db = ReturnType<typeof botHost.getDatabase>;
@@ -24,13 +24,14 @@ function thatFit(questions: OpenQuestion[]): OpenQuestion[] {
   });
 }
 
-/** A snapshot of earlier questions from this app, kept for this turn alone. */
+/** A snapshot of earlier questions from this app or task, kept for this turn alone. What a task does on
+ * an app's news stands by itself. */
 export function openQuestions(db: Db, job: BotJobRow): OpenQuestion[] {
-  if (job.sourceKind !== 'app') return [];
+  if (isNewsRun(job)) return [];
   const earlier = jobsIn(db, ['needs_you'])
     .filter(
       (other) =>
-        other.sourceKind === 'app' &&
+        other.sourceKind === job.sourceKind &&
         other.sourceId === job.sourceId &&
         other.id !== job.id &&
         other.createdAt <= job.createdAt &&
@@ -40,7 +41,7 @@ export function openQuestions(db: Db, job: BotJobRow): OpenQuestion[] {
   return thatFit(earlier);
 }
 
-/** Whether another job of the same app waits for the owner's answer about the same thing. */
+/** Whether another job of the same app or task waits for the owner's answer about the same thing. */
 export const isAsked = (db: Db, { id, sourceId }: BotJobRow, about: string): boolean =>
   jobsIn(db, ['needs_you']).some(
     (other) => other.sourceId === sourceId && other.id !== id && other.about === about,
@@ -67,11 +68,11 @@ export function settleQuestions(
         about: null,
         reply: null,
         endedAt: at,
+        dismissed: true,
       })
       .where(
         and(
           eq(botJobs.id, id),
-          eq(botJobs.sourceKind, 'app'),
           eq(botJobs.sourceId, sourceId),
           eq(botJobs.state, 'needs_you'),
           eq(botJobs.ask, 'question'),

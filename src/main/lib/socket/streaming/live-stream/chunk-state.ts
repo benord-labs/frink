@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { LiveStreamRecord } from './types';
 
 export const MAX_ERROR_CHARS = 4_000;
 
@@ -29,12 +30,22 @@ export const STREAM_CLOSING_CHUNK_TYPES: ReadonlySet<string> = new Set([
   'text-end',
 ]);
 
-const chunkSchema = z.object({ type: z.string(), errorText: z.string().optional() });
+const chunkSchema = z.object({
+  type: z.string(),
+  errorText: z.string().optional(),
+  debugInfo: z.object({ resetsAt: z.number().optional() }).optional().catch(undefined),
+});
+
+type TurnError = Pick<LiveStreamRecord, 'error' | 'resetsAt'>;
 
 /** The error a turn is ending on: a provider other than Claude reports it as a chunk and then
  * finishes as usual. Any chunk of further work clears it. */
-export function nextError<Chunk>(previous: string | undefined, chunk: Chunk): string | undefined {
+export function nextError<Chunk>({ error, resetsAt }: TurnError, chunk: Chunk): TurnError {
   const { data } = chunkSchema.safeParse(chunk);
-  if (data?.type === 'error') return data.errorText?.slice(0, MAX_ERROR_CHARS) || undefined;
-  return data && STREAM_CLOSING_CHUNK_TYPES.has(data.type) ? previous : undefined;
+  if (data?.type === 'error') {
+    const text = data.errorText?.slice(0, MAX_ERROR_CHARS) || undefined;
+    return { error: text, resetsAt: data.debugInfo?.resetsAt };
+  }
+  const isClosing = data && STREAM_CLOSING_CHUNK_TYPES.has(data.type);
+  return isClosing ? { error, resetsAt } : { error: undefined, resetsAt: undefined };
 }

@@ -48,6 +48,7 @@ const READING: SubAgentReading = {
   files: [],
   problem: null,
   picturesShown: false,
+  isAsking: false,
 };
 
 const engine = {
@@ -428,7 +429,7 @@ describe('check_agent', () => {
     expect(engine.readSubAgent.mock.calls[0].slice(1)).toEqual([id, { waitSeconds: 45 }]);
     engine.readSubAgent.mockResolvedValue({ ...READING, state: 'needs_permission', answer: '' });
     const waiting = payload(await call('check_agent', { id }));
-    expect(waiting.next).toMatch(/owner to allow/);
+    expect(waiting.next).toMatch(/waits for the owner on a card.*you will be woken/);
     expect((await call('check_agent', { id, wait_seconds: 46 })).isError).toBe(true);
   });
 
@@ -455,6 +456,14 @@ describe('check_agent', () => {
     expect(payload(again).pictures).toEqual(pictures);
     expect(again.content).toHaveLength(1);
     expect(publish).toHaveBeenCalledOnce();
+  });
+
+  it('says that a message to be sent is on a card the owner sees, also when the job is over', async () => {
+    const { id } = seedSubAgent(db, 'parentchat', {}, { state: 'done' });
+    engine.readSubAgent.mockResolvedValue({ ...READING, isAsking: true });
+    const { state, answer, note } = payload(await call('check_agent', { id }));
+    expect({ state, answer }).toEqual({ state: 'done', answer: READING.answer });
+    expect(note).toMatch(/They see that card already.*Only its own button counts/);
   });
 
   it('says when a card did not appear, and shows the picture the next time', async () => {

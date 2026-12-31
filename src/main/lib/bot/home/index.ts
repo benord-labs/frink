@@ -27,6 +27,8 @@ import {
   type BotJobRow,
   isNews,
   jobsIn,
+  noteJobsSeen,
+  noteOwnerWrote,
   readMemory,
   readPaused,
   savePaused,
@@ -35,7 +37,7 @@ import {
 import { PROOF } from '../tools';
 import { askKey, pendingJobs as jobsAsking, requestOf, rulesFor } from './answers';
 import { isFromOwner, noteShown, wasShown } from './consent';
-import { dropGivenNow, limitForTurn, startGiven, takeGiven } from './given';
+import { dropGivenNow, limitForTurn, startGiven, stopGiven, takeGiven } from './given';
 import { homeHost } from './host';
 import { setHomeTools } from './registry';
 import { readShownAbove } from './shown';
@@ -83,7 +85,9 @@ function giveTools(home: BotChat): void {
   setHomeTools({
     subChatId,
     heard: (message) => {
-      if (isFromOwner(message)) wake();
+      if (!isFromOwner(message)) return;
+      noteOwnerWrote(botHost.getDatabase(), botHost.now());
+      wake();
     },
     prompt: startOfChat,
     shownAbove: (isNewSession, isLimited) => withChanges(readShownAbove(isNewSession, isLimited)),
@@ -127,6 +131,7 @@ export function startHome(): void {
 export function stopHome(): void {
   for (const stop of stopWatching) stop();
   stopWatching = [];
+  stopGiven();
 }
 
 /** `isOwn`: the owner wrote it, not Frink to wake the chat. */
@@ -235,7 +240,9 @@ export async function readBotHome(): Promise<BotHome> {
 /** The owner has the bot's chat in front of them. */
 export function markSeen(): void {
   const db = botHost.getDatabase();
-  saveSeenAt(db, botHost.now());
+  const now = botHost.now();
+  noteJobsSeen(db, readSeenAt(db), now);
+  saveSeenAt(db, now);
   const home = readHome(db);
   if (home) noteSeen(home.subChatId);
   botChanged();

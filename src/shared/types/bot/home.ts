@@ -108,14 +108,19 @@ export type BotItem = {
   title: string;
   /** News the app told, word for word in `summary`; nothing is to be done about it. */
   isNews?: boolean;
+  /** Set for news of something the bot worked on before: what it last found, in its own words. */
+  found?: string | null;
   /** What happened, in the app's words, to follow its name: "you bought an iPhone 13". */
   says: string | null;
-  /** The exact words or listing the job will send, as the app gives them. */
+  /** The exact words or listing the job will send, as the app gives them. A task of the owner's own
+   * has them with a `question`, when it waits to send a message. */
   preview: string | null;
   state: BotJobState;
   summary: string | null;
   /** Epoch ms: when it begins on an answer that waits for its time; null for anything else. */
   beginsAt: number | null;
+  /** Epoch ms: when it is tried next, while Claude's usage limit holds it. */
+  heldUntil?: number;
   /** The page that shows the job was done, when it is on a site of the job. */
   proofLink: string | null;
   picture: PictureUrl | null;
@@ -147,9 +152,10 @@ export type BotTask = {
   isReminder: boolean;
   /** The bot set it for itself. */
   isOwn: boolean;
-  /** For one that starts on an app's news, what it waits for: "When Stockroom says: You bought a phone". */
+  /** For one that starts on an app's news, what it waits for: "When Stockroom says: You bought a phone".
+   * Also for one that waits for its owner. */
   whenSays?: string;
-  /** Null while the bot is asleep, and for one that starts on an app's news. */
+  /** Null while the bot is asleep, and for one that does not wait for a time. */
   nextAt: number | null;
   lastRunAt: number | null;
 };

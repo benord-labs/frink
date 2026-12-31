@@ -113,20 +113,20 @@ const DESCRIPTIONS: Record<Name, string> = {
   reply_times:
     'When you answer people for an app: how long you wait first, and your quiet hours. Give only what changes, or nothing to read them.',
   show_before_sending:
-    "Turned on, the owner sees a message on a card and says yes before you or a sub-agent sends it in Frink's browser. For when they want to see messages before they go out.",
+    'Turned on, the owner sees each message and says yes before you, a sub-agent or a task of theirs can send it. For when they want to see messages before they go out, also when a standing instruction already says so.',
   remember:
     "Adds one line to the owner's standing instructions, which you and every job follow. A line there does not stop what is set up already, nor an app's news, which reaches the owner without you. So when they want to hear less, look in tasks too: drop the reminders they no longer want, and turn off the news they mean, or ask which when that is not clear.",
   forget: "Drops the one line of the owner's standing instructions that has these words.",
   schedule:
-    'Sets up a reminder, or work you do later or regularly in the background. Or changes one. When the owner brings you something of theirs with a last day still to come, such as a bill or a form, set one reminder a few days before it, without being asked, and say so in a few words. Not when it is done already, or when they have it covered.',
+    'Sets up a reminder, or work you do later or regularly in the background. Or changes one. When the owner brings you something of theirs with a last day still to come, such as a bill or a form, set one reminder a few days before it, without being asked, and say so in a few words. Not when it is done already, or when they have it covered. Work you set up cannot reach their connected services, such as mail: do not promise to look there. When they want to know if an answer does not come, set a reminder that asks them whether it came.',
   look_later:
     'Has you look at something again later, once, by yourself, to follow it through, such as whether an answer or a parcel came. Call it before you reply whenever you wrote to someone for the owner and their answer is still to come, and say when you will look. It runs in the background, only reads, and the owner hears of it only if there is something to tell. It cannot reach their connected services, such as mail: do not promise to look there. For what the owner asks you to do later, use schedule.',
   own_looks:
-    'Turns off that you look at things again by yourself, when the owner does not want that, or on again.',
+    'Turns off that you look at things by yourself, when the owner does not want that, or on again: both looking again at one thing, and the look once a day over what is new.',
   unschedule:
     'Drops a task, reminder or look that is coming up. When the owner tells you that something is done, paid or here, look in tasks and drop what you had set for exactly that, without being asked; leave the rest.',
   tasks:
-    'What is coming up, running and waiting for the owner, what ended last, their apps with what each can tell them and told them last, and the time now.',
+    'What is coming up, running and waiting for the owner, also in their other chats in Frink, what ended last, whether you looked through their mail and other services today, their apps with what each can tell them and told them last, and the time now.',
   stop: 'Ends a job that runs or waits.',
   answer: "Passes on the owner's reply to something that waits for them.",
   set_app:

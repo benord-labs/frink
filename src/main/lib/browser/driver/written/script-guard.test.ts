@@ -59,6 +59,17 @@ describe('a script that writes a message and presses Send', () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it('is stopped with a sentence that has no spaces, though the agent says it is no message', async () => {
+    page('<input id=m><button id=send>Go</button>');
+    const write = (words: string) => () => {
+      box().value = words;
+      press();
+    };
+    const sentence = await guarded(write('你好请问这个还在吗我想买'), false);
+    expect(sentence).toEqual({ held: true, threw: true });
+    expect(await guarded(write('東京都渋谷区'), false)).toEqual({ held: false, threw: false });
+  });
+
   it('is stopped a moment later too, and the page then has its own functions back', async () => {
     const own = HTMLElement.prototype.click;
     page('<textarea id=m></textarea><button id=send>Go</button>');

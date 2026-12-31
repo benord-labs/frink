@@ -7,6 +7,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   like,
   lte,
   ne,
@@ -201,6 +202,20 @@ export function countNewsSince(db: Db, appId: string, since: number): number {
   return row?.news ?? 0;
 }
 
+const hasEnded = inArray(botJobs.state, ['done', 'failed']);
+
+/** The owner has the chat open: notes it for what ended since they last had. */
+export function noteJobsSeen(db: Db, since: number, now: number): void {
+  const isNew = and(hasEnded, isNull(botJobs.seenAt), gt(botJobs.endedAt, since));
+  db.update(botJobs).set({ seenAt: now }).where(isNew).run();
+}
+
+/** The owner wrote in the chat: notes it for what they saw since they last did. */
+export function noteOwnerWrote(db: Db, now: number): void {
+  const isNext = and(isNotNull(botJobs.seenAt), isNull(botJobs.wroteAt));
+  db.update(botJobs).set({ wroteAt: now }).where(isNext).run();
+}
+
 const isOwn = and(eq(botJobs.sourceKind, 'routine'), keyBegins(OWN_KEY));
 
 const BESIDE = 'beside:';
@@ -278,7 +293,11 @@ export function wasOpenAt(db: Db, sourceId: string, at: number): boolean {
 
 /** The last few runs of a routine that worked or failed, newest first. */
 export function lastRuns(db: Db, routineId: string, since: number, limit: number): BotJobRow[] {
-  const ended = inArray(botJobs.state, ['done', 'failed']);
+  // Words put in the chat are done without having started, and say nothing of how it runs.
+  const ended = or(
+    eq(botJobs.state, 'failed'),
+    and(eq(botJobs.state, 'done'), isNotNull(botJobs.startedAt)),
+  );
   return db
     .select()
     .from(botJobs)
@@ -286,6 +305,18 @@ export function lastRuns(db: Db, routineId: string, since: number, limit: number
     .orderBy(desc(botJobs.createdAt), desc(sql`rowid`))
     .limit(limit)
     .all();
+}
+
+/** The last job, news aside, that ended well between two times and names this id in its result. */
+export function resultNaming(db: Db, id: string, from: number, to: number) {
+  const ended = and(gte(botJobs.endedAt, from), lte(botJobs.endedAt, to));
+  const names = sql`instr(${botJobs.summary}, ${id}) > 0`;
+  return db
+    .select()
+    .from(botJobs)
+    .where(and(eq(botJobs.state, 'done'), ended, names, not(isNewsRow)))
+    .orderBy(desc(botJobs.endedAt))
+    .get();
 }
 
 /** Jobs that took an agent, or may yet; a reminder is done without having started. `runs` counts only

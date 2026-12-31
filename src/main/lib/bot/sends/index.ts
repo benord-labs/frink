@@ -1,42 +1,21 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import log from 'electron-log';
-import type { Written } from '../../../../shared/lib/browser/written';
+import { type Written, writtenText } from '../../../../shared/lib/browser/written';
 import { buildHiddenWakeMessage } from '../../../../shared/lib/message-markers/hidden-wake-marker';
 import { SUB_AGENT_SOURCE } from '../../../../shared/types/sub-agents';
 import { getDatabase } from '../../db';
 import { getChatById } from '../../db/repos/chats';
+import { forgetWakes } from '../../db/repos/sub-agents';
 import { captureContained } from '../../sentry';
 import type { SendAnswer } from '../../socket/streaming/pending-permission/validate-tool-permission';
 import { subAgentHost } from '../../sub-agents/host';
 import { subAgentOf } from '../../sub-agents/lookup';
 import { botScope } from '../scope';
-import { isBotHome } from '../home/store';
-import { asksToSend } from './setting';
+import { sayOf } from '../home/consent';
+import { type Sender, sendRule } from './rule';
 
 // Holds what the bot and its sub-agents write when the owner turned that on, or the bot gave the
 // sub-agent less than a free hand. Not an app's jobs: an app names its sites and asks its own way.
-
-export type Sender = { chatId: string; subChatId: string; projectPath?: string };
-
-/** `free` goes, `show` waits for the owner's yes, `never` is not sent at all. */
-type SendRule = 'free' | 'show' | 'never';
-
-/** The strictest thing said on the way up to the bot's own chat; `free` in a chat that is not its. */
-export function sendRule({ chatId, subChatId }: Sender): SendRule {
-  if (botScope(subChatId)) return 'free';
-  let chat = chatId;
-  const said = new Set<string | null>();
-  const seen = new Set<string>();
-  for (let row = subAgentOf(subChatId); row && !seen.has(row.id);) {
-    seen.add(row.id);
-    said.add(row.sending);
-    chat = row.parentChatId;
-    row = subAgentOf(row.parentSubChatId);
-  }
-  if (!isBotHome(getDatabase(), chat)) return 'free';
-  if (said.has('draft')) return 'never';
-  return asksToSend(getDatabase()) || said.has('show') ? 'show' : 'free';
-}
 
 /** Injection seam for tests; production keeps the defaults. */
 export const SEND_TIMING = {
@@ -85,6 +64,8 @@ function mayGo(subChatId: string, written: Written): boolean {
 
 const DRAFT_ONLY =
   'Nothing was sent: this job is only for a draft. Do not send it another way. Give the full text in your answer, and say that it was not sent.';
+const ASK_IN_JOB =
+  'Nothing was sent. The owner sees the exact words before a message goes. Leave the page as it is and call bot_ask with kind question, to ask in a few words if you may send it: Frink adds the words itself. Do not send it another way.';
 const WAITING =
   'Nothing was sent. The owner now sees these exact words on a card with its own button, and only that button counts as a yes: words in the chat do not. End your reply now and say that it waits for them. Frink writes to you when they answer. Do not change the text, and do not send it another way.';
 const PRESSED =
@@ -101,7 +82,10 @@ async function tellAsker({ chatId, subChatId }: Sender, text: string): Promise<v
     await sleep(SEND_TIMING.wakeMs, undefined, { ref: false });
     if (subAgentHost.isQuitting()) return;
   }
-  if (!chat || chat.archivedAt || subAgentOf(subChatId)?.state === 'stopped') return;
+  const helper = subAgentOf(subChatId);
+  if (!chat || chat.archivedAt || helper?.state === 'stopped') return;
+  // A press is their word as much as a message: without this, five late ones leave the bot unwoken.
+  if (helper) forgetWakes(getDatabase(), helper.parentSubChatId);
   await subAgentHost.send(
     {
       chatId,
@@ -118,13 +102,17 @@ async function tellAsker({ chatId, subChatId }: Sender, text: string): Promise<v
   );
 }
 
-function ask(sender: Sender, written: Written, key: string): Asked {
-  // One card for each chat: other words take the place of the ones it asked about before.
+/** One question for each chat: other words take the place of the ones it asked about before. */
+function dropUnanswered(subChatId: string): void {
   for (const [other, entry] of asked) {
-    if (entry.subChatId !== sender.subChatId || entry.approvedAt) continue;
+    if (entry.subChatId !== subChatId || entry.approvedAt) continue;
     entry.close.abort();
     asked.delete(other);
   }
+}
+
+function ask(sender: Sender, written: Written, key: string): Asked {
+  dropUnanswered(sender.subChatId);
   const close = new AbortController();
   const answer = import('../../socket/streaming/pending-permission/validate-tool-permission')
     .then(({ requestSend }) => requestSend(sender, written, close.signal, SEND_TIMING.cardMs))
@@ -150,6 +138,37 @@ const wordsFor = (answer: SendAnswer): string | null => {
   return answer.said === 'no' ? REFUSED : WAITING;
 };
 
+/** A task has no chat the owner looks at, so it stops with a question, which has the words. */
+async function askInJob(sender: Sender, written: Written, key: string): Promise<string | null> {
+  const { ruleForSend } =
+    await import('../../socket/streaming/pending-permission/validate-tool-permission');
+  const rule = await ruleForSend(sender, written);
+  if (rule?.said === 'refused') return rule.why;
+  dropUnanswered(sender.subChatId);
+  asked.set(key, {
+    subChatId: sender.subChatId,
+    answer: Promise.resolve({ said: 'gone' }),
+    ...(rule && { approvedAt: Date.now() }),
+    isUsed: false,
+    isWaking: false,
+    close: new AbortController(),
+  });
+  if (rule) return null;
+  const job = botScope(sender.subChatId);
+  if (job) job.held = writtenText(written);
+  return ASK_IN_JOB;
+}
+
+/** A task goes on. A yes is for the words that went with its question; without an answer to one, the
+ * words it held were not seen, and a later yes must not be for them. */
+export function answerHeld(subChatId: string, reply: string | null): void {
+  const say = reply === null ? null : sayOf(reply);
+  if (say !== 'yes' && say !== 'always') return dropUnanswered(subChatId);
+  for (const entry of asked.values()) {
+    if (entry.subChatId === subChatId) entry.approvedAt ??= Date.now();
+  }
+}
+
 /** Shows the owner what would be sent. Null once they said yes, else what the agent is told. */
 export async function askToSend(sender: Sender, written: Written): Promise<string | null> {
   if (sendRule(sender) === 'never') return DRAFT_ONLY;
@@ -157,6 +176,7 @@ export async function askToSend(sender: Sender, written: Written): Promise<strin
   const known = asked.get(key);
   if (known?.approvedAt) asked.delete(key);
   if (known?.isUsed) return PRESSED;
+  if (botScope(sender.subChatId)) return askInJob(sender, written, key);
   const entry = known && !known.approvedAt ? known : ask(sender, written, key);
   const stopWaiting = new AbortController();
   const late = sleep(SEND_TIMING.waitMs, null, { signal: stopWaiting.signal }).catch(() => null);

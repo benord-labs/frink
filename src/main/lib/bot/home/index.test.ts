@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOT_PROFILE, type BotItem } from '../../../../shared/types/bot';
+import type { BriefRow } from '../../../../shared/types/brief';
 import { setAppBotMode } from '../../apps';
 import { findApp, saveApp } from '../../apps/installed';
 import { resetAppRunnerForTests } from '../../apps/runner';
@@ -93,6 +94,64 @@ const refused = async (name: string, args?: ToolCall['arguments']) => {
 const appMode = async () => findApp('stockroom')?.local?.bot?.mode;
 const rules = async () => (await caller.home()).instructions;
 const setRules = async (memory: string) => caller.setMemory({ memory, shown: await rules() });
+
+describe('what waits in the other chats', () => {
+  const row = (n: number, over: Partial<BriefRow> = {}): BriefRow => ({
+    key: `ask:${n}`,
+    kind: 'ask',
+    chatId: `c${n}`,
+    subChatId: `c${n}-1`,
+    chat: `Chat ${n}`,
+    project: 'Shop',
+    title: 'Should I merge it?',
+    why: null,
+    options: [],
+    since: host.now - HOUR_MS,
+    reply: null,
+    target: { chatId: `c${n}`, subChatId: `c${n}-1` },
+    ...over,
+  });
+  const told = async () => {
+    const [own, ...theirs] = (await works('tasks')).split('\n');
+    return { own, theirs: theirs.join('\n') };
+  };
+
+  it('is listed as data, without what waits in the chat of the bot', async () => {
+    await caller.home();
+    host.waitingInFrink = [
+      row(1),
+      row(2, { title: 'Pip could not finish', target: { view: 'bot' } }),
+    ];
+    const { own, theirs } = await told();
+    expect(theirs).toMatch('kind="app-data"');
+    expect(theirs).toMatch(/"chat":"Chat 1","project":"Shop","needs":"Should I merge it\?"/);
+    expect(theirs).not.toMatch('Pip could not finish');
+    expect(own).not.toMatch('Should I merge it?');
+  });
+
+  it('is cut to a few short rows that say how many more there are', async () => {
+    await caller.home();
+    const long = 'x'.repeat(900);
+    host.waitingInFrink = Array.from({ length: 11 }, (_, n) => row(n, { title: long }));
+    const { theirs } = await told();
+    expect(theirs.match(/"needs":/g)).toHaveLength(8);
+    expect(theirs).toMatch('"andMoreWaiting":3');
+    expect(theirs).not.toMatch('x'.repeat(201));
+  });
+
+  it('says that older ones are not in it, also when it lists none', async () => {
+    await caller.home();
+    expect((await told()).theirs).toMatch('"onlyFrom":"the last 7 days.');
+  });
+
+  it('never passes for nothing when it cannot be read', async () => {
+    await caller.home();
+    homeHost.waitingInFrink = async () => {
+      throw new Error('busy');
+    };
+    expect((await told()).theirs).toMatch('do not say that nothing waits there');
+  });
+});
 
 describe('its one chat', () => {
   it('is made on first open, with nothing connected, and stays the same one', async () => {
@@ -269,7 +328,9 @@ describe('what the owner says', () => {
     const when = { kind: 'once', at: '2026-06-18T09:00' };
     const bill = { title: 'Fibre bill', instructions: 'It is due.', when, reminder: true };
     await works('schedule', { ...bill, unasked: true });
+    await host.say('No reminder for that, please');
     await works('unschedule', { id: (await caller.home()).tasks[0].id });
+    await host.say('Thanks');
     expect(await refused('schedule', { ...bill, unasked: true })).toMatch('dropped this lately');
   });
 

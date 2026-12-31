@@ -11,6 +11,8 @@ import {
 } from '../mcp/dynamic-chat-server';
 import type { McpToolResult } from '../mcp/tool-result';
 import type { BotMode } from '../../../shared/types/bot';
+import { forgetLimit } from './limit';
+import type { BriefRow } from '../../../shared/types/brief';
 import { forgetShown } from './home/consent';
 import { homeHost } from './home/host';
 import { readHome } from './home/store';
@@ -39,6 +41,9 @@ export class TestHost {
   db: TestDb;
   now = new Date(2026, 5, 10, 12, 0).getTime();
   agent: Agent = finishes;
+  /** Nobody is at the computer. */
+  idleSeconds = 3_600;
+  services: Awaited<ReturnType<typeof botHost.connectedServices>> = { reached: [], missed: [] };
   /** Where screenshots are kept. */
   shots = '/nowhere';
   /** Reads pages for apps in place of the browser. */
@@ -59,6 +64,8 @@ export class TestHost {
   awakeMs = (): number => performance.now();
   /** The owner presses Stop in a chat. */
   stop: (chat: { chatId: string; subChatId: string }) => void = () => undefined;
+  /** What the brief lists as waiting for the owner. */
+  waitingInFrink: BriefRow[] = [];
   readonly closed: string[] = [];
   /** The tabs of each chat's browser, and who is told of them. */
   private readonly tabs = new Map<string, Array<{ pageId: string; url: string }>>();
@@ -79,9 +86,15 @@ export class TestHost {
       isAppRunning: () => true,
       readOnlyTools: async () => ['get_phone'],
       toolMarks: async () => ({ reads: ['get_phone'], adds: ['tick_off'] }),
+      connectedServices: async () => this.services,
+      servicesLookedIn: () => [
+        ...this.services.reached.map(({ server }) => server),
+        ...this.services.missed,
+      ],
       now: () => this.now,
       awakeMs: () => this.awakeMs(),
       isAwakeToStay: () => this.isAwake,
+      idleSeconds: () => this.idleSeconds,
       send: async (chat: { chatId: string; subChatId: string }, text: string) =>
         this.run(chat, text),
       isTurnRunning: (subChatId: string) => this.turns.has(subChatId),
@@ -89,7 +102,11 @@ export class TestHost {
         this.turns.get(subChatId)?.abort();
         this.turns.delete(subChatId);
       },
+      isSettling: () => false,
+      dropSession: async () => undefined,
       turnError: () => null,
+      limitBeforeWork: () => null,
+      claudeAccount: () => 'owner',
       closeBrowser: (chatId: string) => this.closed.push(chatId),
       onPages: (chatId, listener) => {
         const tell = (): void => listener(this.tabs.get(chatId) ?? []);
@@ -117,6 +134,7 @@ export class TestHost {
       briefChanged: () => undefined,
     } satisfies Partial<typeof botHost>);
     forgetShown();
+    forgetLimit();
     Object.assign(homeHost, {
       send: (payload) => this.wake(payload),
       isMidWork: async () => this.isMidWork,
@@ -131,6 +149,7 @@ export class TestHost {
       look: async () => 'data:image/jpeg;base64,AA==',
       page: () => null,
       isAsking: () => false,
+      waitingInFrink: async () => this.waitingInFrink,
       connectorTools: async () => ({ connected: [], awaitingAuth: [] }),
       cookies: async () => [],
       isPhonePaired: async () => false,

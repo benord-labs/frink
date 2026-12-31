@@ -9,11 +9,14 @@ import { getSubAgentByChat, listSubAgentsOfTabs, type SubAgentRow } from '../db/
 import { getChatById } from '../db/repos/chats';
 import { listPendingPermissionRequests } from '../socket/streaming/pending-permission';
 
+/** Whether a card of it waits for the owner. */
+export const isAsking = (row: Pick<SubAgentRow, 'subChatId'>): boolean =>
+  listPendingPermissionRequests().some(({ subChatId }) => subChatId === row.subChatId);
+
 /** Its state now: one that works while the owner has yet to allow something needs permission. */
 export function stateOf(row: Pick<SubAgentRow, 'state' | 'subChatId'>): SubAgentState {
   if (row.state !== 'working') return row.state;
-  const asks = listPendingPermissionRequests().some(({ subChatId }) => subChatId === row.subChatId);
-  return asks ? 'needs_permission' : 'working';
+  return isAsking(row) ? 'needs_permission' : 'working';
 }
 
 /** Null when its chat is gone. Provider and model are the chat's own, as the owner can change them. */

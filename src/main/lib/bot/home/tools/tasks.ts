@@ -1,3 +1,4 @@
+import log from 'electron-log';
 import { normalizeAgentUrl, toOrigin } from '../../../../../shared/lib/browser/origin';
 import type {
   BotMode,
@@ -6,7 +7,10 @@ import type {
   BotSites,
 } from '../../../../../shared/types/bot';
 import { type InstalledApp, installedApps } from '../../../apps/installed';
-import { remindFromChat } from '../../follow-ups';
+import { chatSubject, REMINDER, remindFromChat } from '../../follow-ups';
+import { lastLook } from '../../follow-ups/daily/last';
+import { takeBack } from '../../follow-ups/limits';
+import { DAILY_LOOK } from '../../follow-ups/rules';
 import { botHost } from '../../host';
 import { beginsAt } from '../../replies';
 import { assertFits, comingUp, deleteRoutine, saveRoutine } from '../../routines';
@@ -26,13 +30,16 @@ import { PROOF } from '../../tools';
 import { laterAt, localTime } from '../../when';
 import { namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
-import { agreedTo, asksForLater, saidLately } from '../consent';
+import { agreedTo, asksForLater, newestWords, saidLately } from '../consent';
+import { homeHost } from '../host';
 import { takeLeftOut } from '../shown';
 import { lastNews, newsOfApp, newsWhen } from './news';
 import { appName, asData, findAppCalled, needsYes, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
 
 const ENDED_TOLD = 5;
+const WAITING_TOLD = 8;
+const WAITING_CHARS = 200;
 
 const ADDRESS = /https?:\/\/[^\s"'<>)]+|\blocalhost(?::\d+)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/gi;
 
@@ -74,10 +81,8 @@ export function notNamed(sites: BotSites, appIds: string[]): string[] {
 /** Tasks put to the owner for a yes, as they were then. */
 const asked = new Map<string, BotRoutineInput>();
 
-/** The task to save: one the owner asked for, on sites and with apps they wrote about, or the one
- * they said yes to, in the words it had when they were asked. A one-time reminder only tells them
- * something, so it takes no yes. On an app's news, one that only looks things up or reminds is saved
- * at once, and one that uses a site or an app always takes a yes. */
+/** The task to save: what the owner asked for or said yes to. One that only reminds once, or only looks
+ * things up on an app's news, takes no yes. */
 function wantedTask(task: BotRoutineInput): BotRoutineInput {
   const { id, name, instructions, when, sites, appIds, isReminder } = task;
   const news = notNamed(sites, appIds);
@@ -107,10 +112,14 @@ function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
   return { kind: 'once', at: laterAt(when.at, botHost.now()) };
 }
 
+/** Of a task that asked the owner something. */
+const HELD = 'It starts again once the owner has answered what it asked.';
+
 export function schedule(input: Input<'schedule'>): string {
   const { id, title: name, instructions, reminder: isReminder, apps } = input;
   if (id !== undefined && !comingUp().some((task) => task.id === id)) throw noTask(id);
   if (input.unasked && isReminder && !id && input.when.kind === 'once') {
+    takeBack(REMINDER + chatSubject(name), newestWords());
     return remindFromChat(name, instructions, input.when.at);
   }
   const when = whenFor(input.when);
@@ -122,8 +131,9 @@ export function schedule(input: Input<'schedule'>): string {
   assertFits(task);
   const saved = saveRoutine(wantedTask(task));
   if (when.kind === 'event') return `Set up as ${saved}. It starts each time the app says so.`;
-  const nextAt = comingUp().find((each) => each.id === saved)?.nextAt ?? null;
-  const next = nextAt === null ? 'It starts once you are woken up.' : `Next: ${localTime(nextAt)}.`;
+  const { nextAt = null, whenSays } = comingUp().find((each) => each.id === saved) ?? {};
+  const idle = whenSays ? HELD : 'It starts once you are woken up.';
+  const next = nextAt === null ? idle : `Next: ${localTime(nextAt)}.`;
   return `Set up as ${saved}. ${next}`;
 }
 
@@ -131,7 +141,7 @@ const noTask = (id: string) => new ToolRefusal(`There is no task ${id}. Call tas
 
 export function unschedule({ id }: Input<'unschedule'>): string {
   if (!comingUp().some((task) => task.id === id)) throw noTask(id);
-  deleteRoutine(id);
+  deleteRoutine(id, newestWords());
   return 'Dropped.';
 }
 
@@ -158,7 +168,40 @@ const readsOfApp = ({ local }: InstalledApp) =>
 
 const MAY: Record<BotMode, Input<'set_app'>['may']> = { auto: 'always', ask: 'ask', off: 'never' };
 
-export function tasks(): string {
+const clip = (text: string): string =>
+  text.length > WAITING_CHARS ? `${text.slice(0, WAITING_CHARS)}…` : text;
+
+/** The owner's other chats that wait for them. What waits in the bot's own is listed by itself. */
+async function waitingInOtherChats() {
+  try {
+    const rows = (await homeHost.waitingInFrink()).filter(
+      ({ target }) => !('view' in target && target.view === 'bot'),
+    );
+    const listed = rows.slice(0, WAITING_TOLD).map(({ chat, project, title, why, since }) => ({
+      chat: clip(chat),
+      project,
+      needs: clip(title),
+      why: why === null ? undefined : clip(why),
+      since: localTime(since),
+    }));
+    const more = rows.length - listed.length;
+    return {
+      waitingInOtherChats: listed,
+      ...(more > 0 && { andMoreWaiting: more }),
+      // The brief leaves out what is older, and reading every old chat on each call would be slow.
+      onlyFrom: 'the last 7 days. The brief has older ones under Show older questions.',
+    };
+  } catch (error) {
+    log.warn('[bot] could not read what waits in other chats', error);
+    return {
+      waitingInOtherChats: 'Could not be read now, so do not say that nothing waits there.',
+    };
+  }
+}
+
+export async function tasks(): Promise<string> {
+  // Before the rest, some of which is told only once.
+  const elsewhere = await waitingInOtherChats();
   const db = botHost.getDatabase();
   const open = jobsIn(db, OPEN_STATES);
   const isWaiting = (state: string) => state === 'waiting' || state === 'needs_you';
@@ -170,18 +213,23 @@ export function tasks(): string {
       ...task,
       when: when.kind === 'event' ? { kind: when.kind, event: when.event } : when,
       next: nextAt === null ? null : localTime(nextAt),
+      ...(task.id === DAILY_LOOK && { lastLook: lastLook() }),
+      held: when.kind !== 'event' && whenSays ? HELD : undefined,
     })),
   };
   const theirs = {
     // First, as what does not fit is cut off at the end, and this is told only once.
     shownButLeftOut: takeLeftOut(),
-    startOnNews: next.flatMap(({ id, whenSays }) => (whenSays ? [{ id, whenSays }] : [])),
+    startOnNews: next.flatMap(({ id, whenSays, when }) =>
+      when.kind === 'event' ? [{ id, whenSays }] : [],
+    ),
     waitingForTheOwner: pendingJobs().map(({ id, sourceName, title, question, state }) => ({
       id,
       from: sourceName,
       title,
       asks: state === 'waiting' ? 'May I? (yes, always or no)' : question,
     })),
+    ...elsewhere,
     runningOrNext: open
       .filter(({ state }) => !isWaiting(state))
       .map((job) => ({ id: job.id, title: job.title, repliesAt: replyTime(job) })),

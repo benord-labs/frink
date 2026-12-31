@@ -4,6 +4,7 @@ import { getBrowserRegistry } from '../../browser';
 import { withOverlayHidden } from '../../browser/control';
 import { BrowserCdp, snapshotPage } from '../../browser/driver';
 import { BROWSER_PARTITION } from '../../browser/profile';
+import type { BriefRow } from '../../../../shared/types/brief';
 import type { EncodableImage } from '../../chat-artifacts';
 import { chatArtifactsRoot } from '../../chat-artifacts/store';
 import { listPendingQuestionSubChatIds } from '../../claude/ask-user-question-approval';
@@ -73,6 +74,10 @@ export const homeHost = {
   isAsking: (subChatId: string): boolean =>
     listPendingQuestionSubChatIds().includes(subChatId) ||
     listPendingPermissionRequests().some((request) => request.subChatId === subChatId),
+  /** What waits for the owner anywhere in Frink. The brief, which reads the bot, puts its list here. */
+  waitingInFrink: async (): Promise<BriefRow[]> => {
+    throw new Error('The brief has not started');
+  },
   /** Which connectors' tools a chat can use, and which still need a sign-in. */
   connectorTools: () => vendorPluginMcpStatus(),
   cookies: () => session.fromPartition(BROWSER_PARTITION).cookies.get({}),

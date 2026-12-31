@@ -3,7 +3,7 @@ import { Globe } from 'lucide-react';
 import { type ReactElement, useId, useState } from 'react';
 import { pageRows, trailWords } from '../../../../../shared/lib/bot/pages';
 import type { BotTrail } from '../../../../../shared/types/bot';
-import { pastWhen } from '@/lib/bot/bot-when';
+import { pastWhen } from '../../../../../shared/lib/bot/when';
 import { cn } from '@/lib/utils';
 import { BOT_ROW_CLASS } from '../BotRow';
 

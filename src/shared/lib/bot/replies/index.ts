@@ -32,7 +32,7 @@ export const REPLY_WORDS = {
 /** The words of the switch beside it. */
 export const SEND_WORDS = {
   title: 'Show me messages first',
-  note: "Off: it sends what you ask it to. On: in Frink's browser, you see the exact words on a card, and it sends them once you press yes. Jobs from your apps and tasks at set times are not held.",
+  note: 'Off: it sends what you ask it to. On: you see the words first, and it sends them once you say yes. Jobs from your apps are not held.',
 };
 
 /** What was typed as a number of seconds; null for what is none. */

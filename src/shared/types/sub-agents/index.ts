@@ -92,6 +92,8 @@ export type SubAgentReading = {
   problem: string | null;
   /** The pictures are already in the parent's chat. */
   picturesShown: boolean;
+  /** A card of it waits for the owner, also after its turn: a message to be sent. */
+  isAsking: boolean;
 };
 
 export const SUB_AGENT_FILES_MAX = 5;

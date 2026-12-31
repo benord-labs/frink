@@ -20,6 +20,7 @@ import {
   type StoredRoutine,
 } from '../store';
 import { laterAt, localTime } from '../when';
+import { keepDailyLook } from './daily';
 import {
   DAYTIME,
   droppedWords,
@@ -28,6 +29,7 @@ import {
   mayFollowUp,
   mayLook,
   saveMayLook,
+  saveMayLookDaily,
   wasDropped,
 } from './limits';
 import { LOOK, MAX_LOOKS } from './rules';
@@ -40,7 +42,7 @@ const TITLE_MAX = 120;
 type Own = NonNullable<StoredRoutine['own']>;
 type Wish = Pick<StoredRoutine, 'name' | 'instructions' | 'sites' | 'appIds' | 'note'>;
 
-const REMINDER = 'reminder:';
+export const REMINDER = 'reminder:';
 
 const ownRoutines = (): StoredRoutine[] =>
   readRoutines(botHost.getDatabase()).filter(({ own }) => own);
@@ -175,7 +177,10 @@ export function lookerFor(job: BotJobRow): ((look: Look) => string) | undefined 
 /** Turning it off also drops the looks that wait, and stops any that began. */
 export function allowLooks(may: boolean): void {
   saveMayLook(may);
-  if (may) return;
+  if (may) {
+    saveMayLookDaily(true);
+    return keepDailyLook();
+  }
   for (const { id, isReminder } of ownRoutines()) if (!isReminder) endRoutine(id);
   for (const job of jobsIn(botHost.getDatabase(), OPEN_STATES)) {
     if (lookNumber(job) > 0) cancelJob(job.id);

@@ -171,6 +171,18 @@ describe('a step that would send a message', () => {
     expect(await mail.step({ action: 'click', ref: mail.refOf(6), sends: false })).not.toBeNull();
   });
 
+  it.each([
+    ['你好请问这个还在吗我想买', false],
+    ['明日の午後三時に伺います', false],
+    ['พรุ่งนี้เจอกันกี่โมงครับ', false],
+    ['好的谢谢', true],
+    ['東京都渋谷区', true],
+    ['https://shop.example/a-b-c-d-e', true],
+  ])('counts the words of a language without spaces: %s', async (text, isUnsure) => {
+    const step = { action: 'press', key: 'Enter', sends: undefined } as const;
+    expect(await pageOf(chat(text)).step(step)).toMatchObject({ isUnsure });
+  });
+
   it('is held when nothing can be told about the place it presses', async () => {
     expect(await pageOf(COMPOSE).step({ action: 'click', x: 900, y: 900 })).not.toBeNull();
   });

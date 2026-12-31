@@ -18,6 +18,8 @@ export type LiveStreamRecord = {
   terminalDurability?: TranscriptTerminalDurability;
   settledAt?: number;
   error?: string;
+  /** When the usage limit in `error` resets, if the provider said. */
+  resetsAt?: number;
   category?: string;
 };
 
@@ -39,6 +41,7 @@ export type LiveStreamTerminal = {
   streamEpoch: string;
   status: 'settled' | 'error';
   error?: string;
+  resetsAt?: number;
   category?: string;
   parts?: unknown[];
 } & TranscriptTerminalDurability;

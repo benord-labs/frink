@@ -18,8 +18,10 @@ export const writtenSchema = z.object({
 export type Written = z.infer<typeof writtenSchema>;
 
 /** What the owner is shown before it goes: each field, then the words themselves, whole. */
-export function writtenText({ button, fields, messages }: Written): string {
+export function writtenText({ title, button, fields, messages }: Written): string {
   const about = fields.map(({ name, value }) => (name ? `${name}: ${value}` : value));
+  // In a chat, the page's title is often all that says who it goes to.
+  if (title.trim()) about.push(`Page: ${title.trim().slice(0, 100)}`);
   if (button) about.push(`Button: ${button}`);
   return [about.join('\n'), ...messages.map(({ value }) => value)].filter(Boolean).join('\n\n');
 }

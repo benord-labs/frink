@@ -4,18 +4,26 @@ import log from 'electron-log';
 import type { BotJobState } from '../../../shared/types/bot';
 import { Listeners } from '../../../shared/utils/listeners';
 import { findApp, isWork } from '../apps/installed';
+import { getChatById } from '../db/repos/chats';
+import { setChatAiAccount } from '../db/repos/project-ai-accounts';
 import { captureContained } from '../sentry';
+import { noteLookedIn, servicesFor } from './follow-ups/daily/last';
+import { DAILY_LOOK, LOOKS_NOW } from './follow-ups/rules';
 import { botHost } from './host';
+import { heldUntil, holdForLimit, loginNow } from './limit';
 import { rulesOut } from './home/avoid';
 import { keepPicture } from './home/files';
 import { readProfile } from './home/store';
+import { foundBefore } from './news/known';
 import { notePages } from './pages';
 import { botPrompt, jobMessage } from './prompt';
 import { isAsked, type OpenQuestion, openQuestions, settleQuestions } from './questions';
 import { beginsAt } from './replies';
 import { type BotOutcome, type BotScope, type Look, openBotScope, type Reminder } from './scope';
+import { answerHeld } from './sends';
 import { PROOF } from './tools';
 import {
+  type BotChat,
   besideId,
   besideSince,
   type BotJobRow,
@@ -46,6 +54,8 @@ export const BOT_TIMING = {
   /** How long the agent may keep talking once it has ended its job. */
   lingerMs: 30_000,
   pollMs: 250,
+  /** How long to wait for a turn that is over to write how it ended. */
+  settleMs: 10_000,
 };
 
 /** How one turn of a job ended. */
@@ -54,7 +64,7 @@ type JobEnd = Pick<BotJobRow, 'summary' | 'question' | 'ask' | 'about' | 'nothin
   note?: string | null;
   /** The words a question is about. */
   preview?: string | null;
-  state: Extract<BotJobState, 'done' | 'failed' | 'cancelled' | 'needs_you'>;
+  state: Extract<BotJobState, 'queued' | 'done' | 'failed' | 'cancelled' | 'needs_you'>;
 };
 
 const NOTHING_SAID = { summary: null, question: null, ask: null, about: null, nothingNew: false };
@@ -65,6 +75,9 @@ const NO_LOGIN = failed('I need a Claude login. Add one, then try again.');
 const NOT_ALLOWED = failed('The app may no longer use me on these sites.');
 const NO_OUTCOME = 'I stopped before it was done.';
 const CUT_OFF = failed('Frink closed in the middle of it, so part of it may be done already.');
+
+/** Claude's usage limit ended the turn before it did anything, so the job has its turn again. */
+const AFTER_LIMIT: JobEnd = { ...NOTHING_SAID, state: 'queued' };
 
 type Working = { sourceId: string; stop: (end: JobEnd) => void; over: Promise<void> };
 
@@ -107,7 +120,12 @@ const isGiven = ({ sourceId, instructions }: BotJobRow): boolean =>
  * found, and what an app tells, is what the owner wanted to hear. */
 function newsOf(job: BotJobRow): string | null {
   const { sourceKind, sourceName, title, state, summary, nothingNew, dismissed } = job;
-  if (isNews(job)) return isGiven(job) ? null : `${sourceName}: ${summary}`;
+  // It can wait until the owner next opens the chat.
+  if (job.key === LOOKS_NOW) return null;
+  if (isNews(job)) {
+    const found = foundBefore(job);
+    return isGiven(job) ? null : `${sourceName}: ${summary}${found ? `\n${found}` : ''}`;
+  }
   if (state === 'waiting') return `${sourceName} asks: ${title}. Shall I?`;
   if (state === 'needs_you') return `I need you for this: ${title}`;
   // Nobody asked for the bot's own look, so nobody misses it.
@@ -125,13 +143,20 @@ export function tellOwner(job: BotJobRow): void {
 /** Whether that is worth telling, for the phone. */
 export const isTold = (job: BotJobRow): boolean => newsOf(job) !== null;
 
-function endFrom(outcome: BotOutcome | null, subChatId: string): JobEnd {
+function endFrom({ outcome, subChatId, held }: BotScope, login: string): JobEnd {
   if (outcome === null) {
+    const limit = botHost.limitBeforeWork(subChatId);
+    if (limit) {
+      holdForLimit(limit.resetsAt, login);
+      return AFTER_LIMIT;
+    }
     const why = botHost.turnError(subChatId);
     return failed(why ? `${NO_OUTCOME} ${why.slice(0, 300)}` : NO_OUTCOME);
   }
   if ('question' in outcome) {
-    return { ...NOTHING_SAID, ...outcome, state: 'needs_you' };
+    // Frink adds the words itself: the owner says yes to them, not to what the agent says of them.
+    const preview = outcome.ask === 'question' && held ? { preview: held } : {};
+    return { ...NOTHING_SAID, ...outcome, ...preview, state: 'needs_you' };
   }
   const { ok, summary, nothingNew, note } = outcome;
   // Without a note, what the owner was told is what the next run compares with.
@@ -156,6 +181,25 @@ async function untilTurnOver(scope: BotScope, signal: AbortSignal): Promise<void
     if (signal.aborted || lingers) await botHost.stopTurn(scope.subChatId);
     await sleep(BOT_TIMING.pollMs);
   }
+  if (scope.outcome) return;
+  for (let left = BOT_TIMING.settleMs; left > 0; left -= BOT_TIMING.pollMs) {
+    if (!botHost.isSettling(scope.subChatId)) return;
+    await sleep(BOT_TIMING.pollMs);
+  }
+}
+
+/** The chat this turn runs in. One from an earlier turn moves along when the owner picked another
+ * login since, or it would go on meeting the old one's limit. */
+async function chatFor(job: BotJobRow, login: string): Promise<BotChat> {
+  const db = botHost.getDatabase();
+  const { chatId, subChatId } = job;
+  if (!chatId || !subChatId) return createJobChat(db, job, login);
+  const isOnIt = (await getChatById(db, chatId))?.accountId === login;
+  if (!isOnIt) {
+    await setChatAiAccount(db, chatId, login);
+    await botHost.dropSession(subChatId);
+  }
+  return { chatId, subChatId };
 }
 
 /** What a job may do. One that only reads just gets the app tools that say they do. */
@@ -164,6 +208,8 @@ async function limitsOf(
 ): Promise<Pick<BotScope, 'apps' | 'sites' | 'isLook' | 'isSignedOut'>> {
   const { apps, sites } = job;
   const ways = { isLook: lookNumber(job) > 0, isSignedOut: isSignedOut(job) };
+  // It reads the owner's services, so it gets nothing that could carry their words elsewhere.
+  if (job.sourceId === DAILY_LOOK) return { ...ways, isLook: true, apps: [], sites: new Set() };
   if (sites !== 'any' && !ways.isLook) return { ...ways, apps, sites: new Set(sites) };
   const reading = apps.map(async ({ appId }) => ({
     appId,
@@ -182,8 +228,10 @@ function closeSettled(sourceId: string, given: OpenQuestion[], outcome: BotOutco
   for (const { chatId } of closed) if (chatId) botHost.closeBrowser(chatId);
 }
 
-/** Not from a job on any site: nobody writes to the owner there, and any page could say so. */
+/** Not from a job on any site: nobody writes to the owner there, and any page could say so. Nor from the
+ * daily look, whose very job is who waits, in the few lines it may say. */
 function tellBeside(job: BotJobRow, outcome: BotOutcome | null): void {
+  if (job.sourceId === DAILY_LOOK) return;
   if (!outcome || 'question' in outcome || !outcome.alsoSaw || job.sites === 'any') return;
   hooks?.tellBeside(job, outcome.alsoSaw);
 }
@@ -194,13 +242,19 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
   if (!stillAllowed(job)) return NOT_ALLOWED;
   const login = claudeLogin(db);
   if (!login) return NO_LOGIN;
+  const startedOn = loginNow();
   const limits = await limitsOf(job);
+  const isDaily = job.sourceId === DAILY_LOOK;
+  const { reached: services, missed } = await servicesFor(job);
   if (signal.aborted) {
     // SAFETY: `stop` always aborts with the end as its reason.
     return signal.reason as JobEnd;
   }
-  const { chatId, subChatId } = job;
-  const chat = chatId && subChatId ? { chatId, subChatId } : createJobChat(db, job, login);
+  const chat = await chatFor(job, login);
+  if (signal.aborted) {
+    // SAFETY: as above; the owner may stop it while its chat moves to another login.
+    return signal.reason as JobEnd;
+  }
   const started = moveJob(db, job.id, ['queued'], {
     state: 'running',
     startedAt: botHost.now(),
@@ -226,16 +280,24 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     ...chat,
     systemPrompt: botPrompt(readMemory(db)),
     ...limits,
+    services,
+    onRead: noteLookedIn,
+    isOwnTask: job.sourceKind === 'routine',
     files: new Set(job.files),
     signal,
     keepPicture: () => keepPicture(chat),
     isAsked: (about) => isAsked(db, job, about),
-    remind: hooks && ((reminder) => hooks?.remind(job, reminder) ?? ''),
-    lookAgain: hooks?.lookerFor(job),
+    // What it reads there is other people's, so it can leave nothing that acts later.
+    remind: isDaily ? undefined : hooks && ((reminder) => hooks?.remind(job, reminder) ?? ''),
+    lookAgain: isDaily ? undefined : hooks?.lookerFor(job),
   });
+  answerHeld(chat.subChatId, job.ask === 'question' ? job.reply : null);
   const stopNoting = notePages({ jobId: job.id, chatId: chat.chatId });
   try {
-    await botHost.send(chat, jobMessage({ ...job, apps: limits.apps }, questions, now, told));
+    await botHost.send(
+      chat,
+      jobMessage({ ...job, apps: limits.apps, services, missed }, questions, now, told),
+    );
     await untilTurnOver(scope, signal);
     if (!scope.outcome && signal.aborted) {
       // SAFETY: `stop` always aborts with the end as its reason.
@@ -245,7 +307,7 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
       closeSettled(job.sourceId, questions, scope.outcome);
       tellBeside(job, scope.outcome);
     }
-    return endFrom(scope.outcome, chat.subChatId);
+    return endFrom(scope, startedOn);
   } finally {
     scope.running = false;
     stopNoting();
@@ -256,10 +318,18 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
 
 function settle(job: BotJobRow, { note, ...end }: JobEnd): void {
   const db = botHost.getDatabase();
-  const over = end.state !== 'needs_you';
+  const over = end.state !== 'needs_you' && end.state !== 'queued';
   const row = moveJob(db, job.id, ['queued', 'running'], {
     ...end,
     endedAt: over ? botHost.now() : null,
+    // Its turn took the owner's answer, and the next one needs it again.
+    ...(end.state === 'queued' && {
+      startedAt: job.startedAt,
+      ask: job.ask,
+      question: job.question,
+      reply: job.reply,
+      summary: job.summary,
+    }),
   });
   if (!row) return;
   if (note && job.sourceKind === 'routine') changeRoutine(db, job.sourceId, { note });
@@ -325,7 +395,7 @@ function lookAgainAt(times: number[]): void {
 export function startJobs(): void {
   if (stopped || !botHost.isAwakeToStay()) return;
   const db = botHost.getDatabase();
-  if (readPaused(db)) return;
+  if (readPaused(db) || heldUntil() !== null) return;
   const queued = jobsIn(db, ['queued']).map((job) => ({ job, at: beginsAt(job) }));
   lookAgainAt(queued.flatMap(({ at }) => at ?? []));
   for (const { job, at } of queued) {

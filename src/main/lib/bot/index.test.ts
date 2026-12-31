@@ -9,7 +9,14 @@ import { deleteApp, findApp } from '../apps/installed';
 import { appsChanged, resetAppRunnerForTests } from '../apps/runner';
 import * as database from '../db';
 import { setPreference } from '../db/repos/composer-settings';
-import { createChat, listAllArchivedChats, listAllChats, unarchiveChat } from '../db/repos/chats';
+import {
+  createChat,
+  getChatById,
+  listAllArchivedChats,
+  listAllChats,
+  unarchiveChat,
+} from '../db/repos/chats';
+import { claudeCodeCredentials } from '../db/schema';
 import { readTranscript } from '../db/repos/sub-chat-messages';
 import { createSubChat, readSubChatRow, resolveSendMode } from '../db/repos/sub-chats';
 import { getOrStartDynamicChatMcpUrl } from '../mcp/dynamic-chat-server';
@@ -24,7 +31,7 @@ import { botHost } from './host';
 import { type JobRequest, requestJob } from './requests';
 import { checkRoutines, comingUp, saveRoutine } from './routines';
 import { BOT_TIMING, startJobs } from './runner';
-import { resetBotScopesForTests } from './scope';
+import { botScope, resetBotScopesForTests } from './scope';
 import * as store from './store';
 import { type AgentTurn, finishes, SHOP, TestHost, worksForever } from './test-host';
 import { repeatSchemas } from './when';
@@ -387,6 +394,160 @@ describe('a running job', () => {
     await reaches(id, 'done');
   });
 
+  describe('at Claude’s usage limit', () => {
+    const HOUR_MS = 3_600_000;
+    /** The turn ends on the limit at once, until there is room again. */
+    const limitUntil = (resetsAt: number | null) => {
+      botHost.limitBeforeWork = () => ({ resetsAt });
+      host.agent = async () => undefined;
+    };
+    const hasRoom = () => {
+      botHost.limitBeforeWork = () => null;
+      host.agent = finishes;
+    };
+
+    const picksOtherLogin = () => {
+      host.db.update(claudeCodeCredentials).set({ isDefault: false }).run();
+      host.db
+        .insert(claudeCodeCredentials)
+        .values({ id: 'other', type: 'claude-code', isDefault: true, accountLabel: 'Home' })
+        .run();
+    };
+
+    it('waits for the reset with all other jobs, tells it once, and then does the job', async () => {
+      const resetsAt = host.now + 2 * HOUR_MS;
+      limitUntil(resetsAt);
+      const { id } = await ask();
+      await vi.waitFor(() => expect(host.notified).toHaveLength(1));
+      expect(host.notified[0]).toMatch('usage limit is reached. My jobs go on at');
+      await reaches(id, 'queued');
+      const other = await ask({ key: 'phone-2' });
+      hasRoom();
+      host.now = resetsAt;
+      startJobs();
+      expect(host.sent).toHaveLength(1);
+
+      host.now = resetsAt + 60_000;
+      startJobs();
+      await reaches(id, 'done');
+      await reaches(other.id, 'done');
+      expect(host.sent[1]?.text).toMatch(/^Job from Stockroom: Post the blue phone/);
+      expect(host.notified).toHaveLength(1);
+    });
+
+    it('tries again now and then when nobody says when it resets, and tells that once', async () => {
+      limitUntil(null);
+      const { id } = await ask();
+      for (const tries of [1, 2, 3]) {
+        await vi.waitFor(() => expect(host.sent).toHaveLength(tries));
+        await reaches(id, 'queued');
+        host.now += 30 * 60_000;
+        startJobs();
+      }
+      expect(host.notified).toHaveLength(1);
+    });
+
+    it('goes on at once when somebody else signs in', async () => {
+      limitUntil(host.now + 2 * HOUR_MS);
+      const { id } = await ask();
+      await reaches(id, 'queued');
+      await vi.waitFor(() => expect(host.notified).toHaveLength(1));
+      hasRoom();
+      botHost.claudeAccount = () => 'somebody else';
+      startJobs();
+      await reaches(id, 'done');
+    });
+
+    it('does not hold the login the owner picked while the turn ran', async () => {
+      botHost.limitBeforeWork = () => {
+        botHost.claudeAccount = () => 'somebody else';
+        hasRoom();
+        return { resetsAt: host.now + 2 * HOUR_MS };
+      };
+      host.agent = async () => undefined;
+      const { id } = await ask();
+      await reaches(id, 'done');
+      expect(host.sent).toHaveLength(2);
+      expect(host.notified).toEqual([]);
+    });
+
+    it('does not hold the login the owner picked while the job was being set up', async () => {
+      botHost.limitBeforeWork = () => {
+        hasRoom();
+        return { resetsAt: host.now + 2 * HOUR_MS };
+      };
+      host.agent = async () => undefined;
+      host.isAwake = false;
+      const { id } = await ask();
+      host.isAwake = true;
+      startJobs();
+      botHost.claudeAccount = () => 'somebody else';
+      await reaches(id, 'done');
+      expect(host.sent).toHaveLength(2);
+      expect(host.notified).toEqual([]);
+    });
+
+    it('goes on in the same chat on the login the owner picks', async () => {
+      limitUntil(host.now + 2 * HOUR_MS);
+      const { id } = await ask();
+      await vi.waitFor(() => expect(host.notified).toHaveLength(1));
+      await reaches(id, 'queued');
+      const { chatId } = host.sent[0];
+      picksOtherLogin();
+      hasRoom();
+      const dropped: string[] = [];
+      botHost.dropSession = async (subChatId) => void dropped.push(subChatId);
+      startJobs();
+      await reaches(id, 'done');
+      expect(host.sent[1].chatId).toBe(chatId);
+      expect((await getChatById(host.db, chatId))?.accountId).toBe('other');
+      expect(dropped).toEqual([host.sent[0].subChatId]);
+    });
+
+    it('sends nothing for a job stopped while its chat moves to another login', async () => {
+      limitUntil(host.now + 2 * HOUR_MS);
+      const { id } = await ask();
+      await vi.waitFor(() => expect(host.notified).toHaveLength(1));
+      await reaches(id, 'queued');
+      picksOtherLogin();
+      hasRoom();
+      botHost.dropSession = async () => {
+        await caller.cancel({ id });
+      };
+      startJobs();
+      await reaches(id, 'cancelled');
+      expect(host.sent).toHaveLength(1);
+    });
+
+    it('waits for a turn to write its end before it reads that as a limit', async () => {
+      let looks = 0;
+      botHost.isSettling = () => (looks += 1) < 4;
+      botHost.limitBeforeWork = () => (looks < 4 ? null : { resetsAt: host.now + HOUR_MS });
+      host.agent = async () => undefined;
+      const { id } = await ask();
+      await vi.waitFor(() => expect(host.notified).toHaveLength(1));
+      await reaches(id, 'queued');
+    });
+
+    it('keeps the owner’s answer for the turn that comes after it', async () => {
+      host.agent = async (turn) => {
+        await turn.call('bot_ask', { question: 'Which colour?', kind: 'question' });
+      };
+      const { id } = await ask();
+      await reaches(id, 'needs_you');
+      const resetsAt = host.now + HOUR_MS;
+      limitUntil(resetsAt);
+      await caller.answer({ id, text: 'The blue one' });
+      await vi.waitFor(() => expect(host.notified).toHaveLength(2));
+      await reaches(id, 'queued');
+      hasRoom();
+      host.now = resetsAt + 60_000;
+      startJobs();
+      await reaches(id, 'done');
+      expect(host.sent.at(-1)?.text).toContain('The blue one');
+    });
+  });
+
   it('is stopped when it talks on after its end, which still counts', async () => {
     BOT_TIMING.lingerMs = 0;
     host.agent = async (turn) => {
@@ -697,7 +858,26 @@ describe('routines', () => {
     }
   });
 
-  it('skips a time while its last run is not over or waits for the owner, and says so', async () => {
+  it('shows the owner a message before it goes, when they chose that', async () => {
+    host.agent = async ({ subChatId, call }) => {
+      const scope = botScope(subChatId);
+      if (!scope?.isOwnTask) throw new Error('It is not one of their tasks.');
+      scope.held = 'To: desk@shop.example\n\nIs Friday still fine?';
+      return call('bot_ask', { question: 'May I send this?', kind: 'question' });
+    };
+    await save({ ...daily, appIds: [] });
+    later(DAY_MS);
+    const [job] = await jobs();
+    expect(await reaches(job.id, 'needs_you')).toMatchObject({
+      question: 'May I send this?',
+      preview: 'To: desk@shop.example\n\nIs Friday still fine?',
+    });
+    host.agent = finishes;
+    await caller.answer({ id: job.id, text: 'yes' });
+    expect(await reaches(job.id, 'done')).toMatchObject({ preview: null });
+  });
+
+  it('skips a time while its last run is not over or waits at a login', async () => {
     host.agent = ({ call }) => call('bot_ask', { question: 'Sign in?', kind: 'sign_in' });
     await save({ ...daily, appIds: [], when: { kind: 'every', minutes: 60 } });
     const start = host.now;
@@ -739,6 +919,7 @@ describe('routines', () => {
     host.agent = worksForever;
     await save({ ...daily, appIds: [] });
     later(21 * HOUR_MS);
+    await vi.waitFor(() => expect(host.sent).toHaveLength(1));
     await stopBot();
     host.now += DAY_MS;
     host.agent = finishes;

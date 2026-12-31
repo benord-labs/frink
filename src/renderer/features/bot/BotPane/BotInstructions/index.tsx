@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { sitesText } from '../../../../../shared/lib/bot/sites-text';
 import { BOT_MEMORY_MAX, type BotAlways } from '../../../../../shared/types/bot';
-import { pastTime } from '@/lib/bot/bot-when';
+import { pastTime } from '../../../../../shared/lib/bot/when';
 import { BOT_ROW_CLASS } from '../BotRow';
 
 export type BotInstructionsProps = {

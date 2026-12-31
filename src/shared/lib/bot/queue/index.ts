@@ -1,19 +1,22 @@
+import { dayAndClock } from '../clock';
 import { repliesAt } from '../replies';
 import type { BotItem } from '../../../types/bot';
 
 type Job = Pick<BotItem, 'id' | 'state' | 'title'> &
-  Partial<Pick<BotItem, 'beginsAt'>> & { app: { name: string } | null };
+  Partial<Pick<BotItem, 'beginsAt' | 'heldUntil'>> & { app: { name: string } | null };
 
 const isQueued = ({ state }: Pick<Job, 'state'>): boolean => state === 'queued';
 
 /** A job the bot has yet to start, and the words for it in the queue on its message box. `when` is
- * for an answer that waits for its time. */
+ * for one that waits: for its time, or for Claude's usage limit. */
 export type QueuedJob = { id: string; words: string; when?: string };
 
 /** What the bot has yet to start, the next one first. */
-export function queueOf(items: Job[] = []): QueuedJob[] {
-  return items.filter(isQueued).map(({ id, app, title, beginsAt }) => {
+export function queueOf(items: Job[] = [], now = new Date()): QueuedJob[] {
+  return items.filter(isQueued).map(({ id, app, title, beginsAt, heldUntil }) => {
     const words = app ? `${app.name}: ${title}` : title;
+    if (heldUntil)
+      return { id, words, when: `Usage limit, next try ${dayAndClock(new Date(heldUntil), now)}` };
     return beginsAt ? { id, words, when: repliesAt(beginsAt) } : { id, words };
   });
 }

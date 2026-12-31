@@ -8,6 +8,7 @@ import { findApp } from '../apps/installed';
 import { onAppsChanged } from '../apps/runner';
 import { captureContained } from '../sentry';
 import { alertHeld, lookerFor, remindFromJob, tellBeside } from './follow-ups';
+import { keepDailyLook } from './follow-ups/daily';
 import { startHome, startOnGiven, stopHome } from './home';
 import { renewStart } from './home/start';
 import { readProfile } from './home/store';
@@ -77,6 +78,7 @@ function onApps(): void {
 function check(): void {
   try {
     dropOldPages();
+    keepDailyLook();
     checkRoutines();
     alertHeld();
     // The timer for an answer that waits stands still while the computer sleeps.

@@ -5,6 +5,7 @@ import type { BrowserToolName } from '../../../shared/lib/browser/tool-names';
 import { FRINK_MCP_KEY, frinkToolPartName } from '../../../shared/lib/mcp-tool-name';
 import type { BotAskKind } from '../../../shared/types/bot';
 import type { BotJobApp } from '../db/schema/bot-jobs';
+import type { Service } from './services';
 
 // What the chat of a job may use. Every gate asks here, so this file imports no other part of Frink.
 
@@ -49,6 +50,15 @@ export type BotScope = {
   readonly systemPrompt: string;
   readonly apps: readonly BotJobApp[];
   readonly sites: ScopeSites;
+  /** What the owner connected in Frink that the job may read in. Such a job may use no site: what it
+   * reads there could have it carry the owner's mail off in an address. */
+  readonly services?: readonly Service[];
+  /** Hears the name of each service the job reads in. */
+  readonly onRead?: (service: string) => void;
+  /** A task of the owner's own, which they may want to see the messages of; not a job from an app. */
+  readonly isOwnTask?: boolean;
+  /** The words of a message it may not send yet, which the owner sees beside its question. */
+  held?: string;
   /** Its browser is signed in nowhere, and stays so. */
   readonly isSignedOut?: boolean;
   /** Real paths the browser may attach. */
@@ -105,7 +115,9 @@ const JOB_OVER = 'This job is over, so no tool can be used. Stop here.';
 const scopes = new Map<string, BotScope>();
 
 /** Limits a chat to one job from now on, before its turn starts. */
-export function openBotScope(limits: Omit<BotScope, 'running' | 'outcome' | 'blocked'>): BotScope {
+export function openBotScope(
+  limits: Omit<BotScope, 'running' | 'outcome' | 'blocked' | 'held'>,
+): BotScope {
   const scope: BotScope = { ...limits, running: true, outcome: null, blocked: null };
   scopes.set(limits.subChatId, scope);
   return scope;
@@ -143,6 +155,12 @@ function appToolAllowed({ apps }: BotScope, fullName: string): boolean {
   });
 }
 
+function serviceReads({ services, onRead }: BotScope, fullName: string): boolean {
+  const service = services?.find(({ reads }) => reads.includes(fullName));
+  if (service) onRead?.(service.name);
+  return service !== undefined;
+}
+
 const mayAct = ({ running, outcome, signal }: BotScope): boolean =>
   running && outcome === null && !signal?.aborted;
 
@@ -168,7 +186,9 @@ export function judgeBotTool(subChatId: string, fullName: string): BotVerdict | 
   if (!scope) return undefined;
   if (!mayAct(scope)) return { allowed: false, message: JOB_OVER };
   const own = [...BOT_FRINK_TOOLS].some((tool) => fullName === frinkToolPartName(tool));
-  if (own || appToolAllowed(scope, fullName)) return { allowed: true };
+  if (own || appToolAllowed(scope, fullName) || serviceReads(scope, fullName)) {
+    return { allowed: true };
+  }
   return { allowed: false, message: `${fullName} is not one of this job's tools.` };
 }
 
@@ -206,7 +226,11 @@ export function botServers<T extends object>(
 ): Record<string, T> | undefined {
   const scope = botScope(subChatId);
   if (!scope || !servers) return servers;
-  const names = new Set([FRINK_MCP_KEY, ...scope.apps.map(({ appId }) => appServer(appId))]);
+  const names = new Set([
+    FRINK_MCP_KEY,
+    ...scope.apps.map(({ appId }) => appServer(appId)),
+    ...(scope.services ?? []).map(({ server }) => server),
+  ]);
   return Object.fromEntries(
     Object.entries(servers).flatMap(([name, server]) =>
       names.has(name) ? [[name, { ...server, alwaysLoad: true }]] : [],
@@ -217,9 +241,12 @@ export function botServers<T extends object>(
 /** Spawn options that take away what a job never has: built-in tools, sub-agents, skills, plugins,
  * the owner's hooks and memory. Nothing for a chat that is not the bot's. */
 export function botSpawnOptions(subChatId: string) {
-  if (!botScope(subChatId)) return {};
+  const scope = botScope(subChatId);
+  if (!scope) return {};
   return {
     tools: [],
+    // Refused as well; left out here so that their descriptions cost nothing.
+    disallowedTools: (scope.services ?? []).flatMap(({ others }) => others),
     agents: {},
     settingSources: [],
     strictMcpConfig: true,

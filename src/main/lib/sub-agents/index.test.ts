@@ -29,6 +29,7 @@ import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import * as client from '../socket/client';
 import { ChatBusyError, DuplicateMessageError } from '../socket/execution/send-admission';
 import { emitLiveChatEvent, TURN_SENT, TURN_STEERED } from '../socket/streaming/live-stream/events';
+import { createPendingPermissionRequestBroker } from '../socket/streaming/pending-permission/request';
 import { claudeWithinParent, codexWithinParent, launchEnv, withinParent } from './connectors';
 import { SUB_AGENT_TIMING, subAgentHost } from './host';
 import {
@@ -414,7 +415,43 @@ describe('the end of a job', () => {
       files: [list],
       problem: null,
       picturesShown: false,
+      isAsking: false,
     });
+  });
+
+  it('still asks when its turn is over but a card of it waits for the owner', async () => {
+    parentChat();
+    const row = await start();
+    const { chatId, subChatId } = row;
+    const cards = createPendingPermissionRequestBroker({
+      getExecutionSignal: () => undefined,
+      onResponse: () => undefined,
+      sendDismiss: () => undefined,
+      sendRequest: () => undefined,
+    });
+    const answer = cards.request(
+      {
+        chatId,
+        subChatId,
+        requestId: 'send-1',
+        type: 'mcp_tool',
+        path: 'browser_act',
+        operation: 'mcp_tool',
+      },
+      null,
+    );
+    expect(await readSubAgent(PARENT, row.id)).toMatchObject({
+      state: 'needs_permission',
+      isAsking: true,
+    });
+    await finish(subChatId, [text('It waits for them.')]);
+    await isNow(row.id, 'done');
+
+    const asking = { state: 'done', answer: 'It waits for them.', isAsking: true };
+    expect(await readSubAgent(PARENT, row.id)).toMatchObject(asking);
+    cards.drain();
+    await answer;
+    expect(await readSubAgent(PARENT, row.id)).toMatchObject({ ...asking, isAsking: false });
   });
 
   it('is not over while it waits for work it left running', async () => {

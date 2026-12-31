@@ -181,7 +181,7 @@ it('cannot leave its frame, or pass for the owner', () => {
 });
 
 describe('when there is a lot', () => {
-  it('has the newest 15, says how many are left out, and tasks has those once', () => {
+  it('has the newest 15, says how many are left out, and tasks has those once', async () => {
     for (let n = 1; n <= 20; n++) news(`${n}`, undefined, `id: ${n}`);
     const { note, items } = give();
     expect(items.map(({ text }) => text)).toEqual(
@@ -192,10 +192,10 @@ describe('when there is a lot', () => {
     // Still there after a message with room for all.
     news('21');
     give();
-    const told = tasks().split('"shownButLeftOut":')[1]?.split(']')[0];
+    const told = (await tasks()).split('"shownButLeftOut":')[1]?.split(']')[0];
     expect(told).toMatch(/"News 1".*"News 5"/);
     expect(told).not.toMatch(/News 6|id: 1"/);
-    expect(tasks()).not.toMatch('shownButLeftOut');
+    expect(await tasks()).not.toMatch('shownButLeftOut');
   });
 
   it('clips each one, and stays below what Claude takes from a hook', () => {
@@ -226,7 +226,7 @@ describe('when there is a lot', () => {
     expect(note).toMatch(`${15 - items.length} older ones are left out`);
   });
 
-  it('is told in tasks before long questions, which may be cut off', () => {
+  it('is told in tasks before long questions, which may be cut off', async () => {
     for (let n = 1; n <= 20; n++) news(`${n}`);
     give();
     for (let n = 1; n <= 16; n++) {
@@ -234,15 +234,15 @@ describe('when there is a lot', () => {
       change(id, 'waiting', { state: 'running', startedAt: host.now });
       change(id, 'running', { state: 'needs_you', question: 'q'.repeat(1_000), ask: 'question' });
     }
-    const told = tasks();
+    const told = await tasks();
     expect(told).toContain('[truncated');
     expect(told).toMatch(/"shownButLeftOut":\[[^\]]*"News 1"[^\]]*"News 5"[^\]]*\]/);
   });
 
-  it('says nothing of it in tasks when all of it fitted', () => {
+  it('says nothing of it in tasks when all of it fitted', async () => {
     news('1');
     give();
-    expect(tasks()).not.toMatch('shownButLeftOut');
+    expect(await tasks()).not.toMatch('shownButLeftOut');
   });
 });
 
@@ -260,7 +260,7 @@ describe('a question that is over', () => {
     return id;
   };
 
-  it('keeps its words and its subject when the owner put it aside', () => {
+  it('keeps its words and its subject when the owner put it aside', async () => {
     cancelJob(asks(), 'no');
     expect(give().items).toMatchObject([
       {
@@ -269,20 +269,20 @@ describe('a question that is over', () => {
         about: 'listing-42',
       },
     ]);
-    expect(tasks()).toContain('The blue phone has a crack');
+    expect(await tasks()).toContain('The blue phone has a crack');
   });
 
-  it('is not called unanswered when the owner answered it, and then stopped the job', () => {
+  it('is not called unanswered when the owner answered it, and then stopped the job', async () => {
     const id = asks();
     change(id, 'needs_you', { state: 'queued', reply: 'yes, message them' });
     cancelJob(id);
     expect(give().items).toMatchObject([{ kind: 'job cancelled' }]);
-    expect(tasks()).not.toContain('The blue phone has a crack');
+    expect(await tasks()).not.toContain('The blue phone has a crack');
   });
 
-  it('does not bring back why an earlier try failed', () => {
+  it('does not bring back why an earlier try failed', async () => {
     const { id } = add('q', { state: 'queued', endedAt: null, summary: 'The site was down.' });
     cancelJob(id, 'no');
-    expect(tasks()).not.toContain('The site was down');
+    expect(await tasks()).not.toContain('The site was down');
   });
 });

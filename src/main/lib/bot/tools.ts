@@ -185,8 +185,11 @@ export function botToolList<T extends { name: string }>(subChatId: string | unde
   if (home) return [...all.filter(({ name }) => name !== MOVE_CHAT), ...home.tools];
   const scope = subChatId ? botScope(subChatId) : undefined;
   if (!scope) return all;
-  const has = ({ name }: { name: string }) =>
-    name === BOT_ASK ? !scope.isLook : name !== BOT_LOOK_AGAIN || !!scope.lookAgain;
+  const has = ({ name }: { name: string }) => {
+    if (name === BOT_ASK) return !scope.isLook;
+    if (name === BOT_REMIND) return !!scope.remind;
+    return name !== BOT_LOOK_AGAIN || !!scope.lookAgain;
+  };
   return [...all.filter(({ name }) => BOT_FRINK_TOOLS.has(name)), ...TOOLS.filter(has)];
 }
 

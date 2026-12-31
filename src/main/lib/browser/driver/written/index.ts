@@ -47,7 +47,22 @@ function* upFrom({ node, frame }: Spot): Generator<AxNode> {
 const nearest = (spot: Spot, roles: ReadonlySet<string>): AxNode | undefined =>
   upFrom(spot).find((node) => roles.has(axString(node.role)));
 
-const words = (text: string): number => text.split(/\s+/).filter(Boolean).length;
+/** Scripts that put no spaces between words. A page's own copy of this is in `script-guard.ts`. */
+const UNSPACED =
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
+const parts = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+/** Without spaces, the parts a sentence falls into are about half words: a place name has many too. */
+const wordsIn = (run: string): number =>
+  UNSPACED.test(run)
+    ? Math.ceil([...parts.segment(run)].filter((part) => part.isWordLike).length / 2)
+    : 1;
+
+const words = (text: string): number =>
+  text
+    .split(/\s+/)
+    .filter(Boolean)
+    .reduce((sum, run) => sum + wordsIn(run), 0);
 
 /** Whether someone can write here, other than a password. */
 const isBox = (node: AxNode, { capture }: Frame): boolean =>

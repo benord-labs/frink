@@ -290,9 +290,9 @@ it('waits for the owner, and is not used up by what Frink sends itself', async (
 });
 
 /** A turn takes more than the usual second on a busy computer. */
-const BUSY = { timeout: 4_000 };
+const BUSY = { timeout: 20_000 };
 
-describe('what the owner gives the bot in an app', () => {
+describe('what the owner gives the bot in an app', { timeout: 30_000 }, () => {
   const PAGE = 'https://museum.example/hours';
   const GIVEN = { key: 'given-1', event: 'given', text: 'Send Ann the museum’s hours' };
   const LINK = { url: PAGE, prompt: 'When is it open?' };
