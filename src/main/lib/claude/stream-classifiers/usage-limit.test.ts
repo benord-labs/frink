@@ -7,7 +7,30 @@ import {
 
 const LIMIT_TEXT = "You've hit your limit · resets 2:20pm (Europe/London)";
 
+/** Claude's wording since it names the limit: from real stops and from its program. */
+const NAMED_LIMITS = [
+  "You've hit your 5-hour limit · resets 1:30pm (Europe/London)",
+  "You've hit your weekly limit · resets Jan 2, 2027 at 6am (Europe/London)",
+  "You've hit your session limit · resets 3am (Europe/London)",
+  "You've hit your monthly spend limit",
+  "You've hit your monthly spend limit · /usage-credits to raise it",
+  "You've hit your monthly spend limit. See Usage in Settings or switch models to continue this chat.",
+  "You've reached your Fable limit for this week. Switch models?",
+  "You've reached your Fable limit. Switch to another model, or manage usage credits in Settings",
+  "You've hit your Opus 5.6 limit · resets 3am (Europe/London)",
+  "You've hit your channel's monthly spend limit.",
+  // A name Claude may bring later.
+  "You've hit your Quartet limit · resets 3am (Europe/London)",
+];
+
 describe('isUsageLimitText', () => {
+  it.each(NAMED_LIMITS)('matches the limit Claude names: %s', (text) => {
+    expect(isUsageLimitText(text)).toBe(true);
+    expect(isUsageLimitText(`Claude Code returned an error result: ${text}`)).toBe(true);
+    expect(extractTrailingUsageLimitText([{ type: 'text', text }])).toBe(text);
+    expect(usageLimitResultChunks({ type: 'result', result: text })).toHaveLength(1);
+  });
+
   it.each([
     ['chat-surface limit message', LIMIT_TEXT],
     ['SDK error-result wrapper', `Claude Code returned an error result: ${LIMIT_TEXT}`],
@@ -21,6 +44,28 @@ describe('isUsageLimitText', () => {
 
   it.each([
     ['generic rate limit', 'rate limit exceeded'],
+    ['the end of fast mode, after which the chat goes on', "You've hit your fast limit"],
+    ['a limit of something else', "You've hit your rate limit on the payments API. Wait a minute."],
+    [
+      'advice about a limit',
+      "You've reached your daily limit of 100 requests, so I stopped there.",
+    ],
+    [
+      'advice about a limit without a name',
+      "You've reached your limit of 3 retries, so I stopped there.",
+    ],
+    ['an agent that waits by itself', "You've hit your rate limit · I will wait and try again."],
+    ['another service', "You've hit your rate limit. Switch to another model and try again."],
+    [
+      'another service, by the week',
+      "You've hit your rate limit for this week on the payments API.",
+    ],
+    [
+      'another service, for a reason',
+      "You've hit your rate limit · your payment key was rejected.",
+    ],
+    ['a known name for something else', "You've hit your usage limit on the payments API."],
+    ['fast mode of one model', "You've hit your Opus fast limit · resets 3am (Europe/London)"],
     ['resume failure', 'Session not found'],
     ['empty string', ''],
   ])('rejects %s', (_label, text) => {

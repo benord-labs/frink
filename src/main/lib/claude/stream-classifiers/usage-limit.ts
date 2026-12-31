@@ -10,6 +10,7 @@ import {
   isLimitNotice,
   MAX_LIMIT_TEXT_LENGTH,
   normalizeLimitText,
+  saysLimitHit,
 } from '../../../../shared/lib/limit-wait/notice';
 import type { UIMessageChunk } from '../types';
 import type { LimitReset } from './limit-reset';
@@ -19,7 +20,7 @@ export function isUsageLimitText(text: string): boolean {
   if (text.length > MAX_LIMIT_TEXT_LENGTH) return false;
   const normalized = normalizeLimitText(text);
   return (
-    normalized.includes("you've hit your limit") ||
+    saysLimitHit(normalized) ||
     normalized.includes('usage limit reached') ||
     normalized.includes('hit the claude code usage limit') ||
     // Covers timed variants like "5-hour limit reached ∙ resets 3am".
