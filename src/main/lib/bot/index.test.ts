@@ -858,7 +858,7 @@ describe('routines', () => {
     }
   });
 
-  it('skips a time while its last run is not over or waits for the owner, and says so', async () => {
+  it('skips a time while its last run is not over or waits at a login', async () => {
     host.agent = ({ call }) => call('bot_ask', { question: 'Sign in?', kind: 'sign_in' });
     await save({ ...daily, appIds: [], when: { kind: 'every', minutes: 60 } });
     const start = host.now;

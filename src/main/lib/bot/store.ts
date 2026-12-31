@@ -314,7 +314,11 @@ export function wasOpenAt(db: Db, sourceId: string, at: number): boolean {
 
 /** The last few runs of a routine that worked or failed, newest first. */
 export function lastRuns(db: Db, routineId: string, since: number, limit: number): BotJobRow[] {
-  const ended = inArray(botJobs.state, ['done', 'failed']);
+  // Words put in the chat are done without having started, and say nothing of how it runs.
+  const ended = or(
+    eq(botJobs.state, 'failed'),
+    and(eq(botJobs.state, 'done'), isNotNull(botJobs.startedAt)),
+  );
   return db
     .select()
     .from(botJobs)

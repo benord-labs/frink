@@ -108,6 +108,9 @@ function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
   return { kind: 'once', at: laterAt(when.at, botHost.now()) };
 }
 
+/** Of a task that asked the owner something. */
+const HELD = 'It starts again once the owner has answered what it asked.';
+
 export function schedule(input: Input<'schedule'>): string {
   const { id, title: name, instructions, reminder: isReminder, apps } = input;
   if (id !== undefined && !comingUp().some((task) => task.id === id)) throw noTask(id);
@@ -123,8 +126,9 @@ export function schedule(input: Input<'schedule'>): string {
   assertFits(task);
   const saved = saveRoutine(wantedTask(task));
   if (when.kind === 'event') return `Set up as ${saved}. It starts each time the app says so.`;
-  const nextAt = comingUp().find((each) => each.id === saved)?.nextAt ?? null;
-  const next = nextAt === null ? 'It starts once you are woken up.' : `Next: ${localTime(nextAt)}.`;
+  const { nextAt = null, whenSays } = comingUp().find((each) => each.id === saved) ?? {};
+  const idle = whenSays ? HELD : 'It starts once you are woken up.';
+  const next = nextAt === null ? idle : `Next: ${localTime(nextAt)}.`;
   return `Set up as ${saved}. ${next}`;
 }
 
@@ -171,12 +175,15 @@ export function tasks(): string {
       ...task,
       when: when.kind === 'event' ? { kind: when.kind, event: when.event } : when,
       next: nextAt === null ? null : localTime(nextAt),
+      held: when.kind !== 'event' && whenSays ? HELD : undefined,
     })),
   };
   const theirs = {
     // First, as what does not fit is cut off at the end, and this is told only once.
     shownButLeftOut: takeLeftOut(),
-    startOnNews: next.flatMap(({ id, whenSays }) => (whenSays ? [{ id, whenSays }] : [])),
+    startOnNews: next.flatMap(({ id, whenSays, when }) =>
+      when.kind === 'event' ? [{ id, whenSays }] : [],
+    ),
     waitingForTheOwner: pendingJobs().map(({ id, sourceName, title, question, state }) => ({
       id,
       from: sourceName,

@@ -88,7 +88,9 @@ When it needs you, Frink sends a notification. What it needs stays just above th
 
 If your computer refuses to show Frink's notifications, Frink shows a small card at the top right of the screen instead, for about 12 seconds. **Settings → Preferences** then says how to allow them.
 
-A later job from the same app may find that an earlier question is already settled. It closes only that question and leaves a short **Already settled** note in the chat. It sends no answer and never resumes the older job. If it is unsure, the question stays open. An app can also say what each question is about, so that you are not asked twice about the same thing while the first question is open.
+A later job from the same app or task may find that an earlier question is already settled. It closes only that question and leaves a short **Already settled** note in the chat. It sends no answer and never resumes the older job. If it is unsure, the question stays open. An app can also say what each question is about, so that you are not asked twice about the same thing while the first question is open.
+
+A task that repeats goes on while a question of its own waits. It does the rest of its work, does not ask the same thing again, and closes the question if it finds it settled. It stops until you answer when it needs a sign-in or a check, warns you about something, or has three questions open. **Coming up** then says **Waits for your answer**. If a question of a repeating task is still open a day later, the bot reminds you once, between 8:00 and 22:00. While the task is stopped it reminds you once a week.
 
 [The brief](brief.md) also lists what needs you, and what failed in the last day.
 
