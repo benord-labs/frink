@@ -87,6 +87,7 @@ export const schemas = {
   own_looks: z.object({ on: z.boolean() }),
   unschedule: z.object({ id: line(64) }),
   tasks: z.object({}),
+  their_chats: z.object({}),
   stop: z.object({ id: line(64).describe('What runs or waits, from tasks.') }),
   answer: z.object({
     id: line(64).describe('What waits, from tasks.'),
@@ -127,6 +128,8 @@ const DESCRIPTIONS: Record<Name, string> = {
     'Drops a task, reminder or look that is coming up. When the owner tells you that something is done, paid or here, look in tasks and drop what you had set for exactly that, without being asked; leave the rest.',
   tasks:
     'What is coming up, running and waiting for the owner, what ended last, their apps with what each can tell them and told them last, and the time now.',
+  their_chats:
+    'What the owner last wrote in their other chats in Frink, when, and how each stands, newest first. For what they were doing, or where they left something. Frink sees nothing they do outside it.',
   stop: 'Ends a job that runs or waits.',
   answer: "Passes on the owner's reply to something that waits for them.",
   set_app:

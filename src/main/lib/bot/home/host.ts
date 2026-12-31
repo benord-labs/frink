@@ -4,9 +4,11 @@ import { getBrowserRegistry } from '../../browser';
 import { withOverlayHidden } from '../../browser/control';
 import { BrowserCdp, snapshotPage } from '../../browser/driver';
 import { BROWSER_PARTITION } from '../../browser/profile';
+import { isPast, pointOf, readPoints } from '../../brief/read-points';
 import type { EncodableImage } from '../../chat-artifacts';
 import { chatArtifactsRoot } from '../../chat-artifacts/store';
 import { listPendingQuestionSubChatIds } from '../../claude/ask-user-question-approval';
+import type { NewestReply } from '../../db/repos/sub-chat-messages';
 import { vendorPluginMcpStatus } from '../../mcp/runtime/vendor-plugin-mcp-status';
 import { pairedPhones } from '../../mobile/paired-phones';
 import { onStop } from '../../socket/client';
@@ -73,6 +75,9 @@ export const homeHost = {
   isAsking: (subChatId: string): boolean =>
     listPendingQuestionSubChatIds().includes(subChatId) ||
     listPendingPermissionRequests().some((request) => request.subChatId === subChatId),
+  /** Whether a chat's newest message has something the owner hasn't seen. */
+  isUnread: (subChatId: string, newest: NewestReply): boolean =>
+    isPast(readPoints()[subChatId], pointOf(subChatId, newest)),
   /** Which connectors' tools a chat can use, and which still need a sign-in. */
   connectorTools: () => vendorPluginMcpStatus(),
   cookies: () => session.fromPartition(BROWSER_PARTITION).cookies.get({}),

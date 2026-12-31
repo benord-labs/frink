@@ -53,7 +53,7 @@ function typed(text: string): string {
 const STEER = 'steer-';
 
 /** What the owner wrote in one message, or while the bot was writing it. */
-function wordsIn(message: StoredMessage): Words[] {
+export function wordsIn(message: StoredMessage): Words[] {
   const { data } = messageSchema.safeParse(message);
   if (!data || data.metadata?.limitCarryOn || data.metadata?.triggerSummary) return [];
   const { id, role, metadata } = data;
