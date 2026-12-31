@@ -13,6 +13,17 @@ Every connected HTTP MCP plugin gets a "Call any … tool" step in the Flow buil
 
 Where a service has no sign-in path for chat tools (GitHub), Connect asks you to paste a personal access token instead and checks it with the service before keeping it. Example prompts on a plugin page unlock the same way: a click on a locked prompt runs that plugin's Connect.
 
+## Connect Gmail
+
+Open the Gmail plugin page and click **Connect**. Your browser opens: pick your Google account and click **Allow**.
+
+Google's page may say it hasn't verified Frink yet. If it does, click **Advanced**, then **Go to Frink**.
+
+- **What it can do:** search and read emails, add labels, write drafts, and move emails to Trash or Spam.
+- **What it can't do:** send. Drafts wait in Gmail for you to check and send.
+- **Where it works:** Claude and Codex chats, and Flow steps.
+- **Be careful with emails from strangers.** An email can contain text written to trick an AI, so check what a chat did before you act on it.
+
 ## Add your own app
 
 Give an app its own tab in Frink and let your chats use it. Frink runs the app for you, so there is no terminal, address or token to deal with.

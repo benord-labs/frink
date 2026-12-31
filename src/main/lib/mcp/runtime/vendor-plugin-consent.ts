@@ -2,7 +2,7 @@
 import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { getGlobalMcpServers, getMcpCredentials } from '../config';
-import { FrinkMcpAuthProvider, hasOAuthScopes, reachableClientMetadataUrl, timedFetch } from './mcp-auth-provider';
+import { FrinkMcpAuthProvider, googleClientId, hasOAuthScopes, reachableClientMetadataUrl, oauthFetch } from './mcp-auth-provider';
 import type { VendorOAuthTarget, VendorPluginConnectResult } from './vendor-plugin-oauth';
 import type { LoopbackCallback } from './vendor-plugin-oauth-http';
 
@@ -16,7 +16,15 @@ function consentRedirectUrl(target: VendorOAuthTarget, port: number): string {
   return `http://${host}:${port}${CALLBACK_PATH}`;
 }
 
-/** The provider for one consent: static vendor client or Frink's own identity, plus any credential worth renewing. */
+/** The client registered with the vendor beforehand; undefined when Frink registers itself. */
+function pinnedClientId({ auth }: VendorOAuthTarget): string | undefined {
+  if (auth.kind === 'frink_client') return undefined;
+  const clientId = auth.kind === 'static_client' ? auth.clientId : googleClientId();
+  if (!clientId) throw new Error('This copy of Frink was built without Google sign-in, so Gmail is not available in it.');
+  return clientId;
+}
+
+/** The provider for one consent: a client registered beforehand or Frink's own identity, plus any credential worth renewing. */
 async function consentProvider(
   target: VendorOAuthTarget,
   redirectUrl: string,
@@ -24,14 +32,15 @@ async function consentProvider(
   hooks: { onRedirect: (url: URL) => void; onTokens: (tokens: OAuthTokens, clientId: string) => Promise<void> },
 ): Promise<FrinkMcpAuthProvider> {
   const { serverName } = target;
+  const clientId = pinnedClientId(target);
   // Renew only a credential minted for this exact url and client; anything else starts over in the browser.
   const registeredUrl = (await getGlobalMcpServers())[serverName]?.url;
   const candidate = registeredUrl === target.url ? (await getMcpCredentials(serverName))?.oauth : undefined;
-  const sameClient = target.auth.kind !== 'static_client' || candidate?.clientId === target.auth.clientId;
+  const sameClient = !clientId || candidate?.clientId === clientId;
   const stored = sameClient && hasOAuthScopes(candidate, target.auth.scope) ? candidate : undefined;
   return new FrinkMcpAuthProvider({
     redirectUrl,
-    clientId: target.auth.kind === 'static_client' ? target.auth.clientId : undefined,
+    clientId,
     scope: target.auth.scope,
     clientMetadataUrl: target.auth.kind === 'frink_client' ? await reachableClientMetadataUrl() : undefined,
     stored,
@@ -78,7 +87,7 @@ export async function driveSdkConsent(ctx: SdkConsentContext): Promise<PreparedC
       persisted = await ctx.persist(tokens, clientId, inherited);
     },
   });
-  const options = { serverUrl: target.url, scope: target.auth.scope, fetchFn: timedFetch };
+  const options = { serverUrl: target.url, scope: target.auth.scope, fetchFn: oauthFetch };
   const first = await auth(provider, options);
   // A Disconnect during discovery already closed the listener: never open its browser page.
   if (ctx.fenced()) throw new Error(DISCONNECTED);

@@ -89,6 +89,7 @@ Anything left unset means that feature is off in the build.
 |------|------|---------|---------|
 | `MAIN_VITE_UPDATE_FEED_URL` | `.env` (mac) | build, release gate | Generic electron-updater feed. Must be https, with no quotes and no credentials. Unset = auto-update off. |
 | `UPDATE_FEED_URL` | repo **variable** | CI build, release gate | CI value for `MAIN_VITE_UPDATE_FEED_URL`. |
+| `MAIN_VITE_GOOGLE_CLIENT_ID`, `MAIN_VITE_GOOGLE_CLIENT_SECRET` | `.env` / repo secret | build, release gate | Frink's Google app, for the Gmail plugin's sign-in: a Desktop app client with "Use this client for an AI-powered agent" ticked, which Google's Gmail server requires. Keep its project without a billing account, so Google pauses calls over the free limit (5,000 a day, shared by everyone) instead of charging. Never commit them: Google bans client credentials in open source code. |
 | `MAIN_VITE_POSTHOG_KEY` | `.env` / repo secret | build | PostHog project key. Only the main process sends usage events ([what Frink sends](../user-docs/telemetry.md)). Unset = no analytics. |
 | `MAIN_VITE_POSTHOG_HOST` | `.env` / repo variable | build | PostHog host. Unset = `https://us.i.posthog.com`. |
 | `MAIN_VITE_SENTRY_DSN` / `RENDERER_VITE_SENTRY_DSN` | `.env` / repo secret | build | Sentry DSN for main / renderer. The main DSN also turns on preload crash reporting. Unset = no crash reporting. |

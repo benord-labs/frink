@@ -23,6 +23,8 @@ const pluginMcpAuthSchema = z.discriminatedUnion('kind', [
       validation: z.object({ url: httpsUrl }).strict(),
     })
     .strict(),
+  /** Frink's Google app, which only a build made with its client can use. */
+  z.object({ kind: z.literal('google_client'), scope: z.string().min(1) }).strict(),
   z.object({ kind: z.literal('pending') }).strict(),
 ]);
 
@@ -32,7 +34,7 @@ export type PluginMcpAuth = z.infer<typeof pluginMcpAuthSchema>;
 /** Catalog auth kinds the consent path can complete — the one gate for `available` and the runtime matrix; user_token joins with the token grant. */
 export const DELIVERABLE_AUTH_KINDS: ReadonlySet<PluginMcpAuth['kind']> = new Set<
   PluginMcpAuth['kind']
->(['static_client', 'frink_client', 'user_token']);
+>(['static_client', 'frink_client', 'user_token', 'google_client']);
 
 const httpServerSchema = z
   .object({ type: z.literal('http'), url: httpsUrl, auth: pluginMcpAuthSchema })

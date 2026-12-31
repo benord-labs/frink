@@ -32,6 +32,7 @@ import context7 from './context7/plugin.json';
 import docusign from './docusign/plugin.json';
 import figma from './figma/plugin.json';
 import github from './github/plugin.json';
+import gmail from './gmail/plugin.json';
 import gong from './gong/plugin.json';
 import googleCalendar from './google-calendar/plugin.json';
 import googleDrive from './google-drive/plugin.json';
@@ -71,6 +72,7 @@ const RAW_MANIFESTS: ReadonlyArray<unknown> = [
   docusign,
   figma,
   github,
+  gmail,
   gong,
   googleCalendar,
   googleDrive,

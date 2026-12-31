@@ -5,6 +5,7 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { z } from 'zod';
 import { validateOAuthResourceIndicator } from '../../oauth';
 import type { FrinkMcpCredentials } from '../types';
 
@@ -13,8 +14,21 @@ export const FRINK_CLIENT_METADATA_URL = 'https://frink.dev/oauth/client-metadat
 const REQUEST_TIMEOUT_MS = 15_000;
 
 /** Every SDK request is bounded — a vendor outage must fail the consent, not leave it pending. */
-export const timedFetch: typeof fetch = (input, init) =>
+const timedFetch: typeof fetch = (input, init) =>
   fetch(input, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+
+const googleDeadClient = z.object({
+  error: z.enum(['deleted_client', 'disabled_client']),
+  error_description: z.string().optional(),
+});
+
+/** For the SDK's `auth()`: gives Google's own codes for a client it dropped the standard name, or the SDK reads them as an outage. */
+export const oauthFetch: typeof fetch = async (input, init) => {
+  const response = await timedFetch(input, init);
+  if (response.ok || init?.method !== 'POST') return response;
+  const dead = googleDeadClient.safeParse(await response.clone().json().catch(() => null));
+  return dead.success ? Response.json({ ...dead.data, error: 'invalid_client' }, { status: response.status }) : response;
+};
 
 /** A missing document must degrade to dynamic registration, never mint a client id pointing at a dead URL. */
 export async function reachableClientMetadataUrl(
@@ -25,10 +39,26 @@ export async function reachableClientMetadataUrl(
   return response?.status === 200 ? FRINK_CLIENT_METADATA_URL : undefined;
 }
 
+/** Frink's own Google app, baked in when a build is made: Google registers no app by itself, and this public repo may not carry one. */
+export const googleClientId = (): string | undefined => import.meta.env.MAIN_VITE_GOOGLE_CLIENT_ID;
+
+/** A sign-in made with an earlier Google app: this build has no secret for it, so it can never be renewed. */
+export function isReplacedGoogleClient(clientId: string): boolean {
+  const current = googleClientId();
+  // A build without the app proves nothing: another copy sharing this sign-in may still renew it.
+  return Boolean(current) && clientId !== current && clientId.endsWith('.apps.googleusercontent.com');
+}
+
+/** Google refuses an exchange or renewal without the app's secret; no other server ever gets it. */
+function pinnedClient(clientId: string): OAuthClientInformationMixed {
+  const secret: string | undefined = clientId === googleClientId() ? import.meta.env.MAIN_VITE_GOOGLE_CLIENT_SECRET : undefined;
+  return { client_id: clientId, ...(secret ? { client_secret: secret } : {}) };
+}
+
 export type FrinkMcpAuthProviderOptions = {
   /** Exact loopback redirect the listener is already bound on. */
   redirectUrl: string;
-  /** A vendor-registered public client (Slack); absent means the SDK registers Frink itself. */
+  /** A client registered with the vendor beforehand (Slack, Google); absent means the SDK registers Frink itself. */
   clientId?: string;
   scope?: string;
   clientMetadataUrl?: string;
@@ -74,7 +104,7 @@ export class FrinkMcpAuthProvider implements OAuthClientProvider {
   }
 
   clientInformation(): OAuthClientInformationMixed | undefined {
-    if (this.opts.clientId) return { client_id: this.opts.clientId };
+    if (this.opts.clientId) return pinnedClient(this.opts.clientId);
     if (this.registered) return this.registered;
     const stored = this.opts.stored?.clientId;
     return this.storedClientUsable && stored ? { client_id: stored } : undefined;

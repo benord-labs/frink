@@ -21,6 +21,20 @@ describe('FrinkMcpAuthProvider', () => {
     expect(provider().clientInformation()).toBeUndefined();
   });
 
+  it("sends the Google app's secret with that app's id only", () => {
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_ID', 'google-app');
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_SECRET', 'google-secret');
+    try {
+      expect(provider({ clientId: 'google-app' }).clientInformation()).toEqual({
+        client_id: 'google-app',
+        client_secret: 'google-secret',
+      });
+      expect(provider({ clientId: 'slack-app' }).clientInformation()).toEqual({ client_id: 'slack-app' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('describes Frink as a public native client', () => {
     const p = provider({ scope: 'read' });
     expect(p.clientMetadata).toMatchObject({

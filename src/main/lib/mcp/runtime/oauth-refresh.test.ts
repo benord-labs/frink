@@ -11,7 +11,7 @@ const input = {
 type Recorded = { url: string; body: string };
 
 /** The vendor over global fetch: protected-resource metadata on the MCP host, the authorization server elsewhere. */
-function mockVendor(token: (body: string) => Response) {
+function mockVendor(token: (body: string) => Response, authMethods = ['none']) {
   const calls: Recorded[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (rawInput, init) => {
     const url = String(rawInput instanceof Request ? rawInput.url : rawInput);
@@ -28,7 +28,7 @@ function mockVendor(token: (body: string) => Response) {
         registration_endpoint: `${AS}/register`,
         response_types_supported: ['code'],
         code_challenge_methods_supported: ['S256'],
-        token_endpoint_auth_methods_supported: ['none'],
+        token_endpoint_auth_methods_supported: authMethods,
       });
     }
     if (url === `${AS}/token`) return token(body);
@@ -53,6 +53,35 @@ describe('refreshOAuthThroughSdk', () => {
     expect(token?.body).not.toContain('client_secret');
   });
 
+  it("renews a Google sign-in with the app's secret", async () => {
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_ID', input.oauth.clientId);
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_SECRET', 'google-secret');
+    try {
+      const calls = mockVendor(() => Response.json({ access_token: 'new', token_type: 'bearer' }), ['client_secret_post']);
+      await expect(refreshOAuthThroughSdk(input)).resolves.toMatchObject({ accessToken: 'new' });
+      expect(calls.find((c) => c.url === `${AS}/token`)?.body).toContain('client_secret=google-secret');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    { build: 'a newer Google app', clientId: 'new.apps.googleusercontent.com', reconnect: true },
+    { build: 'no Google app', clientId: '', reconnect: false },
+  ])('in a build with $build, a sign-in from an older Google app needs reconnecting: $reconnect', async ({ clientId, reconnect }) => {
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_ID', clientId);
+    try {
+      const calls = mockVendor(() => Response.json({ error: 'invalid_request', error_description: 'client_secret is missing.' }, { status: 400 }));
+      const old = { ...input, oauth: { ...input.oauth, clientId: 'old.apps.googleusercontent.com' } };
+      const failure = await refreshOAuthThroughSdk(old).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure instanceof OAuthGrantRejectedError).toBe(reconnect);
+      expect(calls.some((c) => c.url === `${AS}/token`)).toBe(!reconnect);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('takes a rotated refresh token when the vendor issues one', async () => {
     mockVendor(() => Response.json({ access_token: 'new', token_type: 'bearer', refresh_token: 'r-new' }));
     await expect(refreshOAuthThroughSdk(input)).resolves.toMatchObject({ refreshToken: 'r-new', expiresAt: undefined });
@@ -67,10 +96,8 @@ describe('refreshOAuthThroughSdk', () => {
     expect(calls.some((c) => c.url.startsWith(`${AS}/authorize`))).toBe(false);
   });
 
-  it('reads a refused client as a refused grant, without registering a new client', async () => {
-    const calls = mockVendor(() =>
-      Response.json({ error: 'invalid_client', error_description: 'unknown client' }, { status: 401 }),
-    );
+  it.each(['invalid_client', 'deleted_client', 'disabled_client'])('reads a refused client (%s) as a refused grant, without registering a new client', async (error) => {
+    const calls = mockVendor(() => Response.json({ error, error_description: 'unknown client' }, { status: 401 }));
     await expect(refreshOAuthThroughSdk(input)).rejects.toBeInstanceOf(OAuthGrantRejectedError);
     expect(calls.some((c) => c.url === `${AS}/register`)).toBe(false);
   });

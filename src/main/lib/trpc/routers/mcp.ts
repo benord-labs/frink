@@ -217,15 +217,12 @@ export const mcpRouter = router({
       invalidateMcpToolsCache(input.serverName);
     }),
 
-  /**
-   * Get credentials for an MCP (local only)
-   * Note: Returns credentials - use carefully!
-   */
+  /** What the Configure dialog edits; the OAuth grant stays in this process. */
   getCredentials: publicProcedure
     .input(z.object({ serverName: z.string() }))
-    .query(async ({ input }): Promise<FrinkMcpCredentials | null> => {
+    .query(async ({ input }): Promise<Pick<FrinkMcpCredentials, 'env' | 'headers'> | null> => {
       const creds = await getMcpCredentials(input.serverName);
-      return creds ?? null;
+      return creds ? { env: creds.env, headers: creds.headers } : null;
     }),
 
   /**

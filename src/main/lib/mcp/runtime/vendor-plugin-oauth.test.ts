@@ -1,7 +1,7 @@
 import { Server } from 'node:http';
 import { connect as netConnect, createServer } from 'node:net';
 import type { Query } from '@anthropic-ai/claude-agent-sdk';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GLOBAL_MCP_PATH, updateClaudeConfigAtomic, updateMcpServerConfig } from '../../claude-config';
 import { cancelAllPendingOAuth, handleMcpOAuthCallback, startMcpOAuth } from '../../mcp-auth';
 import { __resetSessionsForTest, createSession, retainSession } from '../../socket/claude-session-registry';
@@ -1071,6 +1071,42 @@ describe('connectVendorPluginMcp — static vendor client', () => {
     }
   });
 
+  it('a cancel that lands while the tokens wait their turn to be saved saves nothing', async () => {
+    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
+    let releaseLock = () => {};
+    const lockHeld = new Promise<void>((resolve) => { releaseLock = resolve; });
+    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
+    const realImpl = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    let holder: Promise<unknown> = Promise.resolve();
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      if (String(input) === `${CLICKUP_ORIGIN}/token`) {
+        // Another Connect takes the server lock first and keeps it until the cancel is in.
+        getGlobalMcpServersMock.mockImplementationOnce(async () => {
+          await lockHeld;
+          return {};
+        });
+        holder = startVendorPluginMcpConsent('clickup');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      return realImpl(input, init);
+    });
+    try {
+      const pending = connectVendorPluginMcp('plugin_clickup_clickup');
+      void pending.catch(() => {});
+      await completeConsentInBrowser('code-before-cancel');
+      await vi.waitFor(() => expect(vendor.tokenCalls()).toHaveLength(1));
+      const cancelled = cancelVendorPluginMcpConsent('clickup');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      releaseLock();
+      await expect(pending).rejects.toThrow(/Disconnected during authorization/);
+      await Promise.all([cancelled, holder]);
+      expect(credentialsFile.servers.plugin_clickup_clickup).toBeUndefined();
+    } finally {
+      releaseLock();
+      vendor.restore();
+    }
+  });
+
   it('a repeat Connect supersedes the waiting consent and rebinds the pinned port: the old tab goes stale, the new one completes', async () => {
     listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
     const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
@@ -1085,6 +1121,22 @@ describe('connectVendorPluginMcp — static vendor client', () => {
       expect((await callbackFor(current.state)).status).toBe(302);
       await current.completed;
       expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toMatchObject({ ok: true });
+    } finally {
+      vendor.restore();
+    }
+  });
+
+  it('two quick repeats of a waiting Connect leave one consent, and a Disconnect still ends it', async () => {
+    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
+    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
+    try {
+      await armClickup(NEXT_HOP);
+      const [replaced, current] = await Promise.allSettled([armClickup(NEXT_HOP), armClickup(NEXT_HOP)]);
+      expect(replaced.status).toBe('rejected');
+      if (current.status !== 'fulfilled') throw current.reason;
+      await removeVendorPluginMcpCredentials('clickup');
+      await current.value.completed;
+      await expect(callbackFor(current.value.state)).rejects.toThrow();
     } finally {
       vendor.restore();
     }
@@ -1390,4 +1442,37 @@ it('lists a plugin whose grant the server refused as awaiting sign-in, not conne
   const status = await vendorPluginMcpStatus();
   expect(status.connected).toEqual([]);
   expect(status.awaitingAuth).toContainEqual(clickup);
+});
+
+describe("connectVendorPluginMcp — Frink's Google app", () => {
+  const serverName = 'plugin_gmail_gmail';
+  const google = { origin: 'https://gmailmcp.googleapis.com', as: 'https://accounts.google.test', authMethods: ['client_secret_post'] };
+  beforeEach(() => listStagedVendorPluginMcpServersMock.mockReturnValue([]));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('connects Gmail with one browser sign-in, and keeps no secret on the computer', async () => {
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_ID', 'google-app');
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_SECRET', 'google-secret');
+    const vendor = mockAuthServer(google);
+    try {
+      const pending = startVendorPluginMcpConsent('gmail');
+      const { authUrl } = await completeConsentInBrowser('code-g');
+      expect(await pending).toMatchObject({ [serverName]: { ok: true } });
+      expect(authUrl.searchParams.get('client_id')).toBe('google-app');
+      expect(authUrl.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/gmail.modify');
+      expect(authUrl.toString()).not.toContain('google-secret');
+      expect(vendor.tokenCalls()[0]?.body).toContain('client_secret=google-secret');
+      expect(credentialsFile.servers[serverName]).toMatchObject({ oauth: { clientId: 'google-app', accessToken: 'tok-1' } });
+      expect(JSON.stringify(credentialsFile.servers)).not.toContain('google-secret');
+    } finally {
+      vendor.restore();
+    }
+  });
+
+  it('says so when this copy of Frink was built without the app, opening no browser', async () => {
+    vi.stubEnv('MAIN_VITE_GOOGLE_CLIENT_ID', '');
+    const result = await startVendorPluginMcpConsent('gmail');
+    expect(result[serverName]).toMatchObject({ ok: false, error: expect.stringContaining('built without Google sign-in') });
+    expect(openExternalMock).not.toHaveBeenCalled();
+  });
 });

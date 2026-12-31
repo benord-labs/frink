@@ -170,7 +170,8 @@ export async function armVendorPluginMcpConsent(
   );
   if (!target) return null;
   const { serverName } = target;
-  if (inFlight.has(serverName)) {
+  // Several repeats can wait on one attempt; each re-checks, so only the last is left running.
+  while (inFlight.has(serverName)) {
     cancels.get(serverName)?.();
     await inFlight.get(serverName)?.catch(() => undefined);
   }
@@ -308,6 +309,7 @@ async function prepareVendorPluginMcpConsent(
 ): Promise<PreparedConsent> {
   // Snapshot before any await: a later Disconnect bumps the generation and fences this consent out.
   const generation = generations.get(target.serverName) ?? 0;
+  const fenced = () => signal.aborted || (generations.get(target.serverName) ?? 0) !== generation;
   const state = generateState();
   const authUrl = deferred<string>();
   // A consent that fails before the SDK hands over its authorize URL rejects it unobserved.
@@ -328,8 +330,8 @@ async function prepareVendorPluginMcpConsent(
       state,
       callback,
       authUrl,
-      fenced: () => signal.aborted || (generations.get(target.serverName) ?? 0) !== generation,
-      persist: (tokens, clientId, inherited) => persistConsent(target, generation, tokens, clientId, inherited),
+      fenced,
+      persist: (tokens, clientId, inherited) => persistConsent(target, fenced, tokens, clientId, inherited),
     });
   } catch (error) {
     // Discovery, registration or a busy port must never strand a listener.
@@ -342,7 +344,7 @@ async function prepareVendorPluginMcpConsent(
 /** Persist the tokens with the client id they were minted for, then register canonically — all under the server lock. */
 async function persistConsent(
   target: VendorOAuthTarget,
-  generation: number,
+  fenced: () => boolean,
   tokens: OAuthTokens,
   clientId: string,
   previousRefreshToken: string | undefined,
@@ -354,13 +356,13 @@ async function persistConsent(
   await withServerLock(serverName, async () => {
     let discarded = false;
     await updateMcpCredentialsAtomic(async (file) => {
-      // A consent can outlive its plugin: re-verify name + url + auth and the generation under the mutex.
+      // A consent can outlive its plugin: re-verify name + url + auth, and that nothing cancelled it, under the mutex.
       const current = (await listConnectableVendorPluginMcp()).find((t) => t.serverName === serverName);
       if (
         !current ||
         current.url !== target.url ||
         JSON.stringify(current.auth) !== JSON.stringify(target.auth) ||
-        (generations.get(serverName) ?? 0) !== generation
+        fenced()
       ) {
         discarded = true;
         return file;
