@@ -36,9 +36,9 @@ import { askKey, pendingJobs as jobsAsking, requestOf, rulesFor } from './answer
 import { isFromOwner, noteShown, wasShown } from './consent';
 import { dropGivenNow, limitForTurn, startGiven, takeGiven } from './given';
 import { homeHost } from './host';
-import { homeInstructions } from './prompt';
 import { setHomeTools } from './registry';
 import { readShownAbove } from './shown';
+import { startOfChat, withChanges } from './start';
 import {
   openHome,
   readAskedAt,
@@ -84,11 +84,8 @@ function giveTools(home: BotChat): void {
     heard: (message) => {
       if (isFromOwner(message)) wake();
     },
-    prompt: () => {
-      const db = botHost.getDatabase();
-      return homeInstructions(readProfile(db).name, readMemory(db));
-    },
-    shownAbove: readShownAbove,
+    prompt: startOfChat,
+    shownAbove: (isNewSession, isLimited) => withChanges(readShownAbove(isNewSession, isLimited)),
     limit: () => limitForTurn(home),
     tools: HOME_TOOLS,
     call: callHomeTool,
