@@ -185,7 +185,11 @@ export function shownJobs(db: Db): BotJobRow[] {
       .select()
       .from(botJobs)
       .where(and(eq(botJobs.nothingNew, false), notInArray(botJobs.state, OPEN_STATES), kind))
-      .orderBy(desc(botJobs.createdAt), desc(sql`rowid`))
+      // What a look found at night is told in the morning, and stands there then.
+      .orderBy(
+        desc(sql`max(${botJobs.createdAt}, ifnull(${botJobs.endedAt}, 0))`),
+        desc(sql`rowid`),
+      )
       .limit(ENDED_SHOWN)
       .all();
   return [...jobsIn(db, OPEN_STATES).reverse(), ...newest(not(isNewsRow)), ...newest(isNewsRow)];

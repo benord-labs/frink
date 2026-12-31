@@ -65,7 +65,7 @@ function timeFor(id: string, time: string, own: Own = {}, mayBeNight = false): n
   }
   // Those that were asked for have room of their own, so the bot's own never keep one out.
   const alike = ownRoutines().filter((each) => isUnasked(each) === isUnasked({ own }));
-  if (!known && alike.length >= MAX_OPEN) {
+  if (!alike.some((each) => each.id === id) && alike.length >= MAX_OPEN) {
     throw new Error('Too many you set yourself wait already. Say it to the owner instead.');
   }
   return at;

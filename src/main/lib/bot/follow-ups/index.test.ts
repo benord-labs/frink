@@ -227,6 +227,24 @@ describe('a reminder a job sets', () => {
     expect(said.at(-1)).toMatch(/^Set\./);
   });
 
+  it('finds no room once ten that were asked for wait, also as one the bot had set itself', async () => {
+    const ten = Array.from({ length: 10 }, (_, n) => ({
+      at,
+      words: `Task ${n}`,
+      asked: true,
+      replaces: 0,
+    }));
+    await runTask(
+      [...ten, { at, replaces: 0 }],
+      [
+        { at, asked: true },
+        { ...ten[0]!, at: '2026-06-10T21:00' },
+      ],
+    );
+    expect(said.at(-2)).toMatch('Too many');
+    expect(said.at(-1)).toMatch(/^Set\./);
+  });
+
   it('does not come twice when a later run sees the same, unless it is about something else', async () => {
     const [soon, next] = ['2026-06-10T13:30', '2026-06-17T13:30'];
     const again = [{ at }, { words: 'The lamp ends at 18:00.', at, replaces: 1 }];

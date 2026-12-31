@@ -186,7 +186,8 @@ describe('a look the bot sets for itself', () => {
     expect(host.sent).toHaveLength(2);
   });
 
-  it('that ends at night is in the chat at once, and alerts in the morning', async () => {
+  /** A look starts in the evening and ends in the night with something to tell. */
+  async function endsAtNight(): Promise<void> {
     host.now = new Date(2026, 5, 10, 20, 55).getTime();
     host.agent = looksOn;
     await runTask();
@@ -195,6 +196,10 @@ describe('a look the bot sets for itself', () => {
       return turn.call('bot_finish', { ok: true, summary: 'Your parcel came.' });
     };
     await goOn();
+  }
+
+  it('that ends at night is in the chat at once, and alerts in the morning', async () => {
+    await endsAtNight();
     expect(store.shownJobs(host.db)).toMatchObject([{ summary: 'Your parcel came.' }]);
     expect(host.notified).toEqual([]);
     host.now = new Date(2026, 5, 11, 8, 0).getTime();
@@ -205,6 +210,34 @@ describe('a look the bot sets for itself', () => {
     const today = new Date(2026, 5, 11).getTime();
     expect(store.countLooksSince(host.db, today)).toBe(0);
     expect(store.countJobsSince(host.db, today)).toBe(0);
+  });
+
+  it('still stands in the chat when its alert comes after a busy night', async () => {
+    await endsAtNight();
+    host.agent = finishes;
+    const [title, instructions] = ['Post the lamp', 'Post it for 120 pounds.'];
+    for (let n = 0; n < 50; n++) {
+      const uses = { tools: [], sites: [SHOP], files: [] };
+      await requestJob('stockroom', { key: `lamp-${n}`, title, instructions, ...uses });
+      await isOver();
+    }
+    host.now = new Date(2026, 5, 11, 8, 0).getTime();
+    alertHeld();
+    expect(host.notified.at(-1)).toBe('Pip: Your parcel came.');
+    expect(store.shownJobs(host.db).map(({ summary }) => summary)).toContain('Your parcel came.');
+  });
+
+  it('that failed runs at night once the owner tries it again', async () => {
+    host.agent = looksOn;
+    await runTask();
+    host.agent = async () => undefined;
+    await goOn();
+    const [failed] = store.jobsIn(host.db, ['failed']);
+    host.now = new Date(2026, 5, 10, 22, 30).getTime();
+    host.agent = finishes;
+    await caller.retry({ id: failed!.id });
+    await isOver();
+    expect(host.sent).toHaveLength(3);
   });
 
   it('that waited for its turn until the night runs in the morning', async () => {

@@ -318,8 +318,10 @@ export const areAppsUp = ({ apps }: BotJobRow): boolean =>
 
 function mayStart(job: BotJobRow): boolean {
   for (const { sourceId } of working.values()) if (sourceId === job.sourceId) return false;
-  // A look may have waited for its turn until the night.
-  return areAppsUp(job) && !(lookNumber(job) > 0 && isNight(botHost.now()));
+  // A look may have waited for its turn until the night. One that says how it failed is tried again,
+  // which only the owner does.
+  const isOwnLook = lookNumber(job) > 0 && job.summary === null;
+  return areAppsUp(job) && !(isOwnLook && isNight(botHost.now()));
 }
 
 /** Looks again once the first of the answers that wait has its time. */
