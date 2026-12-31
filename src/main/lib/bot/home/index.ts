@@ -36,6 +36,7 @@ import { askKey, pendingJobs as jobsAsking, requestOf, rulesFor } from './answer
 import { isFromOwner, noteShown, wasShown } from './consent';
 import { dropGivenNow, limitForTurn, startGiven, takeGiven } from './given';
 import { homeHost } from './host';
+import { factsPrompt, readFacts } from './memory';
 import { homeInstructions } from './prompt';
 import { setHomeTools } from './registry';
 import { readShownAbove } from './shown';
@@ -86,7 +87,7 @@ function giveTools(home: BotChat): void {
     },
     prompt: () => {
       const db = botHost.getDatabase();
-      return homeInstructions(readProfile(db).name, readMemory(db));
+      return homeInstructions(readProfile(db).name, readMemory(db)) + factsPrompt(readFacts(db));
     },
     shownAbove: readShownAbove,
     limit: () => limitForTurn(home),
@@ -225,7 +226,9 @@ export async function readBotHome(): Promise<BotHome> {
   giveTools(home);
   const [summary, items, live] = await Promise.all([readSummary(), readItems(), liveReply(home)]);
   const instructions = readMemory(botHost.getDatabase());
-  const settings = { instructions, replyTimes: readReplyTimes(), always: alwaysAllowed() };
+  const facts = readFacts(botHost.getDatabase()).map(({ id, text }) => ({ id, text }));
+  const replyTimes = readReplyTimes();
+  const settings = { instructions, facts, replyTimes, always: alwaysAllowed() };
   return { ...summary, ...home, needsLogin, live, ...settings, items, tasks: comingUp() };
 }
 

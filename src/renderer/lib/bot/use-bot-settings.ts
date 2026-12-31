@@ -6,7 +6,7 @@ import {
   type BotReplyTimes,
   replyTimesSchema,
 } from '../../../shared/lib/bot/replies';
-import type { BotAlways, BotProfile, BotTask } from '../../../shared/types/bot';
+import type { BotAlways, BotFact, BotProfile, BotTask } from '../../../shared/types/bot';
 import { trpc } from '../trpc';
 import { botChatAtom, botHomeAtom } from './bot-chat';
 
@@ -62,6 +62,31 @@ function useInstructions() {
   };
 }
 
+/** What the bot knows about the person, as they change it. */
+function useFacts() {
+  const [home, setHome] = useAtom(botHomeAtom);
+  const forget = trpc.bot.forgetFact.useMutation({ onError });
+  const restore = trpc.bot.restoreFact.useMutation({ onError });
+  const forgetAll = trpc.bot.forgetAllFacts.useMutation({ onError });
+  const edit = trpc.bot.setFact.useMutation({ onError });
+  const show = (fact: BotFact): void =>
+    setHome(
+      (now) =>
+        now && { ...now, facts: now.facts.map((each) => (each.id === fact.id ? fact : each)) },
+    );
+  return {
+    changeFact: (fact: BotFact): void => {
+      const before = home?.facts.find(({ id }) => id === fact.id);
+      show(fact);
+      // A password, for one, is not kept.
+      edit.mutate(fact, { onError: () => before && show(before) });
+    },
+    forgetFact: ({ id }: BotFact): void => forget.mutate({ id }),
+    restoreFact: ({ id }: BotFact): void => restore.mutate({ id }),
+    forgetAllFacts: (): void => forgetAll.mutate(),
+  };
+}
+
 /** When it answers people; put back when it could not be saved. */
 function useReplyTimes() {
   const [home, setHome] = useAtom(botHomeAtom);
@@ -87,6 +112,7 @@ export function useBotSettings() {
   const turnAppOff = trpc.bot.turnAppOff.useMutation({ onError });
   return {
     ...useInstructions(),
+    ...useFacts(),
     ...useReplyTimes(),
     changeProfile: (profile: BotProfile): void => {
       setChat((chat) => chat && { ...chat, profile });

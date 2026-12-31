@@ -36,6 +36,7 @@ export { answerJob, cancelJob } from './runner';
 export { decide } from './home/answers';
 export { readCustomize } from './home/customize';
 export { readFiles } from './home/files';
+export { dropFact, forgetAllFacts, restoreFact, setFact } from './home/memory';
 export { markSeen, readBotHome, readSummary, setProfile } from './home';
 export { watchBot } from './home/watch';
 
