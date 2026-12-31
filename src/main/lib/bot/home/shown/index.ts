@@ -7,6 +7,7 @@ import { type BotJobRow, isNews, OPEN_STATES } from '../../store';
 import { PROOF } from '../../tools';
 import { localTime } from '../../when';
 import { askKey } from '../answers';
+import { writtenSoFar } from '../consent';
 import { givenNow, isInLine } from '../given/store';
 import type { ShownAbove } from '../registry';
 import { jobsInOrder, shownAt } from '../timeline';
@@ -25,8 +26,9 @@ const LEFT_OUT_TEXT_MAX = 160;
 /** Well above what the chat shows at once: an old result shows again when a newer one is retried. */
 const KEYS_MAX = 300;
 
-/** What the model was told of: `keys` for all of it, `leftOut` for the jobs there was no room for. */
-type Given = { keys: string[]; leftOut: string[] };
+/** What the model was told of: `keys` for all of it, `leftOut` for the jobs there was no room for, and
+ * `ask` for what waits on the message box, with how far the bot had written when it was told. */
+type Given = { keys: string[]; leftOut: string[]; ask?: { key: string; written: string } };
 const NOTHING: Given = { keys: [], leftOut: [] };
 const readGiven = (): Given => getPreference<Given>(botHost.getDatabase(), GIVEN_KEY) ?? NOTHING;
 const saveGiven = (given: Given): void => setPreference(botHost.getDatabase(), GIVEN_KEY, given);
@@ -89,9 +91,9 @@ function lineOf(shown: Shown): string {
 }
 
 /** The newest lines there is room for, oldest first. */
-function newestLines(shown: Shown[]): string[] {
+function newestLines(shown: Shown[], roomForAll: number): string[] {
   const lines: string[] = [];
-  let room = CHARS_MAX;
+  let room = roomForAll;
   for (const each of shown.slice(-ITEMS_MAX).reverse()) {
     // As it will be sent: what a stranger must not write, such as a role tag, is longer once removed.
     const line = cleanPageText(lineOf(each), CHARS_MAX);
@@ -172,6 +174,14 @@ function readWork(): ShownAbove | null {
   return { note: noteOfGiven(work), given };
 }
 
+/** What waits on the message box, with how far the bot had written when it was first told of it. Being
+ * told is not enough: the owner may write twice before the bot does. */
+function askedAt(pinned: Shown): NonNullable<Given['ask']> {
+  const key = keyOf(pinned);
+  const { ask } = readGiven();
+  return ask?.key === key ? ask : { key, written: writtenSoFar() };
+}
+
 /** What the chat shows that the model was not told of yet, and what waits for an answer; null when
  * there is nothing. It counts as told once `given` is called. */
 export function readShownAbove(isNewSession: boolean, isLimited = false): ShownAbove | null {
@@ -182,13 +192,12 @@ export function readShownAbove(isNewSession: boolean, isLimited = false): ShownA
   const known = new Set(readGiven().keys);
   const all = shownNow().filter(({ job }) => !isInLine(job));
   const fresh = all.filter((shown) => !known.has(keyOf(shown)));
-  const lines = newestLines(fresh);
-  const leftOut = fresh.slice(0, fresh.length - lines.length).map(({ job }) => job.id);
   const pinned = all.find(({ isPinned }) => isPinned);
-  const notes = [
-    fresh.length > 0 && noteOf(lines, leftOut.length),
-    pinned && noteOfAsk(pinned.job, fresh.includes(pinned)),
-  ].filter(Boolean);
+  const ask = pinned && askedAt(pinned);
+  const noteForAsk = pinned ? noteOfAsk(pinned.job, ask?.written === writtenSoFar()) : '';
+  const lines = newestLines(fresh, CHARS_MAX - noteForAsk.length);
+  const leftOut = fresh.slice(0, fresh.length - lines.length).map(({ job }) => job.id);
+  const notes = [fresh.length > 0 && noteOf(lines, leftOut.length), noteForAsk].filter(Boolean);
   if (notes.length === 0) return null;
   return {
     note: notes.join('\n\n'),
@@ -197,6 +206,7 @@ export function readShownAbove(isNewSession: boolean, isLimited = false): ShownA
       saveGiven({
         keys: [...new Set([...all.map(keyOf), ...before.keys])].slice(0, KEYS_MAX),
         leftOut: [...before.leftOut, ...leftOut].slice(-ITEMS_MAX),
+        ask,
       });
     },
   };

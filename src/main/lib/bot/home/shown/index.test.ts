@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BotJobState } from '../../../../../shared/types/bot';
 import * as database from '../../../db';
+import { appendUserMessage } from '../../../db/repos/sub-chats';
 import { cancelJob } from '../../runner';
 import { insertJob, moveJob, type NewBotJob, NEWS_KEY } from '../../store';
 import { TestHost } from '../../test-host';
@@ -11,13 +12,22 @@ import { readShownAbove } from './index';
 
 const MINUTE = 60_000;
 let host: TestHost;
+let home: ReturnType<typeof openHome>;
 
 beforeEach(() => {
   host = new TestHost();
   vi.spyOn(database, 'getDatabase').mockImplementation(() => host.db);
-  openHome(host.db);
+  home = openHome(host.db);
 });
 afterEach(() => vi.restoreAllMocks());
+
+let messages = 0;
+const write = (role: 'user' | 'assistant', text: string) =>
+  appendUserMessage(host.db, home.subChatId, {
+    id: `m${++messages}`,
+    role,
+    parts: [{ type: 'text', text }],
+  });
 
 function add(key: string, job: Partial<NewBotJob> = {}) {
   host.now += MINUTE;
@@ -112,7 +122,7 @@ it('has only the question on the message box last, and the next one again once i
   expect(give().items).toEqual([]);
 });
 
-it('says with every message what waits on the message box, and how to pass on a reply', () => {
+it('says with every message what waits on the message box, and how to pass on a reply', async () => {
   const { id } = add('a', { state: 'waiting', endedAt: null });
   add('b', { state: 'waiting', endedAt: null });
   const request = { id, from: 'Stockroom', title: 'Job a', asks: 'May I?' };
@@ -120,6 +130,10 @@ it('says with every message what waits on the message box, and how to pass on a 
   expect(first.asks).toEqual([request]);
   // A bare "yes" may be to what the bot itself asked, before this came or since.
   expect(first.note).toMatch('ask in one short question which of the two they mean');
+  // Told of it is not enough: the owner may write twice before the bot does.
+  await write('user', 'You there?');
+  expect(give().note).toMatch('ask in one short question which of the two they mean');
+  await write('assistant', 'Here! Want a joke?');
   const { note, items, asks } = give();
   expect(note).toMatch('answers you and not this');
   expect({ items, asks }).toEqual({ items: [], asks: [request] });
@@ -185,6 +199,18 @@ describe('when there is a lot', () => {
     expect(note.length).toBeLessThan(8_000);
     expect(items.at(-1)).toMatchObject({ text: expect.stringMatching(/^15 x+…$/) });
     expect(note).toMatch(`${15 - items.length} older ones are left out`);
+  });
+
+  it('stays below it with a long question on the message box too', () => {
+    const { id } = add('q', { state: 'waiting', endedAt: null });
+    change(id, 'waiting', { state: 'running', startedAt: host.now });
+    change(id, 'running', { state: 'needs_you', question: '"'.repeat(900), ask: 'question' });
+    for (let n = 1; n <= 15; n++) news(`${n}`, `${n} ${'x'.repeat(900)}`, 'd'.repeat(5_000));
+    const { note = '', items, asks } = give();
+    expect(note.length).toBeLessThan(8_500);
+    expect(asks).toMatchObject([{ id }]);
+    expect(items.at(-1)).toMatchObject({ kind: expect.stringMatching(/on the message box now$/) });
+    expect(note).toMatch(`${16 - items.length} older ones are left out`);
   });
 
   it('stays below it when what is taken out makes the text longer', () => {

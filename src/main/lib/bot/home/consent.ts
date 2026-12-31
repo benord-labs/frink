@@ -79,6 +79,20 @@ function ownerWords(): Words[] {
   return tail?.messages.flatMap(wordsIn) ?? [];
 }
 
+/** How far the bot has written in its chat. It differs once the bot wrote more. */
+export function writtenSoFar(): string {
+  const db = botHost.getDatabase();
+  const home = readHome(db);
+  const tail = home && readTranscriptTail(db, home.subChatId, MESSAGES_READ);
+  for (const message of tail?.messages.toReversed() ?? []) {
+    const { data } = messageSchema.safeParse(message);
+    if (data?.role !== 'assistant') continue;
+    const said = data.parts.flatMap((part) => partSchema.safeParse(part).data?.text ?? []);
+    if (said.length > 0) return `${data.id}:${said.join('').length}`;
+  }
+  return '';
+}
+
 /** What the owner's last few messages say in their own words, oldest first. */
 export const saidLately = (count = LATELY): string[] =>
   ownerWords()
