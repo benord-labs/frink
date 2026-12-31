@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { type BotReplyTimes, replyTimesSchema } from '../../lib/bot/replies';
-import type { BotItem, BotSummary } from '../bot';
+import type { BotItem, BotSummary, BotTask } from '../bot';
 
 const id = z.string().min(1).max(64);
 
@@ -23,6 +23,7 @@ export const mobileBotRequests = [
   }),
   z.object({ type: z.literal('botAnswer'), id, text: z.string().trim().min(1).max(4_000) }),
   z.object({ type: z.literal('botStop'), id }),
+  z.object({ type: z.literal('botRemoveTask'), id }),
   z.object({ type: z.literal('botRetry'), id }),
   z.object({ type: z.literal('botSeen') }),
   z.object({ type: z.literal('botWake') }),
@@ -51,6 +52,12 @@ export type MobileBotItem = Omit<
   doing: string | null;
 };
 
+/** What it will do by itself, as the phone lists it. */
+export type MobileBotTask = Pick<BotTask, 'id' | 'title' | 'whenSays' | 'nextAt' | 'isOwn'> & {
+  /** It looks again and again, so no single time says when. */
+  isWatching: boolean;
+};
+
 export type MobileBotHome = BotSummary & {
   chatId: string;
   subChatId: string;
@@ -60,6 +67,8 @@ export type MobileBotHome = BotSummary & {
   doing: string | null;
   /** The newest that ended since the owner last looked. */
   news: string | null;
+  /** Soonest first; an older computer does not say. */
+  comingUp?: MobileBotTask[];
   /** An older computer has no such setting. */
   replyTimes?: BotReplyTimes;
   asksToSend?: boolean;
@@ -75,6 +84,7 @@ export type MobileBotResponses = {
   botAlways: { ok: true };
   botAnswer: { ok: true };
   botStop: { ok: true };
+  botRemoveTask: { ok: true };
   botRetry: { ok: true };
   botSeen: { ok: true };
   botWake: { ok: true };

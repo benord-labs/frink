@@ -3,9 +3,9 @@ import { Bell, Check, CircleAlert, Clock, Eye, X } from 'lucide-react';
 import { type ReactElement, type ReactNode, useId, useState } from 'react';
 import { asksOf, askWords } from '../../../../../shared/lib/bot/queue';
 import { repliesAt } from '../../../../../shared/lib/bot/replies';
+import { pastWhen, taskSays, taskTime } from '../../../../../shared/lib/bot/when';
 import type { BotItem, BotProfile, BotTask } from '../../../../../shared/types/bot';
 import { BOT_NEEDS_DOT_CLASS, botAccentStyle } from '@/lib/bot/bot-colours';
-import { comingWhen, pastWhen } from '@/lib/bot/bot-when';
 import { cn } from '@/lib/utils';
 import { BOT_ROW_CLASS, BotRow } from '../BotRow';
 
@@ -65,13 +65,7 @@ function TaskRow({ task, now, onStop }: { task: BotTask; now: number; onStop: ()
   const detailId = useId();
   const isWatching = task.when.kind === 'every';
   const Icon = task.whenSays ? Bell : isWatching ? Eye : Clock;
-  const at = task.nextAt ?? now;
-  // The bot holds back what it set for itself, such as in the night.
-  const isHeld = task.isOwn && at < now;
-  const once = isHeld ? 'Waiting' : comingWhen(at, now);
-  const time = isWatching ? 'Watching' : once;
-  const when = task.nextAt === null ? 'Paused' : time;
-  const says = task.isOwn ? 'I set this myself' : task.whenSays;
+  const says = taskSays(task);
   return (
     <li className="group rounded-xl focus-within:bg-foreground/4 hover:bg-foreground/4">
       <div className={cn(BOT_ROW_CLASS, 'gap-0 px-0')}>
@@ -100,7 +94,7 @@ function TaskRow({ task, now, onStop }: { task: BotTask; now: number; onStop: ()
         </Button>
         <span className="grid shrink-0 items-center justify-items-end pr-2.5 *:col-start-1 *:row-start-1">
           <span className="text-sm text-muted-foreground transition-opacity group-focus-within:opacity-0 group-hover:opacity-0 [@media(hover:none)]:opacity-0">
-            {!task.whenSays && when}
+            {!task.whenSays && taskTime({ ...task, isWatching }, now)}
           </span>
           <Button
             variant="ghost"
