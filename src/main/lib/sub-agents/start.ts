@@ -130,6 +130,7 @@ export async function startSubAgent(
     parentChatId: parent.id,
     parentSubChatId: caller.subChatId,
     startedAt: subAgentHost.now(),
+    sending: job.sending,
     copyLinks: job.projectId === null,
     chat: { name: title, provider: agent, accountId, ...place, ...settings },
   });
@@ -137,7 +138,13 @@ export async function startSubAgent(
     // Says it to every window too: one that opens the chat would else send its own defaults.
     updateComposerSettings(row.chatId, { autoMode: settings.composerAutoMode });
     subAgentChanged(row);
-    await give(row, projectId, { task, files, isFirst: true, rules: rulesOf(parent) });
+    await give(row, projectId, {
+      task,
+      files,
+      isFirst: true,
+      rules: rulesOf(parent),
+      sending: job.sending,
+    });
   } catch (error) {
     // It never did anything, so nothing of it stays.
     db.delete(chats).where(eq(chats.id, row.chatId)).run();
@@ -177,7 +184,7 @@ async function refresh(row: SubAgentRow, chat: Chat, parent: Chat): Promise<Chat
 /** Gives a sub-agent that is not working its next job, in the same chat. */
 export async function followUp(
   caller: SubAgentCaller,
-  { id, task, files }: SubAgentFollowUp,
+  { id, task, files, sending }: SubAgentFollowUp,
 ): Promise<SubAgentLink | SubAgentRefusal> {
   const db = getDatabase();
   const row = ownRow(caller, id);
@@ -189,15 +196,21 @@ export async function followUp(
   ]);
   if (!chat || !parent) return NO_PARENT;
   // Taken before anything can yield, so that of two jobs at once one is refused.
-  const taken = updateSubAgent(db, id, newJob(subAgentHost.now()), row.state);
+  const taken = updateSubAgent(db, id, { ...newJob(subAgentHost.now()), sending }, row.state);
   if (!taken) return STILL_WORKING;
   subAgentChanged(taken);
   try {
     const { projectId } = await refresh(row, chat, parent);
-    await give(taken, projectId, { task, files, isFirst: false, rules: rulesOf(parent) });
+    await give(taken, projectId, {
+      task,
+      files,
+      isFirst: false,
+      rules: rulesOf(parent),
+      sending,
+    });
   } catch (error) {
-    const { state, startedAt, endedAt, problem, toldAt, picturesShown } = row;
-    const before = { state, startedAt, endedAt, problem, toldAt, picturesShown };
+    const { state, startedAt, endedAt, problem, toldAt, picturesShown, sending: was } = row;
+    const before = { state, startedAt, endedAt, problem, toldAt, picturesShown, sending: was };
     if (updateSubAgent(db, id, before, 'working')) subAgentChanged(row);
     return whyNot(error);
   }

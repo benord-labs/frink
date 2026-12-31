@@ -105,6 +105,14 @@ async function followTurn(turn: SubAgentRow): Promise<void> {
   if (endJob(turn, endOf(turn))) wakeParent(turn.id);
 }
 
+function didOwnerWriteLast(subChatId: string): boolean {
+  const isUser = (message: { role: string }) => message.role === 'user';
+  const newest = findNewestInTranscript(getDatabase(), subChatId, (each) =>
+    isUser(each) ? each : undefined,
+  );
+  return newest !== undefined && newest !== null && isFromOwner(newest);
+}
+
 /** Takes the turn that just started as the sub-agent's current job, whoever sent it. */
 function beginTurn(row: SubAgentRow): void {
   const db = getDatabase();
@@ -115,7 +123,13 @@ function beginTurn(row: SubAgentRow): void {
   const fromSeq = isHandedOver ? asked : row.fromSeq;
   // Never the same time twice: it tells this turn from the one before.
   const startedAt = Math.max(subAgentHost.now(), row.startedAt + 1);
-  const working = updateSubAgent(db, row.id, { ...newJob(startedAt), fromSeq });
+  // An owner who opens the chat of a draft can have it sent from there, once they see the words.
+  const isTheirs = row.sending === 'draft' && didOwnerWriteLast(row.subChatId);
+  const working = updateSubAgent(db, row.id, {
+    ...newJob(startedAt),
+    fromSeq,
+    ...(isTheirs && { sending: 'show' }),
+  });
   if (!working) return;
   subAgentChanged(working);
   void followTurn(working).catch((error) => reportTrouble(error, 'following a turn'));
@@ -125,9 +139,7 @@ function beginTurn(row: SubAgentRow): void {
 function noteOwner(subChatId: string): void {
   const db = getDatabase();
   if (!listSubAgentsOfTabs(db, [subChatId]).some(({ wakes }) => wakes > 0)) return;
-  const isUser = (message: { role: string }) => message.role === 'user';
-  const newest = findNewestInTranscript(db, subChatId, (each) => (isUser(each) ? each : undefined));
-  if (newest && isFromOwner(newest)) forgetWakes(db, subChatId);
+  if (didOwnerWriteLast(subChatId)) forgetWakes(db, subChatId);
 }
 
 /** After every message that started a turn, whoever sent it: follows the turn of a sub-agent, and

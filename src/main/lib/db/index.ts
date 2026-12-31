@@ -364,6 +364,7 @@ export function ensureSubAgentsTable(dbInstance: NodeSqliteDatabase): void {
       pictures_shown integer DEFAULT false NOT NULL,
       started_at integer NOT NULL,
       ended_at integer,
+      sending text,
       FOREIGN KEY (chat_id) REFERENCES chats(id) ON UPDATE no action ON DELETE cascade,
       FOREIGN KEY (parent_chat_id) REFERENCES chats(id) ON UPDATE no action ON DELETE cascade,
       FOREIGN KEY (parent_sub_chat_id) REFERENCES sub_chats(id) ON UPDATE no action ON DELETE cascade
@@ -373,6 +374,10 @@ export function ensureSubAgentsTable(dbInstance: NodeSqliteDatabase): void {
     CREATE INDEX IF NOT EXISTS sub_agents_parent_idx ON sub_agents (parent_chat_id);
     CREATE INDEX IF NOT EXISTS sub_agents_parent_tab_idx ON sub_agents (parent_sub_chat_id);
   `);
+  const hasSending = dbInstance
+    .prepare("SELECT 1 FROM pragma_table_info('sub_agents') WHERE name = 'sending'")
+    .get();
+  if (!hasSending) dbInstance.exec('ALTER TABLE sub_agents ADD COLUMN sending text');
 }
 
 /** Mirrors migration 0124 for the same risk; every job of the bot writes it. */

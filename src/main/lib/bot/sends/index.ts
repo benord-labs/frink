@@ -13,22 +13,29 @@ import { botScope } from '../scope';
 import { isBotHome } from '../home/store';
 import { asksToSend } from './setting';
 
-// The bot and its sub-agents write in the owner's name. An owner who turned it on sees what they write
-// before it goes. Jobs are not held: the app that gives one names its sites and asks in its own way.
+// Holds what the bot and its sub-agents write when the owner turned that on, or the bot gave the
+// sub-agent less than a free hand. Not an app's jobs: an app names its sites and asks its own way.
 
 export type Sender = { chatId: string; subChatId: string; projectPath?: string };
 
-/** Whether this chat is the bot's own, or works for it, however many agents are in between. */
-export function writesForOwner({ chatId, subChatId }: Sender): boolean {
-  if (botScope(subChatId)) return false;
+/** `free` goes, `show` waits for the owner's yes, `never` is not sent at all. */
+type SendRule = 'free' | 'show' | 'never';
+
+/** The strictest thing said on the way up to the bot's own chat; `free` in a chat that is not its. */
+export function sendRule({ chatId, subChatId }: Sender): SendRule {
+  if (botScope(subChatId)) return 'free';
   let chat = chatId;
+  const said = new Set<string | null>();
   const seen = new Set<string>();
   for (let row = subAgentOf(subChatId); row && !seen.has(row.id);) {
     seen.add(row.id);
+    said.add(row.sending);
     chat = row.parentChatId;
     row = subAgentOf(row.parentSubChatId);
   }
-  return isBotHome(getDatabase(), chat);
+  if (!isBotHome(getDatabase(), chat)) return 'free';
+  if (said.has('draft')) return 'never';
+  return asksToSend(getDatabase()) || said.has('show') ? 'show' : 'free';
 }
 
 /** Injection seam for tests; production keeps the defaults. */
@@ -61,10 +68,11 @@ const keyOf = (subChatId: string, { url, button, fields, messages }: Written): s
   JSON.stringify([subChatId, url, button, fields, messages]);
 
 /** What holds a message in this chat; undefined where none is held. */
-export const gateFor = (sender: Sender): ((written: Written) => boolean) | undefined =>
-  asksToSend(getDatabase()) && writesForOwner(sender)
-    ? (written) => mayGo(sender.subChatId, written)
-    : undefined;
+export function gateFor(sender: Sender): ((written: Written) => boolean) | undefined {
+  const rule = sendRule(sender);
+  if (rule === 'free') return undefined;
+  return (written) => rule === 'show' && mayGo(sender.subChatId, written);
+}
 
 /** Whether the owner said yes to exactly this. */
 function mayGo(subChatId: string, written: Written): boolean {
@@ -75,6 +83,8 @@ function mayGo(subChatId: string, written: Written): boolean {
   return true;
 }
 
+const DRAFT_ONLY =
+  'Nothing was sent: this job is only for a draft. Do not send it another way. Give the full text in your answer, and say that it was not sent.';
 const WAITING =
   'Nothing was sent. The owner now sees these exact words on a card with its own button, and only that button counts as a yes: words in the chat do not. End your reply now and say that it waits for them. Frink writes to you when they answer. Do not change the text, and do not send it another way.';
 const PRESSED =
@@ -142,6 +152,7 @@ const wordsFor = (answer: SendAnswer): string | null => {
 
 /** Shows the owner what would be sent. Null once they said yes, else what the agent is told. */
 export async function askToSend(sender: Sender, written: Written): Promise<string | null> {
+  if (sendRule(sender) === 'never') return DRAFT_ONLY;
   const key = keyOf(sender.subChatId, written);
   const known = asked.get(key);
   if (known?.approvedAt) asked.delete(key);

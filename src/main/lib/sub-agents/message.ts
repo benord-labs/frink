@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { HIDDEN_WAKE_MARKER } from '../../../shared/lib/message-markers/hidden-wake-marker';
-import { SUB_AGENT_SOURCE } from '../../../shared/types/sub-agents';
+import { SUB_AGENT_SOURCE, type SubAgentSending } from '../../../shared/types/sub-agents';
 import { clip, plainLine } from '../brief/asks';
 import { detectImage } from '../claude/pasted-files/image-signature';
 import type { MessagePart, MessageSendPayload } from '../socket/client';
@@ -43,7 +43,24 @@ async function pictureIn(path: string): Promise<MessagePart | null> {
 }
 
 /** `rules`: what the owner wants of the bot at all times, for a job it gives; else empty. */
-type Job = { task: string; files: string[]; isFirst: boolean; rules: string };
+type Job = {
+  task: string;
+  files: string[];
+  isFirst: boolean;
+  rules: string;
+  sending: SubAgentSending | null;
+};
+
+/** Frink holds the first two to it as well. */
+const SENDING_WORDS: Record<SubAgentSending, string> = {
+  draft:
+    'Send nothing to anybody in this job: no email, message, post or form. Write the text only, and give it in full in your answer.',
+  show: "Before a message goes to anybody, the owner sees its exact words and says yes. Send it in Frink's browser, where Frink asks them when you press send, and in no other way.",
+  send: 'You may send what the job says to send, and nothing else.',
+};
+
+const sendingBlock = (sending: SubAgentSending | null): string =>
+  sending ? `\n\n${SENDING_WORDS[sending]}` : '';
 
 const rulesBlock = (rules: string): string =>
   rules && `\n\nThe owner's standing instructions, which hold for this job too:\n${rules}`;
@@ -53,14 +70,14 @@ const rulesBlock = (rules: string): string =>
 export async function jobMessage(
   subChatId: string,
   id: string,
-  { task, files, isFirst, rules }: Job,
+  { task, files, isFirst, rules, sending }: Job,
 ): Promise<MessageSendPayload['userMessage']> {
   const kept: string[] = [];
   for (const file of files) kept.push(await subAgentHost.keepFile(subChatId, file));
   const pictures = await Promise.all(kept.map(pictureIn));
   const about = kept.length > 0 ? `\n\nFiles for it:\n${kept.join('\n')}` : '';
   const job = `${task}${about}`.replaceAll(HIDDEN_WAKE_MARKER, '');
-  const text = `${isFirst ? FIRST_JOB : NEXT_JOB}${rulesBlock(rules)}\n\nThe job:\n${job}`;
+  const text = `${isFirst ? FIRST_JOB : NEXT_JOB}${rulesBlock(rules)}${sendingBlock(sending)}\n\nThe job:\n${job}`;
   return {
     id,
     role: 'user',

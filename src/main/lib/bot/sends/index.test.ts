@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Written } from '../../../../shared/lib/browser/written';
+import type { SubAgentSending } from '../../../../shared/types/sub-agents';
 import * as database from '../../db';
 import { setPreference } from '../../db/repos/composer-settings';
 import { seedParent, seedSubAgent } from '../../db/repos/sub-agents/test-fixtures';
@@ -13,7 +14,7 @@ import { resolveScopes } from '../../permissions/v2/scope-resolver';
 import { mobilePermissions } from '../../mobile/domain/questions';
 import { subAgentHost } from '../../sub-agents/host';
 import { saveAsksToSend } from './setting';
-import { type Sender, askToSend, forgetSends, gateFor, SEND_TIMING, writesForOwner } from '.';
+import { type Sender, askToSend, forgetSends, gateFor, SEND_TIMING, sendRule } from '.';
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- Electron cannot run here
 vi.mock('electron', () => ({
@@ -38,8 +39,12 @@ const letter = (text: string, over: Partial<Written> = {}): Written => ({
 let db: TestDb;
 let woken: Parameters<typeof subAgentHost.send>[0][];
 
-const helperOf = (parent: string, provider: 'codex' | 'cursor' | 'claude-code' = 'codex') => {
-  const { chatId, subChatId } = seedSubAgent(db, parent, { provider });
+const helperOf = (
+  parent: string,
+  provider: 'codex' | 'cursor' | 'claude-code' = 'codex',
+  sending: SubAgentSending | null = null,
+) => {
+  const { chatId, subChatId } = seedSubAgent(db, parent, { provider }, { sending });
   return { chatId, subChatId, projectPath: '/work' };
 };
 
@@ -88,11 +93,11 @@ function answer(approved: boolean, always?: 'always'): void {
 describe('who writes in the name of the owner', () => {
   it('is the bot and every agent that works for it, on any provider', () => {
     const helper = helperOf('home');
-    expect(writesForOwner(HOME)).toBe(true);
-    expect(writesForOwner(helper)).toBe(true);
-    expect(writesForOwner(helperOf('home', 'cursor'))).toBe(true);
-    expect(writesForOwner({ chatId: 'other', subChatId: 'other-1' })).toBe(false);
-    expect(writesForOwner(helperOf('other'))).toBe(false);
+    expect(sendRule(HOME)).toBe('show');
+    expect(sendRule(helper)).toBe('show');
+    expect(sendRule(helperOf('home', 'cursor'))).toBe('show');
+    expect(sendRule({ chatId: 'other', subChatId: 'other-1' })).toBe('free');
+    expect(sendRule(helperOf('other'))).toBe('free');
   });
 });
 
@@ -103,6 +108,35 @@ describe('the choice to see messages first', () => {
     expect(gateFor(helperOf('home'))).toBeUndefined();
     saveAsksToSend(db, true);
     expect(gateFor(HOME)).toBeDefined();
+  });
+});
+
+describe('what the bot let a sub-agent do', () => {
+  beforeEach(() => saveAsksToSend(db, false));
+
+  it('stops a draft from being sent in any way, without a card, though the owner turned nothing on', async () => {
+    const helper = helperOf('home', 'codex', 'draft');
+    expect(mayGo(helper, letter('Friday?'))).toBe(false);
+    expect(await askToSend(helper, letter('Friday?'))).toContain('only for a draft');
+    expect(cards()).toEqual([]);
+  });
+
+  it('shows the words where they asked to see them, and holds nothing they asked to be sent', async () => {
+    const helper = helperOf('home', 'codex', 'show');
+    SEND_TIMING.waitMs = 5_000;
+    expect(mayGo(helper, letter('Friday?'))).toBe(false);
+    const asking = askToSend(helper, letter('Friday?'));
+    await shown();
+    answer(true);
+    expect(await asking).toBeNull();
+    expect(mayGo(helper, letter('Friday?'))).toBe(true);
+    expect(gateFor(helperOf('home', 'codex', 'send'))).toBeUndefined();
+  });
+
+  it('never makes the choice of the owner looser', () => {
+    saveAsksToSend(db, true);
+    expect(sendRule(helperOf('home', 'codex', 'send'))).toBe('show');
+    expect(sendRule(helperOf('home', 'codex', 'draft'))).toBe('never');
   });
 });
 

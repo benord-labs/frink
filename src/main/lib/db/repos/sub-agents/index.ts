@@ -11,28 +11,37 @@ export type SubAgentRow = typeof subAgents.$inferSelect;
 export type SubAgentPatch = Partial<
   Pick<
     SubAgentRow,
-    'state' | 'problem' | 'fromSeq' | 'toldAt' | 'wakes' | 'picturesShown' | 'startedAt' | 'endedAt'
+    | 'state'
+    | 'problem'
+    | 'fromSeq'
+    | 'toldAt'
+    | 'wakes'
+    | 'picturesShown'
+    | 'startedAt'
+    | 'endedAt'
+    | 'sending'
   >
 >;
 
-export type NewSubAgent = Pick<SubAgentRow, 'parentChatId' | 'parentSubChatId' | 'startedAt'> & {
-  /** Where it works and on what; `name` is its title. */
-  chat: Pick<
-    NewChat,
-    | 'name'
-    | 'provider'
-    | 'accountId'
-    | 'projectId'
-    | 'worktreePath'
-    | 'branch'
-    | 'baseBranch'
-    | 'composerModelId'
-    | 'composerAutoMode'
-    | 'composerCodexSpeed'
-  >;
-  /** Also gives it the projects linked to its parent. */
-  copyLinks: boolean;
-};
+export type NewSubAgent = Pick<SubAgentRow, 'parentChatId' | 'parentSubChatId' | 'startedAt'> &
+  Partial<Pick<SubAgentRow, 'sending'>> & {
+    /** Where it works and on what; `name` is its title. */
+    chat: Pick<
+      NewChat,
+      | 'name'
+      | 'provider'
+      | 'accountId'
+      | 'projectId'
+      | 'worktreePath'
+      | 'branch'
+      | 'baseBranch'
+      | 'composerModelId'
+      | 'composerAutoMode'
+      | 'composerCodexSpeed'
+    >;
+    /** Also gives it the projects linked to its parent. */
+    copyLinks: boolean;
+  };
 
 /** Makes the chat, its one tab and the row that names it together, so no list ever shows it. */
 export function insertSubAgent(db: Db, input: NewSubAgent): SubAgentRow {

@@ -185,6 +185,7 @@ describe('ask_agent', () => {
       title: 'Clean desk photo',
       files: [],
       projectId: null,
+      sending: null,
     });
     expect(result.content).toHaveLength(1);
     expect(payload(result)).toMatchObject({
@@ -244,9 +245,23 @@ describe('ask_agent', () => {
     const own = { shownAbove: () => null, limit: () => null, heard: () => undefined, tools: [], call: () => null };
     const home = { prompt: () => '', ...own };
     setHomeTools({ subChatId: ctx.subChatId, ...home });
-    expect(await refused(ask({ project_id: 'gone' }))).toMatch(/no project gone/);
-    payload(await ask({ project_id: 'shop' }));
+    expect(await refused(ask({ project_id: 'gone', sending: 'draft' }))).toMatch(/no project gone/);
+    payload(await ask({ project_id: 'shop', sending: 'draft' }));
     expect(engine.startSubAgent.mock.calls[0][1]).toMatchObject({ projectId: 'shop' });
+  });
+
+  it('has the bot say what may be sent with every job, and nobody else', async () => {
+    const { id } = seedSubAgent(db, 'parentchat', {}, { state: 'done' });
+    expect(await refused(ask({ sending: 'send' }))).toMatch(/Only the bot's own chat/);
+    expect(await refused(ask({ id, sending: 'send' }))).toMatch(/Only the bot's own chat/);
+    const own = { shownAbove: () => null, limit: () => null, heard: () => undefined, tools: [] };
+    setHomeTools({ subChatId: ctx.subChatId, prompt: () => '', call: () => null, ...own });
+    expect(await refused(ask())).toMatch(/draft, show or send/);
+    expect(await refused(ask({ id }))).toMatch(/draft, show or send/);
+    payload(await ask({ sending: 'draft' }));
+    expect(engine.startSubAgent.mock.calls[0][1]).toMatchObject({ sending: 'draft' });
+    payload(await ask({ id, sending: 'show' }));
+    expect(engine.followUp.mock.calls[0][1]).toMatchObject({ sending: 'show' });
   });
 
   it('has three at work for a chat, and six in Frink', async () => {
@@ -289,14 +304,14 @@ describe('a follow-up', () => {
     expect(await refused(ask({ id }))).toMatch(/still at work/);
     updateSubAgent(db, id, { state: 'cut_off' });
     payload(await ask({ id, task: 'Now without the shadow.' }));
-    const next = { id, task: 'Now without the shadow.', files: [] };
+    const next = { id, task: 'Now without the shadow.', files: [], sending: null };
     expect(engine.followUp).toHaveBeenCalledWith(ctx, next);
     expect(engine.startSubAgent).not.toHaveBeenCalled();
   });
 
   it("changes nothing about it, and never reaches another chat's", async () => {
     const { id } = seedSubAgent(db, 'parentchat', {}, { state: 'done' });
-    expect(await refused(ask({ id, model: 'opus' }))).toMatch(/pass only `task` and `files`/);
+    expect(await refused(ask({ id, model: 'opus' }))).toMatch(/pass only `task`, `files` and `sending`/);
     seedParent(db, 'other');
     ctx = { ...ctx, chatId: 'other', subChatId: 'other-1' };
     expect(await refused(ask({ id }))).toMatch(/no sub-agent/);

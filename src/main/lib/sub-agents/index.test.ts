@@ -140,6 +140,7 @@ const job = (over: Partial<SubAgentJob> = {}): SubAgentJob => ({
   title: 'Clean desk photo',
   files: [],
   projectId: null,
+  sending: null,
   ...over,
 });
 
@@ -277,7 +278,12 @@ describe('starting a job', () => {
     const row = await start();
     doing.delete(row.subChatId);
     updateSubAgent(db, row.id, { state: 'done' });
-    await followUp(PARENT, { id: row.id, task: 'Now answer the mail.', files: [] });
+    await followUp(PARENT, {
+      id: row.id,
+      task: 'Now answer the mail.',
+      files: [],
+      sending: 'draft',
+    });
 
     const texts = sent.map(({ userMessage }) => userMessage.parts[0].text);
     expect(texts.map((text) => text?.includes('Never give anyone my address.'))).toEqual([
@@ -286,6 +292,28 @@ describe('starting a job', () => {
       true,
     ]);
     expect(sent[2].userMessage.metadata?.job).toBe('Now answer the mail.');
+  });
+
+  it('says in every job what may be sent, and keeps it until the next one', async () => {
+    parentChat({ projectId: null });
+    const row = await start({ sending: 'draft' });
+    expect(rowOf(row.id).sending).toBe('draft');
+    expect(sent[0].userMessage.parts[0].text).toContain('Send nothing to anybody in this job');
+    await finish(row.subChatId);
+    await isNow(row.id, 'done');
+    await followUp(PARENT, { id: row.id, task: 'Send it.', files: [], sending: 'send' });
+    expect(rowOf(row.id).sending).toBe('send');
+    expect(sent.at(-1)?.userMessage.parts[0].text).toContain('and nothing else');
+  });
+
+  it('lets the owner have a draft sent from its own chat, once they see the words', async () => {
+    parentChat({ projectId: null });
+    const row = await start({ sending: 'draft' });
+    await finish(row.subChatId);
+    await vi.waitFor(() => expect(wakes()).toHaveLength(1));
+    await finish('parent-1');
+    await ownerWrites(row, 'Good, send it');
+    expect(rowOf(row.id)).toMatchObject({ state: 'working', sending: 'show' });
   });
 
   it('tells its chat what the agent wrote, without Frink’s own instructions', async () => {
@@ -550,7 +578,7 @@ describe('waking the parent', () => {
     await ownerWrites(PARENT, 'How is it going?');
     expect(rowOf(row.id).wakes).toBe(0);
     await finish('parent-1');
-    await followUp(PARENT, { id: row.id, task: 'Once more', files: [] });
+    await followUp(PARENT, { id: row.id, task: 'Once more', files: [], sending: null });
     await finish(row.subChatId);
     await vi.waitFor(() => expect(wakes()).toHaveLength(2));
     expect(rowOf(row.id).wakes).toBe(1);
@@ -568,7 +596,9 @@ describe('the next job', () => {
     db.update(subChats).set({ sessionId: 's1' }).where(eq(subChats.id, row.subChatId)).run();
     await updateChat(db, 'parent', { composerAutoMode: true, worktreePath: null });
 
-    const link = linkOf(await followUp(PARENT, { id: row.id, task: 'Now a dark desk', files: [] }));
+    const link = linkOf(
+      await followUp(PARENT, { id: row.id, task: 'Now a dark desk', files: [], sending: null }),
+    );
 
     expect(link).toMatchObject({ id: row.id, chatId: row.chatId, title: 'Clean desk photo' });
     expect(await getChatById(db, row.chatId)).toMatchObject({
@@ -602,7 +632,7 @@ describe('the next job', () => {
 
     db.delete(chatLinkedProjects).where(eq(chatLinkedProjects.chatId, 'parent')).run();
     link('parent', 'books');
-    linkOf(await followUp(PARENT, { id: row.id, task: 'Read it again', files: [] }));
+    linkOf(await followUp(PARENT, { id: row.id, task: 'Read it again', files: [], sending: null }));
 
     expect(linked(row.chatId)).toEqual(['books']);
     expect(linked('parent')).toEqual(['books']);
@@ -612,7 +642,7 @@ describe('the next job', () => {
     parentChat();
     seedParent(db, 'other');
     const row = await start();
-    const next = { id: row.id, task: 'More', files: [] };
+    const next = { id: row.id, task: 'More', files: [], sending: null };
     const other = { chatId: 'other', subChatId: 'other-1' };
     expect(await followUp(PARENT, next)).toEqual({ refused: expect.stringMatching(/at work/) });
     for (const refused of [
@@ -633,7 +663,9 @@ describe('the next job', () => {
     subAgentHost.keepFile = async () => {
       throw new Error("Frink couldn't open this file.");
     };
-    expect(await followUp(PARENT, { id: row.id, task: 'More', files: ['/gone'] })).toEqual({
+    expect(
+      await followUp(PARENT, { id: row.id, task: 'More', files: ['/gone'], sending: null }),
+    ).toEqual({
       refused: expect.stringContaining("couldn't open this file"),
     });
     expect(rowOf(row.id)).toEqual(before);
