@@ -2,7 +2,7 @@
 
 Frink's bot is one chat that never ends. It is called Pip until you rename it. Click it under **New Chat**, or press **Cmd+K** (**Ctrl+K** on Windows and Linux) and type its name. Then tell it what you need, the way you would text a friend.
 
-It works with nothing connected: it has the web, Frink's own browser and your files. It can also use the [apps](plugins.md) you add. For the other services you connect, such as mail or a calendar, and for Flows, it asks a sub-agent, so their tools do not use up your plan with every message. It needs a Claude login.
+It works with nothing connected: it has the web, Frink's own browser and your files. It can also use the [apps](plugins.md) you add and the services you connect in Frink, such as mail or a calendar. For Flows and skills it asks a sub-agent. It needs a Claude login.
 
 ## Just say it
 
