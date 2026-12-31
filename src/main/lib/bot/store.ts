@@ -43,7 +43,11 @@ export type StoredRoutine = Required<BotRoutineInput> & {
   /** Set for one the bot set for itself; for a look, with which one in a row it is. `asked`: a task of
    * the owner's asked for this reminder, so it comes at its time like one of theirs. */
   own?: { look?: number; asked?: boolean };
+  /** When the owner wants none; none of them overlap. */
+  skips?: Skip[];
 };
+/** Epoch ms; `until` is the first moment it may come again. */
+export type Skip = { from: number; until: number };
 
 const PAUSED_KEY = 'bot.paused';
 const MEMORY_KEY = 'bot.memory';

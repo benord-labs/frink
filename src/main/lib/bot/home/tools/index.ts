@@ -6,7 +6,7 @@ import { theirChats } from './chats';
 import { lookLater, ownLooks } from './looks';
 import { type Input, type Name, schemas } from './schemas';
 import { changeLook, forget, remember, replyTimes, showBeforeSending, sleep } from './self';
-import { schedule, stop, tasks, unschedule } from './tasks';
+import { schedule, skip, stop, tasks, unschedule } from './tasks';
 
 export { HOME_TOOLS } from './schemas';
 
@@ -22,6 +22,7 @@ const RUN: Runners = {
   look_later: lookLater,
   own_looks: ownLooks,
   unschedule,
+  skip,
   tasks,
   their_chats: theirChats,
   stop,

@@ -8,7 +8,7 @@ import {
   BOT_NAME_MAX,
 } from '../../../../../shared/types/bot';
 import { lookSchema } from '../../tools';
-import { onceSchema, repeatSchemas } from '../../when';
+import { daySchema, onceSchema, repeatSchemas } from '../../when';
 
 const line = (max: number) => z.string().trim().min(1).max(max);
 
@@ -86,6 +86,12 @@ export const schemas = {
   }),
   own_looks: z.object({ on: z.boolean() }),
   unschedule: z.object({ id: line(64) }),
+  skip: z.object({
+    id: line(64).describe('A task that repeats, from tasks.'),
+    first: daySchema.describe('The first day without it, like 2030-01-31.'),
+    last: daySchema.describe('The last day without it; the same as first for one day.'),
+    back: z.boolean().default(false).describe('True to have it on those days after all.'),
+  }),
   tasks: z.object({}),
   their_chats: z.object({}),
   stop: z.object({ id: line(64).describe('What runs or waits, from tasks.') }),
@@ -126,6 +132,7 @@ const DESCRIPTIONS: Record<Name, string> = {
     'Turns off that you look at things again by yourself, when the owner does not want that, or on again.',
   unschedule:
     'Drops a task, reminder or look that is coming up. When the owner tells you that something is done, paid or here, look in tasks and drop what you had set for exactly that, without being asked; leave the rest.',
+  skip: 'Leaves out some days of a task or reminder that repeats, which then goes on by itself: today when it is done already, or while the owner is away or does not need it. Call it once for each stretch of days. Or brings such days back.',
   tasks:
     'What is coming up, running and waiting for the owner, what ended last, their apps with what each can tell them and told them last, and the time now.',
   their_chats:

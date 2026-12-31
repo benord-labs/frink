@@ -25,6 +25,7 @@ const TOOLS = new Map<string, string>([
   ['set_app', NOTING],
   ['schedule', 'Planning it'],
   ['unschedule', 'Changing the plan'],
+  ['skip', 'Changing the plan'],
   ['tasks', 'Checking the plan'],
   ['stop', 'Stopping it'],
   ['answer', 'Passing it on'],

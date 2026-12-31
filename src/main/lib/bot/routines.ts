@@ -32,16 +32,15 @@ import {
   readPaused,
   readRoutines,
   saveRoutines,
+  type Skip,
   type StoredRoutine,
   wasOpenAt,
 } from './store';
-import { dueTime, nextTime, timeOfDay } from './when';
+import { dueTime, leaveOut, maxLate, nextTime, timesToday } from './when';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MINUTES = 24 * 60;
-/** A time missed for longer than this is let go. */
-const MAX_LATE_MS = 12 * HOUR_MS;
 const FAILURES_BEFORE_WAIT = 3;
 /** Tasks that repeat leave the rest of the day to apps and to what the owner asks for once. */
 const REPEATS_A_DAY = 40;
@@ -119,6 +118,8 @@ export function comingUp(): BotTask[] {
 const ENDS: Record<BotRoutineWhen['kind'], string> = {
   daily: REPEATS,
   weekdays: REPEATS,
+  weekly: REPEATS,
+  monthly: REPEATS,
   every: REPEATS,
   once: '',
   event: ON_NEWS,
@@ -217,7 +218,7 @@ function whyMissed(routine: StoredRoutine): string {
 /** Tells the owner what they wanted to be reminded of; one for a single time is told however late. */
 function remind(routine: StoredRoutine, due: number): void {
   const late = botHost.now() - due;
-  if (late > MAX_LATE_MS && routine.when.kind !== 'once') return;
+  if (late > maxLate(routine.when) && routine.when.kind !== 'once') return;
   const words = late > LATE_MS ? `${LATE} ${routine.instructions}` : routine.instructions;
   settleAtOnce(routine, dueKey(routine, due), 'done', words);
 }
@@ -345,7 +346,7 @@ function checkRoutine(routine: StoredRoutine): void {
   if (due === null || (isUnasked(routine) && !mayFollowUp(routine))) return;
   if (isReminder) return remind(routine, due);
   // One of the bot's own is still worth it late, and nobody waits to hear that it was missed.
-  if (now - due <= MAX_LATE_MS || routine.own) {
+  if (now - due <= maxLate(when) || routine.own) {
     if (retryAt(routine) === null) startDue(routine, due);
     // Told, since no later time makes up for it.
   } else if (when.kind === 'once')
@@ -372,17 +373,12 @@ const runsADay = ({ when, isReminder }: BotRoutineInput): number => {
 
 /** The runs a task at a set time may still start today: one that is due now, and those to come. */
 function runsLeftToday(routine: StoredRoutine): number {
-  const { when, since, isReminder } = routine;
+  const { when, isReminder } = routine;
   if (isReminder || when.kind === 'event' || when.kind === 'once') return 0;
   const now = botHost.now();
-  const midnight = new Date(now).setHours(24, 0, 0, 0);
   const due = openDue(routine);
-  const isDue = due !== null && now - due <= MAX_LATE_MS;
-  if (when.kind !== 'every') {
-    return Number(isDue) + Number(timeOfDay(when, now, 'next') < midnight);
-  }
-  const timesBy = (at: number) => Math.floor((at - since) / (when.minutes * MINUTE_MS));
-  return Number(isDue) + timesBy(midnight - 1) - timesBy(now);
+  const isDue = due !== null && now - due <= maxLate(when);
+  return Number(isDue) + timesToday(routine, now);
 }
 
 const runsSince = (since: number, runs: 'timed' | 'news'): number =>
@@ -457,6 +453,7 @@ export function saveRoutine(
     since: now,
     newsSince: now,
     own: undefined,
+    skips: known?.skips,
     ...own,
   };
   const goesOn = when.kind === 'event' && isSameNews(known?.when, when);
@@ -466,6 +463,19 @@ export function saveRoutine(
   else dropQueued(routine.id);
   botChanged();
   return routine.id;
+}
+
+/** Leaves out what would come in those days, or brings it back, and returns all that still is. */
+export function skipDays(id: string, days: Skip, isBack: boolean): Skip[] {
+  const db = botHost.getDatabase();
+  const now = botHost.now();
+  const known = readRoutines(db).find((routine) => routine.id === id)?.skips;
+  const skips = leaveOut(known, days, isBack, now);
+  changeRoutine(db, id, { skips });
+  // A run that waits for its turn goes too, if it is of those days.
+  if (!isBack && now >= days.from && now < days.until) dropQueued(id);
+  botChanged();
+  return skips.filter(({ until }) => until > now);
 }
 
 export function endRoutine(id: string): void {

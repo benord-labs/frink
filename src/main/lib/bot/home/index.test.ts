@@ -210,6 +210,85 @@ describe('what the owner says', () => {
     await reaches(item.id, 'cancelled');
   });
 
+  it('becomes a reminder each Tuesday, which needs no yes', async () => {
+    await host.say('remind me every tuesday at 7pm to put the bins out');
+    const when = { kind: 'weekly', days: ['tue'], time: '19:00' };
+    const bins = { title: 'Bins', instructions: 'Put the bins out.', when, reminder: true };
+    // The test day is a Wednesday.
+    expect(await works('schedule', bins)).toMatch(/Next: Tue/);
+    const [task] = (await caller.home()).tasks;
+    expect(task).toMatchObject({ isReminder: true, when });
+    expect(new Date(task.nextAt!).getDay()).toBe(2);
+  });
+
+  it('leaves out one day of what repeats, and goes on after it, with no yes', async () => {
+    await host.say('remind me every day at 7pm to water the plants');
+    const when = { kind: 'daily', time: '19:00' };
+    const plants = { title: 'Plants', instructions: 'Water the plants.', when, reminder: true };
+    await works('schedule', plants);
+    const [{ id, nextAt }] = (await caller.home()).tasks;
+    await host.say('plants are watered already');
+    const day = (from: number) => new Date(nextAt! + from * 24 * HOUR_MS).toLocaleDateString('sv');
+    expect(await works('skip', { id, first: day(0), last: day(0) })).toMatch(/Next: /);
+    expect((await caller.home()).tasks).toMatchObject([{ id, when, isReminder: true }]);
+    expect((await caller.home()).tasks[0].nextAt).toBe(nextAt! + 24 * HOUR_MS);
+    host.now = nextAt!;
+    checkRoutines();
+    expect(await items()).toEqual([]);
+    host.now += 24 * HOUR_MS;
+    checkRoutines();
+    expect(await items()).toMatchObject([{ summary: 'Water the plants.' }]);
+    expect(await refused('skip', { id, first: day(0), last: day(0) })).toMatch('are over');
+    expect(await refused('skip', { id: 'none', first: day(3), last: day(3) })).toMatch('no task');
+    const once = { ...plants, when: { kind: 'once', at: `${day(3)}T09:00` } };
+    await works('schedule', once);
+    const single = (await caller.home()).tasks.find((task) => task.when.kind === 'once')!;
+    const said = await refused('skip', { id: single.id, first: day(3), last: day(3) });
+    expect(said).toMatch('does not repeat');
+  });
+
+  it('leaves out two days that stand apart, and brings one back', async () => {
+    await host.say('remind me every day at 7pm to water the plants');
+    const when = { kind: 'daily', time: '19:00' };
+    const plants = { title: 'Plants', instructions: 'Water the plants.', when, reminder: true };
+    await works('schedule', plants);
+    const { id } = (await caller.home()).tasks[0];
+    const next = async () => new Date((await caller.home()).tasks[0].nextAt!).getDate();
+    // The test day is 10 June.
+    const skip = (first: string, last: string, back = false) =>
+      works('skip', { id, first: `2026-06-${first}`, last: `2026-06-${last}`, back });
+    await skip('10', '10');
+    const both = await skip('12', '13');
+    expect(both).toMatch(/Wed, 10 Jun 2026.*; Fri, 12 Jun 2026/);
+    expect(await next()).toBe(11);
+    host.now = new Date(2026, 5, 11, 20).getTime();
+    expect(await next()).toBe(14);
+    expect(await skip('12', '12', true)).not.toMatch('10 Jun');
+    expect(await next()).toBe(12);
+    host.now = new Date(2026, 5, 12, 20).getTime();
+    expect(await next()).toBe(14);
+    expect(await skip('13', '13', true)).toMatch('Left out now: nothing.');
+  });
+
+  it.each([false, true])(
+    'keeps out a day that is over when another changes (back: %s)',
+    async (back) => {
+      await host.say('remind me every tuesday at 7pm to put the bins out');
+      const when = { kind: 'weekly', days: ['tue'], time: '19:00' };
+      const bins = { title: 'Bins', instructions: 'Put the bins out.', when, reminder: true };
+      await works('schedule', bins);
+      const { id } = (await caller.home()).tasks[0];
+      await works('skip', { id, first: '2026-06-16', last: '2026-06-16' });
+      host.now = new Date(2026, 5, 18, 12).getTime();
+      const said = await works('skip', { id, first: '2026-06-23', last: '2026-06-23', back });
+      expect(said).not.toMatch('16 Jun');
+      checkRoutines();
+      expect(await items()).toEqual([]);
+      const wrongWay = { id, first: '2026-06-24', last: '2026-06-23' };
+      expect(await refused('skip', wrongWay)).toMatch('before first');
+    },
+  );
+
   it('skips the weekend, and does a one-off once', async () => {
     const instructions = 'Say hello.';
     await host.say('Say hello at 9 on weekdays, and once at 1');
