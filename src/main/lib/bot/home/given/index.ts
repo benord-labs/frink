@@ -13,6 +13,7 @@ import { botHost } from '../../host';
 import { startOfToday } from '../../requests';
 import { type BotChat, type BotJobRow, claudeLogin, readPaused } from '../../store';
 import { homeHost } from '../host';
+import { yesTo } from '../../sends';
 import { ONLY_ON_CLAUDE, type TurnLimit } from '../registry';
 import { untell, wasTold } from '../shown';
 import { isOnOtherAi, readProfile } from '../store';
@@ -37,7 +38,13 @@ const messageSchema = z.object({
   id: z.string(),
   role: z.string(),
   parts: z.array(z.object({ text: z.string().optional().catch(undefined) })).catch([]),
-  metadata: z.object({ source: z.string().optional() }).optional().catch(undefined),
+  metadata: z
+    .object({
+      source: z.string().optional(),
+      yesTo: z.string().optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
 });
 
 type Message = z.output<typeof messageSchema>;
@@ -63,11 +70,15 @@ function lastMessages({ subChatId }: BotChat): Message[] {
 /** For each turn of the bot's chat, as it starts: what it may use, or null for a turn without limits. */
 export function limitForTurn(home: BotChat): TurnLimit | null {
   const work = givenNow();
-  const last = lastMessages(home).findLast(beginsWork);
+  const messages = lastMessages(home);
+  const begun = messages.findLastIndex(beginsWork);
+  const last = begun === -1 ? undefined : messages[begun];
   if (last ? authorOf(last) === 'app' : work.length > 0) {
     // It goes with this message, also when that is sent once more.
     untell(work);
-    return limitTo(work);
+    // The owner pressed yes on a message since: that one is theirs to send, whatever came between.
+    const ids = messages.slice(begun + 1).flatMap(({ metadata }) => metadata?.yesTo ?? []);
+    return limitTo(work, { chat: home, now: () => ids.flatMap((id) => yesTo(id) ?? []) });
   }
   // The owner wrote before the bot had read it, so it waits for a turn of its own again.
   const unread = work.filter((job) => !wasTold(job)).map(({ id }) => id);

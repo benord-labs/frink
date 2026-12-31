@@ -47,7 +47,10 @@ export const subAgentJobSchema = z.object({
 /** What a message may carry of either, beside its `source`. */
 export type SubAgentMetadata = Partial<
   Omit<SubAgentWake & z.infer<typeof subAgentJobSchema>, 'source'>
->;
+> & {
+  /** The owner's yes to a message that this turn may go back to and send. */
+  yesTo?: string;
+};
 
 /** A sub-agent as the app shows it. Times are epoch ms. */
 export type SubAgentView = SubAgentLink & {

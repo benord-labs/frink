@@ -17,6 +17,7 @@ import { dropReads, endReads } from './read';
 import { saveReplyTimes } from './replies';
 import { checkRoutines, dropUntold, startOnNews } from './routines';
 import { applyRule, botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
+import { reopenSends } from './sends';
 import { saveAsksToSend } from './sends/setting';
 import { type BotServer, startBotServer } from './server';
 import {
@@ -119,6 +120,7 @@ export async function startBot(): Promise<void> {
   dropUntold();
   openRunner({ startMore: startOnNews, remind: remindFromJob, lookerFor, tellBeside, alertHeld });
   startHome();
+  reopenSends(botHost.getDatabase());
   check();
   await botUrl();
 }

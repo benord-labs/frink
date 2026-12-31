@@ -104,11 +104,12 @@ The bot sends what you ask it to send. To see each message first, turn on **Show
 
 When the bot gives a sub-agent work that may end in a message, it also says what that sub-agent may do: only write a draft, show you the message first, or send it. One that may only write a draft can't send in Frink's browser, also with this off.
 
-With it on, the bot and every sub-agent that works for it show you a message on a card before they send it in Frink's browser. The card has the whole text and the site, and who it is for when the page shows an email address or has a box for it, on your computer and your iPhone.
+With it on, the bot, every sub-agent that works for it and every Flow it starts show you a message on a card before they send it in Frink's browser. The card has the whole text and the site, and who it is for when the page shows an email address or has a box for it, on your computer and your iPhone.
 
 - Only a button on the card counts as a yes. A "yes" in the chat, on a page or from another agent does not.
 - A yes is for those exact words, once, and runs out after an hour. If the words change, it asks again.
-- The card waits for up to a day. When you answer, the bot carries on.
+- The card waits for up to a day, and is there again if Frink restarts. When you answer, the bot carries on. If nobody answers, the card closes and the bot tells you what it did not send.
+- A step of a Flow waits a few minutes for your yes. After that the Flow stops and asks for you: press yes on the card, then answer the Flow.
 - Frink can miss a page that sends as soon as a file is attached, and a script that sends by itself instead of pressing the page's button, or presses it only once something else on the page has answered.
 - **Always allow** lets it send on that site without showing you, for example where it answers buyers. You can remove that in [Settings → Permissions](permissions.md).
 - It can't always tell what a button does. While its text is on the page it may also ask before a button that sends nothing.

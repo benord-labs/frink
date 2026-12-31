@@ -1,4 +1,6 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import type { Written } from '../../../../shared/lib/browser/written';
 import type { SubAgentSending } from '../../../../shared/types/sub-agents';
 import * as database from '../../db';
@@ -16,7 +18,26 @@ import { ChatBusyError } from '../../socket/execution/send-admission';
 import * as asking from '../../socket/streaming/pending-permission/validate-tool-permission';
 import { subAgentHost } from '../../sub-agents/host';
 import { saveAsksToSend } from './setting';
-import { type Sender, askToSend, forgetSends, gateFor, SEND_TIMING, sendRule } from '.';
+import {
+  batchStageRuns,
+  batchStages,
+  chats,
+  flowRuns,
+  flows,
+  flowVersions,
+  nodeRuns,
+} from '../../db/schema';
+import { subAgents } from '../../db/schema/sub-agents';
+import { noteStarter } from './flows';
+import {
+  type Sender,
+  askToSend,
+  forgetSends,
+  gateFor,
+  reopenSends,
+  SEND_TIMING,
+  sendRule,
+} from '.';
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- Electron cannot run here
 vi.mock('electron', () => ({
@@ -100,6 +121,92 @@ describe('who writes in the name of the owner', () => {
     expect(sendRule(helperOf('home', 'cursor'))).toBe('show');
     expect(sendRule({ chatId: 'other', subChatId: 'other-1' })).toBe('free');
     expect(sendRule(helperOf('other'))).toBe('free');
+  });
+});
+
+/** A Flow that a chat started, whose step works in `step`'s chat. */
+function runFlow(starter: Sender, step: Sender, id = 'run-1'): void {
+  const { triggerContext } = noteStarter('frink_flows_run', { flowId: 'flow' }, starter);
+  if (id === 'run-1') {
+    db.insert(flows).values({ id: 'flow', name: 'Write to them' }).run();
+    db.insert(flowVersions).values({ id: 'v', flowId: 'flow', versionNumber: 1, graph: {} }).run();
+  }
+  const context = z.record(z.string(), z.unknown()).optional().parse(triggerContext);
+  db.insert(flowRuns)
+    .values({ id, flowVersionId: 'v', status: 'running', triggerContext: context })
+    .run();
+  const nodeOutput = { outputs: { chatId: step.chatId, subChatId: step.subChatId } };
+  db.insert(nodeRuns)
+    .values({
+      flowRunId: id,
+      nodeId: 'st',
+      blockType: 'start_task',
+      status: 'completed',
+      nodeOutput,
+    })
+    .run();
+}
+
+describe('a Flow', () => {
+  const step = { chatId: 'other', subChatId: 'other-1', projectPath: '/work' };
+
+  it('that the bot or its sub-agent started is held like they are, with its own sub-agents', () => {
+    runFlow(helperOf('home'), step);
+    expect(sendRule(step)).toBe('show');
+    expect(sendRule(helperOf('other'))).toBe('show');
+  });
+
+  it('keeps to a draft where its starter has to', () => {
+    runFlow(helperOf('home', 'codex', 'draft'), step);
+    expect(sendRule(step)).toBe('never');
+  });
+
+  it('that the owner’s own chat started is left alone, and nothing is added to it', () => {
+    seedParent(db, 'mine');
+    const args = { flowId: 'flow', triggerContext: { order: 7 } };
+    const mine = { chatId: 'mine', subChatId: 'mine-1' };
+    expect(noteStarter('frink_flows_run', args, mine)).toBe(args);
+    runFlow(mine, step);
+    expect(sendRule(step)).toBe('free');
+  });
+
+  it('keeps what the bot handed it, and marks the runs of a batch too', () => {
+    const mark = { startedFrom: { chatId: 'home', subChatId: 'home-1' } };
+    const triggerContext = { order: 7, _config: { model: 'opus' } };
+    expect(noteStarter('frink_flows_run', { flowId: 'flow', triggerContext }, HOME)).toEqual({
+      flowId: 'flow',
+      triggerContext: { order: 7, _config: { model: 'opus', ...mark } },
+    });
+    expect(
+      noteStarter('frink_flows_add_stage_runs', { runs: [{ triggerContext }, {}] }, HOME),
+    ).toEqual({
+      runs: [
+        { triggerContext: { order: 7, _config: { model: 'opus', ...mark } } },
+        { triggerContext: { _config: mark } },
+      ],
+    });
+  });
+
+  it('marks the runs that were planned before the bot started the batch', () => {
+    const batchId = 'b1';
+    db.insert(batchStages).values({ id: 's1', batchId, stageNumber: 1 }).run();
+    db.insert(batchStageRuns).values({ id: 'm1', stageId: 's1' }).run();
+    db.insert(batchStageRuns)
+      .values({ id: 'm2', stageId: 's1', triggerContext: { a: 1 } })
+      .run();
+    noteStarter('frink_flows_start_batch', { batchId }, HOME);
+    const saved = db.select().from(batchStageRuns).all();
+    const mark = { startedFrom: { chatId: 'home', subChatId: 'home-1' } };
+    expect(saved.map((row) => row.triggerContext)).toEqual([
+      { _config: mark },
+      { a: 1, _config: mark },
+    ]);
+  });
+
+  it('is told to wait on the card, since a Flow goes on once its step ends its reply', async () => {
+    runFlow(HOME, step);
+    expect(await askToSend(step, letter('Friday?'))).toContain('awaiting_input');
+    expect(cards()).toHaveLength(1);
   });
 });
 
@@ -243,6 +350,7 @@ describe('asking the owner', () => {
     expect(woken).toHaveLength(1);
     expect(woken[0].subChatId).toBe(helper.subChatId);
     expect(mayGo(helper, letter('Friday?'))).toBe(true);
+    expect(woken[0].userMessage.metadata).toMatchObject({ yesTo: expect.any(String) });
   });
 
   it('replaces the card when the words change', async () => {
@@ -252,6 +360,98 @@ describe('asking the owner', () => {
     expect(cards().map(({ prompt }) => prompt?.input)).toEqual([letter('Monday?')]);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(mayGo(helper, letter('Friday?'))).toBe(false);
+    expect(woken).toEqual([]);
+  });
+});
+
+describe('a card nobody answered', () => {
+  /** Frink quits: the open cards go, and the memory with them. */
+  const quit = () => {
+    subAgentHost.isQuitting = () => true;
+    drainPendingPermissions();
+  };
+  const start = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    forgetSends();
+    subAgentHost.isQuitting = () => false;
+    reopenSends(db);
+  };
+
+  it('is there again after a restart, and its yes still reaches the agent', async () => {
+    const helper = helperOf('home');
+    await askToSend(helper, letter('Friday?'));
+    quit();
+    expect(cards()).toEqual([]);
+    await start();
+    await shown();
+    expect(cards()[0]).toMatchObject({
+      chatId: helper.chatId,
+      prompt: { input: letter('Friday?') },
+    });
+    expect(woken).toEqual([]);
+    answer(true);
+    await vi.waitFor(() => expect(woken).toHaveLength(1));
+    expect(mayGo(helper, letter('Friday?'))).toBe(true);
+  });
+
+  it('stays gone once it was answered, its chat is archived or its sub-agent stopped', async () => {
+    const helper = helperOf('home');
+    await askToSend(helper, letter('Friday?'));
+    answer(false);
+    await vi.waitFor(() => expect(woken).toHaveLength(1));
+    quit();
+    await start();
+    expect(cards()).toEqual([]);
+
+    const away = helperOf('home');
+    await askToSend(away, letter('Friday?'));
+    db.update(chats).set({ archivedAt: new Date() }).where(eq(chats.id, away.chatId)).run();
+    quit();
+    await start();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(cards()).toEqual([]);
+
+    const stopped = helperOf('home');
+    await askToSend(stopped, letter('Friday?'));
+    const { chatId } = stopped;
+    db.update(subAgents).set({ state: 'stopped' }).where(eq(subAgents.chatId, chatId)).run();
+    quit();
+    await start();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(cards()).toEqual([]);
+  });
+
+  it('is shown only once more when its words were changed', async () => {
+    const helper = helperOf('home');
+    await askToSend(helper, letter('Friday?'));
+    await askToSend(helper, letter('Monday?'));
+    quit();
+    await start();
+    await shown();
+    expect(cards()[0].prompt?.input).toEqual(letter('Monday?'));
+  });
+
+  it('closes after a day, and the agent is told so', async () => {
+    const helper = helperOf('home');
+    SEND_TIMING.cardMs = 40;
+    await askToSend(helper, letter('Friday?'));
+    await vi.waitFor(() => expect(woken).toHaveLength(1));
+    expect(JSON.stringify(woken[0].userMessage)).toContain('did not answer');
+    expect(cards()).toEqual([]);
+    quit();
+    await start();
+    expect(cards()).toEqual([]);
+  });
+
+  it('does not tell the agent again what it already did', async () => {
+    const helper = helperOf('home');
+    let isBusy = true;
+    subAgentHost.isMidWork = async () => isBusy;
+    await askToSend(helper, letter('Friday?'));
+    answer(true);
+    await vi.waitFor(() => expect(mayGo(helper, letter('Friday?'))).toBe(true));
+    isBusy = false;
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(woken).toEqual([]);
   });
 });

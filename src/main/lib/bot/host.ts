@@ -61,6 +61,14 @@ export const botHost = {
     chatId: string,
     listener: (tabs: Pick<BrowserPageState, 'pageId' | 'url'>[]) => void,
   ): (() => void) => getBrowserRegistry().onState(chatId, ({ pages }) => listener(pages)),
+  /** Where a page of the chat's browser is, or the chat's own page; null when there is none. */
+  pageUrl: ({ chatId, subChatId }: JobChat, pageId?: string): string | null => {
+    const session = getBrowserRegistry().getSession(chatId);
+    const page = pageId
+      ? session?.pages.find(({ id }) => id === pageId)
+      : session?.pageFor(subChatId);
+    return page?.state().url ?? null;
+  },
   readPage,
   openPage: (): KeptPage => openUnseenPage(),
   /** Runs as the computer goes to sleep; returns the unsubscribe. */

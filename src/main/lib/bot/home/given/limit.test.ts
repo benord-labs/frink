@@ -94,3 +94,36 @@ describe('a turn for what an app handed over', () => {
     }
   });
 });
+
+it('opens only the page of a yes, and types but never opens a link in its message', async () => {
+  const written = {
+    url: 'https://mail.example/inbox',
+    title: '',
+    button: 'Send',
+    fields: [],
+    messages: [
+      {
+        name: 'Body',
+        value:
+          'Please see https://other.example/confirm?a=1 or https://mail.example/delete-account.',
+      },
+    ],
+  };
+  const yes = { written, isUsed: false };
+  const chat = { chatId: 'c', subChatId: 's' };
+  new TestHost().browse(chat.chatId, written.url);
+  // SAFETY: only what the owner gave, and the app it came from, are read of the job.
+  limit = limitTo([WORK as BotJobRow], { chat, now: () => [yes] });
+  const goes = (url: string) => may('mcp__frink__browser_navigate', { url });
+  expect(await goes(written.url)).toBe(true);
+  expect(await opens('https://museum.example/hours')).toBe(true);
+  expect(await goes('https://museum.example/hours')).toBe(false);
+  const act = (text: string) => may('mcp__frink__browser_act', { action: 'type', text });
+  for (const link of ['https://other.example/confirm?a=1', 'https://mail.example/delete-account']) {
+    expect(await act(`See ${link}.`)).toBe(true);
+    expect(await act(`See ${link}2`)).toBe(false);
+    expect(await goes(link)).toBe(false);
+    expect(await may('mcp__frink__browser_open', { url: link })).toBe(false);
+    expect(await opens(link)).toBe(false);
+  }
+});
