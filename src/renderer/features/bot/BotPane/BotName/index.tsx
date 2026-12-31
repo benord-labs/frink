@@ -1,17 +1,11 @@
-import type { KeyboardEvent, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { BOT_NAME_MAX } from '../../../../../shared/types/bot';
+import { editKeys } from '@/lib/hotkeys/edit-in-place';
 
 type Props = { name: string; onRename: (name: string) => void };
 
-/** The name is its own edit box: Enter keeps the new one, Escape the old one. */
+/** The name is its own edit box. */
 export function BotName({ name, onRename }: Props): ReactElement {
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.key === 'Escape') event.currentTarget.value = name;
-    event.currentTarget.blur();
-  };
   return (
     <input
       // A new name from elsewhere starts the box afresh.
@@ -23,7 +17,7 @@ export function BotName({ name, onRename }: Props): ReactElement {
       autoComplete="off"
       className="mt-2.5 mb-4 field-sizing-content max-w-full min-w-[90px] cursor-text rounded-[10px] bg-transparent px-3 py-px text-center text-[25px] leading-[34px] font-[650] tracking-[-0.02em] text-ellipsis text-foreground outline-none hover:bg-foreground/6 focus:bg-foreground/8"
       onFocus={(event) => event.currentTarget.select()}
-      onKeyDown={onKeyDown}
+      onKeyDown={editKeys(name)}
       onBlur={(event) => {
         const next = event.currentTarget.value.trim();
         event.currentTarget.value = next || name;

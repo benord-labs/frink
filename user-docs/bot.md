@@ -16,6 +16,8 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 - "Every time I buy a phone, look up what it sells for." It does that right then, each time.
 - "Stop checking the price." It stops.
 - "Never go below the asking price." It remembers that for everything it does.
+- "I sell phones in Springfield." It keeps that in mind.
+- "What did we say about the blue phone?" It looks back through your chat and its jobs, however old.
 - "Call yourself Olive and wear a crown." It does.
 - "Don't answer anyone before 10." It keeps to those hours from then on.
 - "Go to sleep." It starts nothing until you write to it or poke it.
@@ -26,9 +28,23 @@ Click the button at the top right to open the pane. Click the bot to poke it.
 
 - **Activity**: what it is doing, what is coming up, what it has done, and what did not get done. Click something that is coming up to read exactly what it will do.
 - **Files**: the pictures and files it made or you gave it.
-- **Customize**: its browser and connections, how it looks, its standing instructions, when it [answers people](#when-it-answers-people-for-you), its voice, and your phone. Click its name to change it. **Browser history** lists the pages its latest background jobs opened, in order, and how long it stayed on each. "Again" marks a page the job had been on before. Frink keeps this on your computer for 30 days.
+- **Customize**: its browser and connections, how it looks, its standing instructions, its [memory](#what-it-remembers), when it [answers people](#when-it-answers-people-for-you), its voice, and your phone. Click its name to change it. **Browser history** lists the pages its latest background jobs opened, in order, and how long it stayed on each. "Again" marks a page the job had been on before. Frink keeps this on your computer for 30 days.
 
 Its face says how it is doing. Glasses mean it is working. An amber dot in the sidebar means it needs you, and a blue one that there is something new. If its eyes are shut it is asleep.
+
+## What it remembers
+
+The bot keeps short facts about you and your life by itself. They are all under **Customize**, **Memory**. Click a line to change it, **x** to forget it, or say "I don't live there anymore". **Forget everything** clears the lot. If you ask for that in the chat, it checks with you first.
+
+- A fact comes only from your own short messages, never from a page, an app or a file. Words in quotes are not taken as yours. If you paste someone's words without quotes, the bot goes by what is around them and can be wrong, so have a look at **Memory** now and then.
+- How it should do things, such as "Never go below the asking price", is under **Instructions** instead. Work in the background gets that too.
+- A very long message may be a paste too, so tell it about yourself in small bits.
+- It is only something to know. It never counts as a yes, or lets an app or a task do more.
+- It does not keep what looks like a password, a code or a long number, such as a card or ID number.
+- It holds 60. When it is full, what was only true for a while makes room first, then the oldest.
+- Work in the background does not get these facts, only what the bot writes into the task.
+
+This is its only memory. Other chats don't see it, and it doesn't see the memory of Claude Code. Forgetting a fact does not remove the messages from your chat.
 
 ## When an app has news
 

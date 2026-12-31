@@ -272,7 +272,7 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     // Whether the user's other sessions may message this chat, as they set it for the terminal.
     ...readUserCrossSessionInbound(),
     // Auto-memory belongs to the project, as outside Frink, not to this chat's config dir.
-    ...resolveClaudeAutoMemorySettings(projectPath),
+    ...resolveClaudeAutoMemorySettings(projectPath, homeTools(subChatId) !== null),
     // Ultra: the CLI's `ultracode` orchestration, dropped on an older bundled CLI. Flow turns never
     // run it: unattended runs have no usage disclosure surface yet.
     ...(settings?.ultra &&

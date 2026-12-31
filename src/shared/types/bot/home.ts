@@ -150,6 +150,10 @@ export type BotTask = {
   lastRunAt: number | null;
 };
 
+/** Something the bot knows about its owner: information, never an order. */
+export type BotFact = { id: string; text: string };
+export const BOT_FACT_MAX = 160;
+
 export type BotHome = BotSummary & {
   chatId: string;
   subChatId: string;
@@ -159,6 +163,8 @@ export type BotHome = BotSummary & {
   live: BotLive | null;
   /** The owner's standing instructions, one on a line. */
   instructions: string;
+  /** Oldest first. */
+  facts: BotFact[];
   /** When it answers people for the owner's apps. */
   replyTimes: BotReplyTimes;
   /** Apps that need no yes, for their jobs or the pages they read. */

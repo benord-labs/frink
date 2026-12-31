@@ -59,6 +59,7 @@ export type BotSlide =
   | 'history'
   | 'character'
   | 'instructions'
+  | 'memory'
   | 'replies'
   | 'voice'
   | 'phone'

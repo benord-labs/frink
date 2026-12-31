@@ -15,6 +15,7 @@ import { BotCustomize, type BotCustomizeProps, BotMore } from './BotCustomize';
 import { BotFiles, type BotFilesProps } from './BotFiles';
 import { BotHistory, type BotHistoryProps } from './BotHistory';
 import { BotInstructions, type BotInstructionsProps } from './BotInstructions';
+import { BotMemory, type BotMemoryProps } from './BotMemory';
 import { BotName } from './BotName';
 import { BotPhone } from './BotPhone';
 import { BotReplies, type BotRepliesProps } from './BotReplies';
@@ -32,6 +33,7 @@ const SLIDE_TITLES: Record<BotSlide, string> = {
   history: 'Browser history',
   character: 'Character',
   instructions: 'Instructions',
+  memory: 'Memory',
   replies: REPLY_WORDS.title,
   voice: 'Voice',
   phone: 'Phone',
@@ -47,6 +49,7 @@ type Props = BotActivityProps &
   BotHistoryProps &
   BotCustomizeProps &
   BotInstructionsProps &
+  BotMemoryProps &
   BotRepliesProps & {
     profile: BotProfile;
     mood: BotMood;
@@ -85,6 +88,7 @@ function Slide({ slide, onBack, children }: SlideProps) {
 type SlideBodyProps = BotCustomizeProps &
   BotHistoryProps &
   BotInstructionsProps &
+  BotMemoryProps &
   BotRepliesProps &
   Pick<Props, 'profile' | 'onProfile'> & {
     slide: BotSlide;
@@ -100,6 +104,8 @@ function SlideBody({ slide, profile, onProfile, ...rest }: SlideBodyProps): Reac
       return <BotCharacterPicker profile={profile} onChange={onProfile} />;
     case 'instructions':
       return <BotInstructions {...rest} />;
+    case 'memory':
+      return <BotMemory {...rest} />;
     case 'replies':
       return <BotReplies {...rest} />;
     case 'voice':
