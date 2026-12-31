@@ -209,6 +209,9 @@ const BESIDE = 'beside:';
 export const besideId = ({ sourceId }: Pick<BotJobRow, 'sourceId'>): string =>
   BESIDE + (sourceId.startsWith(LOOK) ? sourceId.slice(LOOK.length) : sourceId);
 
+export const isBeside = ({ sourceId }: Pick<BotJobRow, 'sourceId'>): boolean =>
+  sourceId.startsWith(BESIDE);
+
 /** Who the bot said since then waits for the owner, oldest first: of one app or task, or of all. */
 export function besideSince(db: Db, since: number, from?: string): BotJobRow[] {
   const ofIt = from ? eq(botJobs.sourceId, from) : like(botJobs.sourceId, `${BESIDE}%`);

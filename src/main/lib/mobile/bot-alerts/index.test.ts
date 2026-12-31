@@ -152,6 +152,16 @@ describe('the bot’s alerts', () => {
     expect(await looks()).toMatchObject([{ body: 'Something didn’t work out.' }]);
   });
 
+  it('say that someone waits, not that it is a reminder of theirs', async () => {
+    host.addApp('auto');
+    await news.look(AWAY);
+    const done = { ok: true, summary: 'No news.', nothingNew: true, alsoSaw: SECRET };
+    host.agent = async ({ call }: AgentTurn) => void (await call('bot_finish', done));
+    await ask();
+    await ends('done', 2);
+    expect(await looks()).toMatchObject([{ body: 'Someone is waiting for you.', urgent: true }]);
+  });
+
   it('say nothing of an app’s job that went well', async () => {
     host.addApp('auto');
     await news.look(AWAY);

@@ -3,7 +3,7 @@ import { readBotHome } from '../../bot';
 import { readAskedAt, readHome, readProfile, readSeenAt } from '../../bot/home/store';
 import { botHost } from '../../bot/host';
 import { isTold } from '../../bot/runner';
-import { type BotJobRow, readPaused, shownJobs } from '../../bot/store';
+import { type BotJobRow, isBeside, readPaused, shownJobs } from '../../bot/store';
 import { seenOnPhoneAt } from '../domain/bot';
 import type { WaitingKind } from '../live-activity/counts';
 import type { Alert } from '../notifications';
@@ -29,15 +29,17 @@ type News = {
   key: string;
   at: number;
   body: string;
-  kind: 'asks' | 'reminder' | 'result';
+  kind: 'asks' | 'waits' | 'reminder' | 'result';
   /** An app told this: the bot did nothing for it. */
   fromApp: boolean;
 };
 
-function newsWords({ state, sourceKind, startedAt, ask }: BotJobRow): Pick<News, 'kind' | 'body'> {
+function newsWords(job: BotJobRow): Pick<News, 'kind' | 'body'> {
+  const { state, sourceKind, startedAt, ask } = job;
   if (state === 'waiting') return { kind: 'asks', body: ASKS.permission };
   if (state === 'needs_you') return { kind: 'asks', body: ASKS[ask ?? 'question'] };
   if (state === 'failed') return { kind: 'result', body: 'Something didn’t work out.' };
+  if (isBeside(job)) return { kind: 'waits', body: 'Someone is waiting for you.' };
   // A reminder is told as it is, so nothing ever ran for it.
   const isReminder = sourceKind === 'routine' && startedAt === null;
   return isReminder
@@ -67,7 +69,8 @@ function wasSeen({ at, kind }: News, inViewAt: number, idle: number): boolean {
 function together(news: News[], several: string): News[] {
   if (news.length < 2) return news;
   const newest = news.reduce((a, b) => (b.at > a.at ? b : a));
-  const kind = news.some((each) => each.kind === 'reminder') ? 'reminder' : newest.kind;
+  // As urgent as the most urgent of them.
+  const { kind } = news.find((each) => each.kind !== 'result') ?? newest;
   return [{ ...newest, kind, body: several }];
 }
 

@@ -243,9 +243,13 @@ describe('someone who waits for the owner, met beside a job', () => {
     await isOver();
     expect(host.sent[2].text).toMatch('Look at the prices.');
     expect(host.sent[2].text).not.toMatch(DANA);
-    host.now += 25 * HOUR_MS;
+    // On Monday what was said on Friday is still no news. After a week they may have forgotten.
+    host.now += 72 * HOUR_MS;
     await runJob('three');
-    expect(host.sent[3].text).not.toMatch(DANA);
+    expect(host.sent[3].text).toMatch(DANA);
+    host.now += 8 * 24 * HOUR_MS;
+    await runJob('four');
+    expect(host.sent[4].text).not.toMatch(DANA);
   });
 
   it('is told to the look a task set for itself too, so that it is not said again', async () => {
