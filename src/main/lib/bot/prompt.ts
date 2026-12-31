@@ -132,7 +132,7 @@ ${
     return `${answer}\n\nThen carry on with the job.${time}${earlier}${toldBlock(told)}`;
   }
   return [
-    job.chatId === null ? '' : again(job),
+    job.summary === null ? '' : again(job),
     `Job from ${job.sourceName}: ${job.title}\n\n${job.instructions}${time}`,
     dataBlock(job),
     earlier,

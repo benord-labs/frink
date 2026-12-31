@@ -35,7 +35,7 @@ import {
 import { PROOF } from '../tools';
 import { askKey, pendingJobs as jobsAsking, requestOf, rulesFor } from './answers';
 import { isFromOwner, noteShown, wasShown } from './consent';
-import { dropGivenNow, limitForTurn, startGiven, takeGiven } from './given';
+import { dropGivenNow, limitForTurn, startGiven, stopGiven, takeGiven } from './given';
 import { homeHost } from './host';
 import { setHomeTools } from './registry';
 import { readShownAbove } from './shown';
@@ -127,6 +127,7 @@ export function startHome(): void {
 export function stopHome(): void {
   for (const stop of stopWatching) stop();
   stopWatching = [];
+  stopGiven();
 }
 
 /** `isOwn`: the owner wrote it, not Frink to wake the chat. */

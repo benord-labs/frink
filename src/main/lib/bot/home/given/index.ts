@@ -187,7 +187,7 @@ async function begin({ chatId, subChatId }: BotChat): Promise<boolean> {
 }
 
 /** Follows one turn after the other until nothing waits, or what waits has to wait longer. */
-async function work(openChat: () => BotChat): Promise<void> {
+async function work(openChat: () => BotChat, isOn: () => boolean): Promise<void> {
   const db = botHost.getDatabase();
   const isOver = (): boolean => {
     const { waiting, now } = readGiven(db);
@@ -196,9 +196,11 @@ async function work(openChat: () => BotChat): Promise<void> {
   while (!isOver()) {
     // Before the first look too, so that what is given together is done together.
     await sleep(GIVEN_TIMING.lookMs, undefined, { ref: false });
-    if (homeHost.isQuitting()) return;
+    if (!isOn()) return;
     const home = openChat();
-    if (await homeHost.isMidWork(home.subChatId)) continue;
+    const isMidWork = await homeHost.isMidWork(home.subChatId);
+    if (!isOn()) return;
+    if (isMidWork) continue;
     // Read only now: the owner may have stopped it, or written, in the meantime.
     const { now, message } = readGiven(db);
     if (now.length === 0) {
@@ -208,14 +210,22 @@ async function work(openChat: () => BotChat): Promise<void> {
   }
 }
 
-let atWork = false;
+let atWork: symbol | null = null;
+
+export function stopGiven(): void {
+  atWork = null;
+}
 
 /** Begins on what the owner gave, unless it is at it already. Called when there is new work, when the bot
  * wakes up, and each minute for what came to nothing. */
 export function startGiven(openChat: () => BotChat): void {
   if (atWork) return;
-  atWork = true;
-  void work(openChat)
+  const run = Symbol('work');
+  atWork = run;
+  const isOn = (): boolean => atWork === run && !homeHost.isQuitting();
+  void work(openChat, isOn)
     .catch((error) => captureContained(error, { surface: 'bot', stage: 'work from an app' }))
-    .finally(() => (atWork = false));
+    .finally(() => {
+      if (atWork === run) atWork = null;
+    });
 }

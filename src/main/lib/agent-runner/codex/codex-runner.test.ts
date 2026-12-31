@@ -1770,7 +1770,9 @@ describe('runCodexAgent', () => {
     const chunks = await drain(gen);
 
     expect(chunks.some(({ type }) => type === 'tool-output-available')).toBe(true);
-    expect(chunks.reduce<string | undefined>(nextError, undefined)).toMatch(/^Codex app-server/);
+    expect(chunks.reduce<ReturnType<typeof nextError>>(nextError, {}).error).toMatch(
+      /^Codex app-server/,
+    );
   });
 
   it('ends on the error when a turn fails to start in the middle of a thought', async () => {
@@ -1783,7 +1785,7 @@ describe('runCodexAgent', () => {
       },
     });
     const chunks = await drain(runCodexAgent(params()));
-    expect(chunks.reduce<string | undefined>(nextError, undefined)).toBe('boom');
+    expect(chunks.reduce<ReturnType<typeof nextError>>(nextError, {}).error).toBe('boom');
   });
 
   it('clears host permission dedup state when the app-server closes without turn/completed', async () => {

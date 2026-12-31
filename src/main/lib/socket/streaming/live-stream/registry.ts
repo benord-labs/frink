@@ -132,6 +132,7 @@ const carriedOver = (previous: LiveStreamRecord | undefined) => ({
   completionSignal: previous?.completionSignal,
   generation: previous?.generation,
   error: previous?.error,
+  resetsAt: previous?.resetsAt,
 });
 
 export function recordLiveStreamChunk(input: {
@@ -161,7 +162,7 @@ export function recordLiveStreamChunk(input: {
     messageIndex: input.messageIndex,
     parts: input.parts ?? sameEpoch?.parts,
     textOpen: nextTextOpen(sameEpoch?.textOpen ?? false, input.chunk),
-    error: nextError(carried.error, input.chunk),
+    ...nextError(carried, input.chunk),
     deliveryOwnerWebContentsId: getExecutionOwner(input.subChatId),
     status: 'active',
   });
@@ -417,7 +418,7 @@ function terminalProjection(
     streamEpoch: record.streamEpoch,
     status: record.status,
     ...terminalDurability,
-    ...(record.error ? { error: record.error } : {}),
+    ...(record.error ? { error: record.error, resetsAt: record.resetsAt } : {}),
     ...(record.category ? { category: record.category } : {}),
     // Checked at READ time, not when the terminal was written: a rollback that lands afterwards
     // must not keep serving parts whose transcript is gone (see terminal-parts.ts).

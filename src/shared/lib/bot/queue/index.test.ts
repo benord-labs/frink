@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { clock } from '../clock';
 import { repliesAt } from '../replies';
 import {
   askWords,
@@ -29,6 +30,21 @@ it('says when an answer goes that waits for its time', () => {
   expect(queueOf([{ ...ITEMS[1], beginsAt }])).toEqual([
     { id: 'red', words: 'Stockroom: List the red phone', when: repliesAt(beginsAt) },
   ]);
+});
+
+it('says that a job waits for the usage limit, and when it is tried next', () => {
+  const heldUntil = new Date(2026, 5, 10, 15, 1).getTime();
+  const job = { ...ITEMS[2], beginsAt: heldUntil + 1, heldUntil };
+  expect(queueOf([job], new Date(2026, 5, 10, 9))).toEqual([
+    {
+      id: 'rain',
+      words: 'Look up the weather',
+      when: `Usage limit, next try ${clock(new Date(heldUntil))}`,
+    },
+  ]);
+  // A weekly limit may reset days from now.
+  const [{ when }] = queueOf([job], new Date(2026, 5, 7, 9));
+  expect(when).toBe(`Usage limit, next try Wed ${clock(new Date(heldUntil))}`);
 });
 
 it('says how many there are, and whose queue it is when it is not your own', () => {

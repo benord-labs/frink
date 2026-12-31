@@ -9,6 +9,7 @@ import { BOT_TIMING, isTold } from '../runner';
 import { type Reminder, resetBotScopesForTests } from '../scope';
 import * as store from '../store';
 import { finishes, SHOP, TestHost } from '../test-host';
+import { holdForLimit } from '../limit';
 import { alertHeld, remindFromJob } from '.';
 
 const caller = botRouter.createCaller({ getWindow: () => null });
@@ -271,6 +272,30 @@ describe('a reminder a job sets', () => {
     expect(store.jobsIn(host.db, ['queued'])).toHaveLength(2);
     goTo(17);
     expect(host.notified).toEqual([`Pip: ${WORDS}`]);
+  });
+
+  it('is not held back by looks that wait for the usage limit', async () => {
+    sets({ at: '2026-06-10T17:00' });
+    await runJob();
+    holdForLimit(host.now + 48 * 3_600_000);
+    const before = host.notified.length;
+    const when = { kind: 'once', at: host.now } as const;
+    for (const name of ['one', 'two']) {
+      const look = {
+        sites: [],
+        appIds: [],
+        isReminder: false,
+        id: `look:${name}`,
+        name,
+        instructions: 'Look again.',
+        when,
+      };
+      saveRoutine(look, { own: { look: 1 }, note: null });
+    }
+    goTo(16);
+    expect(store.jobsIn(host.db, ['queued'])).toHaveLength(2);
+    goTo(17);
+    expect(host.notified.slice(before)).toEqual([`Pip: ${WORDS}`]);
   });
 
   it('waits while two are unseen, and comes once the owner has looked', async () => {
