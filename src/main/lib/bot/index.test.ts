@@ -266,6 +266,25 @@ describe('a running job', () => {
     await expect(caller.retry({ id })).rejects.toThrow('moved on');
   });
 
+  it('keeps the exact words it asks to send, and who gets them, apart from the question', async () => {
+    const asks = { question: 'Ana offers 80 for the lamp. Shall I accept?', kind: 'question' };
+    const words = 'Hi Ana,\n80 is fine. Friday at 10?';
+    const refused: unknown[] = [];
+    host.agent = async ({ call }) => {
+      refused.push(await call('bot_ask', { ...asks, words }));
+      await call('bot_ask', { ...asks, words, to: 'Ana, about the lamp' });
+    };
+    const { id } = await ask({ preview: 'What the app asked first' });
+    const preview = `To: Ana, about the lamp\n\n${words}`;
+    expect(await reaches(id, 'needs_you')).toMatchObject({ question: asks.question, preview });
+    expect(JSON.stringify(refused)).toContain('who gets those words');
+    // What it asks next is about something else, so these words must not stand below that.
+    host.agent = ({ call }) => call('bot_ask', { ...asks, question: 'Which day?' });
+    await caller.answer({ id, text: 'yes' });
+    await vi.waitFor(async () => expect(await jobOf(id)).toMatchObject({ question: 'Which day?' }));
+    expect((await jobOf(id))?.preview).toBeNull();
+  });
+
   it('stops to ask, and carries on in the same chat with the answer', async () => {
     host.agent = ({ call }) => call('bot_ask', { question: 'What price?', kind: 'question' });
     const { id } = await ask();

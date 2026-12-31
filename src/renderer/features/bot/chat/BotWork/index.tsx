@@ -86,12 +86,13 @@ function Permission({ item, isBusy, folded, onDecide, onOpenPicture }: StateProp
 
 /** A job that can't go on alone. A question is answered in the message box, as any other. */
 function NeedsYou(props: StateProps): ReactElement {
-  const { item, isBusy, folded, onDecide, onDone, onOpenPage } = props;
+  const { item, isBusy, folded, onDecide, onDone, onOpenPage, onOpenPicture } = props;
   const { id, ask } = item;
   const onNo = (): void => onDecide({ id, say: 'no' });
   return (
     <>
       <AskText key={item.id} item={item} folded={folded} />
+      <BotPreview text={item.preview} picture={null} onOpenPicture={() => onOpenPicture(item)} />
       {ask === null || ask === 'permission' || ask === 'question' ? (
         <div className="py-1.5">
           <BotChip disabled={isBusy} onClick={onNo}>
@@ -155,6 +156,23 @@ const Later = ({ item }: Pick<StateProps, 'item'>): ReactElement => (
   </BotBubble>
 );
 
+/** A question the owner put aside keeps the words it was about: they may still write about it. */
+function Cancelled({ item, onOpenPicture }: StateProps): ReactElement {
+  const { said, title, question, preview } = item;
+  return (
+    <>
+      <BotBubble>
+        {said === 'no' ? skippedWords(item) : `Stopped: ${title}${forNews(item)}.`}
+      </BotBubble>
+      <BotPreview
+        text={question && preview}
+        picture={null}
+        onOpenPicture={() => onOpenPicture(item)}
+      />
+    </>
+  );
+}
+
 function ItemState(props: StateProps): ReactElement {
   const { item, onStop } = props;
   switch (item.state) {
@@ -183,11 +201,7 @@ function ItemState(props: StateProps): ReactElement {
     case 'failed':
       return <Failed {...props} />;
     case 'cancelled':
-      return (
-        <BotBubble>
-          {item.said === 'no' ? skippedWords(item) : `Stopped: ${item.title}${forNews(item)}.`}
-        </BotBubble>
-      );
+      return <Cancelled {...props} />;
   }
 }
 

@@ -49,6 +49,8 @@ export const BOT_TIMING = {
 type JobEnd = Pick<BotJobRow, 'summary' | 'question' | 'ask' | 'about' | 'nothingNew'> & {
   /** What a task keeps for its next run. */
   note?: string | null;
+  /** The words a question is about. */
+  preview?: string | null;
   state: Extract<BotJobState, 'done' | 'failed' | 'cancelled' | 'needs_you'>;
 };
 
@@ -203,6 +205,8 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     question: null,
     ask: null,
     about: null,
+    // From here on it holds what the job itself asks to send.
+    preview: null,
     reply: null,
     waitMs: null,
     dismissed: false,

@@ -20,6 +20,8 @@ import {
 import { onceSchema } from './when';
 
 const SAID_MAX = 1_000;
+/** Never cut short, as the owner says yes to all of it. */
+const WORDS_MAX = 4_000;
 /** A job that posts or sends says so in one sentence; only one that looks things up may tell more. */
 const DONE_MAX = 200;
 const ASKED =
@@ -72,24 +74,42 @@ const finishSchema = z.object({
       'One thing you came across that is not part of this job and that someone is waiting on the owner for, such as a person who asks when they can come. The owner is told at once, also when nothingNew is true, so leave it out of summary. One sentence: who, what they want, and when they wrote. Leave it out when nobody waits, when it can wait, or when you already told them.',
     ),
 });
-const askSchema = z.object({
-  question: z
-    .string()
-    .trim()
-    .min(1)
-    .describe('What you need from the owner, in one plain question.'),
-  kind: z
-    .enum(BOT_ASK_KINDS)
-    .describe(
-      'sign_in for a login, human_check for a CAPTCHA or a code, warning for a notice about the account: the owner deals with those on the page. question for anything they can answer in words.',
-    ),
-  about: z
-    .string()
-    .trim()
-    .max(200)
-    .optional()
-    .describe('The id of what the question is about, when the job gives one to use here.'),
-});
+const askSchema = z
+  .object({
+    question: z
+      .string()
+      .trim()
+      .min(1)
+      .describe(
+        'What you need from the owner, in one plain question. They see only this, not the page or your work, so name who and what it is about.',
+      ),
+    words: z
+      .string()
+      .trim()
+      .max(WORDS_MAX)
+      .optional()
+      .describe(
+        'Whenever you ask if you may send, post or answer something: all of that text, word for word as you would send it. The owner sees it in a box of its own below the question, so do not repeat it there.',
+      ),
+    to: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .describe('Who gets those words, or where they are posted, by name: "Ana, about the lamp".'),
+    kind: z
+      .enum(BOT_ASK_KINDS)
+      .describe(
+        'sign_in for a login, human_check for a CAPTCHA or a code, warning for a notice about the account: the owner deals with those on the page. question for anything they can answer in words.',
+      ),
+    about: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .describe('The id of what the question is about, when the job gives one to use here.'),
+  })
+  .refine(({ words, to }) => !words || to, 'Say in to who gets those words.');
 
 const remindSchema = z.object({
   words: z.string().trim().min(1).max(200).describe('What the owner is told then, in their words.'),
@@ -181,8 +201,9 @@ function readOutcome(
   const parsed = name === BOT_FINISH ? finishSchema.safeParse(args) : askSchema.safeParse(args);
   if (!parsed.success) return { refusal: z.prettifyError(parsed.error) };
   if ('question' in parsed.data) {
-    const { question, kind, about } = parsed.data;
-    return { question: question.slice(0, SAID_MAX), ask: kind, about: about || null };
+    const { question, kind, about, words, to } = parsed.data;
+    const preview = words ? `To: ${to}\n\n${words}` : null;
+    return { question: question.slice(0, SAID_MAX), ask: kind, about: about || null, preview };
   }
   const {
     ok,

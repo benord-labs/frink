@@ -1,6 +1,15 @@
 import { expect, it } from 'vitest';
 import { repliesAt } from '../replies';
-import { askWords, asksOf, isLongAsk, outsideQueue, queueOf, queueTitle } from '.';
+import {
+  askWords,
+  asksOf,
+  isLongAsk,
+  outsideQueue,
+  queueOf,
+  queueTitle,
+  withoutWords,
+  withWords,
+} from '.';
 
 const ITEMS = [
   { id: 'now', state: 'running', title: 'Going now', app: null },
@@ -53,4 +62,17 @@ it('keeps same-title questions distinct, and shows the next once the first is an
   expect(asksOf()).toEqual([]);
   const asked = ['Blue?', 'Blue? '.repeat(40), 'Which?\nRed\nBlue', 'Which?\nRed\nBlue\nGreen'];
   expect(asked.map(isLongAsk)).toEqual([false, true, false, true]);
+});
+
+it('takes off a question exactly what it had added below it', () => {
+  const question = 'Shall I answer Ana?';
+  const preview = 'To: Ana\n\nFriday at 10?\n\nThanks!';
+  const both = withWords({ question, preview });
+  expect(both).toBe('Shall I answer Ana?\nTo: Ana\nFriday at 10?\n\nThanks!');
+  expect(withoutWords({ question: both, preview })).toBe(question);
+  // From a computer that adds nothing, or with nothing to add.
+  expect(withoutWords({ question, preview })).toBe(question);
+  expect(withoutWords({ question: both, preview: null })).toBe(both);
+  expect(withWords({ question, preview: null })).toBe(question);
+  expect(withWords({ question: null, preview })).toBeNull();
 });
