@@ -7,6 +7,7 @@ import { setAppsBot } from '../apps/host';
 import { findApp } from '../apps/installed';
 import { onAppsChanged } from '../apps/runner';
 import { captureContained } from '../sentry';
+import { remindFromJob } from './follow-ups';
 import { startHome, startOnGiven, stopHome } from './home';
 import { readProfile } from './home/store';
 import { botHost } from './host';
@@ -113,7 +114,7 @@ export async function startBot(): Promise<void> {
   };
   // Frink may have closed right after the owner turned some news off.
   dropUntold();
-  openRunner(startOnNews);
+  openRunner({ startMore: startOnNews, remind: remindFromJob });
   startHome();
   check();
   await botUrl();

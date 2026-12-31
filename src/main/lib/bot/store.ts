@@ -39,6 +39,8 @@ export type StoredRoutine = Required<BotRoutineInput> & {
   skippedAt: number | null;
   /** What the last run saw, in the bot's own words, for the next one to compare with. */
   note: string | null;
+  /** Set for one the bot set for itself, with the job or the task that did so. */
+  own?: { by: string };
 };
 
 const PAUSED_KEY = 'bot.paused';
@@ -62,6 +64,10 @@ const RUN_KEY = 'news:';
 export const newsRunKey = (newsId: string): string => RUN_KEY + newsId;
 export const isNewsRun = ({ sourceKind, key }: Pick<BotJobRow, 'sourceKind' | 'key'>): boolean =>
   sourceKind === 'routine' && key.startsWith(RUN_KEY);
+
+const OWN_KEY = 'own:';
+/** The key of what comes of a one-off the bot set for itself. */
+export const ownKey = (due: number): string => OWN_KEY + due;
 
 /** Whether a job browses signed in nowhere. What an app says may be a stranger's words, and one that
  * may go to any site could take there what it saw in the owner's accounts. */
@@ -183,6 +189,17 @@ export function countNewsSince(db: Db, appId: string, since: number): number {
     .where(and(eq(botJobs.sourceId, appId), gte(botJobs.createdAt, since), isNewsRow))
     .get();
   return row?.news ?? 0;
+}
+
+/** What the bot told the owner since then because of what it had set for itself. */
+export function countOwnToldSince(db: Db, since: number): number {
+  const isOwn = and(eq(botJobs.sourceKind, 'routine'), keyBegins(OWN_KEY));
+  const row = db
+    .select({ told: count() })
+    .from(botJobs)
+    .where(and(isOwn, gt(botJobs.endedAt, since), eq(botJobs.nothingNew, false)))
+    .get();
+  return row?.told ?? 0;
 }
 
 /** News a task starts on that it has no run for; oldest first. */

@@ -7,7 +7,7 @@ import {
   BOT_MEMORY_MAX,
   BOT_NAME_MAX,
 } from '../../../../../shared/types/bot';
-import { repeatSchemas } from '../../when';
+import { onceSchema, repeatSchemas } from '../../when';
 
 const line = (max: number) => z.string().trim().min(1).max(max);
 
@@ -15,10 +15,7 @@ const whenSchema = z.discriminatedUnion('kind', [
   ...repeatSchemas,
   z.object({
     kind: z.literal('once'),
-    at: z
-      .string()
-      .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/, 'Once is like 2030-01-31T09:00.')
-      .describe("The owner's local time, like 2030-01-31T09:00."),
+    at: onceSchema,
   }),
   z
     .object({

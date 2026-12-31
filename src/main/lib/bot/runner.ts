@@ -13,7 +13,7 @@ import { notePages } from './pages';
 import { botPrompt, jobMessage } from './prompt';
 import { isAsked, type OpenQuestion, openQuestions, settleQuestions } from './questions';
 import { beginsAt } from './replies';
-import { type BotOutcome, type BotScope, openBotScope } from './scope';
+import { type BotOutcome, type BotScope, openBotScope, type Reminder } from './scope';
 import { PROOF } from './tools';
 import {
   type BotJobRow,
@@ -63,7 +63,13 @@ const working = new Map<string, Working>();
 const listeners = new Listeners();
 let stopped = true;
 let opened = 0;
-let onRoom = (): void => undefined;
+type Hooks = {
+  /** Each time a job ends: may add what waited for that. */
+  startMore: () => void;
+  /** A job sets a reminder for the owner. */
+  remind: (job: BotJobRow, reminder: Reminder) => string;
+};
+let hooks: Hooks | undefined;
 let nextLook: NodeJS.Timeout | undefined;
 
 /** When this Frink took up its work. */
@@ -193,10 +199,11 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     signal,
     keepPicture: () => keepPicture(chat),
     isAsked: (about) => isAsked(db, job, about),
+    remind: hooks && ((reminder) => hooks?.remind(job, reminder) ?? ''),
   });
   const stopNoting = notePages({ jobId: job.id, chatId: chat.chatId });
   try {
-    await botHost.send(chat, jobMessage({ ...job, apps: limits.apps }, questions));
+    await botHost.send(chat, jobMessage({ ...job, apps: limits.apps }, questions, botHost.now()));
     await untilTurnOver(scope, signal);
     if (!scope.outcome && signal.aborted) {
       // SAFETY: `stop` always aborts with the end as its reason.
@@ -251,7 +258,7 @@ async function work(job: BotJobRow, abort: AbortController): Promise<void> {
   if (end) settle(job, end);
   botChanged();
   startJobs();
-  onRoom();
+  hooks?.startMore();
 }
 
 function mayStart(job: BotJobRow): boolean {
@@ -334,10 +341,9 @@ export function applyRule(appId: string): void {
   botChanged();
 }
 
-/** Jobs that ran when Frink closed are over: running one again could do the same thing twice. Each
- * time a job ends, `startMore` may add what waited for that. */
-export function openRunner(startMore: () => void): void {
-  onRoom = startMore;
+/** Jobs that ran when Frink closed are over: running one again could do the same thing twice. */
+export function openRunner(given: Hooks): void {
+  hooks = given;
   stopped = false;
   opened = botHost.now();
   const db = botHost.getDatabase();

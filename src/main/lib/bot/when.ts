@@ -9,6 +9,12 @@ export const repeatSchemas = [
   z.object({ kind: z.literal('every'), minutes: z.number().int().min(1).max(10_080) }),
 ] as const;
 
+/** A single time, as the bot writes it. */
+export const onceSchema = z
+  .string()
+  .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/, 'Once is like 2030-01-31T09:00.')
+  .describe("The owner's local time, like 2030-01-31T09:00.");
+
 /** A time as the bot is told it. */
 export const localTime = (at: number): string =>
   new Date(at).toLocaleString('en-GB', {
@@ -19,3 +25,10 @@ export const localTime = (at: number): string =>
     hour: '2-digit',
     minute: '2-digit',
   });
+
+/** The time the bot wrote, which has to be still to come. */
+export function laterAt(text: string, now: number): number {
+  const at = new Date(text).getTime();
+  if (at > now) return at;
+  throw new Error(`That time has passed. It is ${localTime(now)} now.`);
+}

@@ -88,7 +88,7 @@ it('leaves out a question too long to be read whole, so it cannot be settled uns
   const last = question('last');
   const offered = openQuestions(host.db, current);
   expect(offered.map(({ id }) => id)).toEqual([first.id, last.id]);
-  expect(jobMessage({ ...current, apps: [] }, offered)).not.toContain('[truncated');
+  expect(jobMessage({ ...current, apps: [] }, offered, host.now)).not.toContain('[truncated');
   settleQuestions(host.db, current.sourceId, offered, [tooLong.id], host.now);
   expect(getJob(host.db, tooLong.id)?.state).toBe('needs_you');
 });
