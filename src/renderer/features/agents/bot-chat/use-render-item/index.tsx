@@ -5,7 +5,7 @@ import { botPageAtom, focusMessageBox } from '@/lib/bot/bot-chat';
 import { useBotWork } from '@/lib/bot/use-bot-work';
 import { useOpenJob } from '@/lib/bot/use-open-job';
 import { createBrowserActions } from '@/lib/browser/browser-actions';
-import { asksOf } from '../../../../../shared/lib/bot/queue';
+import { asksOf, SEND_IT } from '../../../../../shared/lib/bot/queue';
 import type { BotItem } from '../../../../../shared/types/bot';
 import { ImageFullscreen } from '../../ui/ImageFullscreen';
 
@@ -47,6 +47,7 @@ export function useRenderItem(chatId: string, items: BotItem[]) {
       folded={folded}
       isNew={item.at > openedAt}
       onDecide={thenType(work.decide)}
+      onSend={thenType(({ id, words }) => work.answer(id, SEND_IT, words))}
       onDone={thenType((id) => work.answer(id, 'I’m done'))}
       onStop={thenType(work.stop)}
       onRetry={thenType(work.retry)}

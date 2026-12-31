@@ -114,7 +114,7 @@ const DESCRIPTIONS: Record<Name, string> = {
   reply_times:
     'When you answer people for an app: how long you wait first, and your quiet hours. Give only what changes, or nothing to read them.',
   show_before_sending:
-    "Turned on, the owner sees a message on a card and says yes before you or a sub-agent sends it in Frink's browser. For when they want to see messages before they go out. Only they can turn it off, under Customize, Replies.",
+    'Turned on, the owner sees each message and says yes before you, a sub-agent or a task of theirs can send it. For when they want to see messages before they go out, also when a standing instruction already says so. Only they can turn it off, under Customize, Replies.',
   remember:
     "Adds one line to the owner's standing instructions, which you and every job follow. A line there does not stop what is set up already, nor an app's news, which reaches the owner without you. So when they want to hear less, look in tasks too: drop the reminders they no longer want, and turn off the news they mean, or ask which when that is not clear.",
   forget: "Drops the one line of the owner's standing instructions that has these words.",

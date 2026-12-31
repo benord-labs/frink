@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { SEND_IT } from '../../../../shared/lib/bot/queue';
 import type { Written } from '../../../../shared/lib/browser/written';
 import type { SubAgentSending } from '../../../../shared/types/sub-agents';
 import * as database from '../../db';
@@ -9,9 +10,14 @@ import { getSubAgent } from '../../db/repos/sub-agents';
 import { seedParent, seedSubAgent } from '../../db/repos/sub-agents/test-fixtures';
 import { BOT_HOME_KEY } from '../../db/schema/bot-jobs';
 import { freshDb, type TestDb } from '../../db/test-utils/fresh-db';
+import * as mcpConfig from '../../mcp/config';
+import * as probe from '../../mcp/tools-probe';
 import * as client from '../../socket/client';
 import { listPendingPermissionRequests as cards } from '../../socket/streaming/pending-permission';
-import { drainPendingPermissions } from '../../socket/streaming/pending-permission/validate-tool-permission';
+import {
+  drainPendingPermissions,
+  validateToolPermission,
+} from '../../socket/streaming/pending-permission/validate-tool-permission';
 import { resetDocsLoader, setDocsLoader } from '../../permissions/v2/check';
 import { resolveScopes } from '../../permissions/v2/scope-resolver';
 import { mobilePermissions } from '../../mobile/domain/questions';
@@ -29,16 +35,11 @@ import {
   nodeRuns,
 } from '../../db/schema';
 import { subAgents } from '../../db/schema/sub-agents';
+import { type BotScope, openBotScope } from '../scope';
+import { answerHeld, askToSend, forgetSends, gateFor, reopenSends, SEND_TIMING } from '.';
 import { noteStarter } from './flows';
-import {
-  type Sender,
-  askToSend,
-  forgetSends,
-  gateFor,
-  reopenSends,
-  SEND_TIMING,
-  sendRule,
-} from '.';
+import { type Sender, sendRule, sendRuleOrAsk, withSendRule } from './rule';
+import { forgetServices, serviceRule } from './services';
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- Electron cannot run here
 vi.mock('electron', () => ({
@@ -92,6 +93,7 @@ beforeEach(() => {
 afterEach(() => {
   drainPendingPermissions();
   forgetSends();
+  forgetServices();
   resetDocsLoader();
   Object.assign(SEND_TIMING, TIMING);
   Object.assign(subAgentHost, HOST);
@@ -247,6 +249,84 @@ describe('what the bot let a sub-agent do', () => {
     saveAsksToSend(db, true);
     expect(sendRule(helperOf('home', 'codex', 'send'))).toBe('show');
     expect(sendRule(helperOf('home', 'codex', 'draft'))).toBe('never');
+  });
+});
+
+describe('a task of the owner’s own', () => {
+  const TASK = { chatId: 'task', subChatId: 'task-1', projectPath: '/work' };
+  const open = (isOwnTask: boolean) =>
+    openBotScope({
+      ...TASK,
+      systemPrompt: '',
+      apps: [],
+      sites: new Set(['https://mail.example.com']),
+      files: new Set(),
+      isOwnTask,
+    });
+
+  const answer = ({ held }: BotScope, reply: string) =>
+    answerHeld(TASK.subChatId, { ask: 'question', reply, preview: held ?? null });
+
+  it('stops with the exact words in its question, and a yes lets just those go once', async () => {
+    const scope = open(true);
+    expect(mayGo(TASK, letter('Friday?'))).toBe(false);
+    expect(await askToSend(TASK, letter('Friday?'))).toContain('bot_ask');
+    expect(cards()).toEqual([]);
+    expect(scope.held).toBe(
+      'Site: mail.example.com\nTo: desk@example.com\nPage: Mail\nButton: Send\n\nFriday?',
+    );
+    answer(scope, 'ok');
+    expect(mayGo(TASK, letter('Monday?'))).toBe(false);
+    expect(mayGo(TASK, letter('Friday?'))).toBe(true);
+    expect(mayGo(TASK, letter('Friday?')), 'a second time').toBe(false);
+  });
+
+  it.each([SEND_IT, 'yes', 'Yes please!', 'ok, send it', 'go ahead, thanks', 'ja', '👍'])(
+    'sends on %s',
+    async (reply) => {
+      const scope = open(true);
+      await askToSend(TASK, letter('Friday?'));
+      answer(scope, reply);
+      expect(mayGo(TASK, letter('Friday?'))).toBe(true);
+    },
+  );
+
+  it.each([
+    'no',
+    'make it Monday',
+    'yes but say Monday',
+    'ok change Friday to Monday',
+    'fine, but make it Monday',
+    'yes. Send it to Ana',
+    'ok?',
+  ])('sends nothing on %s', async (reply) => {
+    const scope = open(true);
+    await askToSend(TASK, letter('Friday?'));
+    answer(scope, reply);
+    expect(mayGo(TASK, letter('Friday?'))).toBe(false);
+  });
+
+  it('takes a yes for no words but the ones that were shown', async () => {
+    open(true);
+    await askToSend(TASK, letter('Friday?'));
+    answerHeld(TASK.subChatId, { ask: 'question', reply: 'yes', preview: 'Other words' });
+    expect(mayGo(TASK, letter('Friday?'))).toBe(false);
+  });
+
+  it('takes no later yes for words that went with no question', async () => {
+    const scope = open(true);
+    await askToSend(TASK, letter('Friday?'));
+    answerHeld(TASK.subChatId, { ask: 'sign_in', reply: 'yes', preview: scope.held ?? null });
+    answer(scope, 'yes');
+    expect(mayGo(TASK, letter('Friday?'))).toBe(false);
+  });
+
+  it('is not held with the choice off, and a job of an app never is', () => {
+    open(false);
+    expect(gateFor(TASK)).toBeUndefined();
+    open(true);
+    saveAsksToSend(db, false);
+    expect(gateFor(TASK)).toBeUndefined();
   });
 });
 
@@ -489,5 +569,116 @@ describe('on the card', () => {
     await shown();
     answer(false);
     expect(await elsewhere).toContain('said no');
+  });
+});
+
+describe('a command', () => {
+  it("stops a message sent by a command there, and leaves the owner's own rules alone", () => {
+    saveAsksToSend(db, true);
+    const mine = { autoMode: { hard_deny: ['$defaults', 'mine'], allow: ['a'] } };
+    expect(withSendRule(HOME, {}).autoMode?.hard_deny).toEqual([
+      '$defaults',
+      expect.stringContaining('email'),
+    ]);
+    expect(withSendRule(HOME, mine).autoMode).toMatchObject({
+      allow: ['a'],
+      hard_deny: ['$defaults', 'mine', expect.any(String)],
+    });
+    saveAsksToSend(db, false);
+    expect(withSendRule(HOME, mine)).toEqual(mine);
+    const other = { chatId: 'other', subChatId: 'other-1' };
+    expect(withSendRule(other, mine)).toEqual(mine);
+    expect(withSendRule(other, {})).toEqual({});
+  });
+
+  it('starts a chat with the rule when it cannot see whose chat it is', () => {
+    vi.spyOn(database, 'getDatabase').mockImplementation(() => {
+      throw new Error('The database is locked.');
+    });
+    const told = withSendRule({ chatId: 'other', subChatId: 'other-1' }, {});
+    expect(told.autoMode?.hard_deny).toEqual(['$defaults', expect.stringContaining('email')]);
+    expect(sendRuleOrAsk({ chatId: 'other', subChatId: 'other-1' })).toBe('show');
+  });
+});
+
+describe('a tool of a connected service', () => {
+  const tools: probe.McpToolDescriptor[] = [
+    { name: 'search', annotations: { readOnlyHint: true } },
+    { name: 'draft', annotations: { destructiveHint: false, openWorldHint: false } },
+    // As Gmail's own server marks them.
+    ...['send_message', 'reply', 'forward'].map((name) => ({
+      name,
+      annotations: { readOnlyHint: false, openWorldHint: true },
+    })),
+    { name: 'quiet' },
+  ];
+
+  beforeEach(() => {
+    vi.spyOn(mcpConfig, 'getGlobalMcpServers').mockResolvedValue({
+      mail: {
+        name: 'mail',
+        type: 'custom',
+        authType: 'none',
+        command: '',
+        url: 'https://mcp.example.com',
+      },
+    });
+    saveAsksToSend(db, true);
+    vi.spyOn(mcpConfig, 'getMcpCredentials').mockResolvedValue(undefined);
+  });
+
+  const inAuto = (tool: string, { chatId, subChatId } = HOME) =>
+    validateToolPermission(
+      `mcp__mail__${tool}`,
+      { text: 'Friday?' },
+      '/work',
+      chatId,
+      subChatId,
+      undefined,
+      undefined,
+      false,
+      true,
+    );
+
+  const asked = (name: string, sender: Sender = HOME) => serviceRule(sender, `mcp__mail__${name}`);
+
+  it('is held unless it only reads or keeps a draft', async () => {
+    const list = vi.spyOn(probe, 'fetchMcpToolDescriptors').mockResolvedValue({ ok: true, tools });
+    for (const name of ['send_message', 'reply', 'forward', 'quiet']) {
+      expect(await asked(name), name).toBe('show');
+    }
+    expect(await asked('search')).toBe('free');
+    expect(await asked('draft')).toBe('free');
+    expect(await asked('reply', { chatId: 'other', subChatId: 'other-1' })).toBe('free');
+    expect(await serviceRule(HOME, 'mcp__app_shop__reply')).toBe('free');
+    expect(await serviceRule(HOME, 'Bash')).toBe('free');
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not even looked up with the choice off, but stays shut to a helper that only drafts', async () => {
+    const list = vi.spyOn(probe, 'fetchMcpToolDescriptors').mockResolvedValue({ ok: true, tools });
+    saveAsksToSend(db, false);
+    expect(await asked('reply')).toBe('free');
+    expect(list).not.toHaveBeenCalled();
+    const drafter = helperOf('home', 'codex', 'draft');
+    expect(await inAuto('reply', drafter)).toMatchObject({ allowed: false });
+    expect(await inAuto('search', drafter)).toEqual({ allowed: null });
+    expect(cards()).toEqual([]);
+  });
+
+  it('opens a card in Auto, where another chat leaves it to the reviewer', async () => {
+    vi.spyOn(probe, 'fetchMcpToolDescriptors').mockResolvedValue({ ok: true, tools });
+    const other = { chatId: 'other', subChatId: 'other-1', projectPath: '/work' };
+    expect(await inAuto('reply', other)).toEqual({ allowed: null });
+    expect(await inAuto('search')).toEqual({ allowed: null });
+    const sending = inAuto('reply', helperOf('home', 'cursor'));
+    await shown();
+    answer(true);
+    expect(await sending).toEqual({ allowed: true });
+  });
+
+  it('is for the owner to allow when the service does not say what it does', async () => {
+    vi.spyOn(probe, 'fetchMcpToolDescriptors').mockRejectedValue(new Error('offline'));
+    expect(await asked('search')).toBe('show');
   });
 });

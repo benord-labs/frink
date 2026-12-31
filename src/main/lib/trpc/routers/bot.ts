@@ -86,8 +86,8 @@ export const botRouter = router({
   retry: publicProcedure.input(byId).mutation(({ input }) => retryJob(input.id)),
   cancel: publicProcedure.input(byId).mutation(({ input }) => cancelJob(input.id)),
   answer: publicProcedure
-    .input(byId.extend({ text: z.string().trim().min(1).max(4_000) }))
-    .mutation(({ input }) => answerJob(input.id, input.text)),
+    .input(byId.extend({ text: z.string().trim().min(1).max(4_000), shown: z.string().optional() }))
+    .mutation(({ input }) => answerJob(input.id, input.text, input.shown)),
   deleteRoutine: publicProcedure.input(byId).mutation(({ input }) => deleteRoutine(input.id)),
   /** `shown` is the text the edit began from; returns what is kept. */
   setMemory: publicProcedure

@@ -51,7 +51,7 @@ export function showBeforeSending({ on }: Input<'show_before_sending'>): string 
   saveAsksToSend(botHost.getDatabase(), on);
   botChanged();
   return on
-    ? 'On. Frink shows them a message you or a sub-agent would send in its browser, before it goes. Tasks from schedule and jobs from their apps are not held: say so in a few words.'
+    ? 'On. Frink shows them each message you, a sub-agent or a task from schedule would send, before it goes. Jobs from their apps are not held: say so in a few words.'
     : 'Off. You send what they ask you to send.';
 }
 

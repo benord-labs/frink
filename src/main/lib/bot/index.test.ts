@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SEND_IT } from '../../../shared/lib/bot/queue';
 import type { BotJobState, BotRoutineInput } from '../../../shared/types/bot';
 import { setAppBotMode } from '../apps';
 import { appsBot } from '../apps/host';
@@ -31,7 +32,7 @@ import { botHost } from './host';
 import { type JobRequest, requestJob } from './requests';
 import { checkRoutines, comingUp, saveRoutine } from './routines';
 import { BOT_TIMING, startJobs } from './runner';
-import { resetBotScopesForTests } from './scope';
+import { botScope, resetBotScopesForTests } from './scope';
 import * as store from './store';
 import { type AgentTurn, finishes, SHOP, TestHost, worksForever } from './test-host';
 import { repeatSchemas } from './when';
@@ -856,6 +857,31 @@ describe('routines', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows the owner a message before it goes, when they chose that', async () => {
+    host.agent = async ({ subChatId, call }) => {
+      const scope = botScope(subChatId);
+      if (!scope?.isOwnTask) throw new Error('It is not one of their tasks.');
+      scope.held = 'To: desk@shop.example\n\nIs Friday still fine?';
+      return call('bot_ask', { question: 'May I send this?', kind: 'question' });
+    };
+    await save({ ...daily, appIds: [] });
+    later(DAY_MS);
+    const [job] = await jobs();
+    expect(await reaches(job.id, 'needs_you')).toMatchObject({
+      question: 'May I send this?',
+      preview: 'To: desk@shop.example\n\nIs Friday still fine?',
+    });
+    // Another run would only write it once more.
+    later(DAY_MS);
+    expect(await jobs()).toHaveLength(1);
+    host.agent = finishes;
+    // Pressed on a screen that still showed other words.
+    const yes = { id: job.id, text: SEND_IT };
+    await expect(caller.answer({ ...yes, shown: 'Monday?' })).rejects.toThrow('moved on');
+    await caller.answer({ ...yes, shown: 'To: desk@shop.example\n\nIs Friday still fine?' });
+    expect(await reaches(job.id, 'done')).toMatchObject({ preview: null });
   });
 
   it('skips a time while its last run is not over or waits at a login', async () => {

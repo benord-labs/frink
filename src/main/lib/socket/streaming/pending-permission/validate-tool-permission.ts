@@ -8,6 +8,8 @@ import {
   getClaudeSessionPlansDir,
   isValidSubChatIdForSessionPaths,
 } from '../../../claude/session-plan-paths';
+import { DRAFT_ONLY_TOOL } from '../../../bot/sends/rule';
+import { serviceRule } from '../../../bot/sends/services';
 import { getDatabase } from '../../../db';
 import { getProjectByPath } from '../../../db/repos/projects';
 import {
@@ -78,21 +80,48 @@ export async function requestFlowInvocationConsent(
 /** What the owner said to a message; `gone` when the card closed without an answer. */
 export type SendAnswer = { said: 'yes' | 'no' | 'gone' } | { said: 'refused'; why: string };
 
+type SendFrom = { chatId: string; subChatId: string; projectPath?: string };
+
+async function checkSend(projectPath: string, written: Written) {
+  const project = (await getProjectByPath(getDatabase(), projectPath)) ?? null;
+  const { origin } = new URL(written.url);
+  const result = await checkPermission({
+    tool: BROWSER_GRANT_TOOLS.send,
+    input: { ...written, url: origin },
+    projectId: project?.id ?? '',
+    projectPath,
+  });
+  return { project, origin, result };
+}
+
+const NO_FOLDER: SendAnswer = {
+  said: 'refused',
+  why: 'This chat has no folder, so it cannot ask.',
+};
+
+/** What the owner's own rules say to sending this; null when they are to be asked. */
+export async function ruleForSend(
+  { projectPath }: SendFrom,
+  written: Written,
+): Promise<SendAnswer | null> {
+  if (!projectPath) return NO_FOLDER;
+  const { result } = await checkSend(projectPath, written);
+  if (result.decision === 'allow') return { said: 'yes' };
+  if (result.decision === 'deny') return { said: 'refused', why: formatDenyReason(result.reason) };
+  return null;
+}
+
 /** Shows the owner a message the bot would send in their name. Only a rule of theirs answers for them,
  * never an Auto reviewer, and the card outlives the turn that asked. */
 export async function requestSend(
-  { chatId, subChatId, projectPath }: { chatId: string; subChatId: string; projectPath?: string },
+  { chatId, subChatId, projectPath }: SendFrom,
   written: Written,
   signal: AbortSignal,
   timeoutMs: number,
 ): Promise<SendAnswer> {
-  if (!projectPath) return { said: 'refused', why: 'This chat has no folder, so it cannot ask.' };
+  if (!projectPath) return NO_FOLDER;
   const db = getDatabase();
-  const project = (await getProjectByPath(db, projectPath)) ?? null;
-  const tool = BROWSER_GRANT_TOOLS.send;
-  const { origin } = new URL(written.url);
-  const input = { ...written, url: origin };
-  const result = await checkPermission({ tool, input, projectId: project?.id ?? '', projectPath });
+  const { project, origin, result } = await checkSend(projectPath, written);
   if (result.decision === 'allow') return { said: 'yes' };
   if (result.decision === 'deny') return { said: 'refused', why: formatDenyReason(result.reason) };
   const promptResult = await permissionRequests.request(
@@ -196,6 +225,8 @@ export async function validateToolPermission(
     trustedFrinkOwnedMcp,
     mcpIdentity,
   });
+  const sending = await serviceRule({ chatId, subChatId }, toolName);
+  if (sending === 'never') return { allowed: false, message: DRAFT_ONLY_TOOL };
   if (result.decision === 'allow') return { allowed: true };
   if (result.decision === 'deny') {
     const linked = result.reason.kind === 'rule:deny' ? result.reason.projectId : undefined;
@@ -207,7 +238,8 @@ export async function validateToolPermission(
 
   // Provider Auto Mode reviews the remaining `ask` bucket, uniformly across every tool
   // class — vendor plugin MCP servers included (auto-mode-tool-approval 2026-09-03 Target).
-  if (deferAskToProvider) return { allowed: null };
+  // What may go out in the owner's name, when they want to see it first, asks them instead.
+  if (deferAskToProvider && sending === 'free') return { allowed: null };
 
   // ask → prompt the renderer in-process, persist the rule on approval.
   const isBash = toolName === 'Bash';

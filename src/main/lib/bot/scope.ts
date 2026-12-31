@@ -49,6 +49,10 @@ export type BotScope = {
   readonly systemPrompt: string;
   readonly apps: readonly BotJobApp[];
   readonly sites: ScopeSites;
+  /** A task of the owner's own, which they may want to see the messages of; not a job from an app. */
+  readonly isOwnTask?: boolean;
+  /** The words of a message it may not send yet, which the owner sees beside its question. */
+  held?: string;
   /** Its browser is signed in nowhere, and stays so. */
   readonly isSignedOut?: boolean;
   /** Real paths the browser may attach. */
@@ -105,7 +109,9 @@ const JOB_OVER = 'This job is over, so no tool can be used. Stop here.';
 const scopes = new Map<string, BotScope>();
 
 /** Limits a chat to one job from now on, before its turn starts. */
-export function openBotScope(limits: Omit<BotScope, 'running' | 'outcome' | 'blocked'>): BotScope {
+export function openBotScope(
+  limits: Omit<BotScope, 'running' | 'outcome' | 'blocked' | 'held'>,
+): BotScope {
   const scope: BotScope = { ...limits, running: true, outcome: null, blocked: null };
   scopes.set(limits.subChatId, scope);
   return scope;

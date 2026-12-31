@@ -19,6 +19,7 @@ import { botPrompt, jobMessage } from './prompt';
 import { isAsked, type OpenQuestion, openQuestions, settleQuestions } from './questions';
 import { beginsAt } from './replies';
 import { type BotOutcome, type BotScope, type Look, openBotScope, type Reminder } from './scope';
+import { answerHeld } from './sends';
 import { PROOF } from './tools';
 import {
   besideId,
@@ -28,6 +29,7 @@ import {
   changeRoutine,
   claudeLogin,
   createJobChat,
+  getJob,
   isNews,
   isSignedOut,
   jobsIn,
@@ -142,7 +144,7 @@ export function tellOwner(job: BotJobRow): void {
 /** Whether that is worth telling, for the phone. */
 export const isTold = (job: BotJobRow): boolean => newsOf(job) !== null;
 
-function endFrom(outcome: BotOutcome | null, subChatId: string, login: string): JobEnd {
+function endFrom({ outcome, subChatId, held }: BotScope, login: string): JobEnd {
   if (outcome === null) {
     const limit = botHost.limitBeforeWork(subChatId);
     if (limit) {
@@ -153,7 +155,9 @@ function endFrom(outcome: BotOutcome | null, subChatId: string, login: string): 
     return failed(why ? `${NO_OUTCOME} ${why.slice(0, 300)}` : NO_OUTCOME);
   }
   if ('question' in outcome) {
-    return { ...NOTHING_SAID, ...outcome, state: 'needs_you' };
+    // Frink adds the words itself: the owner says yes to them, not to what the agent says of them.
+    const preview = outcome.ask === 'question' && held ? { preview: held } : {};
+    return { ...NOTHING_SAID, ...outcome, ...preview, state: 'needs_you' };
   }
   const { ok, summary, nothingNew, note } = outcome;
   // Without a note, what the owner was told is what the next run compares with.
@@ -271,6 +275,7 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     ...chat,
     systemPrompt: botPrompt(readMemory(db)),
     ...limits,
+    isOwnTask: job.sourceKind === 'routine',
     files: new Set(job.files),
     signal,
     keepPicture: () => keepPicture(chat),
@@ -278,6 +283,7 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     remind: hooks && ((reminder) => hooks?.remind(job, reminder) ?? ''),
     lookAgain: hooks?.lookerFor(job),
   });
+  answerHeld(chat.subChatId, job);
   const stopNoting = notePages({ jobId: job.id, chatId: chat.chatId });
   try {
     await botHost.send(chat, jobMessage({ ...job, apps: limits.apps }, questions, now, told));
@@ -290,7 +296,7 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
       closeSettled(job.sourceId, questions, scope.outcome);
       tellBeside(job, scope.outcome);
     }
-    return endFrom(scope.outcome, chat.subChatId, startedOn);
+    return endFrom(scope, startedOn);
   } finally {
     scope.running = false;
     stopNoting();
@@ -413,9 +419,14 @@ function queue(id: string, from: 'waiting' | 'needs_you', change: Queued): void 
 /** The owner says yes to a job an app asked for. */
 export const allowJob = (id: string, said: 'yes' | 'always'): void =>
   queue(id, 'waiting', { said });
-/** The owner answers what the bot asked, and it carries on. */
-export const answerJob = (id: string, text: string): void =>
+/** The owner answers what the bot asked, and it carries on. `shown` is the message above a button they
+ * pressed: a screen can lag behind, and their yes is to that one. */
+export function answerJob(id: string, text: string, shown?: string): void {
+  if (shown !== undefined && getJob(botHost.getDatabase(), id)?.preview !== shown) {
+    throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
+  }
   queue(id, 'needs_you', { reply: text });
+}
 
 /** Ends a job that is not over yet; `said` when that is the owner's answer to it. A question they put
  * aside stays with it: right after a "Not now" they often write what they want done about it. */

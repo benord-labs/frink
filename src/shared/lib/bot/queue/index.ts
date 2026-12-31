@@ -67,6 +67,9 @@ export function withoutWords({ question, preview }: Asked): string | null {
 export const skippedWords = ({ question, title }: Pick<Ask, 'question' | 'title'>): string =>
   question ? `OK, I’ll leave it. I had asked: ${question}` : `OK, skipped: ${title}.`;
 
+/** The button under a message that waits to be sent, and what it answers. */
+export const SEND_IT = 'Yes, send it';
+
 /** On a question while the bot reads what the owner wrote after it, which may be its answer. */
 export const READING_REPLY = 'Got it, reading your reply…';
 

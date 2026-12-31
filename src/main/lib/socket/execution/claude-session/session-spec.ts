@@ -9,6 +9,7 @@ import { parseClaudeModel } from '../../../../../shared/types/execution';
 import { buildDebugModePrompt } from '../../../agent-runner/debug-mode';
 import { homePrompt, homeSpawn, homeTools, serversFor } from '../../../bot/home/registry';
 import { botScope, botSpawnOptions } from '../../../bot/scope';
+import { withSendRule } from '../../../bot/sends/rule';
 import {
   buildClaudeEnv,
   clampEffortForBundledBinary,
@@ -267,8 +268,8 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
   const flagSettings = {
     // The user's hooks, which this chat's config dir hides; Claude loads the project's itself.
     ...(await hooksForLaunch('claude-code', inputs.project ? inputs.permissionProjectPath : null)),
-    // The user's own Auto mode reviewer rules, on every spawn: Auto can arm mid-session.
-    ...readUserAutoModeRules(),
+    // The user's own Auto mode reviewer rules, and the bot's, on every spawn: Auto can arm mid-session.
+    ...withSendRule(inputs, readUserAutoModeRules()),
     // Whether the user's other sessions may message this chat, as they set it for the terminal.
     ...readUserCrossSessionInbound(),
     // Auto-memory belongs to the project, as outside Frink, not to this chat's config dir.

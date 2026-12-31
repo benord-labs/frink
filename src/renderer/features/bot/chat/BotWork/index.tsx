@@ -3,6 +3,7 @@ import {
   askWords,
   isLongAsk,
   READING_REPLY,
+  SEND_IT,
   skippedWords,
 } from '../../../../../shared/lib/bot/queue';
 import { repliesAt } from '../../../../../shared/lib/bot/replies';
@@ -21,6 +22,8 @@ import { BOT_ARRIVE_CLASS } from '../constants';
 
 type BotWorkActions = {
   onDecide: (decision: BotDecision) => void;
+  /** They said yes to sending these words, as they stood there. */
+  onSend: (yes: { id: string; words: string }) => void;
   /** The person dealt with what the job waits for on its page. */
   onDone: (id: string) => void;
   onStop: (id: string) => void;
@@ -88,15 +91,20 @@ function Permission({ item, isBusy, folded, onDecide, onOpenPicture }: StateProp
 
 /** A job that can't go on alone. A question is answered in the message box, as any other. */
 function NeedsYou(props: StateProps): ReactElement {
-  const { item, isBusy, folded, onDecide, onDone, onOpenPage, onOpenPicture } = props;
-  const { id, ask } = item;
+  const { item, isBusy, folded, onDecide, onSend, onDone, onOpenPage, onOpenPicture } = props;
+  const { id, ask, preview } = item;
   const onNo = (): void => onDecide({ id, say: 'no' });
   return (
     <>
       <AskText key={item.id} item={item} folded={folded} />
-      <BotPreview text={item.preview} picture={null} onOpenPicture={() => onOpenPicture(item)} />
+      <BotPreview text={preview} picture={null} onOpenPicture={() => onOpenPicture(item)} />
       {ask === null || ask === 'permission' || ask === 'question' ? (
-        <div className="py-1.5">
+        <div className="flex flex-wrap gap-2 py-1.5">
+          {ask === 'question' && preview && (
+            <BotChip isFirst disabled={isBusy} onClick={() => onSend({ id, words: preview })}>
+              {SEND_IT}
+            </BotChip>
+          )}
           <BotChip disabled={isBusy} onClick={onNo}>
             Not now
           </BotChip>

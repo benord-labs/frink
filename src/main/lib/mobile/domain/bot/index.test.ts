@@ -200,6 +200,9 @@ describe('the bot on the phone', () => {
     await phone({ type: 'botDecide', id, say: 'yes' });
     expect(await reaches(id, 'needs_you')).toMatchObject({ question: 'What colour is it?' });
     host.agent = ({ call }) => call('bot_finish', { ok: false, summary: 'The site was down.' });
+    await expect(
+      phone({ type: 'botAnswer', id, text: 'Yes', shown: 'Other words' }),
+    ).rejects.toMatchObject({ status: 409 });
     await phone({ type: 'botAnswer', id, text: ' Blue ' });
     expect(await reaches(id, 'failed')).toMatchObject({ summary: 'The site was down.' });
     expect(host.sent.at(-1)?.text).toMatch('Blue');

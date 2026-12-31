@@ -21,7 +21,13 @@ export const mobileBotRequests = [
       .object({ sites: z.array(z.string().max(300)).min(1).max(20), why: z.string().max(500) })
       .strict(),
   }),
-  z.object({ type: z.literal('botAnswer'), id, text: z.string().trim().min(1).max(4_000) }),
+  // `shown` is the message above a button they pressed: the computer refuses if it now asks about another.
+  z.object({
+    type: z.literal('botAnswer'),
+    id,
+    text: z.string().trim().min(1).max(4_000),
+    shown: z.string().optional(),
+  }),
   z.object({ type: z.literal('botStop'), id }),
   z.object({ type: z.literal('botRemoveTask'), id }),
   z.object({ type: z.literal('botRetry'), id }),

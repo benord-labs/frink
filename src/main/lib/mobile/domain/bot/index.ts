@@ -156,7 +156,7 @@ function act(request: Exclude<BotRequest, { type: 'botHome' | 'botPicture' }>) {
     case 'botAlways':
       return decide({ id: request.id, say: 'always', shown: request.shown });
     case 'botAnswer':
-      return answerJob(request.id, request.text);
+      return answerJob(request.id, request.text, request.shown);
     case 'botStop':
       return cancelJob(request.id);
     case 'botRemoveTask':
