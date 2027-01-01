@@ -20,29 +20,60 @@ export async function readChat(root: string, emptyFolder: string): Promise<Told>
   const { homeInstructions } = await load(root, 'bot/home/prompt.ts');
   const { serverInstructions } = await load(root, 'mcp/ask-agent/access.ts');
   const { HOME_TOOLS } = await load(root, 'bot/home/tools/schemas.ts');
+  const { setHomeTools } = await load(root, 'bot/home/registry.ts');
+  const { botToolList } = await load(root, 'bot/tools.ts');
+  const subChatId = 'eval-chat';
+  setHomeTools({ subChatId, tools: HOME_TOOLS });
   const everyChat = await buildFrinkSystemPromptAppend({ cwd: emptyFolder, leaveFlowsOut: true });
-  const base = await readBaseTools(root);
   return {
     prompt: [serverInstructions(), everyChat, homeInstructions('Pip', '')].join('\n\n'),
-    tools: [...base.filter(({ name }) => name !== 'requestSwitchProject'), ...HOME_TOOLS],
+    tools: botToolList(subChatId, await readBaseTools(root)),
   };
 }
 
+type ToldInJob = Told & {
+  message: (job: Job) => string;
+  /** One message of each kind a job can be sent, the same on every computer and at any time. */
+  kinds: string[];
+};
+
 /** In a job it does by itself, out of sight, and what it is sent to begin one. */
-export async function readJob(root: string): Promise<Told & { message: (job: Job) => string }> {
-  const { botPrompt, jobMessage, REPEATS } = await load(root, 'bot/prompt.ts');
+export async function readJob(root: string): Promise<ToldInJob> {
+  const { botPrompt, jobMessage, lookEnds, ON_NEWS, REPEATS } = await load(root, 'bot/prompt.ts');
   const { openBotScope } = await load(root, 'bot/scope.ts');
   const { botToolList } = await load(root, 'bot/tools.ts');
+  const { localTime } = await load(root, 'bot/when.ts');
   const scope = { subChatId: 'eval-job', apps: [], sites: new Set(), lookAgain: () => '' };
   openBotScope(scope);
+  const from = { sourceKind: 'routine', sourceId: 'eval', sourceName: 'Lamp', key: 'eval' };
+  const fresh = { summary: null, reply: null, says: null, data: null, apps: [], files: [] };
+  const plain = { ...from, ...fresh, title: 'Lamp', instructions: 'Look.', sites: [] };
+  const question = { id: 'q1', question: 'Buy it?', about: 'lamp' };
+  const apps = [{ appId: 'shop', tools: null }];
+  const at = Date.UTC(2027, 0, 1);
+  const steady = (message: string) =>
+    message.replaceAll(localTime(at), 'NOW').replaceAll(/ nonce="\w+"/g, '');
   return {
     prompt: botPrompt(''),
     tools: botToolList(scope.subChatId, await readBaseTools(root)),
     message: ({ title, task, note, sites }) => {
-      const from = { sourceKind: 'routine', sourceId: 'eval', sourceName: title, key: 'eval' };
-      const text = { title, instructions: task + REPEATS, data: note };
-      const fresh = { summary: null, reply: null, says: null, apps: [], files: [], sites };
-      return jobMessage({ ...from, ...text, ...fresh }, [], Date.now());
+      const text = { title, sourceName: title, instructions: task + REPEATS, data: note, sites };
+      return jobMessage({ ...plain, ...text }, [], Date.now());
     },
+    kinds: [
+      {
+        instructions: REPEATS,
+        data: 'Note',
+        sites: ['https://shop.example'],
+        files: ['a.png'],
+        apps,
+      },
+      { key: 'news:1', instructions: ON_NEWS, says: 'Sold', data: 'Lamp', sites: 'any' },
+      { key: 'own:look:1:0', instructions: lookEnds(1), sites: ['https://shop.example'] },
+      { key: 'own:look:9:0', instructions: lookEnds(9), sites: 'any' },
+      { summary: 'The site did not load.' },
+      { reply: 'Yes', ask: 'question' },
+      { reply: 'Done', ask: 'sign_in' },
+    ].map((job) => steady(jobMessage({ ...plain, ...job }, [question], at, ['It was 52 pounds.']))),
   };
 }
