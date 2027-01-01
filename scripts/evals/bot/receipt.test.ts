@@ -18,8 +18,16 @@ const now = new Map([
   ['tool new', 'd'],
 ]);
 
-it('finds what was changed or added', () => {
+it('finds what was changed, added or removed', () => {
   expect(changedPieces(now, base)).toEqual(['job', 'tool new']);
+  expect(changedPieces(base, now)).toEqual(['job', 'tool new']);
+});
+
+it('asks about a piece that was removed until that was tried', () => {
+  const without = new Map([...now].filter(([piece]) => piece !== 'chat'));
+  expect(missingProof(without, now, {})).toEqual(['chat']);
+  const tried = withProof({}, ['chat'], without, { shownBy: 'x' });
+  expect(missingProof(without, now, tried)).toEqual([]);
 });
 
 describe('missingProof', () => {

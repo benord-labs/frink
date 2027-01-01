@@ -31,12 +31,17 @@ export async function readPieces(root: string, emptyFolder: string): Promise<Pie
   ]);
 }
 
+const REMOVED = 'removed';
+const hashIn = (pieces: Pieces, piece: string) => pieces.get(piece) ?? REMOVED;
+
 export const changedPieces = (now: Pieces, base: Pieces): string[] =>
-  [...now.keys()].filter((piece) => now.get(piece) !== base.get(piece));
+  [...new Set([...now.keys(), ...base.keys()])].filter(
+    (piece) => now.get(piece) !== base.get(piece),
+  );
 
 /** What changed since the base and is not what was tried. What others changed is not asked about. */
 export const missingProof = (now: Pieces, base: Pieces, receipt: Receipt): string[] =>
-  changedPieces(now, base).filter((piece) => receipt[piece]?.hash !== now.get(piece));
+  changedPieces(now, base).filter((piece) => receipt[piece]?.hash !== hashIn(now, piece));
 
 /** What a run of every case proves of the pieces that changed, or why it proves nothing. */
 export function proofOf(
@@ -55,9 +60,7 @@ export function proofOf(
 
 /** The receipt with new proof for some pieces, in the order of their names. */
 export function withProof(receipt: Receipt, pieces: string[], now: Pieces, proof: Proof): Receipt {
-  const added = [...now].flatMap(([piece, hash]) =>
-    pieces.includes(piece) ? [[piece, { hash, ...proof }] as const] : [],
-  );
+  const added = pieces.map((piece) => [piece, { hash: hashIn(now, piece), ...proof }] as const);
   const all = [...Object.entries(receipt).filter(([piece]) => !pieces.includes(piece)), ...added];
   return Object.fromEntries(all.sort(([a], [b]) => (a < b ? -1 : 1)));
 }
