@@ -2,11 +2,16 @@ import { z } from 'zod';
 import { getDatabase } from '../../../../db';
 import { getChatById as getChatByIdLocal } from '../../../../db/repos/chats';
 import { getProjectById } from '../../../../db/repos/projects';
-import { readTranscript, readTranscriptTail } from '../../../../db/repos/sub-chat-messages';
+import {
+  readTranscript,
+  readTranscriptTail,
+  readUserTexts,
+} from '../../../../db/repos/sub-chat-messages';
 import {
   getSubChatById as getSubChatByIdLocal,
   readSubChatRow,
 } from '../../../../db/repos/sub-chats';
+import { type OwnMessageLine, ownMessageLine } from '../../../../../../shared/lib/own-message-line';
 import { publicProcedure, publicProcedureRaw, router } from '../../../index';
 import { mapChatProject } from '../map-chat-response';
 import { mapSubChatResponse } from './map-sub-chat-response';
@@ -44,6 +49,16 @@ export const subChatGetRouter = router({
       const { messages } = readTranscript(db, subChatId);
       return { ...paginateMessages(messages, limit, beforeMessageId), sessionId };
     }),
+
+  /** The person's own messages in the whole chat, each as one line, to find a place in it by. */
+  getOwnMessages: publicProcedure
+    .input(z.object({ subChatId: z.string() }))
+    .query(({ input }): OwnMessageLine[] =>
+      readUserTexts(getDatabase(), input.subChatId).flatMap(({ id, text, metadata }) => {
+        const line = ownMessageLine(text ?? '', metadata ? JSON.parse(metadata) : undefined);
+        return line === null ? [] : [{ id, line }];
+      }),
+    ),
 
   getSubChat: publicProcedure.input(z.object({ id: z.string() })).query(async ({ input }) => {
     const db = getDatabase();

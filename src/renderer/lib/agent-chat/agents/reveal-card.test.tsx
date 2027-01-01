@@ -183,9 +183,10 @@ it('opens a slow chat at the reply asked for, letting go of its end first', () =
   expect(onRelease).toHaveBeenCalledOnce();
 
   cleanup();
+  scroll.mockClear();
   vi.setSystemTime(11_000);
   show();
-  expect(scroll).toHaveBeenCalledOnce();
+  expect(scroll).not.toHaveBeenCalled();
   expect(onRelease).toHaveBeenCalledOnce();
 });
 
@@ -212,4 +213,46 @@ it('shows the tab a line names until the chat is opened again', () => {
 
   vi.setSystemTime(60_000);
   expect(open().result.current).toBeUndefined();
+});
+
+describe('useRevealedMessage', () => {
+  function Turn() {
+    const start = useRevealedMessage<HTMLDivElement>('asked', 'sc1');
+    const reply = useRevealedMessage<HTMLDivElement>('replied', 'sc1');
+    return (
+      <section>
+        <div ref={start} data-testid="start" />
+        <p data-user-message-id="asked">Fix the total</p>
+        <div ref={reply} data-testid="reply">
+          Fixed.
+        </div>
+      </section>
+    );
+  }
+
+  it('goes to a turn that is not laid out yet, and clears the pinned question only for a reply', () => {
+    // Nothing reports a size for a turn far from the view.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(40);
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    const store = createStore();
+    const view = render(
+      <Provider store={store}>
+        <Turn />
+      </Provider>,
+    );
+
+    act(() => store.set(revealedCardAtom, messageReveal('asked', 'sc1')));
+    expect(scrolled.mock.contexts).toEqual([view.getByTestId('start')]);
+    expect(view.getByTestId('start').style.scrollMarginTop).toBe('0px');
+
+    act(() => store.set(revealedCardAtom, messageReveal('replied', 'sc1')));
+    expect(view.getByTestId('reply').style.scrollMarginTop).toBe('40px');
+  });
 });

@@ -297,6 +297,18 @@ export const ALL_SHORTCUT_ACTIONS: ShortcutAction[] = [
     nonRebindable: true,
   },
   {
+    id: 'previous-own-message',
+    label: 'Go to your previous message',
+    category: 'agents',
+    defaultKeys: ['cmd', 'alt', 'ArrowUp'],
+  },
+  {
+    id: 'next-own-message',
+    label: 'Go to your next message',
+    category: 'agents',
+    defaultKeys: ['cmd', 'alt', 'ArrowDown'],
+  },
+  {
     id: 'search-next',
     label: 'Next search result',
     category: 'agents',

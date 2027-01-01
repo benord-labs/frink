@@ -15,6 +15,7 @@ import { TRIGGER_BUBBLE_MARKER } from '../../../../shared/lib/trigger-bubble-mar
 import { coerceTriggerSummary, type TriggerSummary } from '../../../../shared/lib/trigger-summary';
 import { isPlanApprovalTriggerText, PLAN_ACCEPTED_LABEL } from '../../../../shared/types/plan';
 import { subAgentJobSchema, subAgentWakeSchema } from '../../../../shared/types/sub-agents';
+import { useRevealedMessage } from '../../../lib/agent-chat/agents/reveal-card';
 import { useBotColour } from '../../../lib/bot/bot-chat';
 import { cn } from '../../../lib/utils';
 import { pendingChatRetryAtomFamily, showMessageJsonAtom } from '../atoms';
@@ -212,6 +213,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
   chatRetryTooltipText,
 }: IsolatedMessageGroupProps) {
   const isOrphanAnchor = userMsgId.startsWith(ORPHAN_ANCHOR_PREFIX);
+  const startRef = useRevealedMessage<HTMLDivElement>(userMsgId, subChatId);
 
   // Subscribe to per-subChat atoms for split view support.
   // Each pane reads from its own isolated atoms (keyed by subChatId).
@@ -355,6 +357,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
 
   return (
     <MessageGroupWrapper isLastGroup={isLastGroup}>
+      <div ref={startRef} />
       <BotTurnDay userMsgId={userMsgId} />
       {/* Attachments - NOT sticky (only when there's also text) */}
       {imageParts.length > 0 && !isImageOnlyMessage && (

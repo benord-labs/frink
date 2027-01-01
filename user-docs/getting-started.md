@@ -57,6 +57,12 @@ Press **Cmd+K** (**Ctrl+K** on Windows and Linux) from anywhere in Frink. If a d
 
 You can change the shortcut in **Settings → Shortcuts**.
 
+## Find your way back in a long chat
+
+The small marks beside a chat stand for your own messages; the long one is where you are reading. Point at them for a list of everything you asked in that chat, and click one to go there. In a narrow pane, scroll up and use the list button above the message box.
+
+With the keyboard, **Cmd+Option+Up** and **Cmd+Option+Down** (**Ctrl+Alt** with the same arrows on Windows and Linux) go to your previous and next message.
+
 ## Make the sidebar shorter
 
 Right-click **Flows**, **Work Queue** or **Plugins** and choose **Hide from sidebar**. Nothing stops or is deleted, and **Cmd+K** still finds them. Hiding **Flows** also hides the chats that Flows start. A hidden **Work Queue** comes back by itself while something in it has failed or needs you.

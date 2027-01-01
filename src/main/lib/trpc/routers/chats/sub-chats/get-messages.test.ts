@@ -179,3 +179,46 @@ describe('getSubChatMessages', () => {
     });
   });
 });
+
+describe('getOwnMessages', () => {
+  const said = (
+    id: string,
+    role: Message['role'],
+    parts: Message['parts'],
+    metadata?: Message['metadata'],
+  ): Message => ({ id, role, parts, metadata });
+  const text = (words: string) => ({ type: 'text', text: words });
+
+  it("lists the person's messages in order, and nothing anyone else wrote", async () => {
+    await seed([
+      said('m1', 'user', [text('Fix the total'), { type: 'data-image', data: { url: 'x' } }]),
+      said('m2', 'assistant', [text('Fixed.')]),
+      said('m3', 'user', [text('Run the job')], { source: 'flow-dispatch' }),
+      said('m4', 'user', [{ type: 'data-image', data: { url: 'x' } }]),
+      said('m5', 'user', [text('Now'), text('the basket')]),
+    ]);
+    expect(await caller.getOwnMessages({ subChatId: 's1' })).toEqual([
+      { id: 'm1', line: 'Fix the total' },
+      { id: 'm4', line: 'Picture' },
+      { id: 'm5', line: 'Now the basket' },
+    ]);
+  });
+
+  it('reads the words behind a long quote', async () => {
+    const quote = `@[quote:Keep the retry:${'d29yZCUy'.repeat(1000)}]`;
+    await seed([said('m1', 'user', [text(`${quote} Why does this fail?`)])]);
+    expect(await caller.getOwnMessages({ subChatId: 's1' })).toEqual([
+      { id: 'm1', line: 'Why does this fail?' },
+    ]);
+  });
+
+  it('skips a corrupt message, and is empty for a chat that is not there', async () => {
+    await seed([said('m1', 'user', [text('One')]), said('m2', 'user', [text('Two')])]);
+    await db
+      .update(schema.subChatMessages)
+      .set({ message: '{corrupt' })
+      .where(and(eq(schema.subChatMessages.subChatId, 's1'), eq(schema.subChatMessages.seq, 0)));
+    expect(await caller.getOwnMessages({ subChatId: 's1' })).toEqual([{ id: 'm2', line: 'Two' }]);
+    expect(await caller.getOwnMessages({ subChatId: 'none' })).toEqual([]);
+  });
+});

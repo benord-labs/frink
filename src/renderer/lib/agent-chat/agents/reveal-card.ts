@@ -74,7 +74,8 @@ export const useRevealedCard = <T extends HTMLElement>(
   onReveal?: () => void,
 ) => useRevealed<T>(anchorKey(toolCallId, subChatId), 'nearest', onReveal);
 
-/** A reply's element, scrolled to its first line whenever the brief opens the chat at it. */
+/** A message's element, scrolled to its first line whenever it is asked for: a reply by the brief,
+ * the start of a turn by the list of your own messages. */
 export const useRevealedMessage = <T extends HTMLElement>(messageId: string, subChatId: string) =>
   useRevealed<T>(anchorKey(messageId, subChatId), 'start');
 
@@ -83,7 +84,10 @@ function scrollTo(element: HTMLElement, block: ScrollLogicalPosition): void {
   // The person's own message stays pinned above its replies, and would cover the first line.
   const turn = element.closest(':has([data-user-message-id])');
   const pinned = turn?.querySelector<HTMLElement>('[data-user-message-id]');
-  element.style.scrollMarginTop = `${pinned?.offsetHeight ?? 0}px`;
+  // A turn's own start comes before that message, and is not covered by it.
+  const comesAfter =
+    pinned && element.compareDocumentPosition(pinned) & Node.DOCUMENT_POSITION_PRECEDING;
+  element.style.scrollMarginTop = `${comesAfter ? pinned.offsetHeight : 0}px`;
   // Opening a chat at a reply is a jump, not a journey past everything before it.
   element.scrollIntoView({ block, behavior: 'instant' });
 }
@@ -109,6 +113,8 @@ function useRevealed<T extends HTMLElement>(
     const element = ref.current;
     if (until === null || !element || Date.now() > until) return;
     reveal();
+    // At once: a turn far from the view is not laid out, and its size reports nothing until it is.
+    scrollTo(element, block);
     // Its output opens and fills in over the next moments: keep the whole card above the composer.
     const follow = new ResizeObserver(() => scrollTo(element, block));
     follow.observe(element);

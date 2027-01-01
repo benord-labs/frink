@@ -20,6 +20,10 @@ export type MessageMetadata = AssistantMessageMetadata & {
   cacheReadInputTokens?: number;
   cacheCreationInputTokens?: number;
   reasoningTokens?: number;
+  /** On a user message: the flow, queue or agent that sent it, when no person did. */
+  source?: string;
+  /** On a user message that answered the agent's questions: the answers. */
+  answeredQuestions?: unknown;
 };
 
 export type MessagePart = {
