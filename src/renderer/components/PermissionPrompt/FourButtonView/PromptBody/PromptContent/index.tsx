@@ -52,7 +52,7 @@ function Part({
 
 function CommandPrompt({ command }: { command: string }): ReactElement {
   return (
-    <pre className="text-xs font-mono text-foreground bg-muted rounded px-2 py-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap wrap-break-word leading-relaxed">
+    <pre className="mt-1.5 text-xs font-mono text-foreground bg-muted rounded px-2 py-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap wrap-break-word leading-relaxed">
       {command}
     </pre>
   );
@@ -78,7 +78,6 @@ export const PromptContent = memo(function PromptContent({
   paneLinkAccentClass,
 }: Props): ReactElement {
   if (kind === 'flow') return <FlowPatchSummary input={prompt.input} />;
-  if (kind === 'bash' || kind === 'tool') return <CommandPrompt command={requestPath} />;
   const question = permissionQuestion({
     kind,
     tool: prompt.tool,
@@ -87,11 +86,14 @@ export const PromptContent = memo(function PromptContent({
   });
   return (
     <>
-      <span className="text-xs text-foreground leading-relaxed">
+      <p className="text-sm text-foreground leading-snug">
         {question.map((part) => (
           <Part key={part.text} part={part} projectClass={paneLinkAccentClass ?? 'text-primary'} />
         ))}
-      </span>
+      </p>
+      {(kind === 'bash' || kind === 'tool') && requestPath && (
+        <CommandPrompt command={requestPath} />
+      )}
       {kind === 'browser' && <WrittenWords input={prompt.input} />}
       {kind === 'file' && <RequestPath value={requestPath} />}
     </>
