@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import * as traySources from '../../windows/tray/sources';
 import * as database from '../db';
 import { chats, claudeCodeCredentials, subChatMessages, subChats } from '../db/schema';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
@@ -48,6 +49,19 @@ it('gives a waiting chat its question, and opens it at the message that asks', a
     },
   ]);
   expect(rows.map(({ row }) => row.key)).toEqual(['ask:a-1']);
+});
+
+it('leads to its own tab when only the chat is known to wait', async () => {
+  seed('a', 'Stopped to ask for a few things.');
+  vi.spyOn(traySources, 'readTraySaved').mockResolvedValue({
+    names: new Map([['a', 'Chat a']]),
+    waits: [{ key: 'a', kind: 'attention' }],
+    approvals: [],
+  });
+  const { peeks } = await peekTabs(['a-1']);
+  expect(peeks).toMatchObject([
+    { state: 'needs_you', row: { key: 'wait:a:a-1', kind: 'review', subChatId: 'a-1' } },
+  ]);
 });
 
 it('tells a finished chat from one still at work', async () => {

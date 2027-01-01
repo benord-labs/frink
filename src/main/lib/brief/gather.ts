@@ -361,7 +361,13 @@ export async function waitsOfTabs(tabs: OpenTab[]): Promise<Map<string, TabWait>
         target.chatId === tab.chatId &&
         (target.subChatId ?? tab.id) === tab.id,
     );
-    if (wait) return waitingRow(db, wait, [tab], stored, limits);
+    if (wait) {
+      const entry = await waitingRow(db, wait, [tab], stored, limits);
+      const { row } = entry;
+      // Some waits name only their chat, and this row has to lead to the tab it was asked for.
+      const own = { key: `${row.key}:${tab.id}`, subChatId: tab.id };
+      return row.subChatId ? entry : { ...entry, row: { ...row, ...own } };
+    }
     const limit = limits.get(tab.id);
     if (!limit) return rowOfTab(tab);
     const [read] = limit.state === 'waiting' ? [] : withReplies(db, [tab]);
