@@ -8,8 +8,10 @@ afterEach(cleanup);
 
 describe('BotSidebarRow', () => {
   it('says in words what its face and dot show', () => {
-    render(<BotSidebarRow profile={BOT_PROFILE} mood="needs_you" isActive onClick={() => {}} />);
-    const row = screen.getByRole('button', { name: 'Pip, needs you' });
+    render(
+      <BotSidebarRow profile={BOT_PROFILE} mood="asleep" needsYou isActive onClick={() => {}} />,
+    );
+    const row = screen.getByRole('button', { name: 'Pip, asleep, needs you' });
     expect(row.getAttribute('aria-current')).toBe('page');
   });
 });

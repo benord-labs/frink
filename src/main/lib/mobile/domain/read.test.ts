@@ -46,6 +46,7 @@ const APP = { id: 'stockroom', name: 'Stockroom', page: '/', origin: 'http://127
 const BOT: MobileBot = {
   profile: BOT_PROFILE,
   status: 'idle',
+  needsYou: false,
   lastLine: null,
   unread: false,
   chatId: null,

@@ -5,6 +5,7 @@ import { BOT_PROFILE, type BotHome, type BotItem } from '../../../shared/types/b
 export const BOT_HOME: BotHome = {
   profile: BOT_PROFILE,
   status: 'idle',
+  needsYou: false,
   lastLine: null,
   unread: false,
   chatId: 'bot-chat',

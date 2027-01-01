@@ -18,12 +18,14 @@ export function BotNavRow({ openChatId, onOpenChat }: Props): ReactElement {
   const open = useOpenBot(onOpenChat);
   const isActive = known !== null && openChatId === known.chatId;
   // Its open chat shows its face too, and the two never differ.
-  const hasBigFace = useAtomValue(botHomeAtom) !== null && isActive;
+  const home = useAtomValue(botHomeAtom);
+  const hasBigFace = home !== null && isActive;
   const mood = useAtomValue(botMoodAtom);
   return (
     <BotSidebarRow
       profile={profile}
       mood={hasBigFace ? mood : (summary?.status ?? 'idle')}
+      needsYou={(hasBigFace ? home : summary)?.needsYou}
       hasNews={summary?.unread ?? false}
       isActive={isActive}
       onClick={open}

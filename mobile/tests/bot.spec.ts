@@ -63,8 +63,11 @@ test.describe('in the list', () => {
     await openHistory(page);
     await expect(row(page)).toHaveAccessibleName('Pip, something new');
     await expect(page.getByTestId('bot-news')).toBeVisible();
-    bot.home = botHome({ unread: true, status: 'needs_you' });
+    bot.home = botHome({ unread: true, status: 'needs_you', needsYou: true });
     await expect(row(page)).toHaveAccessibleName('Pip, needs you');
+    await expect(page.getByTestId('bot-needs-you')).toBeVisible();
+    bot.home = botHome({ status: 'asleep', needsYou: true });
+    await expect(row(page)).toHaveAccessibleName('Pip, asleep, needs you');
     await expect(page.getByTestId('bot-needs-you')).toBeVisible();
     await expect(page.getByTestId('bot-news')).toHaveCount(0);
   });

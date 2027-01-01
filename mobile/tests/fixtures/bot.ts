@@ -71,6 +71,7 @@ export function botHome(change: Partial<MobileBotHome> = {}): MobileBotHome {
   return {
     profile: { name: 'Pip', body: 'pebble', colour: 'violet', hat: 'none' },
     status: 'idle',
+    needsYou: false,
     lastLine: 'On it. I’ll shout when one looks good.',
     unread: false,
     chatId: 'chat-bot',
@@ -114,8 +115,8 @@ export async function openWithBot(
 ) {
   const bot = { home, chatId };
   const row = (): MobileBot => {
-    const { profile, status, lastLine, unread } = bot.home;
-    return { profile, status, lastLine, unread, chatId: bot.chatId };
+    const { profile, status, needsYou, lastLine, unread } = bot.home;
+    return { profile, status, needsYou, lastLine, unread, chatId: bot.chatId };
   };
   const state = await openApp(page, {
     data: { chat },

@@ -13,7 +13,7 @@ import { radius, useTheme } from '../../ui/theme';
 const STATE_WORDS: Record<MobileBot['status'], string> = {
   idle: '',
   working: 'working',
-  needs_you: 'needs you',
+  needs_you: '',
   asleep: 'asleep',
 };
 
@@ -25,8 +25,9 @@ export function BotRow({ bot }: { bot: MobileBot }) {
   const { request } = useConnection();
   const [opening, setOpening] = useState(false);
   const { status, unread, lastLine } = bot;
+  // A computer with an older Frink sends the status alone.
+  const needsYou = bot.needsYou || status === 'needs_you';
   const look = knownBotProfile(bot.profile);
-  const needsYou = status === 'needs_you';
   /** Its chat is made the first time, here as on the computer. */
   async function open() {
     if (opening) return;
@@ -44,7 +45,11 @@ export function BotRow({ bot }: { bot: MobileBot }) {
     <Pressable
       testID="bot-row"
       accessibilityRole="button"
-      accessibilityLabel={[look.name, STATE_WORDS[status], !needsYou && unread && 'something new']
+      accessibilityLabel={[
+        look.name,
+        STATE_WORDS[status],
+        needsYou ? 'needs you' : unread && 'something new',
+      ]
         .filter(Boolean)
         .join(', ')}
       onPress={() => void open()}

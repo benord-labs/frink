@@ -74,6 +74,8 @@ export type BotStatus = 'idle' | 'working' | 'needs_you' | 'asleep';
 export type BotSummary = {
   profile: BotProfile;
   status: BotStatus;
+  /** Something waits for the owner, also while it sleeps. */
+  needsYou: boolean;
   /** The newest thing it said, did or asks, in one plain line; null while there is nothing. */
   lastLine: string | null;
   unread: boolean;

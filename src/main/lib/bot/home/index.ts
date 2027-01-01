@@ -180,18 +180,20 @@ function endLine(job: BotJobRow): string {
 /** What it does now, else the newest thing said or done. */
 function lineOf(home: BotChat | null, reply: Reply | null, ended?: BotJobRow): string | null {
   const [running] = jobsIn(botHost.getDatabase(), ['running']);
-  if (running) return running.title;
+  if (running)
+    return readPaused(botHost.getDatabase()) ? `Finishing: ${running.title}` : running.title;
   if (home && botHost.isTurnRunning(home.subChatId)) return homeHost.doing(home) ?? 'Thinking';
   if (ended && (ended.endedAt ?? 0) > (reply?.at ?? 0)) return endLine(ended);
   return reply && replyLine(reply);
 }
 
-function statusOf(home: BotChat | null, isAsked: boolean): BotStatus {
+/** Asleep shows over all but the reply it is writing: a question or a job that runs on is in `lastLine`. */
+function statusOf(home: BotChat | null, needsYou: boolean): BotStatus {
   const db = botHost.getDatabase();
-  if (isAsked || (home && homeHost.isAsking(home.subChatId))) return 'needs_you';
   const isTalking = home !== null && botHost.isTurnRunning(home.subChatId);
-  if (isTalking || jobsIn(db, ['running']).length > 0) return 'working';
-  return readPaused(db) ? 'asleep' : 'idle';
+  if (readPaused(db) && !isTalking) return 'asleep';
+  if (needsYou) return 'needs_you';
+  return isTalking || jobsIn(db, ['running']).length > 0 ? 'working' : 'idle';
 }
 
 /** Whether something ended, needs the owner or was said since they last looked. */
@@ -212,10 +214,12 @@ export async function readSummary(): Promise<BotSummary> {
     .filter(({ state }) => state === 'done' || state === 'failed')
     .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
     .at(0);
+  const needsYou = asking !== undefined || (!!home && homeHost.isAsking(home.subChatId));
   const line = asking ? askLine(asking) : lineOf(home, reply, ended);
   return {
     profile: readProfile(db),
-    status: statusOf(home, asking !== undefined),
+    status: statusOf(home, needsYou),
+    needsYou,
     lastLine: line === null ? null : clip(line, LINE_MAX),
     unread: hasNews(home, reply, ended),
   };

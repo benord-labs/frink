@@ -1095,6 +1095,36 @@ describe('what the chat shows', () => {
     expect(await caller.home()).toMatchObject({ status: 'asleep', lastLine: 'You: Hello there' });
   });
 
+  it('sleeps also while something waits for the owner, which is still in its line', async () => {
+    await setAppBotMode('stockroom', 'ask');
+    await ask();
+    expect((await caller.home()).status).toBe('needs_you');
+    await caller.setPaused({ paused: true });
+    const lastLine = 'Stockroom asks: Post the blue phone';
+    expect(await caller.home()).toMatchObject({ status: 'asleep', needsYou: true, lastLine });
+    await caller.setPaused({ paused: false });
+    expect((await caller.home()).status).toBe('needs_you');
+  });
+
+  it('says what it still finishes while it sleeps', async () => {
+    host.agent = worksForever;
+    const { id } = await ask();
+    await reaches(id, 'running');
+    expect(await works('sleep')).toMatch('You still finish “Post the blue phone”');
+    const lastLine = 'Finishing: Post the blue phone';
+    expect(await caller.home()).toMatchObject({ status: 'asleep', lastLine });
+    await caller.cancel({ id });
+  });
+
+  it('is at work, not asleep, until the reply that put it to sleep has ended', async () => {
+    const { subChatId } = await caller.home();
+    host.turns.set(subChatId, new AbortController());
+    await works('sleep');
+    expect((await caller.home()).status).toBe('working');
+    host.turns.clear();
+    expect((await caller.home()).status).toBe('asleep');
+  });
+
   it('does not pass off what Frink wrote to wake it as the owner’s words', async () => {
     const { subChatId } = await caller.home();
     await appendUserMessage(host.db, subChatId, {

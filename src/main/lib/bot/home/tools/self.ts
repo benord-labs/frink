@@ -3,7 +3,7 @@ import { botHost } from '../../host';
 import { readReplyTimes, saveReplyTimes } from '../../replies';
 import { botChanged, startJobs } from '../../runner';
 import { asksToSend, saveAsksToSend } from '../../sends/setting';
-import { readMemory, saveMemory, savePaused } from '../../store';
+import { jobsIn, readMemory, saveMemory, savePaused } from '../../store';
 import { newestFromOwner, saidLately, sentencesOf, theirWordsFor } from '../consent';
 import { readProfile, saveProfile } from '../store';
 import { needsYesToLine, ToolRefusal } from './refusal';
@@ -24,9 +24,12 @@ export function changeLook({ name, ...look }: Input<'change_look'>): string {
 
 /** What wakes it is the owner's next message, so a sleep asked for in this one holds. */
 export function sleep(): string {
-  savePaused(botHost.getDatabase(), true);
+  const db = botHost.getDatabase();
+  savePaused(db, true);
   botChanged();
-  return 'You are asleep once this reply ends. What runs now goes on, and reminders the owner set still come, so do not promise silence if there are any. Other tasks wait until the owner writes to you: say so if there are any.';
+  const running = jobsIn(db, ['running']).map(({ title }) => `“${title}”`);
+  const finishing = running.length > 0 ? ` You still finish ${running.join(' and ')}: say so.` : '';
+  return `You are asleep once this reply ends.${finishing} Reminders the owner set still come, so do not promise silence if there are any. Other tasks wait until the owner writes to you, and so does what is new in their apps: say so if there are any.`;
 }
 
 export function replyTimes({ wait, quiet }: Input<'reply_times'>): string {
