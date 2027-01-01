@@ -1,13 +1,42 @@
 import { and, eq } from 'drizzle-orm';
 import { botJobs } from '../../db/schema/bot-jobs';
-import { type BotJobRow, isNewsRun, jobsIn, lookNumber } from '../store';
-import type { botHost } from '../host';
+import {
+  type BotJobRow,
+  changeRoutine,
+  isNewsRun,
+  jobsIn,
+  lookNumber,
+  readRoutines,
+} from '../store';
+import { botHost } from '../host';
+import type { BotOutcome } from '../scope';
 
 type Db = ReturnType<typeof botHost.getDatabase>;
 export type OpenQuestion = Pick<BotJobRow, 'id' | 'question' | 'about' | 'startedAt'>;
 
 /** Well under what one block of an app's words may hold, so no question is cut short in it. */
 const MOST_TEXT = 12_000;
+
+/** Open questions of one task before it waits for an answer, so that they do not pile up. */
+const MOST_ASKED = 3;
+
+/** What a task asked that the owner has yet to answer, oldest first. */
+export const askedBy = (id: string): BotJobRow[] =>
+  jobsIn(botHost.getDatabase(), ['needs_you']).filter(({ sourceId }) => sourceId === id);
+
+/** Whether a task waits for its owner. */
+export const isHeld = (asks: BotJobRow[]): boolean =>
+  asks.length >= MOST_ASKED || asks.some(holdsUp);
+
+/** A task's time that came while it waited for the owner is not used up by that wait. */
+export function noteAnswered({ id, state, sourceKind, sourceId }: BotJobRow): void {
+  if (sourceKind !== 'routine') return;
+  const db = botHost.getDatabase();
+  const before = readRoutines(db).find((each) => each.id === sourceId)?.answeredRuns ?? [];
+  // More than it can have open at a time.
+  const answeredRuns = state === 'queued' ? [...before, id].slice(-5) : before;
+  changeRoutine(db, sourceId, { answeredAt: botHost.now(), answeredRuns });
+}
 
 /** One question as the bot reads it. */
 export const questionText = ({ id, question, about }: OpenQuestion): string =>
@@ -47,6 +76,11 @@ export const isAsked = (db: Db, { id, sourceId }: BotJobRow, about: string): boo
     (other) => other.sourceId === sourceId && other.id !== id && other.about === about,
   );
 
+/** Whether a task waits for this answer. Its next run would only meet the same login, check or warning,
+ * or write the same message again; a question in words leaves it the rest of its work. */
+export const holdsUp = ({ ask, preview }: BotJobRow): boolean =>
+  ask !== 'question' || preview !== null;
+
 /** Ends only the very asks this turn was given. No answer or new turn is made. */
 export function settleQuestions(
   db: Db,
@@ -83,4 +117,16 @@ export function settleQuestions(
       .returning()
       .all();
   });
+}
+
+/** Closes the earlier questions the agent saw were settled, and the pages they were asked from. */
+export function closeSettled(
+  sourceId: string,
+  given: OpenQuestion[],
+  outcome: BotOutcome | null,
+): void {
+  if (!outcome || 'question' in outcome) return;
+  const ids = outcome.settledQuestionIds ?? [];
+  const closed = settleQuestions(botHost.getDatabase(), sourceId, given, ids, botHost.now());
+  for (const { chatId } of closed) if (chatId) botHost.closeBrowser(chatId);
 }

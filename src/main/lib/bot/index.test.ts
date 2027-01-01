@@ -992,6 +992,84 @@ describe('routines', () => {
     expect(await jobs()).toHaveLength(2);
   });
 
+  describe('with a question from the day before', () => {
+    /** Asks at nine, and is a few seconds past nine the next day. */
+    const ask = async () => {
+      host.agent = ({ call }) => call('bot_ask', { question: 'Lower it?', kind: 'question' });
+      await save({ ...daily, appIds: [] });
+      later(DAY_MS);
+      const [{ id }] = await jobs();
+      await reaches(id, 'needs_you');
+      host.agent = finishes;
+      host.now = (comingUp()[0].nextAt ?? 0) + 5_000;
+      return id;
+    };
+    const putAside = (id: string) => caller.cancel({ id });
+    const answer = (id: string) => caller.answer({ id, text: 'yes' });
+
+    it.each([
+      { says: 'their answer', say: answer, end: 'done' },
+      { says: 'a no', say: putAside, end: 'cancelled' },
+    ] as const)('runs that day too after $says right then', async ({ say, end }) => {
+      const id = await ask();
+      await say(id);
+      await reaches(id, end);
+      later(60_000);
+      expect(await jobs()).toHaveLength(2);
+    });
+
+    it('runs once the work on their answer is done', async () => {
+      const id = await ask();
+      host.agent = worksForever;
+      await answer(id);
+      await reaches(id, 'running');
+      later(60_000);
+      expect(await jobs()).toHaveLength(1);
+      host.agent = finishes;
+      await caller.cancel({ id });
+      await reaches(id, 'cancelled');
+      later(60_000);
+      expect(await jobs()).toHaveLength(2);
+    });
+
+    it('makes no second run of a day whose own run still waits, once the old one is put aside', async () => {
+      const id = await ask();
+      await caller.setPaused({ paused: false });
+      const resetsAt = host.now + DAY_MS;
+      botHost.limitBeforeWork = () => ({ resetsAt });
+      host.agent = async () => undefined;
+      later(0);
+      await vi.waitFor(() => expect(host.sent).toHaveLength(2));
+      await vi.waitFor(async () =>
+        expect((await jobs()).map(({ state }) => state)).toContain('queued'),
+      );
+      host.now += 60_000;
+      await putAside(id);
+      later(DAY_MS);
+      botHost.limitBeforeWork = () => null;
+      host.agent = finishes;
+      later(DAY_MS / 4);
+      await caller.setPaused({ paused: true });
+      await caller.setPaused({ paused: false });
+      await vi.waitFor(async () =>
+        expect((await jobs()).map(({ state }) => state).sort()).toEqual(['cancelled', 'done']),
+      );
+      later(60_000);
+      expect(await jobs()).toHaveLength(2);
+    });
+
+    it('runs when the bot wakes up, though they answered while it slept', async () => {
+      const id = await ask();
+      await caller.setPaused({ paused: true });
+      later(60_000);
+      await putAside(id);
+      later(60_000);
+      await caller.setPaused({ paused: false });
+      later(60_000);
+      expect(await jobs()).toHaveLength(2);
+    });
+  });
+
   it('runs once Frink is open again, though its last run was cut off in between', async () => {
     host.agent = worksForever;
     await save({ ...daily, appIds: [] });

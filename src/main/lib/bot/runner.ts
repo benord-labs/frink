@@ -8,15 +8,15 @@ import { getChatById } from '../db/repos/chats';
 import { setChatAiAccount } from '../db/repos/project-ai-accounts';
 import { captureContained } from '../sentry';
 import { isNight } from './follow-ups/rules';
+import { limitsOf, stillAllowed } from './allowed';
 import { botHost } from './host';
 import { heldUntil, holdForLimit, loginNow } from './limit';
-import { rulesOut } from './home/avoid';
 import { keepPicture } from './home/files';
 import { readProfile } from './home/store';
 import { foundBefore } from './news/known';
 import { notePages } from './pages';
 import { botPrompt, jobMessage } from './prompt';
-import { isAsked, type OpenQuestion, openQuestions, settleQuestions } from './questions';
+import { closeSettled, isAsked, noteAnswered, openQuestions } from './questions';
 import { beginsAt } from './replies';
 import { type BotOutcome, type BotScope, type Look, openBotScope, type Reminder } from './scope';
 import { answerHeld } from './sends';
@@ -31,7 +31,7 @@ import {
   createJobChat,
   getJob,
   isNews,
-  isSignedOut,
+  isUntouched,
   jobsIn,
   lookNumber,
   moveJob,
@@ -79,7 +79,13 @@ const CUT_OFF = failed('Frink closed in the middle of it, so part of it may be d
 /** Claude's usage limit ended the turn before it did anything, so the job has its turn again. */
 const AFTER_LIMIT: JobEnd = { ...NOTHING_SAID, state: 'queued' };
 
-type Working = { sourceId: string; stop: (end: JobEnd) => void; over: Promise<void> };
+type Working = {
+  sourceId: string;
+  stop: (end: JobEnd) => void;
+  over: Promise<void>;
+  /** What the owner changed meanwhile, for a job that is not over after its turn. */
+  ifOpen: ((isUntouched: boolean) => void)[];
+};
 
 const working = new Map<string, Working>();
 const listeners = new Listeners();
@@ -165,14 +171,6 @@ function endFrom({ outcome, subChatId, held }: BotScope, login: string): JobEnd 
   return { ...NOTHING_SAID, state: ok ? 'done' : 'failed', summary, nothingNew, note: kept };
 }
 
-/** The owner may have changed the app's sites, or turned it off, since the job was asked for. */
-function stillAllowed({ sourceKind, sourceId, sites }: BotJobRow): boolean {
-  if (sourceKind === 'routine') return true;
-  const rule = findApp(sourceId)?.local?.bot;
-  if (!rule || rule.mode === 'off' || sites === 'any') return false;
-  return sites.every((site) => rule.sites.includes(site));
-}
-
 /** Settles once the turn is over, stopping it when the job was stopped or already said its end. */
 async function untilTurnOver(scope: BotScope, signal: AbortSignal): Promise<void> {
   let endedAt: number | null = null;
@@ -201,30 +199,6 @@ async function chatFor(job: BotJobRow, login: string): Promise<BotChat> {
     await botHost.dropSession(subChatId);
   }
   return { chatId, subChatId };
-}
-
-/** What a job may do. One that only reads just gets the app tools that say they do. */
-async function limitsOf(
-  job: BotJobRow,
-): Promise<Pick<BotScope, 'apps' | 'sites' | 'isLook' | 'isSignedOut'>> {
-  const { apps, sites } = job;
-  const ways = { isLook: lookNumber(job) > 0, isSignedOut: isSignedOut(job) };
-  if (sites !== 'any' && !ways.isLook) return { ...ways, apps, sites: new Set(sites) };
-  const reading = apps.map(async ({ appId }) => ({
-    appId,
-    tools: await botHost.readOnlyTools(appId),
-  }));
-  const except = (origin: string) => rulesOut(readMemory(botHost.getDatabase()), origin);
-  const read = await Promise.all(reading);
-  return { ...ways, apps: read, sites: sites === 'any' ? { except } : new Set(sites) };
-}
-
-/** Closes the earlier questions the agent saw were settled, and the pages they were asked from. */
-function closeSettled(sourceId: string, given: OpenQuestion[], outcome: BotOutcome | null): void {
-  if (!outcome || 'question' in outcome) return;
-  const ids = outcome.settledQuestionIds ?? [];
-  const closed = settleQuestions(botHost.getDatabase(), sourceId, given, ids, botHost.now());
-  for (const { chatId } of closed) if (chatId) botHost.closeBrowser(chatId);
 }
 
 /** Not from a job on any site: nobody writes to the owner there, and any page could say so. */
@@ -305,7 +279,7 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
   }
 }
 
-function settle(job: BotJobRow, { note, ...end }: JobEnd): void {
+function settle(job: BotJobRow, { note, ...end }: JobEnd, ifOpen: Working['ifOpen']): void {
   const db = botHost.getDatabase();
   const over = end.state !== 'needs_you' && end.state !== 'queued';
   const isLook = lookNumber(job) > 0;
@@ -328,8 +302,9 @@ function settle(job: BotJobRow, { note, ...end }: JobEnd): void {
   // Kept open for a question: the owner may have to sign in on that very page.
   if (over && row.chatId) botHost.closeBrowser(row.chatId);
   log.info(`[bot] job ${job.id}: ${end.state}`);
+  if (!over) for (const act of ifOpen) act(end.state === 'queued' && isUntouched(job));
   if (isLook) hooks?.alertHeld();
-  else tellOwner(row);
+  else if (getJob(db, job.id)?.state === row.state) tellOwner(row);
 }
 
 /** One turn, whose own trouble is an end too. */
@@ -355,14 +330,19 @@ function limitTime(abort: AbortController): NodeJS.Timeout {
 async function work(job: BotJobRow, abort: AbortController): Promise<void> {
   const limit = limitTime(abort);
   const said = await endOfTurn(job, abort.signal);
-  // Stopped by the owner right after it asked: nobody is to answer it anymore.
-  const isDropped = said?.state === 'needs_you' && abort.signal.reason === CANCELLED;
+  // Stopped by the owner right after it asked or met the usage limit: it is over all the same.
+  const isOpen = said?.state === 'needs_you' || said?.state === 'queued';
+  const isDropped = isOpen && abort.signal.reason === CANCELLED;
   const end = isDropped ? CANCELLED : said;
   clearInterval(limit);
+  const { ifOpen = [] } = working.get(job.id) ?? {};
   working.delete(job.id);
   // Quitting closes the database next. The next launch marks what was running as cut off.
   if (stopped) return;
-  if (end) settle(job, end);
+  // Dropped before it began: that is written already, and the owner may have it back by now.
+  const isSettled =
+    abort.signal.reason === CANCELLED && getJob(botHost.getDatabase(), job.id)?.state !== 'running';
+  if (end && !isSettled) settle(job, end, ifOpen);
   botChanged();
   startJobs();
   hooks?.startMore();
@@ -402,16 +382,22 @@ export function startJobs(): void {
     if (at !== null || !mayStart(job)) continue;
     const abort = new AbortController();
     const over = work(job, abort);
-    working.set(job.id, { sourceId: job.sourceId, stop: (end) => abort.abort(end), over });
+    working.set(job.id, {
+      sourceId: job.sourceId,
+      stop: (end) => abort.abort(end),
+      over,
+      ifOpen: [],
+    });
   }
 }
 
 type Queued = Partial<Pick<BotJobRow, 'reply' | 'said'>>;
 
 function queue(id: string, from: 'waiting' | 'needs_you', change: Queued): void {
-  if (!moveJob(botHost.getDatabase(), id, [from], { state: 'queued', waitMs: null, ...change })) {
-    throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
-  }
+  const queued = { state: 'queued', waitMs: null, ...change } as const;
+  const row = moveJob(botHost.getDatabase(), id, [from], queued);
+  if (!row) throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
+  if (from === 'needs_you') noteAnswered(row);
   botChanged();
   startJobs();
 }
@@ -431,16 +417,37 @@ export function answerJob(id: string, text: string, shown?: string): void {
 /** Ends a job that is not over yet; `said` when that is the owner's answer to it. A question they put
  * aside stays with it: right after a "Not now" they often write what they want done about it. */
 export function cancelJob(id: string, said: 'no' | null = null): void {
-  const running = working.get(id);
-  if (running) return running.stop(CANCELLED);
   const db = botHost.getDatabase();
+  const before = getJob(db, id)?.state;
+  const running = working.get(id);
+  running?.stop(CANCELLED);
+  if (running && before === 'running') return;
   const { question, about, ...over } = CANCELLED;
   const end = { ...over, ...(said && { said }), endedAt: botHost.now() };
   const row =
     (said && moveJob(db, id, ['needs_you'], end)) ||
     moveJob(db, id, ['waiting', 'queued', 'needs_you'], { ...end, question, about });
+  if (row && before === 'needs_you') noteAnswered(row);
   if (row?.chatId) botHost.closeBrowser(row.chatId);
   if (row) botChanged();
+}
+
+/** Does this to a job in the queue: now, or for one at work once its turn leaves it open. It hears
+ * whether the job has done nothing yet. */
+export function onceOpen(job: BotJobRow, act: (isUntouched: boolean) => void): void {
+  if (job.state === 'running') working.get(job.id)?.ifOpen.push(act);
+  else if (job.state === 'queued') act(isUntouched(job));
+}
+
+/** Only for a job that has done nothing yet. Any other goes on as it began. */
+export const ifUntouched = (job: BotJobRow, act: () => void): void =>
+  onceOpen(job, (untouched) => untouched && act());
+
+/** An app that has to ask by now waits for a yes. */
+function askFirst({ id, sourceId }: BotJobRow): void {
+  if (findApp(sourceId)?.local?.bot?.mode !== 'ask') return;
+  const row = moveJob(botHost.getDatabase(), id, ['queued'], { state: 'waiting' });
+  if (row) tellOwner(row);
 }
 
 /** Called once an app's new rule is saved. Off ends its jobs, and losing a site ends one at work
@@ -452,10 +459,7 @@ export function applyRule(appId: string): void {
     if (job.sourceKind !== 'app' || job.sourceId !== appId) continue;
     if (mode === 'off') cancelJob(job.id);
     else if (!stillAllowed(job)) working.get(job.id)?.stop(NOT_ALLOWED);
-    else if (mode === 'ask' && job.chatId === null) {
-      const row = moveJob(db, job.id, ['queued'], { state: 'waiting' });
-      if (row) tellOwner(row);
-    }
+    else if (mode === 'ask') ifUntouched(job, () => askFirst(job));
   }
   botChanged();
 }

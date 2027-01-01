@@ -135,7 +135,8 @@ export function maxLate(when: BotRoutineWhen): number {
  * it was saved. */
 export function dueTime(routine: Timed, now: number): number | null {
   const due = newestTime(routine, now);
-  const skip = skipAt(due, routine.skips);
+  // A single time stands by itself. The days are kept for when it repeats again.
+  const skip = routine.when.kind === 'once' ? undefined : skipAt(due, routine.skips);
   // One that comes every few minutes has no time of its own to make up for on a day without it.
   if (skip && routine.when.kind === 'every' && !isRare(routine.when)) return null;
   return skip ? dueTime(routine, startOfDay(skip.from) - 1) : due;
@@ -176,14 +177,26 @@ export function leaveOut(known: Skip[] = [], days: Skip, isBack: boolean, now: n
   return isBack ? rest : [...rest, days].sort((a, b) => (a.from < b.from ? -1 : 1));
 }
 
+/** Whether these days go on for so long that the owner meant for good. */
+const isForGood = ({ until }: Skip, now: number): boolean =>
+  startOfDay(until) > now + 10 * 365 * DAY_MS;
+
+/** Whether what comes at that time comes only after days that are left out for good. */
+export const isOff = ({ when, skips = [] }: Timed, next: number, now: number): boolean =>
+  when.kind !== 'once' &&
+  skips.some((each) => isForGood(each, now) && startOfDay(each.until) <= next);
+
 /** What is left out from now on, in words. */
 export function saysLeftOut(skips: Skip[] = [], now: number): string[] {
   const today = dayOf(now);
   return skips
     .filter(({ until }) => until > today)
-    .map(
-      (each) => `${localTime(startOfDay(each.from))} until ${localTime(startOfDay(each.until))}`,
-    );
+    .map((each) => {
+      const back = isForGood(each, now)
+        ? 'the owner wants it back'
+        : localTime(startOfDay(each.until));
+      return `${localTime(startOfDay(each.from))} until ${back}`;
+    });
 }
 
 /** The newest time a routine has had since it was saved, also one that is left out. */

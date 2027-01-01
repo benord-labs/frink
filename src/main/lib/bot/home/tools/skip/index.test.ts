@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getPreference, setPreference } from '../../../../db/repos/composer-settings';
 import type { BotRoutineInput, BotRoutineWhen } from '../../../../../../shared/types/bot';
 import { setPaused, startBot, stopBot } from '../../..';
+import { botHost } from '../../../host';
 import { checkRoutines, comingUp, saveRoutine } from '../../../routines';
 import { startJobs } from '../../../runner';
 import { resetBotScopesForTests } from '../../../scope';
@@ -86,6 +87,32 @@ it.each(['Europe/London', 'America/New_York', 'Asia/Tokyo'])(
   },
 );
 
+it('is not told as left out when it is far off, or starts on news', async () => {
+  const id = remind(daily);
+  await days(id, 12, 13);
+  remind({ kind: 'event', appId: 'x', event: 'bought', words: 'Bought' }, id);
+  const said = JSON.stringify(await callHomeTool({ name: 'tasks', arguments: {} }));
+  expect(said).not.toMatch('12 Jun');
+  remind({ kind: 'once', at: new Date(2037, 5, 10, 9).getTime() }, id);
+  expect(comingUp()).toMatchObject([{ nextAt: new Date(2037, 5, 10, 9).getTime() }]);
+});
+
+it('still leaves those days out once it repeats again after a one-off', async () => {
+  const id = remind(daily);
+  await days(id, 12, 13);
+  remind({ kind: 'once', at: at(10, 17) }, id);
+  expect(JSON.stringify(await callHomeTool({ name: 'tasks', arguments: {} }))).not.toMatch(
+    '12 Jun',
+  );
+  remind(daily, id);
+  look(at(11, 9));
+  look(at(12, 9));
+  look(at(13, 9));
+  expect(told()).toEqual(['Water the plants.']);
+  look(at(14, 9));
+  expect(told()).toHaveLength(2);
+});
+
 it('makes up for a time that was missed, though a later day is left out', async () => {
   const id = remind({ kind: 'weekly', days: ['thu', 'fri'], time: '09:00' });
   await days(id, 12, 12);
@@ -140,6 +167,24 @@ describe('days that are back', () => {
     await expect.poll(() => jobsIn(host.db, ['done'])).toHaveLength(1);
     look(at(10, 11));
     expect(shownJobs(host.db)).toHaveLength(1);
+  });
+
+  it.each([
+    [true, 'done'],
+    [false, 'cancelled'],
+  ])('are taken back while its run still gets ready (back: %s)', async (isBack, end) => {
+    let ready: () => void = () => undefined;
+    botHost.readOnlyTools = () => new Promise((resolve) => (ready = () => resolve([])));
+    host.addApp('auto');
+    const work = { ...plants, isReminder: false, sites: 'any' as const, when: daily };
+    const id = saveRoutine({ ...work, appIds: ['stockroom'] });
+    look(at(10, 9));
+    await days(id, 10, 10);
+    if (isBack) await days(id, 10, 10, true);
+    botHost.readOnlyTools = async () => [];
+    ready();
+    await expect.poll(() => shownJobs(host.db).map(({ state }) => state)).toEqual([end]);
+    expect(host.sent).toHaveLength(isBack ? 1 : 0);
   });
 });
 
@@ -270,6 +315,30 @@ describe('what is left out of today', () => {
     look(at(10, 9));
     expect(told()).toEqual([]);
     const said = JSON.stringify(await callHomeTool({ name: 'tasks', arguments: {} }));
-    expect(said).toMatch('Wed, 10 Jun 2026, 00:00 until');
+    expect(said).toMatch('Wed, 10 Jun 2026, 00:00 until the owner wants it back');
+    expect(said).toMatch('It is left out until the owner wants it back.');
+    expect(comingUp()).toMatchObject([
+      { whenSays: 'Left out until you want it back', nextAt: null },
+    ]);
+  });
+
+  it('names the time of one that is far off, but not left out for good', async () => {
+    remind({
+      kind: 'weekly',
+      days: ['fri'],
+      time: '09:00',
+      weeks: { every: 2, from: '2040-01-06' },
+    });
+    const id = remind(daily);
+    // Back on the last day that is not for good yet, at a time of day past that line.
+    host.now = at(10, 8);
+    await callHomeTool({
+      name: 'skip',
+      arguments: { id, first: '2026-06-10', last: '2036-06-06' },
+    });
+    expect(comingUp().map(({ nextAt }) => nextAt)).toEqual([
+      new Date(2036, 5, 7, 9).getTime(),
+      new Date(2040, 0, 6, 9).getTime(),
+    ]);
   });
 });

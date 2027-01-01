@@ -40,6 +40,10 @@ export type StoredRoutine = Required<BotRoutineInput> & {
   lastRunAt: number | null;
   /** When a time of its was last let go, as it was left out or an earlier run was not over. */
   skippedAt: number | null;
+  /** When the owner last answered a question of its, or put one aside. */
+  answeredAt?: number;
+  /** The last runs of its that went on with an answer. */
+  answeredRuns?: string[];
   /** What the last run saw, in the bot's own words, for the next one to compare with. */
   note: string | null;
   /** Set for one the bot set for itself; for a look, with which one in a row it is. `asked`: a task of
@@ -165,9 +169,21 @@ export function getJob(db: Db, id: string): BotJobRow | undefined {
   return db.select().from(botJobs).where(eq(botJobs.id, id)).get();
 }
 
-/** Forgets a job that never started, so that its key is free again. */
-export function deleteJob(db: Db, id: string): void {
-  db.delete(botJobs).where(eq(botJobs.id, id)).run();
+/** Whether a job did nothing yet. One that met the usage limit has a chat by then, and is back as it
+ * was; one that is tried again has one too, and still says how it failed. */
+export const isUntouched = ({ startedAt, summary, chatId }: BotJobRow): boolean =>
+  startedAt === null && (summary === null || chatId === null);
+
+/** Frees the key of a job that did nothing. One with a chat stays, as it marks that chat as the
+ * bot's. */
+export function freeKey(db: Db, { id, key, chatId }: BotJobRow): void {
+  const isIt = eq(botJobs.id, id);
+  if (chatId === null) db.delete(botJobs).where(isIt).run();
+  else
+    db.update(botJobs)
+      .set({ key: `${key}:${id}` })
+      .where(isIt)
+      .run();
 }
 
 export function findJobByKey(db: Db, sourceId: string, key: string): BotJobRow | undefined {
@@ -334,9 +350,10 @@ export function newsWithoutRun(
     .all();
 }
 
-/** Whether a source had a job at that time that ended only later. */
-export function wasOpenAt(db: Db, sourceId: string, at: number): boolean {
-  const open = and(lte(botJobs.createdAt, at), gt(botJobs.endedAt, at));
+/** Whether a source had a job at that time that ended only later, of those made since `from`. */
+export function wasOpenAt(db: Db, sourceId: string, at: number, from = 0): boolean {
+  const isFrom = and(lte(botJobs.createdAt, at), gte(botJobs.createdAt, from));
+  const open = and(isFrom, gt(botJobs.endedAt, at));
   return !!db
     .select()
     .from(botJobs)

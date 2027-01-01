@@ -12,7 +12,7 @@ import { type InstalledApp, installedApps } from '../../../apps/installed';
 import { remindFromChat } from '../../follow-ups';
 import { botHost } from '../../host';
 import { beginsAt } from '../../replies';
-import { assertFits, comingUp, deleteRoutine, saveRoutine, WAITS } from '../../routines';
+import { assertFits, comingUp, deleteRoutine, IS_OFF, saveRoutine, WAITS } from '../../routines';
 import { cancelJob } from '../../runner';
 import { isPublicSite } from '../../scope';
 import {
@@ -121,9 +121,13 @@ function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
   return { kind: 'once', at: laterAt(when.at, botHost.now()) };
 }
 
-/** Of a task that asked the owner something. */
-const heldBy = (whenSays?: string): string | undefined =>
-  whenSays === WAITS ? 'It starts again once the owner has answered what it asked.' : whenSays;
+/** Why a task has no next time, as the bot is told it. */
+const heldBy = (whenSays?: string): string | undefined => {
+  if (whenSays === IS_OFF) return 'It is left out until the owner wants it back.';
+  return whenSays === WAITS
+    ? 'It starts again once the owner has answered what it asked.'
+    : whenSays;
+};
 
 export function schedule(input: Input<'schedule'>): string {
   const { id, title: name, instructions, reminder: isReminder, apps } = input;
@@ -232,8 +236,9 @@ export async function tasks(): Promise<string> {
   const isWaiting = (state: string) => state === 'waiting' || state === 'needs_you';
   const next = comingUp();
   const leftOut = new Map(
-    readRoutines(db).map(({ id, skips }) => {
-      const days = saysLeftOut(skips, botHost.now());
+    readRoutines(db).map(({ id, when, skips }) => {
+      const repeats = when.kind !== 'once' && when.kind !== 'event';
+      const days = repeats ? saysLeftOut(skips, botHost.now()) : [];
       return [id, days.length > 0 ? days : undefined];
     }),
   );

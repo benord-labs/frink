@@ -93,7 +93,7 @@ function TaskRow({ task, now, onStop }: { task: BotTask; now: number; onStop: ()
           </span>
         </Button>
         <span className="grid shrink-0 items-center justify-items-end pr-2.5 *:col-start-1 *:row-start-1">
-          <span className="text-sm text-muted-foreground transition-opacity group-focus-within:opacity-0 group-hover:opacity-0 [@media(hover:none)]:opacity-0">
+          <span className="pointer-events-none text-sm text-muted-foreground transition-opacity group-focus-within:opacity-0 group-hover:opacity-0 [@media(hover:none)]:opacity-0">
             {!task.whenSays && taskTime({ ...task, isWatching }, now)}
           </span>
           <Button
