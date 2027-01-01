@@ -1,6 +1,6 @@
-import type { Cookie, Cookies } from 'electron';
+import type { Cookie, Cookies, Session } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
-import { appPartition, keepSignedIn } from './profile';
+import { appPartition, browseAsChrome, chromeUserAgent, keepSignedIn } from './profile';
 import { stub } from './test-stub';
 
 const DAY_S = 86_400;
@@ -16,6 +16,33 @@ describe('appPartition', () => {
     expect(appPartition('stockroom', 'http://localhost:3000')).toBe(here);
     expect(appPartition('stockroom', 'http://localhost:3001')).not.toBe(here);
     expect(() => appPartition('../x', 'http://localhost:3000')).toThrow(/app id/);
+  });
+});
+
+describe('the user agent sites see', () => {
+  const ENGINE = 'AppleWebKit/537.36 (KHTML, like Gecko)';
+
+  it.each([
+    'Macintosh; Intel Mac OS X 10_15_7',
+    'Windows NT 10.0; Win64; x64',
+    'X11; Linux x86_64',
+  ])('is that of Chrome on %s, naming neither Frink nor Electron', (os) => {
+    const chrome = `Mozilla/5.0 (${os}) ${ENGINE} Chrome/152.0.0.0 Safari/537.36`;
+    const electron = `Mozilla/5.0 (${os}) ${ENGINE} Frink/0.4.0 Chrome/152.0.7977.130 Electron/44.4.3 Safari/537.36`;
+    expect(chromeUserAgent(electron)).toBe(chrome);
+    expect(chromeUserAgent(chrome)).toBe(chrome);
+  });
+
+  it('is set on the page that is already open as well as on its profile', () => {
+    const forProfile = vi.fn();
+    const forPage = vi.fn();
+    const electron = `Mozilla/5.0 (X11) ${ENGINE} Frink/1.0.0 Chrome/152.0.1.2 Electron/44.4.3 Safari/537.36`;
+    browseAsChrome({
+      session: stub<Session>({ getUserAgent: () => electron, setUserAgent: forProfile }),
+      setUserAgent: forPage,
+    });
+    expect(forProfile).toHaveBeenCalledWith(chromeUserAgent(electron));
+    expect(forPage).toHaveBeenCalledWith(chromeUserAgent(electron));
   });
 });
 

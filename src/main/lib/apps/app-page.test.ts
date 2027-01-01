@@ -36,12 +36,16 @@ class FakeContents extends EventEmitter {
   readonly focus = vi.fn();
   readonly keptCookies = vi.fn(async () => undefined);
   destroyed = false;
+  userAgent = '';
   openWindow: (details: Partial<HandlerDetails>) => WindowOpenHandlerResponse = () => ({
     action: 'deny',
   });
   private readonly session: Session = stub<Session>({
     on: () => this.session,
     off: () => this.session,
+    getUserAgent: () =>
+      '(KHTML, like Gecko) Frink/1.0 Chrome/152.0.1.2 Electron/44.4.3 Safari/537.36',
+    setUserAgent: () => undefined,
     setPermissionRequestHandler: () => undefined,
     setPermissionCheckHandler: () => undefined,
     setDevicePermissionHandler: () => undefined,
@@ -72,6 +76,7 @@ class FakeContents extends EventEmitter {
       this.off(event, listener);
       return this.webContents;
     },
+    setUserAgent: (userAgent) => void (this.userAgent = userAgent),
     setWindowOpenHandler: (handler) => {
       this.openWindow = (details) => handler(stub<HandlerDetails>(details));
     },
@@ -148,7 +153,8 @@ describe('opening an app', () => {
     const partitionOf = async (app: InstalledApp) => {
       saveApp(app);
       await openApp(app.id);
-      const { webPreferences } = newestContents();
+      const { webPreferences, userAgent } = newestContents();
+      expect(userAgent).toBe('(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36');
       expect(webPreferences).toMatchObject({ sandbox: true, nodeIntegration: false });
       expect(webPreferences.preload).toBeUndefined();
       getBrowserRegistry().disposeSession(appBrowserKey(app.id));
