@@ -18,13 +18,14 @@ export type FormState =
   | 'stuck'
   | 'sent';
 
-export type FormSeen = { state: FormState; sendsTo: string };
+/** `isBusy`: a field Frink filled in is greyed out, as many sites do until they have an answer. */
+export type FormSeen = { state: FormState; sendsTo: string; isBusy?: boolean };
 
 type FillAsk = { do: 'fill'; username: string; password: string; sendsTo: string };
 
 export type FormAsk = { origin: string } & (
-  | { do: 'look' | 'clear' }
-  | { do: 'echoes'; password: string }
+  | { do: 'look' }
+  | { do: 'clear' | 'echoes'; password: string }
   | FillAsk
 );
 
@@ -32,7 +33,7 @@ export type FormAsk = { origin: string } & (
  * from outside itself. It checks the site in the same step as it types. */
 export async function loginForm(ask: FormAsk): Promise<FormSeen> {
   // SAFETY: only this function sets it, in a world of its own.
-  const own = globalThis as typeof globalThis & { filled?: HTMLInputElement[] };
+  const own = globalThis as typeof globalThis & { filled?: HTMLInputElement[]; hasTyped?: boolean };
   const filled = (own.filled ??= []);
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
   const put = (field: HTMLInputElement, value: string) => {
@@ -40,9 +41,6 @@ export async function loginForm(ask: FormAsk): Promise<FormSeen> {
     setValue?.call(field, value);
     field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
     field.dispatchEvent(new Event('change', { bubbles: true }));
-  };
-  const clear = () => {
-    for (const field of filled.splice(0)) put(field, '');
   };
   const seen = (state: FormState, sendsTo = ask.origin): FormSeen => ({ state, sendsTo });
 
@@ -69,6 +67,21 @@ export async function loginForm(ask: FormAsk): Promise<FormSeen> {
     [...root.querySelectorAll('*')].flatMap((el) =>
       el.shadowRoot ? [el, ...everything(el.shadowRoot)] : [el],
     );
+  /** Says whether a field still held the password, as the page can put it back. A page sees which of
+   * its fields are emptied, so one that never got the password would learn it: none are searched. */
+  const clear = (password: string): boolean => {
+    const inputs = everything(document).filter((el) => el instanceof HTMLInputElement);
+    const holding = inputs.filter(
+      (el) => own.hasTyped && password !== '' && [el.defaultValue, el.value].includes(password),
+    );
+    for (const field of filled.splice(0)) put(field, '');
+    // A page can draw its form again with the password in it, also as what "reset" goes back to.
+    for (const field of holding) {
+      if (field.defaultValue === password) field.removeAttribute('value');
+      if (field.value === password) put(field, '');
+    }
+    return holding.length > 0;
+  };
   const isField = (el: Element): el is HTMLInputElement =>
     el instanceof HTMLInputElement && !el.disabled && !el.readOnly && isShown(el);
   const isSender = (el: Element): el is HTMLButtonElement | HTMLInputElement =>
@@ -151,6 +164,7 @@ export async function loginForm(ask: FormAsk): Promise<FormSeen> {
     }
     if (page.password) {
       filled.push(page.password);
+      own.hasTyped = true;
       // Dots stay dots when the page has a "show password" button.
       page.password.style.setProperty('-webkit-text-security', 'disc', 'important');
       put(page.password, login.password);
@@ -169,7 +183,7 @@ export async function loginForm(ask: FormAsk): Promise<FormSeen> {
   const fill = async (page: Page, login: FillAsk): Promise<FormSeen> => {
     if (page.sendsTo !== login.sendsTo) return seen('elsewhere', page.sendsTo);
     // Leaving for the next page empties them too, so going back never brings the password back.
-    addEventListener('pagehide', clear);
+    addEventListener('pagehide', () => clear(login.password));
     typeIn(page, login);
     let now = read();
     for (let waited = 0; now.button?.disabled && waited < 2_000; waited += 50) {
@@ -178,21 +192,24 @@ export async function loginForm(ask: FormAsk): Promise<FormSeen> {
     }
     const isStuck = (!now.form && !now.button) || now.button?.disabled;
     if (now.sendsTo !== login.sendsTo || isStuck) {
-      clear();
+      clear(login.password);
       return seen(now.sendsTo === login.sendsTo ? 'stuck' : 'elsewhere', now.sendsTo);
     }
     send(now);
     return seen('sent', now.sendsTo);
   };
 
-  if (ask.do === 'clear') {
-    clear();
-    return seen('none');
-  }
   if (ask.do === 'echoes') return seen(echoes(ask.password) ? 'sent' : 'none');
-  if (!isSitePage()) return seen('moved');
+  // Nothing of Frink's is on another site's page.
+  if (!isSitePage()) return seen(ask.do === 'clear' ? 'none' : 'moved');
+  if (ask.do === 'clear') return seen(clear(ask.password) ? 'password' : 'none');
   const page = read();
   if (page.state === 'none' && isErrorPage()) return seen('refused');
   const isFillable = /^(both|username|password)$/.test(page.state);
-  return ask.do === 'fill' && isFillable ? fill(page, ask) : seen(page.state, page.sendsTo);
+  if (ask.do === 'fill' && isFillable) return fill(page, ask);
+  const isGrey = (el: HTMLInputElement) => (el.disabled || el.readOnly) && isShown(el);
+  // A page that goes on to ask for more can keep the earlier fields, greyed out.
+  const isBusy = /^(none|username)$/.test(page.state) && filled.some(isGrey);
+  const now = seen(page.state, page.sendsTo);
+  return isBusy ? { ...now, isBusy } : now;
 }

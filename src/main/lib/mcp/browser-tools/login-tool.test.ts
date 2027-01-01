@@ -175,6 +175,7 @@ describe('browser_login', () => {
     ['astray', { save: true }],
     ['echoed', { save: true }],
     ['tab', { save: true }],
+    ['asked', { save: true }],
     ['sent', { save: false }],
   ] as const)('keeps nothing after %s with %o', async (end, login) => {
     signIn.mockResolvedValue(end);

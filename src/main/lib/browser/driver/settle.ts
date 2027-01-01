@@ -37,12 +37,15 @@ const CONTENT_REQUESTS: ReadonlySet<CdpValue> = new Set(['XHR', 'Fetch', 'Script
 export type RequestWatch = { isLoading(): boolean; isQuiet(): boolean; stop(): void };
 
 /** Follows what the page asks for from now on; what was already on its way does not count. */
-export function watchRequests(cdp: Pick<BrowserCdp, 'on'>): RequestWatch {
+export function watchRequests(
+  cdp: Pick<BrowserCdp, 'on'>,
+  kinds: ReadonlySet<CdpValue> = CONTENT_REQUESTS,
+): RequestWatch {
   const open = new Set<string>();
   let lastEndedAt = 0;
   const stop = cdp.on((method, params, sessionId) => {
     const key = `${sessionId ?? ''}:${String(params.requestId)}`;
-    if (method === 'Network.requestWillBeSent' && CONTENT_REQUESTS.has(params.type)) open.add(key);
+    if (method === 'Network.requestWillBeSent' && kinds.has(params.type)) open.add(key);
     const isOver = method === 'Network.loadingFinished' || method === 'Network.loadingFailed';
     if (isOver && open.delete(key)) lastEndedAt = Date.now();
   });

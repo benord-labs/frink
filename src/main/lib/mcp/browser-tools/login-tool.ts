@@ -85,6 +85,8 @@ const SAID: Readonly<Record<SignInEnd, string>> = {
   wrong:
     'The login probably did not work: the page still asks for it, or shows an error. Call browser_login once more, and Frink asks the user to type it again.',
   slow: 'Frink typed the login and sent it, and the site has not answered yet. Wait a little, then take a snapshot.',
+  asked:
+    'Frink typed the login and sent it, and the site asked something in a box of the browser. Frink closed it with "Cancel", so that the login does not stay in the page behind it, and did not save the login. Take a snapshot to see whether you are signed in. If the site asks the same again, the user has to sign in on the page themselves.',
   code: `The site asks for a code. ${ON_THE_PAGE}`,
   new: `This page makes or changes a password, or has more than one password field. ${ON_THE_PAGE}`,
   none: 'This page has no login form that Frink can fill in. It may open behind a button. If it is in a frame, or there are only buttons such as "Sign in with Google", or a passkey, the user has to sign in on the page themselves.',
@@ -267,7 +269,7 @@ async function useLogin(env: PageEnv, origin: string, found: LoginFound): Promis
   if (found.save && wentIn) saveLogin(getDatabase(), origin, { username, password, sendsTo });
   const landed = await regate(env);
   if (isResult(landed)) return movedResult(env, SAID[run.value], landed);
-  const isError = !wentIn && run.value !== 'slow';
+  const isError = !wentIn && run.value !== 'slow' && run.value !== 'asked';
   return pageResult(landed, [textBlock(SAID[run.value])], { isError, unbound: true });
 }
 
