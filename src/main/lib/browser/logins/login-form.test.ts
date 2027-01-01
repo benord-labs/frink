@@ -50,7 +50,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.onsubmit = null;
-  Reflect.deleteProperty(globalThis, 'filled');
+  for (const name of ['filled', 'hasTyped']) Reflect.deleteProperty(globalThis, name);
 });
 
 describe.each([
@@ -144,9 +144,63 @@ describe.each([
       expect((await fill()).state).toBe('sent');
       await vi.waitFor(() => expect(sent).toHaveLength(1));
       expect(sent[0]).toEqual({ method: 'post', email: LOGIN.username, pw: LOGIN.password });
-      await shipped({ do: 'clear', origin: SITE });
+      await shipped({ do: 'clear', origin: SITE, password: LOGIN.password });
       expect(field('#pw')?.value).toBe('');
       expect(field('[name=email]')?.value).toBe('');
+    });
+
+    it('is busy while the fields it typed in are greyed out, and not with new ones', async () => {
+      show(`<form>${BOTH}${SEND}</form>`);
+      expect(await look()).not.toHaveProperty('isBusy');
+      await fill();
+      const typed = [...document.querySelectorAll('input')];
+      for (const input of typed) input.disabled = true;
+      expect(await look()).toMatchObject({ state: 'none', isBusy: true });
+      document.body.insertAdjacentHTML('beforeend', '<input autocomplete="one-time-code">');
+      expect(await look()).toEqual({ state: 'code', sendsTo: SITE });
+      document.querySelector('[autocomplete]')?.remove();
+      await shipped({ do: 'clear', origin: SITE, password: LOGIN.password });
+      expect(typed.map(({ value }) => value)).toEqual(['', '']);
+      expect(await look()).not.toHaveProperty('isBusy');
+    });
+
+    it('empties a form that the page drew again with the password in it', async () => {
+      show(`<form>${BOTH}${SEND}</form>`);
+      await fill();
+      const again = `<form><input id=again value="${LOGIN.password}"><input id=note value=hi></form>`;
+      show(`${again}<div id=host></div>`);
+      const shadow = document.querySelector('#host')?.attachShadow({ mode: 'open' });
+      if (shadow) shadow.innerHTML = again;
+      const empty = () => shipped({ do: 'clear', origin: SITE, password: LOGIN.password });
+      expect((await empty()).state).toBe('password');
+      expect((await empty()).state).toBe('none');
+      for (const root of [document, shadow]) {
+        root?.querySelector('form')?.reset();
+        const values = [...(root?.querySelectorAll('input') ?? [])].map(({ value }) => value);
+        expect(values).toEqual(['', 'hi']);
+      }
+    });
+
+    it.each([
+      ['another site', 'https://other.example', true],
+      ['the site, when no password was typed in it', SITE, false],
+    ])('touches no field of %s that holds the password', async (_whose, origin, hasTyped) => {
+      if (hasTyped) {
+        show(`<form>${BOTH}${SEND}</form>`);
+        await fill();
+      }
+      show(`<input type=hidden value=guess><input type=hidden value="${LOGIN.password}">`);
+      const before = document.body.innerHTML;
+      const touched = vi.fn();
+      for (const name of ['input', 'change', 'focusin'])
+        document.body.addEventListener(name, touched);
+      const set = vi.spyOn(HTMLInputElement.prototype, 'value', 'set');
+      vi.stubGlobal('origin', origin);
+      const { state } = await shipped({ do: 'clear', origin: SITE, password: LOGIN.password });
+      expect(state).toBe('none');
+      expect(document.body.innerHTML).toBe(before);
+      expect(set).not.toHaveBeenCalled();
+      expect(touched).not.toHaveBeenCalled();
     });
 
     it('types nothing when the form now sends to another site', async () => {
