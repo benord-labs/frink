@@ -9,16 +9,19 @@ function daysBetween(from: Date, to: Date): number {
 }
 
 const weekday = (date: Date): string => date.toLocaleDateString([], { weekday: 'short' });
-const dayAndMonth = (date: Date): string =>
-  date.toLocaleDateString([], { day: 'numeric', month: 'short' });
+const dayAndMonth = (date: Date, year?: 'numeric'): string =>
+  date.toLocaleDateString([], { day: 'numeric', month: 'short', year });
+/** From here on a day without its year could be taken for the one before. */
+const FAR_DAYS = 300;
 
-/** When something will happen: "Today 6pm", "Tomorrow 8am", "Fri 8am", "14 Jan". */
+/** When something will happen: "Today 6pm", "Tomorrow 8am", "Fri 8am", "14 Jan", "14 Jan 2028". */
 export function comingWhen(at: number, now: number): string {
   const date = new Date(at);
   const days = daysBetween(new Date(now), date);
   if (days <= 0) return `Today ${clock(date)}`;
   if (days === 1) return `Tomorrow ${clock(date)}`;
-  return days < 7 ? `${weekday(date)} ${clock(date)}` : dayAndMonth(date);
+  if (days < 7) return `${weekday(date)} ${clock(date)}`;
+  return dayAndMonth(date, days < FAR_DAYS ? undefined : 'numeric');
 }
 
 type PlannedTask = {

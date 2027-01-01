@@ -44,6 +44,8 @@ export type StoredRoutine = Required<BotRoutineInput> & {
   answeredAt?: number;
   /** The last runs of its that went on with an answer. */
   answeredRuns?: string[];
+  /** The due time that was dealt with last, for one that comes monthly or less often. */
+  usedFor?: number | null;
   /** What the last run saw, in the bot's own words, for the next one to compare with. */
   note: string | null;
   /** Set for one the bot set for itself; for a look, with which one in a row it is. `asked`: a task of
@@ -377,19 +379,8 @@ export function lastRuns(db: Db, routineId: string, since: number, limit: number
     .all();
 }
 
-/** The last job, news aside, that ended well between two times and names this id in its result, by
- * itself and not as a part of a longer one. The id is letters and digits only. */
-export function resultNaming(db: Db, id: string, from: number, to: number) {
-  const ended = and(gte(botJobs.endedAt, from), lte(botJobs.endedAt, to));
-  const alone = `*[^a-zA-Z0-9]${id}[^a-zA-Z0-9]*`;
-  const names = sql`' ' || ${botJobs.summary} || ' ' glob ${alone}`;
-  return db
-    .select()
-    .from(botJobs)
-    .where(and(eq(botJobs.state, 'done'), ended, names, not(isNewsRow)))
-    .orderBy(desc(botJobs.endedAt))
-    .get();
-}
+/** Begins what stands in place of a question that an earlier run asked and a later one closed. */
+export const SETTLED = 'Already settled: ';
 
 /** Jobs that took an agent, or may yet; a reminder is done without having started. `runs` counts only
  * runs of tasks: those at set times, or those on news. */

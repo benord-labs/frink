@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import log from 'electron-log';
 import type {
   BotNewsWhen,
@@ -6,23 +7,26 @@ import type {
   BotRoutineWhen,
   BotTask,
 } from '../../../shared/types/bot';
-import { findApp, isWork, tellsOf } from '../apps/installed';
+import { findApp } from '../apps/installed';
 import { captureContained } from '../sentry';
 import { mayFollowUp, noteDropped } from './follow-ups/limits';
 import { isNight, LOOK } from './follow-ups/rules';
 import { botHost } from './host';
 import { dropQueued, dropWaiting, eachUntouched, openRuns } from './let-go';
+import { isGivenBy, mayTell, listedWords, whenSays } from './news/told';
 import { lookEnds, ON_NEWS, REPEATS } from './prompt';
 import { askedBy, holdsUp, isHeld } from './questions';
 import { dayHasRoom, startOfToday, takeJob, tellOnceToday } from './requests';
 import { botChanged, cancelJob, openedAt, tellOwner } from './runner';
 import {
+  type BotJobRow,
   changeRoutine,
   countJobsSince,
   findJobByKey,
   freeKey,
   insertJob,
   lastRuns,
+  moveJob,
   type NewBotJob,
   newsRunKey,
   newsWithoutRun,
@@ -35,7 +39,18 @@ import {
   type StoredRoutine,
   wasOpenAt,
 } from './store';
-import { dueTime, isBehind, isOff, maxLate, nextTime, timesToday } from './when';
+import {
+  dueTime,
+  isBehind,
+  isOff,
+  isSeldom,
+  lateWords,
+  maxLate,
+  nextTime,
+  skipAt,
+  timesToday,
+  usedFor,
+} from './when';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -44,9 +59,6 @@ const FAILURES_BEFORE_WAIT = 3;
 /** Tasks that repeat leave the rest of the day to apps and to what the owner asks for once. */
 const REPEATS_A_DAY = 40;
 const MISSED = 'Frink was closed or I was asleep when this was due.';
-/** A reminder this late says so. */
-const LATE_MS = 5 * MINUTE_MS;
-const LATE = 'Sorry, this is late:';
 /** Over a day, so that the next run of a daily task can settle the question first. */
 const ASK_AGAIN_MS = 25 * HOUR_MS;
 const WEEK_MS = 7 * 24 * HOUR_MS;
@@ -60,29 +72,6 @@ function retryAt({ id, since }: StoredRoutine): number | null {
   const wait = failures > FAILURES_BEFORE_WAIT ? 4 * HOUR_MS : HOUR_MS;
   const at = (runs[0].endedAt ?? 0) + wait;
   return at > botHost.now() ? at : null;
-}
-
-/** Whether the bot starts on this news by itself, as it is something the owner gave it to do. */
-export const isGivenBy = ({ appId, event }: BotNewsWhen): boolean =>
-  isWork(findApp(appId)?.local?.bot, event);
-
-/** Whether the app may tell the owner this now, in the words they agreed to. Only then does it start
- * a task. */
-export const isTold = (when: BotNewsWhen): boolean =>
-  !isGivenBy(when) && tellsOf(findApp(when.appId)?.local?.bot).get(when.event) === when.words;
-
-/** What the app says this news is, whether or not the owner turned it off. */
-const listedWords = ({ appId, event }: BotNewsWhen): string | undefined =>
-  new Map(Object.entries(findApp(appId)?.local?.bot?.tells ?? {})).get(event);
-
-/** What a task waits for, in plain words. */
-function whenSays(when: BotNewsWhen): string {
-  const app = findApp(when.appId);
-  if (!app) return 'Its app is gone';
-  const words = listedWords(when);
-  if (words === undefined) return `${app.name} doesn’t tell this anymore`;
-  if (words !== when.words) return `${app.name} changed, so ask me for this again`;
-  return `When ${app.name} says: ${words}${isTold(when) ? '' : ' (turned off)'}`;
 }
 
 export const WAITS = 'Waits for your answer';
@@ -146,9 +135,11 @@ function remove(id: string): void {
 }
 
 /** Its time was used: a one-off is over with it. */
-function spendTime({ id, when }: StoredRoutine): void {
-  if (when.kind === 'once') remove(id);
-  else changeRoutine(botHost.getDatabase(), id, { lastRunAt: botHost.now() });
+function spendTime(routine: StoredRoutine): void {
+  const { id, when } = routine;
+  const now = botHost.now();
+  if (when.kind === 'once') return remove(id);
+  changeRoutine(botHost.getDatabase(), id, { lastRunAt: now, usedFor: usedFor(routine, now) });
 }
 
 /** Puts words about a routine in the chat without a run, and tells the owner. News does not disturb
@@ -203,11 +194,11 @@ function whyMissed(routine: StoredRoutine): string {
   return dayHasRoom() ? MISSED : 'I had done all my jobs for the day when this was due.';
 }
 
-/** Tells the owner what they wanted to be reminded of; one for a single time is told however late. */
+/** Tells the owner what they wanted to be reminded of. */
 function remind(routine: StoredRoutine, due: number): void {
-  const late = botHost.now() - due;
-  if (late > maxLate(routine.when) && routine.when.kind !== 'once') return;
-  const words = late > LATE_MS ? `${LATE} ${routine.instructions}` : routine.instructions;
+  const now = botHost.now();
+  if (now - due > maxLate(routine.when) && !isSeldom(routine.when)) return;
+  const words = lateWords(routine.when, due, now) + routine.instructions;
   settleAtOnce(routine, dueKey(routine, due), 'done', words);
 }
 
@@ -238,7 +229,8 @@ function startDue(routine: StoredRoutine, due: number): void {
   if (isBusy(routine) || (!isOnce && wasBusy(routine, due))) {
     // A one-off has no later time, so it waits for its turn instead.
     if (isOnce || (isBusy(routine) && isAnswered(routine))) return;
-    changeRoutine(botHost.getDatabase(), id, { skippedAt: botHost.now() });
+    const now = botHost.now();
+    changeRoutine(botHost.getDatabase(), id, { skippedAt: now, usedFor: usedFor(routine, now) });
     botChanged();
   } else if (isOnce ? dayHasRoom() : timedHasRoom(routine)) {
     spendTime(routine);
@@ -249,7 +241,7 @@ function startDue(routine: StoredRoutine, due: number): void {
 /** Starts a task once for each time its app told the news, oldest first. Only the next one gets a run,
  * and only when it may start, so that all is checked then. The others are found by a later look. */
 function runOnNews(routine: StoredRoutine, when: BotNewsWhen): void {
-  if (!isTold(when)) return;
+  if (!mayTell(when)) return;
   const db = botHost.getDatabase();
   const waiting = newsWithoutRun(db, routine, when);
   if (routine.isReminder) {
@@ -279,12 +271,39 @@ export function startOnNews(): void {
   }
 }
 
-/** A changed task goes on with the news it has not begun on. Without its run, it is found again. */
-function restartOnNews(routine: StoredRoutine, when: BotNewsWhen): void {
-  eachUntouched(routine.id, (run) => {
-    cancelJob(run.id);
-    freeKey(botHost.getDatabase(), run);
+/** Takes back a run that has done nothing yet, so that what it was for is found again. */
+function undo(run: BotJobRow): void {
+  cancelJob(run.id);
+  freeKey(botHost.getDatabase(), run);
+}
+
+/** What one that seldom comes keeps when only its words change before it is done: its time, as the
+ * next may be a year away. */
+function keptTime(known: StoredRoutine | undefined, when: BotRoutineWhen): Partial<StoredRoutine> {
+  if (!known || !isSeldom(when) || !isDeepStrictEqual(known.when, when)) return {};
+  if (!isBusy(known) && openDue(known) === null) return {};
+  return { since: known.since, usedFor: known.usedFor };
+}
+
+/** A run that waits goes on with the new words, also one the usage limit sends back later. What is
+ * only a reminder by then is told instead. By then its time may have changed too, or be left out. */
+const startAgain = ({ id, since }: StoredRoutine): void =>
+  eachUntouched(id, (run) => {
+    const db = botHost.getDatabase();
+    const routine = readRoutines(db).find((each) => each.id === id);
+    if (routine?.since !== since) return;
+    // An earlier change may have told it. What is left out has the new words when it is back.
+    if (!moveJob(db, run.id, ['queued'], jobOf(routine, run.key))) return;
+    const due = Number(run.key.slice('due:'.length));
+    if (skipAt(due, routine.skips)) return cancelJob(run.id);
+    if (!routine.isReminder) return;
+    undo(run);
+    remind(routine, due);
   });
+
+/** A changed task goes on with the news it has not begun on. */
+function restartOnNews(routine: StoredRoutine, when: BotNewsWhen): void {
+  eachUntouched(routine.id, undo);
   runOnNews(routine, when);
 }
 
@@ -295,7 +314,7 @@ export function dropUntold(): void {
   const now = botHost.now();
   for (const routine of readRoutines(db)) {
     const { id, name, when } = routine;
-    if (when.kind !== 'event' || isTold(when)) continue;
+    if (when.kind !== 'event' || mayTell(when)) continue;
     dropQueued(id);
     const isGiven = isGivenBy(when);
     const words = !isGiven && listedWords(when) === when.words ? when.words : null;
@@ -336,7 +355,7 @@ function checkRoutine(routine: StoredRoutine): void {
   if (now - due <= maxLate(when) || routine.own) {
     if (retryAt(routine) === null) startDue(routine, due);
     // Told, since no later time makes up for it.
-  } else if (when.kind === 'once')
+  } else if (isSeldom(when))
     settleAtOnce(routine, dueKey(routine, due), 'failed', whyMissed(routine));
 }
 
@@ -431,6 +450,7 @@ export function saveRoutine(
   const isSameWork = known?.instructions === input.instructions;
   const { when } = input;
   const now = botHost.now();
+  const kept = keptTime(known, when);
   const routine: StoredRoutine = {
     ...input,
     id: known?.id ?? (own && id) ?? randomUUID(),
@@ -438,6 +458,7 @@ export function saveRoutine(
     skippedAt: known?.skippedAt ?? null,
     answeredAt: known?.answeredAt,
     answeredRuns: known?.answeredRuns,
+    usedFor: usedFor({ when, since: 0 }, now),
     note: isSameWork ? known.note : null,
     since: now,
     newsSince: now,
@@ -445,12 +466,14 @@ export function saveRoutine(
     // Like a run that waits, one left out is over with the words it had: a day back brings none.
     letGo: undefined,
     skips: known?.skips,
+    ...kept,
     ...own,
   };
   const goesOn = when.kind === 'event' && isSameNews(known?.when, when);
   if (goesOn) routine.newsSince = known.newsSince;
   saveRoutines(db, known ? routines.with(index, routine) : [...routines, routine]);
   if (goesOn) restartOnNews(routine, when);
+  else if (kept.since !== undefined) startAgain(routine);
   else dropQueued(routine.id);
   botChanged();
   return routine.id;

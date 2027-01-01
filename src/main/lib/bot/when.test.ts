@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { BotRoutineWhen } from '../../../shared/types/bot';
 import { startBot, stopBot } from '.';
+import { callHomeTool } from './home/tools';
 import { checkRoutines, saveRoutine } from './routines';
 import { resetBotScopesForTests } from './scope';
-import { shownJobs } from './store';
+import { jobsIn, shownJobs } from './store';
 import { TestHost } from './test-host';
 import { dueTime, nextTime, repeatSchemas, timeOfDay } from './when';
 
@@ -80,6 +81,23 @@ describe('a time each month', () => {
     expect(timeOfDay(monthly(30), at(2, 1, 12, 2028), 'next')).toBe(at(2, 29, 9, 2028));
     expect(timeOfDay(monthly(31), at(2, 28), 'next')).toBe(at(3, 31, 9));
     expect(timeOfDay(monthly(31), at(4, 1), 'next')).toBe(at(4, 30, 9));
+  });
+});
+
+describe('a time in some months of the year', () => {
+  const yearly = (month: number, day: number) => ({ ...monthly(day), months: [month] });
+
+  it('is once a year, or every few months', () => {
+    expect(timeOfDay(yearly(3, 12), at(3, 12), 'next')).toBe(at(3, 12, 9, 2027));
+    expect(timeOfDay(yearly(3, 12), at(3, 12), 'last')).toBe(at(3, 12, 9));
+    const quarterly = { ...monthly(31), months: [3, 6, 9, 12] };
+    expect(timeOfDay(quarterly, at(4, 1), 'next')).toBe(at(6, 30, 9));
+  });
+
+  it('comes every year for 29 February', () => {
+    const next = (now: number) => timeOfDay(yearly(2, 29), now, 'next');
+    expect(next(at(12, 31))).toBe(at(2, 28, 9, 2027));
+    expect(next(at(2, 28, 9, 2027))).toBe(at(2, 29, 9, 2028));
   });
 });
 
@@ -160,7 +178,15 @@ it('takes no day that is none', () => {
   expect(repeats.safeParse({ ...bins, weeks: { every: 1, from: '2027-01-05' } }).success).toBe(
     false,
   );
-  for (const wrong of [weekly(), { ...bins, days: ['someday'] }, monthly(0), monthly(32)]) {
+  expect(repeats.safeParse({ ...monthly(12), months: [3] }).success).toBe(true);
+  const months = [[], [0], [13]].map((each) => ({ ...monthly(12), months: each }));
+  for (const wrong of [
+    weekly(),
+    { ...bins, days: ['someday'] },
+    monthly(0),
+    monthly(32),
+    ...months,
+  ]) {
     expect(repeats.safeParse(wrong).success).toBe(false);
   }
 });
@@ -176,15 +202,14 @@ describe('a reminder that comes each week or month', () => {
     await stopBot();
     resetBotScopesForTests();
   });
-  const remind = (when: BotRoutineWhen) =>
-    saveRoutine({
-      name: 'Bins',
-      instructions: 'Put the bins out.',
-      when,
-      sites: [],
-      appIds: [],
-      isReminder: true,
-    });
+  const bin = {
+    name: 'Bins',
+    instructions: 'Put the bins out.',
+    sites: [],
+    appIds: [],
+    isReminder: true,
+  };
+  const remind = (when: BotRoutineWhen) => saveRoutine({ ...bin, when });
   const told = () => shownJobs(host.db).map(({ summary }) => summary);
   const look = (time: number) => {
     host.now = time;
@@ -214,6 +239,135 @@ describe('a reminder that comes each week or month', () => {
     remind({ kind: 'every', minutes });
     look(at(12, 31) + minutes * 60_000 + 14 * 3_600_000);
     expect(told()).toEqual(words);
+  });
+
+  const birthday = { ...monthly(12), months: [3] };
+
+  it('comes however late when it is for one month of the year, and once', () => {
+    remind(birthday);
+    for (const month of [4, 5, 6]) look(at(month, 20, 9, 2027));
+    expect(told()).toEqual(['Sorry, this is late. It was for 12 March: Put the bins out.']);
+    look(at(3, 12, 9, 2028));
+    expect(told()).toHaveLength(2);
+  });
+
+  it('comes the day after one that was told months late', () => {
+    remind({ ...monthly(1), months: [3, 6] });
+    look(at(5, 31, 12, 2027));
+    look(at(6, 1, 9, 2027));
+    expect(told()).toHaveLength(2);
+  });
+
+  it('is told as missed, once, when it is work for one month of the year', () => {
+    saveRoutine({ ...bin, when: birthday, isReminder: false, sites: 'any' });
+    for (const month of [4, 5]) look(at(month, 20, 9, 2027));
+    expect(told()).toEqual(['Frink was closed or I was asleep when this was due.']);
+    expect(host.sent).toEqual([]);
+  });
+
+  it('does not come late for a year that was left out', async () => {
+    const id = remind(birthday);
+    const leaveOut = (day: string) =>
+      callHomeTool({ name: 'skip', arguments: { id, first: day, last: day } });
+    await leaveOut('2027-03-12');
+    host.now = at(4, 20, 9, 2027);
+    await leaveOut('2027-06-01');
+    look(at(4, 21, 9, 2027));
+    expect(told()).toEqual([]);
+    look(at(3, 12, 9, 2028));
+    expect(told()).toEqual(['Put the bins out.']);
+  });
+
+  it('does not come late for a year that was left out long ago, once another is', async () => {
+    host.now = at(1, 5, 9, 2026);
+    const id = remind(birthday);
+    const leaveOut = (day: string) =>
+      callHomeTool({ name: 'skip', arguments: { id, first: day, last: day } });
+    await leaveOut('2026-03-12');
+    await leaveOut('2027-03-12');
+    look(at(6, 1, 9, 2027));
+    await leaveOut('2028-03-12');
+    look(at(6, 2, 9, 2027));
+    look(at(6, 2, 9, 2028));
+    expect(told()).toEqual([]);
+    look(at(3, 12, 9, 2029));
+    expect(told()).toEqual(['Put the bins out.']);
+  });
+
+  it('keeps this year for work whose words change before it starts', () => {
+    const work = { ...bin, when: birthday, isReminder: false, sites: 'any' as const };
+    const id = saveRoutine(work);
+    const words = () => jobsIn(host.db, ['queued']).map(({ instructions }) => instructions);
+    const change = (instructions: string, when: BotRoutineWhen = birthday) =>
+      saveRoutine({ ...work, id, instructions, when });
+    look(at(3, 12, 9, 2027));
+    expect(words()).toHaveLength(1);
+    // While its run waits for its turn, and again before the next look.
+    change('Post the card.');
+    change('Post the big card.');
+    // Also once it waited for longer than it would be made up for.
+    for (const now of [at(3, 12, 10, 2027), at(3, 17, 10, 2027)]) {
+      look(now);
+      expect(words()).toEqual([expect.stringMatching(/^Post the big card\./)]);
+    }
+    change('Post a letter.');
+    look(at(3, 17, 11, 2027));
+    expect(words()).toEqual([expect.stringMatching(/^Post a letter\./)]);
+    // On another day it is another task, and this year's is over.
+    change('Post the big card.', { ...birthday, day: 11 });
+    look(at(3, 17, 12, 2027));
+    expect(words()).toEqual([]);
+  });
+
+  it('tells it at once when waiting work becomes only a reminder', () => {
+    const work = { ...bin, when: birthday, isReminder: false, sites: 'any' as const };
+    const id = saveRoutine(work);
+    look(at(3, 12, 9, 2027));
+    host.now = at(3, 17, 9, 2027);
+    saveRoutine({ ...work, id, isReminder: true });
+    look(at(3, 17, 10, 2027));
+    expect(jobsIn(host.db, ['queued'])).toEqual([]);
+    expect(told()).toEqual(['Sorry, this is late. It was for 12 March: Put the bins out.']);
+  });
+
+  it('does not come twice when its words change after it came', () => {
+    const id = remind(birthday);
+    look(at(3, 12, 9, 2027));
+    saveRoutine({ ...bin, id, when: birthday, instructions: 'Water the plants.' });
+    look(at(3, 12, 10, 2027));
+    expect(told()).toEqual(['Put the bins out.']);
+  });
+
+  it.each(['America/New_York', 'Asia/Tokyo'])('does not come again after a move to %s', (zone) => {
+    vi.stubEnv('TZ', 'Europe/London');
+    remind(birthday);
+    look(at(3, 12, 9, 2027));
+    vi.stubEnv('TZ', zone);
+    // Later the same day, when that time comes again where they are now, and months on.
+    for (const hours of [5, 5]) look(host.now + hours * 3_600_000);
+    look(at(7, 1, 9, 2027));
+    vi.unstubAllEnvs();
+    expect(told()).toEqual(['Put the bins out.']);
+  });
+
+  it('does not come for the day it was saved on, or saved again, after a move that day', () => {
+    vi.stubEnv('TZ', 'Europe/London');
+    host.now = at(3, 12, 10, 2027);
+    remind(birthday);
+    const id = remind(monthly(12));
+    saveRoutine({ ...bin, id, when: monthly(12), instructions: 'Water the plants.' });
+    vi.stubEnv('TZ', 'America/New_York');
+    look(at(3, 14, 9, 2027));
+    vi.unstubAllEnvs();
+    expect(told()).toEqual([]);
+  });
+
+  it('comes the day after it ran when the owner moves it there', () => {
+    const id = remind(monthly(1));
+    look(at(1, 1, 9, 2027));
+    saveRoutine({ ...bin, id, when: monthly(2) });
+    look(at(1, 2, 9, 2027));
+    expect(told()).toHaveLength(2);
   });
 
   it('is let go after three days', () => {
