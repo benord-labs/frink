@@ -1,23 +1,46 @@
 import * as Crypto from 'expo-crypto';
-import { createContext, useContext, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import { AppState } from 'react-native';
 import { useConnection } from './connection';
+import { keepDrafts, setDraft, type DraftStore } from './saved-drafts';
+import { appStore } from './storage';
 
 type Draft<T> = { value: T; requestId: string };
-type DraftStore = {
-  entries: Map<string, Draft<unknown>>;
-  listeners: Set<() => void>;
-};
 const Context = createContext<DraftStore | null>(null);
 const SEPARATOR = '\n';
 
 // Drafts are kept per paired computer, so switching computers and back keeps a half-typed message.
-// They live in memory only: a forgotten computer's drafts can no longer be reached and end with the
-// app, and a retained request ID never causes a command to be sent automatically.
+// The words are also saved on the phone, so they outlive the app; those of a forgotten computer go at
+// the next launch. A retained request ID never causes a command to be sent automatically.
 export function DraftProvider({ children }: { children: ReactNode }) {
   const store = useRef<DraftStore>({
     entries: new Map(),
     listeners: new Set(),
   });
+  const { computers } = useConnection();
+  useEffect(() => {
+    const saved = keepDrafts(
+      store.current,
+      appStore,
+      computers.map(({ deviceId }) => deviceId),
+      Crypto.randomUUID,
+    );
+    const app = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') saved.flush();
+    });
+    return () => {
+      saved.stop();
+      app.remove();
+    };
+    // Once per launch: the provider outlives every computer.
+  }, []);
   return <Context.Provider value={store.current}>{children}</Context.Provider>;
 }
 
@@ -36,7 +59,7 @@ export function useDrafts() {
     return store!.entries.get(key) as Draft<T>;
   }
   function update<T>(name: string, value: T) {
-    store!.entries.set(keyOf(name), { value, requestId: Crypto.randomUUID() });
+    setDraft(store!, keyOf(name), { value, requestId: Crypto.randomUUID() });
     notify();
   }
   function clear(name: string, acknowledgedRequestId: string) {

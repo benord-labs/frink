@@ -369,3 +369,14 @@ test('a picked photo shows as itself, and can be taken out again', async ({ page
   await page.getByRole('button', { name: 'Remove shelf.png', exact: true }).click();
   await expect(items).toHaveCount(1);
 });
+
+test('a half-typed message is still there after the app was closed', async ({ page }) => {
+  await openApp(page, { data: { chat: conversation() } });
+  await openChat(page);
+  await messageBox(page).fill('check the refund test too');
+  // Saved a moment after the last key.
+  await page.waitForTimeout(600);
+  await page.reload();
+  await openChat(page);
+  await expect(messageBox(page)).toHaveValue('check the refund test too');
+});
