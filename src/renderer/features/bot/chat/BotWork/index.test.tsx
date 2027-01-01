@@ -15,6 +15,7 @@ const ALWAYS: AppBotRequest = {
 function show(item: Partial<BotItem>, isLater = false, folded = false) {
   const actions = {
     onDecide: vi.fn(),
+    onSend: vi.fn(),
     onDone: vi.fn(),
     onStop: vi.fn(),
     onRetry: vi.fn(),
@@ -45,6 +46,16 @@ describe('BotWork', () => {
     show({ ...at, question: 'Shall I answer Ana?', preview }, false, true);
     expect(screen.getByRole('blockquote').textContent).toBe(preview);
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('sends the words that stand there with one press, and has no such button without them', () => {
+    const asks = { state: 'needs_you', ask: 'question', question: 'May I send this?' } as const;
+    const { onSend } = show({ ...asks, preview: 'To: Ana\n\nFriday?' });
+    press('Yes, send it');
+    expect(onSend).toHaveBeenCalledExactlyOnceWith({ id: 'job-1', words: 'To: Ana\n\nFriday?' });
+    cleanup();
+    show(asks);
+    expect(screen.queryByRole('button', { name: 'Yes, send it' })).toBeNull();
   });
 
   it.each([true, false])('says when it reads what was written since: %s', (isReading) => {
@@ -216,6 +227,7 @@ describe('BotWork', () => {
 it('folds a current question and expands it on request', () => {
   const actions = {
     onDecide: vi.fn(),
+    onSend: vi.fn(),
     onDone: vi.fn(),
     onStop: vi.fn(),
     onRetry: vi.fn(),

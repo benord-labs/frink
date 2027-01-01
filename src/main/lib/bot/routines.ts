@@ -93,10 +93,12 @@ function whenSays(when: BotNewsWhen): string {
 const askedBy = (id: string): BotJobRow[] =>
   jobsIn(botHost.getDatabase(), ['needs_you']).filter(({ sourceId }) => sourceId === id);
 
-/** Whether a task waits for its owner. Its next run would only meet the same login, check or warning;
- * a question in words leaves it the rest of its work. */
-const isHeld = (asks: BotJobRow[]): boolean =>
-  asks.length >= MOST_ASKED || asks.some(({ ask }) => ask !== 'question');
+/** Its next run would only meet the same login, check or warning, or write the same message again; a
+ * question in words leaves it the rest of its work. */
+const holdsUp = ({ ask, preview }: BotJobRow): boolean => ask !== 'question' || preview !== null;
+
+/** Whether a task waits for its owner. */
+const isHeld = (asks: BotJobRow[]): boolean => asks.length >= MOST_ASKED || asks.some(holdsUp);
 
 /** What the bot will do by itself, soonest first. It tells what it was asked to also while asleep. */
 export function comingUp(): BotTask[] {
@@ -227,8 +229,7 @@ function remind(routine: StoredRoutine, due: number): void {
 function askAgain(routine: StoredRoutine): void {
   const asks = askedBy(routine.id);
   // What holds the task up comes first: answering an older question would not start it again.
-  const { id, startedAt, question } =
-    asks.find(({ ask }) => ask !== 'question') ?? asks.at(0) ?? {};
+  const { id, startedAt, question } = asks.find(holdsUp) ?? asks.at(0) ?? {};
   const late = botHost.now() - (startedAt ?? Infinity) - ASK_AGAIN_MS;
   if (late < 0 || isNight(botHost.now())) return;
   const held = isHeld(asks);

@@ -149,6 +149,18 @@ function sayOf(message: string): Say | null {
   return starts.some((start) => YES.test(start)) ? 'yes' : null;
 }
 
+const BESIDE_YES = word('please|pls|thanks|thank you|send(?: it)?');
+
+/** Nothing but a yes. "Yes, but say Monday" asks for other words, and is not one to these. */
+export function isOnlyYes(message: string): boolean {
+  if (sayOf(message) !== 'yes') return false;
+  const rest = [YES, BESIDE_YES].reduce(
+    (text, words) => text.replace(new RegExp(words.source, 'giu'), ''),
+    message,
+  );
+  return /^[\p{P}\p{Z}\p{M}\s]*$/u.test(rest);
+}
+
 /** What the owner said to this since it was put to them; the last time counts. */
 export const saidTo = (key: string): Say | null =>
   saidSince(key)

@@ -243,6 +243,9 @@ vi.mock('../db', () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- no database here says that no chat works for the bot
+vi.mock('../bot/sends/origin', () => ({ toldByBot: () => null }));
+
 vi.mock('../db/repos/projects', () => ({
   getProjectById: vi.fn(async () => dbProjectState.projectRow),
   getProjectByPath: vi.fn(async () => null),

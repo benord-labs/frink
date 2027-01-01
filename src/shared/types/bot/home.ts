@@ -112,7 +112,8 @@ export type BotItem = {
   found?: string | null;
   /** What happened, in the app's words, to follow its name: "you bought an iPhone 13". */
   says: string | null;
-  /** The exact words or listing the job will send, as the app gives them. */
+  /** The exact words or listing the job will send, as the app gives them. A task of the owner's own
+   * has them with a `question`, when it waits to send a message. */
   preview: string | null;
   state: BotJobState;
   summary: string | null;

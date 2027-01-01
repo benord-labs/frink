@@ -8,7 +8,8 @@ const onError = ({ message }: { message: string }): void => void toast.error(mes
 
 type BotWork = {
   decide: (decision: BotDecision) => void;
-  answer: (id: string, text: string) => void;
+  /** `shown` is the message above the button they pressed. */
+  answer: (id: string, text: string, shown?: string) => void;
   stop: (id: string) => void;
   retry: (id: string) => void;
   /** The item whose answer is on its way. */
@@ -24,7 +25,7 @@ export function useBotWork(): BotWork {
   const busy = [decide, answer, cancel, retry].find(({ isPending }) => isPending);
   return {
     decide: decide.mutate,
-    answer: (id, text) => answer.mutate({ id, text }),
+    answer: (id, text, shown) => answer.mutate({ id, text, shown }),
     stop: (id) => cancel.mutate({ id }),
     retry: (id) => retry.mutate({ id }),
     busyId: busy?.variables?.id ?? null,

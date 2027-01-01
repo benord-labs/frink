@@ -90,7 +90,7 @@ If your computer refuses to show Frink's notifications, Frink shows a small card
 
 A later job from the same app or task may find that an earlier question is already settled. It closes only that question and leaves a short **Already settled** note in the chat. It sends no answer and never resumes the older job. If it is unsure, the question stays open. An app can also say what each question is about, so that you are not asked twice about the same thing while the first question is open.
 
-A task that repeats goes on while a question of its own waits. It does the rest of its work, does not ask the same thing again, and closes the question if it finds it settled. It stops until you answer when it needs a sign-in or a check, warns you about something, or has three questions open. **Coming up** then says **Waits for your answer**. If a question of a repeating task is still open a day later, the bot reminds you once, between 8:00 and 22:00. While the task is stopped it reminds you once a week.
+A task that repeats goes on while a question of its own waits. It does the rest of its work, does not ask the same thing again, and closes the question if it finds it settled. It stops until you answer when it needs a sign-in or a check, warns you about something, shows you a message before it sends it, or has three questions open. **Coming up** then says **Waits for your answer**. If a question of a repeating task is still open a day later, the bot reminds you once, between 8:00 and 22:00. While the task is stopped it reminds you once a week.
 
 [The brief](brief.md) also lists what needs you, and what failed in the last day.
 
@@ -104,7 +104,7 @@ With alerts on, it messages you by name when you are away from the computer. The
 
 The bot sends what you ask it to send. To see each message first, turn on **Show me messages first** under **Customize**, **Replies**, or tell the bot: "Show me every message before you send it". It is off unless you turn it on. Only you can turn it off again, with the same switch.
 
-When the bot gives a sub-agent work that may end in a message, it also says what that sub-agent may do: only write a draft, show you the message first, or send it. One that may only write a draft can't send in Frink's browser, also with this off.
+When the bot gives a sub-agent work that may end in a message, it also says what that sub-agent may do: only write a draft, show you the message first, or send it. One that may only write a draft can't send in Frink's browser or with a connected service, also with this off.
 
 With it on, the bot, every sub-agent that works for it and every Flow it starts show you a message on a card before they send it in Frink's browser. The card has the whole text and the site, and who it is for when the page shows an email address or has a box for it, on your computer and your iPhone.
 
@@ -116,8 +116,11 @@ With it on, the bot, every sub-agent that works for it and every Flow it starts 
 - **Always allow** lets it send on that site without showing you, for example where it answers buyers. You can remove that in [Settings → Permissions](permissions.md).
 - It can't always tell what a button does. While its text is on the page it may also ask before a button that sends nothing.
 - A few words in a one-line box can be an answer to someone, or only a name or a price. The bot then has to say which before it goes on, and it can get that wrong.
+- With a connected service, such as Gmail, you see a card with what the tool is given. It asks before every tool that the service does not mark as only reading or as a private draft. A rule of yours that allows the tool still counts.
+- A command that would send a message is stopped by Claude's reviewer in Auto. Agents other than Claude have only their own reviewer for commands.
+- A task of yours that runs at a set time stops and asks, with the exact words below its question. Press **Yes, send it**, or answer with just a yes, and it sends those words, once. Any other answer, such as "yes, but say Monday", sends nothing: the bot reads it, and asks again with the new words.
 
-An app's jobs and your tasks are not shown to you first, also with this on. They send only on the sites that you or the app named, as described below.
+An app's jobs are not held: they send only on the sites the app named, as described below.
 
 ## What it can and can't do in the background
 
