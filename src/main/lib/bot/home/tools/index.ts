@@ -6,7 +6,8 @@ import { theirChats } from './chats';
 import { lookLater, ownLooks } from './looks';
 import { type Input, type Name, schemas } from './schemas';
 import { changeLook, forget, remember, replyTimes, showBeforeSending, sleep } from './self';
-import { schedule, skip, stop, tasks, unschedule } from './tasks';
+import { skip } from './skip';
+import { schedule, stop, tasks, unschedule } from './tasks';
 
 export { HOME_TOOLS } from './schemas';
 

@@ -26,6 +26,7 @@ import { chats, claudeCodeCredentials, subChats } from '../db/schema';
 import { botJobs } from '../db/schema/bot-jobs';
 import { createId } from '../db/utils';
 import { LOOK } from './follow-ups/rules';
+import { savedSkips } from './when';
 
 type Db = ReturnType<typeof getDatabase>;
 /** A chat of the bot's, and its one tab. */
@@ -37,7 +38,7 @@ export type StoredRoutine = Required<BotRoutineInput> & {
   /** News told from then on starts it, for one that starts on news. A change of its work leaves it. */
   newsSince: number;
   lastRunAt: number | null;
-  /** The last due time that was let go because an earlier run was not over. */
+  /** When a time of its was last let go, as it was left out or an earlier run was not over. */
   skippedAt: number | null;
   /** What the last run saw, in the bot's own words, for the next one to compare with. */
   note: string | null;
@@ -46,9 +47,12 @@ export type StoredRoutine = Required<BotRoutineInput> & {
   own?: { look?: number; asked?: boolean };
   /** When the owner wants none; none of them overlap. */
   skips?: Skip[];
+  /** What was undone when they left out its newest time, until they have that back: what `skippedAt`
+   * was, and the runs that were still in the queue. */
+  letGo?: { at: number; skippedAt: number | null; runs: string[] };
 };
-/** Epoch ms; `until` is the first moment it may come again. */
-export type Skip = { from: number; until: number };
+/** Days as the bot writes them, wherever the computer is; `until` is the first it may come on again. */
+export type Skip = { from: string; until: string };
 
 const PAUSED_KEY = 'bot.paused';
 const MEMORY_KEY = 'bot.memory';
@@ -115,6 +119,15 @@ export const readRoutines = (db: Db): StoredRoutine[] =>
     }));
 export const saveRoutines = (db: Db, routines: StoredRoutine[]): void =>
   setPreference(db, ROUTINES_KEY, routines);
+/** Left-out days were kept as moments for a while. They become the days they are here and now. */
+export function renewSkips(db: Db): void {
+  const saved = getPreference<{ skips?: unknown }[]>(db, ROUTINES_KEY) ?? [];
+  const renewed = saved.map((each) => {
+    const skips = savedSkips.safeParse(each.skips);
+    return skips.success ? { ...each, skips: skips.data } : each;
+  });
+  if (saved.some(({ skips }) => skips)) setPreference(db, ROUTINES_KEY, renewed);
+}
 
 /** What the owner is told at most once a day: that no more jobs start, or no more on news. */
 export type DayNotice = 'fullDay' | 'newsHeld';

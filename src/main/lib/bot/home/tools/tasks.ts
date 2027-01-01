@@ -12,7 +12,7 @@ import { type InstalledApp, installedApps } from '../../../apps/installed';
 import { remindFromChat } from '../../follow-ups';
 import { botHost } from '../../host';
 import { beginsAt } from '../../replies';
-import { assertFits, comingUp, deleteRoutine, saveRoutine, skipDays } from '../../routines';
+import { assertFits, comingUp, deleteRoutine, saveRoutine, WAITS } from '../../routines';
 import { cancelJob } from '../../runner';
 import { isPublicSite } from '../../scope';
 import {
@@ -23,11 +23,12 @@ import {
   OPEN_STATES,
   readMemory,
   readPaused,
+  readRoutines,
   shownJobs,
   wasReminded,
 } from '../../store';
 import { PROOF } from '../../tools';
-import { laterAt, localTime, startOfDay } from '../../when';
+import { laterAt, localTime, saysLeftOut, startOfDay } from '../../when';
 import { namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
 import { agreedTo, asksForLater, saidLately } from '../consent';
@@ -121,7 +122,8 @@ function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
 }
 
 /** Of a task that asked the owner something. */
-const HELD = 'It starts again once the owner has answered what it asked.';
+const heldBy = (whenSays?: string): string | undefined =>
+  whenSays === WAITS ? 'It starts again once the owner has answered what it asked.' : whenSays;
 
 export function schedule(input: Input<'schedule'>): string {
   const { id, title: name, instructions, reminder: isReminder, apps } = input;
@@ -139,37 +141,18 @@ export function schedule(input: Input<'schedule'>): string {
   const saved = saveRoutine(wantedTask(task));
   if (when.kind === 'event') return `Set up as ${saved}. It starts each time the app says so.`;
   const { nextAt = null, whenSays } = comingUp().find((each) => each.id === saved) ?? {};
-  const idle = whenSays ? HELD : 'It starts once you are woken up.';
+  const idle = heldBy(whenSays) ?? 'It starts once you are woken up.';
   const next = nextAt === null ? idle : `Next: ${localTime(nextAt)}.`;
   return `Set up as ${saved}. ${next}`;
 }
 
-const noTask = (id: string) => new ToolRefusal(`There is no task ${id}. Call tasks to see them.`);
+export const noTask = (id: string) =>
+  new ToolRefusal(`There is no task ${id}. Call tasks to see them.`);
 
 export function unschedule({ id }: Input<'unschedule'>): string {
   if (!comingUp().some((task) => task.id === id)) throw noTask(id);
   deleteRoutine(id);
   return 'Dropped.';
-}
-
-/** Only ever leaves some out, so it needs no yes. */
-export function skip({ id, first, last, back }: Input<'skip'>): string {
-  const task = comingUp().find((each) => each.id === id);
-  if (!task) throw noTask(id);
-  if (task.when.kind === 'once' || task.when.kind === 'event') {
-    throw new ToolRefusal('That one does not repeat. Drop it with unschedule.');
-  }
-  const [from, until] = [startOfDay(first), startOfDay(last, 1)];
-  if (until <= from) throw new ToolRefusal('last is before first.');
-  if (until <= botHost.now()) {
-    throw new ToolRefusal(`Those days are over. It is ${localTime(botHost.now())} now.`);
-  }
-  const out = skipDays(id, { from, until }, back).map(
-    (days) => `${localTime(days.from)} until ${localTime(days.until)}`,
-  );
-  const nextAt = comingUp().find((each) => each.id === id)?.nextAt ?? null;
-  const next = nextAt === null ? '' : ` Next: ${localTime(nextAt)}.`;
-  return `Left out now: ${out.join('; ') || 'nothing'}.${next}`;
 }
 
 /** For an answer that waits for its time. */
@@ -248,6 +231,12 @@ export async function tasks(): Promise<string> {
   const open = jobsIn(db, OPEN_STATES);
   const isWaiting = (state: string) => state === 'waiting' || state === 'needs_you';
   const next = comingUp();
+  const leftOut = new Map(
+    readRoutines(db).map(({ id, skips }) => {
+      const days = saysLeftOut(skips, botHost.now());
+      return [id, days.length > 0 ? days : undefined];
+    }),
+  );
   const own = {
     now: localTime(botHost.now()),
     // Someone on a trip writes from their phone, and means the time where they are.
@@ -257,7 +246,8 @@ export async function tasks(): Promise<string> {
       ...task,
       when: when.kind === 'event' ? { kind: when.kind, event: when.event } : when,
       next: nextAt === null ? null : localTime(nextAt),
-      held: when.kind !== 'event' && whenSays ? HELD : undefined,
+      held: when.kind === 'event' ? undefined : heldBy(whenSays),
+      leftOut: leftOut.get(task.id),
     })),
   };
   const theirs = {

@@ -32,11 +32,10 @@ import {
   readPaused,
   readRoutines,
   saveRoutines,
-  type Skip,
   type StoredRoutine,
   wasOpenAt,
 } from './store';
-import { dueTime, leaveOut, maxLate, nextTime, timesToday } from './when';
+import { dueTime, isBehind, maxLate, nextTime, timesToday } from './when';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -99,6 +98,8 @@ const holdsUp = ({ ask, preview }: BotJobRow): boolean => ask !== 'question' || 
 /** Whether a task waits for its owner. */
 const isHeld = (asks: BotJobRow[]): boolean => asks.length >= MOST_ASKED || asks.some(holdsUp);
 
+export const WAITS = 'Waits for your answer';
+
 /** What the bot will do by itself, soonest first. It tells what it was asked to also while asleep. */
 export function comingUp(): BotTask[] {
   const db = botHost.getDatabase();
@@ -108,9 +109,10 @@ export function comingUp(): BotTask[] {
     const task = { id, title, instructions, when, sites, appIds, isReminder, lastRunAt };
     const isOwn = isUnasked(routine);
     if (when.kind === 'event') return { ...task, isOwn, whenSays: whenSays(when), nextAt: null };
-    if (isHeld(askedBy(id)))
-      return { ...task, isOwn, whenSays: 'Waits for your answer', nextAt: null };
-    const next = Math.max(nextTime(routine, botHost.now()) ?? 0, retryAt(routine) ?? 0);
+    if (isHeld(askedBy(id))) return { ...task, isOwn, whenSays: WAITS, nextAt: null };
+    const due = nextTime(routine, botHost.now());
+    if (due === null) return { ...task, isOwn, whenSays: 'Needs a newer Frink', nextAt: null };
+    const next = Math.max(due, retryAt(routine) ?? 0);
     return { ...task, isOwn, nextAt: (isReminder && !isOwn) || !isPaused ? next : null };
   });
   return tasks.sort((a, b) => (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity));
@@ -205,9 +207,11 @@ const notStarted = (id: string): string[] =>
     .filter(({ sourceId, chatId }) => sourceId === id && chatId === null)
     .map((job) => job.id);
 
-/** The owner changed or deleted the routine these were for. */
-function dropQueued(id: string): void {
-  for (const run of notStarted(id)) cancelJob(run);
+/** The owner changed or deleted the routine these were for, or left its newest time out. */
+export function dropQueued(id: string): string[] {
+  const runs = notStarted(id);
+  for (const run of runs) cancelJob(run);
+  return runs;
 }
 
 /** Why a one-off was never done. */
@@ -252,7 +256,7 @@ function startDue(routine: StoredRoutine, due: number): void {
   if (isBusy(routine) || (!isOnce && wasBusy(id, due))) {
     // A one-off has no later time, so it waits for its turn instead.
     if (isOnce) return;
-    changeRoutine(botHost.getDatabase(), id, { skippedAt: due });
+    changeRoutine(botHost.getDatabase(), id, { skippedAt: botHost.now() });
     botChanged();
   } else if (isOnce ? dayHasRoom() : timedHasRoom(routine)) {
     spendTime(routine);
@@ -332,9 +336,9 @@ function dueKey(routine: StoredRoutine, due: number): string {
 }
 
 /** The time a routine is due for and did nothing about yet: the due time is the job's key. */
-function openDue(routine: StoredRoutine): number | null {
+export function openDue(routine: StoredRoutine): number | null {
   const due = dueTime(routine, botHost.now());
-  if (due === null || due <= (routine.skippedAt ?? 0)) return null;
+  if (due === null || isBehind(routine, due, botHost.now())) return null;
   return findJobByKey(botHost.getDatabase(), routine.id, dueKey(routine, due)) ? null : due;
 }
 
@@ -454,7 +458,9 @@ export function saveRoutine(
     since: now,
     newsSince: now,
     own: undefined,
-    skips: known?.skips,
+    // Like a run that waits, one left out is over with the words it had: a day back brings none.
+    letGo: undefined,
+    skips: when.kind === 'once' ? undefined : known?.skips,
     ...own,
   };
   const goesOn = when.kind === 'event' && isSameNews(known?.when, when);
@@ -464,19 +470,6 @@ export function saveRoutine(
   else dropQueued(routine.id);
   botChanged();
   return routine.id;
-}
-
-/** Leaves out what would come in those days, or brings it back, and returns all that still is. */
-export function skipDays(id: string, days: Skip, isBack: boolean): Skip[] {
-  const db = botHost.getDatabase();
-  const now = botHost.now();
-  const known = readRoutines(db).find((routine) => routine.id === id)?.skips;
-  const skips = leaveOut(known, days, isBack, now);
-  changeRoutine(db, id, { skips });
-  // A run that waits for its turn goes too, if it is of those days.
-  if (!isBack && now >= days.from && now < days.until) dropQueued(id);
-  botChanged();
-  return skips.filter(({ until }) => until > now);
 }
 
 export function endRoutine(id: string): void {
