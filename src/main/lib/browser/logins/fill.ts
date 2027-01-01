@@ -52,6 +52,19 @@ type Fillable = 'both' | 'username' | 'password';
 const isFillable = (state: FormState | 'slow'): state is Fillable =>
   state === 'both' || state === 'username' || state === 'password';
 
+/** What the page shows now; null while that can't be said, 'slow' where it waits for a choice. */
+async function shownNow(cdp: BrowserCdp, origin: string): Promise<FormState | 'slow' | null> {
+  if (cdp.pendingDialog) {
+    // One that gives a choice is not Frink's to answer. Behind an alert, the page shows how it went.
+    if (cdp.pendingDialog.type !== 'alert') return 'slow';
+    await cdp.handleDialog(true).catch(() => undefined);
+    return null;
+  }
+  // A page on its way out answers nothing; the next one will.
+  const now = cdp.loading ? null : await ask(cdp, { do: 'look', origin }).catch(() => null);
+  return now && now.state;
+}
+
 /** What the page shows once that is something new and stays so; null when nothing new came. Many
  * sites blank the form for a moment, then show it again with an error. */
 async function answerTo(
@@ -65,13 +78,12 @@ async function answerTo(
   const isNew = () => latest.navGen !== before.navGen || latest.state !== before.state;
   while (Date.now() < deadline) {
     await sleep(POLL_MS, undefined, { signal });
-    if (cdp.pendingDialog) return 'none';
     const { navGen } = cdp;
-    // A page on its way out answers nothing; the next one will.
-    const now = cdp.loading ? null : await ask(cdp, { do: 'look', origin }).catch(() => null);
-    if (!now) continue;
-    if (latest.navGen !== navGen || latest.state !== now.state) {
-      latest = { state: now.state, navGen, since: Date.now() };
+    const state = await shownNow(cdp, origin);
+    if (state === 'slow') return state;
+    if (!state) continue;
+    if (latest.navGen !== navGen || latest.state !== state) {
+      latest = { state, navGen, since: Date.now() };
     } else if (isNew() && Date.now() - latest.since >= STEADY_MS) return latest.state;
   }
   if (cdp.loading) return 'slow';
@@ -104,7 +116,8 @@ async function fillStep(
 
 function endOf({ before, sent, state }: Step): SignInEnd {
   if (state === null || state === 'refused' || isFillable(state)) return 'wrong';
-  if (!sent || state === 'code' || state === 'slow') return state;
+  // A page for a new password comes after a right login, and after a wrong one.
+  if (!sent || state === 'code' || state === 'slow' || state === 'new') return state;
   // Sent on to another site from the name alone, which then asks for the password.
   return state === 'moved' && before === 'username' ? 'moved' : 'sent';
 }
@@ -178,16 +191,24 @@ async function loadIfTouched(
   return true;
 }
 
-/** Runs `work` while no agent can reach the page: no script, no popup, no stored copy. */
+/** Runs `work` while no agent can reach the page: no script, no popup, no stored copy. `last` runs
+ * before another call gets its turn at the page, as that one may skip stored copies too. */
 function outOfReach<T>(
   page: BrowserPage,
   signal: AbortSignal,
   work: (wasReached: boolean) => Promise<T>,
-  refused?: (details: HandlerDetails) => void,
+  {
+    refused,
+    last,
+  }: { refused?: (details: HandlerDetails) => void; last?: () => Promise<void> } = {},
 ): Promise<T> {
   const alone = async () => {
     await skipStored(page, true);
-    return withoutPageCode(() => withoutPopups(page.webContents, work, refused));
+    try {
+      return await withoutPageCode(() => withoutPopups(page.webContents, work, refused));
+    } finally {
+      await last?.();
+    }
   };
   return BrowserCdp.for(page.webContents).exclusive(alone, signal);
 }
@@ -235,5 +256,5 @@ export function signIn(
   };
   // A new tab would be past every check here, so the page gets none.
   const noteTab = (details: HandlerDetails) => tabs.push(tabTakes(details, login, origins));
-  return outOfReach(page, signal, work, noteTab).finally(() => letStored(page));
+  return outOfReach(page, signal, work, { refused: noteTab, last: () => letStored(page) });
 }

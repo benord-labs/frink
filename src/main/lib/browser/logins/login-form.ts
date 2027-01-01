@@ -100,7 +100,17 @@ export async function loginForm(ask: FormAsk): Promise<FormSeen> {
     const form = last?.form ?? null;
     const buttons = all.filter(isSender).filter((el) => el.form === form && isShown(el));
     const after = last ? buttons.filter((el) => all.indexOf(el) > all.indexOf(last)) : [];
-    if (!form) return after.find((el) => el.type !== 'reset' && el.textContent?.trim());
+    if (!form) {
+      // Without a form nothing says which one sends, and "Show" or "Forgot password?" can come first.
+      const wordsOf = (el: HTMLElement) =>
+        el.textContent?.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '') ?? '';
+      const named = after.filter((el) => el.type !== 'reset' && el.textContent?.trim());
+      return (
+        named.find((el) => /^(log ?[io]n|sign ?in)$/i.test(wordsOf(el))) ??
+        named.find((el) => !/^(show|hide|forgot|reset)\b/i.test(wordsOf(el))) ??
+        named[0]
+      );
+    }
     return (
       after.find((el) => el.getAttribute('type') === 'submit') ??
       after.filter(sends).at(-1) ??

@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { BrowserCdp, CdpTimeoutError, DialogOpenError, PageNavigatedError } from './cdp-session';
 import { type FakeWire, type RecordedCall, replayWire, TOP_CONTEXT } from './fixtures';
@@ -21,6 +22,17 @@ describe('BrowserCdp', () => {
     expect(fake.sent.at(-1)?.method).toBe('Page.handleJavaScriptDialog');
     expect(cdp.pendingDialog).toBeNull();
     await expect(cdp.send('Runtime.evaluate', { expression: '1' })).resolves.toEqual({});
+  });
+
+  it('keeps no word of a dialog that was answered', async () => {
+    const fake = replayWire([FRAME_TREE]);
+    const cdp = new BrowserCdp(fake.wire);
+    const message = 'sam / made-up-7 not found';
+    fake.handlers.message('Page.javascriptDialogOpening', { type: 'alert', message });
+    const held = () => inspect(cdp, { depth: null, maxStringLength: null });
+    expect(held()).toContain('made-up-7');
+    await cdp.handleDialog(true);
+    expect(held()).not.toContain('made-up-7');
   });
 
   it('refuses a command when attaching for it reports a dialog the page has open', async () => {

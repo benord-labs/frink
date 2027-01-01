@@ -88,6 +88,25 @@ describe('a login on its way', () => {
     expect(await isStopped(posting(ELSEWHERE, 'token=%E9%E8-22'), { login })).toBe(false);
   });
 
+  it('tells of one that it stopped at the very end', async () => {
+    let listener: BrowserCdpListener = () => undefined;
+    const sendUnchecked = async (method: string) => {
+      const request = posting(ELSEWHERE, form(LOGIN.password));
+      if (method === 'Fetch.disable') listener('Fetch.requestPaused', { requestId: 'r1', request });
+    };
+    const cdp = stub<BrowserCdp>({
+      frameSessions: new Map(),
+      on: (heard: BrowserCdpListener) => {
+        listener = heard;
+        return () => undefined;
+      },
+      // SAFETY: nothing reads what these commands answer.
+      sendUnchecked: sendUnchecked as BrowserCdp['sendUnchecked'],
+    });
+    const end = await keepOnItsWay(cdp, LOGIN, [SHOP], async () => 'sent');
+    expect(end).toEqual({ value: 'sent', isStopped: true });
+  });
+
   it('holds no frame that came when the sign-in was over', async () => {
     let listener: BrowserCdpListener = () => undefined;
     const enabled: unknown[] = [];

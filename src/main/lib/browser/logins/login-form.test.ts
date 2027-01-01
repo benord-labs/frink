@@ -72,6 +72,25 @@ describe.each([
     expect(sent[0].pw).toBe(LOGIN.password);
   });
 
+  it.each([
+    ['Log in', '<button>Show</button><button>Forgot password?</button><button>Log in</button>'],
+    ['Log in →', '<button>Show</button><button>Log in →</button>'],
+    ['Continue', '<button>Show</button><button>Continue</button><button>Sign up</button>'],
+    ['Submit', '<button>Submit</button><button>Next</button>'],
+    ['Enter', '<button>Enter</button><button>Continue</button>'],
+    ['Go', '<button>Go</button><button>Sign in with Google</button>'],
+    ['Anmelden', '<button>Anmelden</button><button>Passwort vergessen?</button>'],
+  ])('is sent by "%s" on a page without a form', async (name, buttons) => {
+    show(BOTH + buttons);
+    const clicked: Array<string | null> = [];
+    document.body.onclick = ({ target }) => {
+      if (target instanceof HTMLElement) clicked.push(target.textContent);
+    };
+    expect((await fill()).state).toBe('sent');
+    await vi.waitFor(() => expect(clicked).toEqual([name]));
+    document.body.onclick = null;
+  });
+
   describe('what a page asks for', () => {
     it('tells an error page from any other page without a form', async () => {
       // SAFETY: the only part of a visit it reads.

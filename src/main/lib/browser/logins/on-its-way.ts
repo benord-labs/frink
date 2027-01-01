@@ -122,10 +122,10 @@ export async function keepOnItsWay<T>(
     // The page went away with its request.
     answer.catch(() => undefined);
   });
+  let value: T;
   try {
     await Promise.all([watch(), ...[...cdp.frameSessions.values()].map(watchFrame)]);
-    const value = await work();
-    return { value, isStopped };
+    value = await work();
   } finally {
     // A frame that comes now would be held with nobody left to let it go.
     isOver = true;
@@ -133,4 +133,6 @@ export async function keepOnItsWay<T>(
     await Promise.allSettled(ending);
     off();
   }
+  // Read last: one can be stopped up to here.
+  return { value, isStopped };
 }
