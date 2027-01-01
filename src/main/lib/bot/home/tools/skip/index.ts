@@ -1,5 +1,6 @@
 import { botHost } from '../../../host';
-import { comingUp, dropQueued, openDue } from '../../../routines';
+import { dropLeftOut } from '../../../let-go';
+import { comingUp, openDue } from '../../../routines';
 import { botChanged, startJobs } from '../../../runner';
 import {
   changeRoutine,
@@ -46,14 +47,11 @@ function leaveNewest(routine: StoredRoutine, days: Skip): void {
   const due = newestOn(routine, days);
   if (due === null) return;
   const at = botHost.now();
-  const runs = dropQueued(routine.id);
   // One that came while it was left out already had nothing to let go.
   const skippedAt = skipAt(due, routine.skips) ? at : routine.skippedAt;
   const gone = goneWith(routine, due) ?? { at, skippedAt, runs: [] };
-  changeRoutine(botHost.getDatabase(), routine.id, {
-    skippedAt: at,
-    letGo: { ...gone, runs: [...gone.runs, ...runs] },
-  });
+  changeRoutine(botHost.getDatabase(), routine.id, { skippedAt: at, letGo: gone });
+  dropLeftOut(routine.id, gone.at);
 }
 
 /** Has the newest time back as it was when it was left out. One that came while it was left out stays

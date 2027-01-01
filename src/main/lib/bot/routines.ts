@@ -11,17 +11,17 @@ import { captureContained } from '../sentry';
 import { mayFollowUp, noteDropped } from './follow-ups/limits';
 import { isNight, LOOK } from './follow-ups/rules';
 import { botHost } from './host';
+import { dropQueued, dropWaiting, eachUntouched, openRuns } from './let-go';
 import { lookEnds, ON_NEWS, REPEATS } from './prompt';
+import { askedBy, holdsUp, isHeld } from './questions';
 import { dayHasRoom, startOfToday, takeJob, tellOnceToday } from './requests';
 import { botChanged, cancelJob, openedAt, tellOwner } from './runner';
 import {
-  type BotJobRow,
   changeRoutine,
   countJobsSince,
-  deleteJob,
   findJobByKey,
+  freeKey,
   insertJob,
-  jobsIn,
   lastRuns,
   type NewBotJob,
   newsRunKey,
@@ -35,7 +35,7 @@ import {
   type StoredRoutine,
   wasOpenAt,
 } from './store';
-import { dueTime, isBehind, maxLate, nextTime, timesToday } from './when';
+import { dueTime, isBehind, isOff, maxLate, nextTime, timesToday } from './when';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -47,8 +47,6 @@ const MISSED = 'Frink was closed or I was asleep when this was due.';
 /** A reminder this late says so. */
 const LATE_MS = 5 * MINUTE_MS;
 const LATE = 'Sorry, this is late:';
-/** Open questions of one task before it waits for an answer, so that they do not pile up. */
-const MOST_ASKED = 3;
 /** Over a day, so that the next run of a daily task can settle the question first. */
 const ASK_AGAIN_MS = 25 * HOUR_MS;
 const WEEK_MS = 7 * 24 * HOUR_MS;
@@ -87,18 +85,8 @@ function whenSays(when: BotNewsWhen): string {
   return `When ${app.name} says: ${words}${isTold(when) ? '' : ' (turned off)'}`;
 }
 
-/** What a task asked that the owner has yet to answer, oldest first. */
-const askedBy = (id: string): BotJobRow[] =>
-  jobsIn(botHost.getDatabase(), ['needs_you']).filter(({ sourceId }) => sourceId === id);
-
-/** Its next run would only meet the same login, check or warning, or write the same message again; a
- * question in words leaves it the rest of its work. */
-const holdsUp = ({ ask, preview }: BotJobRow): boolean => ask !== 'question' || preview !== null;
-
-/** Whether a task waits for its owner. */
-const isHeld = (asks: BotJobRow[]): boolean => asks.length >= MOST_ASKED || asks.some(holdsUp);
-
 export const WAITS = 'Waits for your answer';
+export const IS_OFF = 'Left out until you want it back';
 
 /** What the bot will do by itself, soonest first. It tells what it was asked to also while asleep. */
 export function comingUp(): BotTask[] {
@@ -109,8 +97,10 @@ export function comingUp(): BotTask[] {
     const task = { id, title, instructions, when, sites, appIds, isReminder, lastRunAt };
     const isOwn = isUnasked(routine);
     if (when.kind === 'event') return { ...task, isOwn, whenSays: whenSays(when), nextAt: null };
-    if (isHeld(askedBy(id))) return { ...task, isOwn, whenSays: WAITS, nextAt: null };
     const due = nextTime(routine, botHost.now());
+    if (due !== null && isOff(routine, due, botHost.now()))
+      return { ...task, isOwn, whenSays: IS_OFF, nextAt: null };
+    if (isHeld(askedBy(id))) return { ...task, isOwn, whenSays: WAITS, nextAt: null };
     if (due === null) return { ...task, isOwn, whenSays: 'Needs a newer Frink', nextAt: null };
     const next = Math.max(due, retryAt(routine) ?? 0);
     return { ...task, isOwn, nextAt: (isReminder && !isOwn) || !isPaused ? next : null };
@@ -191,27 +181,19 @@ function settleAtOnce(...said: Parameters<typeof putInChat>): void {
 /** A one-off has no later run, so any question holds it up. */
 function isBusy({ id, when }: StoredRoutine): boolean {
   const asks = askedBy(id);
-  if (when.kind === 'once' ? asks.length > 0 : isHeld(asks)) return true;
-  return jobsIn(botHost.getDatabase(), ['queued', 'running']).some(
-    ({ sourceId }) => sourceId === id,
-  );
+  return (when.kind === 'once' ? asks.length > 0 : isHeld(asks)) || openRuns(id).length > 0;
 }
 
-/** Whether a run was not over at that time, though it may be by now. None was while Frink was closed. */
-const wasBusy = (id: string, at: number): boolean =>
-  at > openedAt() && wasOpenAt(botHost.getDatabase(), id, at);
+/** Whether all that is open are earlier runs at work on what the owner answered. A new time waits for
+ * them, as an answer may not cost them a day. */
+const isAnswered = ({ id, answeredRuns = [] }: StoredRoutine): boolean =>
+  !isHeld(askedBy(id)) && openRuns(id).every((run) => answeredRuns.includes(run.id));
 
-/** The runs of a routine that have not started. */
-const notStarted = (id: string): string[] =>
-  jobsIn(botHost.getDatabase(), ['queued'])
-    .filter(({ sourceId, chatId }) => sourceId === id && chatId === null)
-    .map((job) => job.id);
-
-/** The owner changed or deleted the routine these were for, or left its newest time out. */
-export function dropQueued(id: string): string[] {
-  const runs = notStarted(id);
-  for (const run of runs) cancelJob(run);
-  return runs;
+/** Whether a run was not over at that time, though it may be by now. None was while Frink was closed,
+ * nor while it waited for the owner. An answer that is still to come was noted by a wrong clock. */
+function wasBusy({ id, answeredAt = 0 }: StoredRoutine, at: number): boolean {
+  const from = answeredAt <= botHost.now() ? answeredAt : 0;
+  return at > openedAt() && wasOpenAt(botHost.getDatabase(), id, at, from);
 }
 
 /** Why a one-off was never done. */
@@ -253,9 +235,9 @@ function askAgain(routine: StoredRoutine): void {
 function startDue(routine: StoredRoutine, due: number): void {
   const { id, when } = routine;
   const isOnce = when.kind === 'once';
-  if (isBusy(routine) || (!isOnce && wasBusy(id, due))) {
+  if (isBusy(routine) || (!isOnce && wasBusy(routine, due))) {
     // A one-off has no later time, so it waits for its turn instead.
-    if (isOnce) return;
+    if (isOnce || (isBusy(routine) && isAnswered(routine))) return;
     changeRoutine(botHost.getDatabase(), id, { skippedAt: botHost.now() });
     botChanged();
   } else if (isOnce ? dayHasRoom() : timedHasRoom(routine)) {
@@ -278,7 +260,7 @@ function runOnNews(routine: StoredRoutine, when: BotNewsWhen): void {
   const next = waiting.at(0);
   if (!next || readPaused(db) || retryAt(routine) !== null) return;
   // One that waits for the owner's answer holds up no other.
-  if (jobsIn(db, ['queued', 'running']).some(({ sourceId }) => sourceId === routine.id)) return;
+  if (openRuns(routine.id).length > 0) return;
   if (!newsHasRoom(routine)) return;
   spendTime(routine);
   takeJob({ ...jobOf(routine, newsRunKey(next.id)), says: next.summary, data: next.data });
@@ -299,10 +281,10 @@ export function startOnNews(): void {
 
 /** A changed task goes on with the news it has not begun on. Without its run, it is found again. */
 function restartOnNews(routine: StoredRoutine, when: BotNewsWhen): void {
-  for (const run of notStarted(routine.id)) {
-    cancelJob(run);
-    deleteJob(botHost.getDatabase(), run);
-  }
+  eachUntouched(routine.id, (run) => {
+    cancelJob(run.id);
+    freeKey(botHost.getDatabase(), run);
+  });
   runOnNews(routine, when);
 }
 
@@ -454,13 +436,15 @@ export function saveRoutine(
     id: known?.id ?? (own && id) ?? randomUUID(),
     lastRunAt: known?.lastRunAt ?? null,
     skippedAt: known?.skippedAt ?? null,
+    answeredAt: known?.answeredAt,
+    answeredRuns: known?.answeredRuns,
     note: isSameWork ? known.note : null,
     since: now,
     newsSince: now,
     own: undefined,
     // Like a run that waits, one left out is over with the words it had: a day back brings none.
     letGo: undefined,
-    skips: when.kind === 'once' ? undefined : known?.skips,
+    skips: known?.skips,
     ...own,
   };
   const goesOn = when.kind === 'event' && isSameNews(known?.when, when);
@@ -474,7 +458,7 @@ export function saveRoutine(
 
 export function endRoutine(id: string): void {
   remove(id);
-  dropQueued(id);
+  dropWaiting(id);
   botChanged();
 }
 
