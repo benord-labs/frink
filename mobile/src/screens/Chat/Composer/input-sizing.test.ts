@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LINE, MAX_LINES, messageInputSizing } from './input-sizing';
+import { LINE, linesThatFit, MAX_LINES, messageInputSizing } from './input-sizing';
 
 describe('messageInputSizing', () => {
   it('lets the phone text view grow and scroll on its own, from the first line', () => {
@@ -26,5 +26,17 @@ describe('messageInputSizing', () => {
     });
     // A cleared draft collapses even though the textarea still reports its old height.
     expect(messageInputSizing(true, LINE, LINE * 4, false).style.height).toBe(LINE);
+  });
+});
+
+describe('linesThatFit', () => {
+  it('shows fewer lines where there is less room, and always one', () => {
+    expect(linesThatFit(undefined, 0, LINE)).toBe(MAX_LINES);
+    expect(linesThatFit(600, 0, LINE)).toBe(MAX_LINES);
+    // An iPhone SE above its keyboard, with something on the box.
+    expect(linesThatFit(180, 0, LINE)).toBe(4);
+    expect(linesThatFit(180, 44, LINE)).toBe(2);
+    expect(linesThatFit(180, 0, LINE * 2)).toBe(2);
+    expect(linesThatFit(60, 0, LINE)).toBe(1);
   });
 });

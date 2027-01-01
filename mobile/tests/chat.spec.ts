@@ -538,6 +538,7 @@ test.describe('sending and steering', () => {
     await openChat(page);
     await messageBox(page).fill('Fix the flaky test');
     await send(page).click();
+    await expect(messageBox(page)).toHaveValue('');
     await messageBox(page).fill('Use the existing waitForFrame helper');
     await send(page).click();
     await expect

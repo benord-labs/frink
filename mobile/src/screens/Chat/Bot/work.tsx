@@ -1,19 +1,20 @@
 import { type ComponentProps, useState } from 'react';
-import { View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { Square } from 'lucide-react-native';
-import { askWords, asksOf, isLongAsk, READING_REPLY } from '@frink/shared/lib/bot/queue';
+import { asksOf, isLongAsk, READING_REPLY, SEND_IT } from '@frink/shared/lib/bot/queue';
 import { repliesAt } from '@frink/shared/lib/bot/replies';
 import { sitesText } from '@frink/shared/lib/bot/sites-text';
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
 import type { MobileRequest } from '@frink/shared/types/remote/mobile';
 import { useAction } from '../../../lib/connection';
+import { useSettled } from '../../../lib/use-settled';
 import { Button } from '../../../ui/button';
 import { PulseDot } from '../../../ui/glyphs';
 import { Text } from '../../../ui/text';
 import { radius, space, useTheme } from '../../../ui/theme';
 import { Note } from '../note';
 import { BotBubble, BotChip } from './bubble';
-import { AppLine, AskPreview, JobPicture, ResultCard } from './cards';
+import { AppLine, AskPreview, JobPicture, NewsPhotos, ResultCard } from './cards';
 import { itemWords, pageAsk } from './words';
 
 type Act = (request: MobileRequest) => Promise<boolean>;
@@ -163,11 +164,22 @@ export function LiveWords({
 
 /** A job that cannot go on without the person: a page to deal with, or a question. */
 function NeedsYou(props: StateProps) {
-  const page = pageAsk(props.item);
+  const { item, busy, act } = props;
+  const { id, ask, preview: shown } = item;
+  const page = pageAsk(item);
   return (
     <>
       {page && <BotBubble>{page}</BotBubble>}
       <Chips>
+        {ask === 'question' && shown && (
+          <BotChip
+            first
+            disabled={busy}
+            onPress={() => void act({ type: 'botAnswer', id, text: SEND_IT, shown })}
+          >
+            {SEND_IT}
+          </BotChip>
+        )}
         <NotNow {...props} />
       </Chips>
     </>
@@ -193,10 +205,133 @@ function Answers(props: StateProps) {
 
 /** What there is to see of a job that is not under way. */
 function Sight({ item, eager }: { item: MobileBotItem; eager: boolean }) {
-  const { state, isNews, hasPicture } = item;
-  if (state === 'waiting') return <AskPreview item={item} eager={eager} />;
+  const { state, isNews, hasPicture, preview } = item;
+  if (state === 'waiting' || (state === 'needs_you' && preview))
+    return <AskPreview item={item} eager={eager} />;
   if (state === 'done' && !isNews) return <ResultCard item={item} eager={eager} />;
+  if (isNews && hasPicture) return <NewsPhotos item={item} eager={eager} />;
   return hasPicture ? <JobPicture item={item} eager={eager} /> : null;
+}
+
+const STACK = { alignItems: 'flex-start', gap: 7 } as const;
+
+/** About three lines, at the usual text size: with less of the words in sight, a yes would be to nothing. */
+const LEAST = 72;
+/** The line that says there is more. */
+const HINT = 18;
+/** Text grows to twice its size at most. */
+const MAX_FONT_SCALE = 2;
+/** How much of the screen what stands above the words to send may take, with the answers in sight. */
+const MOST_ABOVE = 0.3;
+
+/** The least a card takes on the message box: room to scroll all of it past, answers and all. */
+export function leastAskHeight(fontScale: number, several: boolean) {
+  const scale = Math.min(fontScale, MAX_FONT_SCALE);
+  return LEAST + STACK.gap + (several ? 2 : 1) * HINT * scale;
+}
+
+type Sizes = { above: number; words: number; below: number; whole: number };
+
+/** How tall the words of a card may be, and whether its answers have to scroll along after them. */
+function roomFor({ above, words, below, whole }: Sizes, height: number, scale: number) {
+  const lines = above + LEAST * scale;
+  const least = words > lines ? lines + STACK.gap + HINT * scale : words;
+  // Only from what is measured apart from it: going by its own outcome, it would never settle.
+  const isCramped = whole > 0 && words > 0 && whole < least + STACK.gap + below - 2;
+  const isTight = above > height * MOST_ABOVE || isCramped;
+  const most = height * 0.3 + Math.min(above, height * MOST_ABOVE);
+  // Never less beside the answers, so that they cannot stand there alone.
+  return isTight
+    ? { isTight, minHeight: 0, maxHeight: most + below + STACK.gap }
+    : { isTight, minHeight: Math.min(words, lines), maxHeight: most };
+}
+
+/** A card on the message box: its words scroll, with the answers in sight below them. Where there is
+ * no room for the answers and the start of what is sent, the answers scroll along after the words. */
+function Within({
+  answers,
+  sends,
+  children,
+}: {
+  answers: React.ReactNode;
+  /** What a yes would send, below what is said about it. */
+  sends: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const { height, fontScale } = useWindowDimensions();
+  const [start, setStart] = useState(0);
+  const [words, setWords] = useState(0);
+  const [length, setLength] = useState(0);
+  const [room, setRoom] = useState(0);
+  const [top, setTop] = useState(0);
+  const [below, setBelow] = useState(0);
+  const [whole, setWhole] = useState(0);
+  // A pixel or two of rounding is not more to read.
+  const hasMore = room > 0 && length - top - room > 2;
+  const { isTight, minHeight, maxHeight } = roomFor(
+    { above: sends ? start : 0, words, below, whole },
+    height,
+    Math.min(fontScale, MAX_FONT_SCALE),
+  );
+  const end = (
+    <View style={STACK} onLayout={({ nativeEvent }) => setBelow(nativeEvent.layout.height)}>
+      {answers}
+    </View>
+  );
+  return (
+    <View
+      style={[STACK, { alignSelf: 'stretch', flexShrink: 1 }]}
+      onLayout={({ nativeEvent }) => setWhole(nativeEvent.layout.height)}
+    >
+      <ScrollView
+        style={{ alignSelf: 'stretch', flexGrow: 0, minHeight, maxHeight }}
+        contentContainerStyle={STACK}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={32}
+        onContentSizeChange={(_, tall) => setLength(tall)}
+        onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout.height)}
+        onScroll={({ nativeEvent }) => setTop(nativeEvent.contentOffset.y)}
+      >
+        <View
+          style={[STACK, { alignSelf: 'stretch' }]}
+          onLayout={({ nativeEvent }) => setWords(nativeEvent.layout.height)}
+        >
+          {children}
+          {sends && (
+            <View style={STACK} onLayout={({ nativeEvent }) => setStart(nativeEvent.layout.y)}>
+              {sends}
+            </View>
+          )}
+        </View>
+        {isTight && end}
+      </ScrollView>
+      {hasMore && (
+        <Text variant="secondary" color="muted">
+          Scroll to see the rest
+        </Text>
+      )}
+      {!isTight && end}
+    </View>
+  );
+}
+
+/** What is said about a piece of work: where it is from, its words, and what was known before. */
+function About({ item, folded }: { item: MobileBotItem; folded: boolean }) {
+  const { said, isNews, found, isReading } = item;
+  const words = itemWords(item);
+  return (
+    <>
+      <AppLine item={item} />
+      {said === 'always' && !isNews && <BotBubble>Will do, every time.</BotBubble>}
+      {words && (isNews ? <Quote text={words} /> : <WorkWords words={words} folded={folded} />)}
+      {found && <WorkWords words={found} folded={folded} />}
+      {isReading && (
+        <Text variant="secondary" color="muted" accessibilityLiveRegion="polite">
+          {READING_REPLY}
+        </Text>
+      )}
+    </>
+  );
 }
 
 /** One piece of background work in the chat, as it stands: asked, working, stuck, done or failed.
@@ -206,16 +341,24 @@ export function BotWork({
   eager,
   refresh,
   folded = false,
+  wasThere = false,
 }: {
   item: MobileBotItem;
   /** Fetches its picture without being asked. */
   eager: boolean;
   refresh: () => void;
+  /** On the message box, where there is little room: the answers stay in sight below what scrolls. */
   folded?: boolean;
+  /** It didn't take the place of another one. */
+  wasThere?: boolean;
 }) {
   const action = useAction();
   const [answered, setAnswered] = useState(false);
-  const { state, said, id, isNews } = item;
+  const { state, id } = item;
+  const settled = useSettled(
+    JSON.stringify([id, item.at, state, item.question, item.preview]),
+    wasThere,
+  );
   async function act(request: MobileRequest) {
     const reached = (await action.run(request)) !== undefined;
     if (reached) setAnswered(true);
@@ -223,23 +366,31 @@ export function BotWork({
     refresh();
     return reached;
   }
-  const props = { item, busy: action.busy, act };
-  const words = itemWords(item);
+  const props = { item, busy: action.busy || !settled, act };
   const underWay = state === 'queued' || state === 'running';
-  return (
-    <View testID={`bot-item-${id}`} style={{ alignItems: 'flex-start', gap: 7 }}>
-      <AppLine item={item} />
-      {said === 'always' && !isNews && <BotBubble>Will do, every time.</BotBubble>}
-      {words && (isNews ? <Quote text={words} /> : <WorkWords words={words} folded={folded} />)}
-      {item.isReading && (
-        <Text variant="secondary" color="muted" accessibilityLiveRegion="polite">
-          {READING_REPLY}
-        </Text>
-      )}
-      {!underWay && <Sight item={item} eager={eager} />}
+  const about = <About item={item} folded={folded} />;
+  const sight = !underWay && <Sight item={item} eager={eager} />;
+  const answers = (
+    <>
       {underWay && !answered && <LiveLine {...props} />}
       {!answered && !underWay && <Answers {...props} />}
       {action.error && <Note error>{action.error}</Note>}
+    </>
+  );
+  return (
+    <View testID={`bot-item-${id}`} style={[STACK, folded && { flexShrink: 1 }]}>
+      {folded ? (
+        <Within answers={answers} sends={item.preview && sight}>
+          {about}
+          {!item.preview && sight}
+        </Within>
+      ) : (
+        <>
+          {about}
+          {sight}
+          {answers}
+        </>
+      )}
     </View>
   );
 }
@@ -247,10 +398,10 @@ export function BotWork({
 /** An ask behind the one on the message box: what it is about, with nothing to press yet. */
 function LaterAsk({ item }: { item: MobileBotItem }) {
   return (
-    <View testID={`bot-item-${item.id}`} style={{ alignItems: 'flex-start', gap: 7 }}>
+    <View testID={`bot-item-${item.id}`} style={STACK}>
       <AppLine item={item} />
       <BotBubble>
-        <Text variant="row" numberOfLines={3}>{`Next: ${askWords(item)}`}</Text>
+        <Text variant="row" numberOfLines={3}>{`Next: ${itemWords(item)}`}</Text>
       </BotBubble>
     </View>
   );
@@ -258,7 +409,11 @@ function LaterAsk({ item }: { item: MobileBotItem }) {
 
 /** Its work in the chat itself. The first ask stands on the message box, so one here comes later. */
 export const TimelineWork = (props: ComponentProps<typeof BotWork>) =>
-  asksOf([props.item]).length > 0 ? <LaterAsk item={props.item} /> : <BotWork {...props} />;
+  asksOf([props.item]).length > 0 ? (
+    <LaterAsk item={props.item} />
+  ) : (
+    <BotWork {...props} wasThere />
+  );
 
 function WorkWords({ words, folded }: { words: string; folded: boolean }) {
   const [open, setOpen] = useState(false);

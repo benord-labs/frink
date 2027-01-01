@@ -3,11 +3,13 @@ import { TextInput, View } from 'react-native';
 import {
   QUIET_HOURS,
   REPLY_WORDS,
+  SEND_WORDS,
   replyTimesSchema,
   secondsIn,
   timeIn,
   type BotReplyTimes,
 } from '@frink/shared/lib/bot/replies';
+import type { MobileBotTask } from '@frink/shared/types/remote/mobile-bot';
 import { useConnection } from '../../../lib/connection';
 import { bareInput } from '../../../ui/search-field';
 import { Switch } from '../../../ui/switch';
@@ -15,6 +17,7 @@ import { Text } from '../../../ui/text';
 import { GUTTER, radius, space, type as ramp, useTheme } from '../../../ui/theme';
 import { Sheet, SheetSection } from '../Composer/sheet';
 import { Note } from '../note';
+import { ComingUp } from './coming-up';
 
 /** Saved once they are done typing in it, or leave. What makes no sense puts back what it had. */
 function Box<T extends string | number>({
@@ -140,13 +143,58 @@ function Replies({
   );
 }
 
+/** Whether it shows messages before they go. */
+function ShowFirst({ isOn, onSaved }: { isOn: boolean; onSaved: () => void }) {
+  const { request } = useConnection();
+  const [on, setOn] = useState(isOn);
+  const [error, setError] = useState<string | null>(null);
+  const change = async (next: boolean) => {
+    setOn(next);
+    setError(null);
+    try {
+      await request({ type: 'botAsksToSend', on: next });
+      onSaved();
+    } catch (failure) {
+      setOn(!next);
+      setError(failure instanceof Error ? failure.message : 'Could not save that.');
+    }
+  };
+  return (
+    <SheetSection footer={SEND_WORDS.note}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingHorizontal: GUTTER,
+          paddingVertical: space.sm,
+        }}
+      >
+        <Text variant="row" style={{ flex: 1 }}>
+          {SEND_WORDS.title}
+        </Text>
+        <Switch
+          accessibilityLabel={SEND_WORDS.title}
+          value={on}
+          onValueChange={(next) => void change(next)}
+        />
+      </View>
+      {error && <Note error>{error}</Note>}
+    </SheetSection>
+  );
+}
+
 /** What makes the bot yours that a phone can set. */
 export function BotCustomize({
   replyTimes,
+  asksToSend,
+  comingUp = [],
   onSaved,
   onClose,
 }: {
   replyTimes: BotReplyTimes;
+  /** An older computer has no such setting. */
+  asksToSend?: boolean;
+  comingUp?: MobileBotTask[];
   /** Reads it again. */
   onSaved: () => void;
   onClose: () => void;
@@ -172,6 +220,8 @@ export function BotCustomize({
         <Replies times={times} onChange={(next) => void change(next)} />
         {error && <Note error>{error}</Note>}
       </SheetSection>
+      {asksToSend !== undefined && <ShowFirst isOn={asksToSend} onSaved={onSaved} />}
+      {comingUp.length > 0 && <ComingUp tasks={comingUp} onSaved={onSaved} />}
     </Sheet>
   );
 }

@@ -90,7 +90,7 @@ test('photos that no longer fit come after the message is sent', async ({ page }
   await expect(send).toBeEnabled();
   await send.click();
   await expect(photos(page)).toHaveCount(2);
-  expect(requestsOf(state, 'sendMessage')).toHaveLength(1);
+  await expect.poll(() => requestsOf(state, 'sendMessage')).toHaveLength(1);
 });
 
 test('shared, picked and taken photos go up together, three at a time, and show', async ({

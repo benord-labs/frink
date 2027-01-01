@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, View, type TextStyle } from 'react-native';
+import { Pressable, ScrollView, View, type TextStyle } from 'react-native';
 import { backgroundImage } from '../../../ui/material';
 import { Text } from '../../../ui/text';
 import { space } from '../../../ui/theme';
@@ -25,7 +25,14 @@ export function Fold({
   return (
     <View style={{ gap: space.xs }}>
       <View style={{ maxHeight: isCut ? height : undefined, overflow: 'hidden' }}>
-        <View onLayout={(event) => setFull(event.nativeEvent.layout.height)}>{children}</View>
+        {/* On iOS a height limit reaches text inside a plain view, which would then measure as short. */}
+        <ScrollView
+          scrollEnabled={false}
+          keyboardShouldPersistTaps="handled"
+          style={{ flexGrow: 0 }}
+        >
+          <View onLayout={(event) => setFull(event.nativeEvent.layout.height)}>{children}</View>
+        </ScrollView>
         {fade && isLong && isCut && (
           <View
             pointerEvents="none"

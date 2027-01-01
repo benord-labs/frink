@@ -13,6 +13,7 @@ import {
 import type { MobilePermission, MobileQuestion } from '@frink/shared/types/remote/mobile';
 import { useAction } from '../../lib/connection';
 import { useDraft } from '../../lib/drafts';
+import { useSettled } from '../../lib/use-settled';
 import { Button, IconButton } from '../../ui/button';
 import { Markdown } from '../../ui/Markdown';
 import { Text } from '../../ui/text';
@@ -67,9 +68,9 @@ export function DecisionCard({
   );
 }
 
-/** About five lines of a question, and seven of a command. */
+/** About five lines of a question, and thirteen of a command or of a message to send. */
 const QUESTION_HEIGHT = 130;
-const DETAIL_HEIGHT = 144;
+const DETAIL_HEIGHT = 264;
 
 /** What is asked, as the agent wrote it. */
 function QuestionText({ children }: { children: string }) {
@@ -314,10 +315,13 @@ export function AnswerRow({ children, send }: { children: ReactNode; send: React
 /** A permission Frink asked for, e.g. to run a command. Some kinds can only be answered on the computer. */
 export function PermissionForm({
   prompt,
+  place = '',
   name = 'Frink',
   onAnswered,
 }: {
   prompt: MobilePermission;
+  /** Changes whenever it may have moved, as when one above it is answered. */
+  place?: string;
   /** Who asks. */
   name?: string;
   onAnswered: () => void;
@@ -325,6 +329,7 @@ export function PermissionForm({
   const t = useTheme();
   const { subAgentTitle } = prompt;
   const action = useAction();
+  const settled = useSettled(`${prompt.requestId} ${place}`);
   async function respond(approved: boolean) {
     if (
       await action.run({
@@ -367,12 +372,12 @@ export function PermissionForm({
           <Button
             small
             variant="secondary"
-            disabled={action.busy}
+            disabled={action.busy || !settled}
             onPress={() => void respond(false)}
           >
             Deny
           </Button>
-          <Button small busy={action.busy} onPress={() => void respond(true)}>
+          <Button small busy={action.busy} disabled={!settled} onPress={() => void respond(true)}>
             Allow this time
           </Button>
         </View>

@@ -40,6 +40,7 @@ export function useChatActions({
     if (!subChatId) return;
     const { value, requestId } = drafts.get(draft, '');
     const files = attachments.files;
+    if (!value.trim() && !files.length) return;
     keepLocalPhotos(requestId, attachments.photos);
     drafts.clear(draft, requestId);
     attachments.clear();

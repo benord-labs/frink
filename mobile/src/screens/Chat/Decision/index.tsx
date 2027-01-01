@@ -45,7 +45,8 @@ export function Decisions({
   const { questions, permissions } = data;
   // Only the overview knows here what another chat waits for.
   const { data: overview, refresh } = useOverview();
-  const fromAgents = agentPermissions(data, overview?.permissions ?? []);
+  const all = [...permissions, ...agentPermissions(data, overview?.permissions ?? [])];
+  const place = [...questions.map(({ id }) => id), ...all.map((each) => each.requestId)].join();
   const answered = () => {
     refresh();
     onAnswered();
@@ -62,14 +63,14 @@ export function Decisions({
           <QuestionForm prompt={question} name={name} onAnswered={onAnswered} />
         </Measured>
       ))}
-      {[...permissions, ...fromAgents].map((permission) => (
+      {all.map((permission) => (
         <Measured
           key={permission.requestId}
           testID={`decision-permission-${permission.requestId}`}
           register={(view) => scrolling.registerDecision('permission', permission.requestId, view)}
           scrolling={scrolling}
         >
-          <PermissionForm prompt={permission} name={name} onAnswered={answered} />
+          <PermissionForm prompt={permission} place={place} name={name} onAnswered={answered} />
         </Measured>
       ))}
     </>

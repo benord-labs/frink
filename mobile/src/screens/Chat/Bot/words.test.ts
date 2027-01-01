@@ -41,6 +41,10 @@ describe('itemWords', () => {
   it.each([
     [{}, 'List the lamp. Shall I?'],
     [{ state: 'needs_you', question: 'What price?' }, 'What price?'],
+    [
+      { state: 'needs_you', question: 'Send it?\nTo: Ana\nHi!', preview: 'To: Ana\n\nHi!' },
+      'Send it?',
+    ],
     [{ state: 'needs_you' }, 'I need you for “List the lamp”.'],
     [{ state: 'done', summary: 'It’s up for £20.' }, 'It’s up for £20.'],
     [{ state: 'done' }, 'Done: List the lamp.'],

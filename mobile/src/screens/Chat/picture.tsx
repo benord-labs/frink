@@ -107,6 +107,7 @@ function usePicture(source: PictureSource, eager: boolean) {
 export function Picture({
   source,
   label,
+  openLabel = 'Open the picture',
   caption,
   fit = 'alone',
   eager,
@@ -115,6 +116,8 @@ export function Picture({
 }: {
   source: PictureSource;
   label: string;
+  /** What its button is called. */
+  openLabel?: string;
   /** The words under it, once it shows. */
   caption?: string;
   fit?: PictureFit;
@@ -134,7 +137,7 @@ export function Picture({
     <View style={{ gap: 6, width: fit === 'card' ? '100%' : undefined }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Open the picture"
+        accessibilityLabel={openLabel}
         accessibilityValue={{ text: label }}
         disabled={!picture}
         onPress={() => setFull(true)}
