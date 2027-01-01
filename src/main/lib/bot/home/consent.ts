@@ -199,12 +199,18 @@ export function agreedTo(key: string): boolean {
   return say === 'yes' || say === 'always';
 }
 
+/** Phones write another apostrophe than the one the bot may read it out with. */
 export const wordsOf = (text: string): string[] =>
-  text.toLowerCase().match(/[\p{L}\p{N}]+(?:[.,:'’@/-][\p{L}\p{N}]+)*/gu) ?? [];
+  text
+    .toLowerCase()
+    .replaceAll('’', "'")
+    .match(/[\p{L}\p{N}]+(?:[.,:'@/-][\p{L}\p{N}]+)*/gu) ?? [];
 
+const does = (verbs: string) =>
+  word(`(?:(?:you can|and) )?(?:${verbs})(?: (?:it|(?:that|this)(?: (?:one|rule|line))?))?`);
 const DOING = {
-  remember: word('(?:remember|save|add|keep)(?: (?:it|that|this))?'),
-  forget: word('(?:forget|drop|remove|delete)(?: (?:it|that|this))?'),
+  remember: does('remember|save|add|keep'),
+  forget: does('forget|drop|remove|delete|get rid of'),
 };
 
 /** Whether the newest thing the owner wrote is nothing but a yes to doing this with the line, and the
