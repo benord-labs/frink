@@ -13,8 +13,6 @@ import { countTries, type EvalResult, IS_BAD, verdictOn } from './verdict';
 const ROOT = resolve(import.meta.dirname, '../../..');
 // Outside the repository: Claude Code refuses a plugin in one with many worktrees.
 const OUT = mkdtempSync(join(tmpdir(), 'bot-evals-'));
-// Inside it, so that what it imports is found in node_modules.
-const BASE_SOURCE = join(ROOT, '.cache/bot-evals-base');
 const CLAUDE = join(ROOT, `resources/bin/${process.platform}-${process.arch}/claude`);
 const MODEL = 'claude-sonnet-5-6';
 // The bot's own chat has none of these, but for ToolSearch: without it every tool's description is in
@@ -81,12 +79,16 @@ function writePlugin(folder: string, { prompt, tools }: Told): void {
   }
 }
 
-/** Runs all cases with what the source in `root` tells the bot. */
-async function runCases(side: string, root: string): Promise<EvalResult> {
+/** Writes the cases with what the source in `root` tells the bot, and returns their folder. */
+async function prepare(side: string, root: string): Promise<string> {
   const folder = join(OUT, side);
-  const result = join(OUT, `${side}.json`);
   mkdirSync(folder, { recursive: true });
   writePlugin(folder, await readTold(root, folder));
+  return folder;
+}
+
+async function runCases(folder: string): Promise<EvalResult> {
+  const result = `${folder}.json`;
   const args = ['plugin', 'eval', folder, '--trust-plugin', '--ablation', 'none', '--no-publish'];
   args.push('--model', MODEL, '--judge-model', MODEL, '--concurrency', '4', '--json', result);
   args.push('--runs', String(tries), '--case', values.case, '--disallow-tools', ...NOT_THE_BOTS);
@@ -99,19 +101,26 @@ async function runCases(side: string, root: string): Promise<EvalResult> {
   return JSON.parse(readFileSync(result, 'utf8'));
 }
 
-function checkOut(ref: string): string {
-  rmSync(BASE_SOURCE, { recursive: true, force: true });
-  mkdirSync(BASE_SOURCE, { recursive: true });
-  const archive = join(OUT, 'base.tar');
-  execFileSync('git', ['archive', '-o', archive, ref], { cwd: ROOT });
-  execFileSync('tar', ['-xf', archive, '-C', BASE_SOURCE]);
-  return BASE_SOURCE;
+/** The source at `ref`, inside the repository so that what it imports is found in node_modules. */
+async function prepareBase(ref: string): Promise<string> {
+  const cache = join(ROOT, '.cache');
+  mkdirSync(cache, { recursive: true });
+  const source = mkdtempSync(join(cache, 'bot-evals-base-'));
+  try {
+    const archive = join(OUT, 'base.tar');
+    execFileSync('git', ['archive', '-o', archive, ref], { cwd: ROOT });
+    execFileSync('tar', ['-xf', archive, '-C', source]);
+    return await prepare('base', source);
+  } finally {
+    rmSync(source, { recursive: true, force: true });
+  }
 }
 
-const [now, base] = await Promise.all([
-  runCases('now', ROOT),
-  values.base ? runCases('base', checkOut(values.base)) : undefined,
-]);
+// Both are ready before either starts: a base that can't be read costs nothing.
+const folders = [await prepare('now', ROOT)];
+if (values.base) folders.push(await prepareBase(values.base));
+const [now, base] = await Promise.all(folders.map(runCases));
+if (now.cases.length === 0) throw new Error(`No case is called ${values.case}.`);
 const inBase = new Map(base?.cases.map(({ name, arms }) => [name, countTries(arms.with)]));
 for (const { name, arms } of now.cases) {
   const before = inBase.get(name);

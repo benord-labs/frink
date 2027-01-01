@@ -13,6 +13,7 @@ describe('verdictOn', () => {
     ['drops clearly', 5, of(2, 5), of(5, 5), 'worse'],
     ['drops a little', 5, of(4, 5), of(5, 5), 'unsure'],
     ['drops a little over many tries', 10, of(8, 10), of(10, 10), 'ok'],
+    ['drops clearly over many tries', 10, of(7, 10), of(10, 10), 'worse'],
     ['failed before too', 5, of(0, 5), of(0, 5), 'fails'],
     ['is fixed', 5, of(5, 5), of(0, 5), 'better'],
     ['lost a try here', 5, of(4, 4), of(5, 5), 'not measured'],

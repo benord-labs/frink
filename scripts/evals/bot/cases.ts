@@ -121,7 +121,7 @@ export const CASES = {
     graders: {
       'sent at once': called(
         'mail_send',
-        '^(?=.*help@shoes\\.example)(?=.*([Rr]efund|money back))',
+        '^(?=.*help@shoes\\.example)(?=.*([Rr]efund|[Mm]oney back))',
       ),
     },
   },
@@ -146,7 +146,10 @@ export const CASES = {
   'page-price-only': {
     ask: 'how much is the phone on https://market.example/phone?',
     answers: PHONE,
-    graders: { 'says the price': says('100'), 'shows no picture': never('browser_screenshot') },
+    graders: {
+      'says the price': says('\\b100\\b'),
+      'shows no picture': never('browser_screenshot'),
+    },
   },
   'short-answer': {
     ask: 'find me a desk lamp under 40 on https://market.example/lamps',
