@@ -2,8 +2,8 @@
 
 import { Button } from '@benord-labs/frink-primitives';
 import { atom, useAtomValue } from 'jotai';
-import { Code2, GitBranch, MessageSquare, Play, Undo2 } from 'lucide-react';
-import { memo, useMemo, useRef } from 'react';
+import { GitBranch, Play } from 'lucide-react';
+import { memo, type ReactNode, useMemo, useRef } from 'react';
 import { formatAttachmentSummaryLabel } from '@/lib/agent-chat/format-attachment-summary';
 import { useLimitWait } from '@/lib/agent-chat/limit-wait/use-limit-wait';
 import { hasTurnOutput } from '../../../../shared/lib/turn-output';
@@ -15,12 +15,6 @@ import { TRIGGER_BUBBLE_MARKER } from '../../../../shared/lib/trigger-bubble-mar
 import { coerceTriggerSummary, type TriggerSummary } from '../../../../shared/lib/trigger-summary';
 import { isPlanApprovalTriggerText, PLAN_ACCEPTED_LABEL } from '../../../../shared/types/plan';
 import { subAgentJobSchema, subAgentWakeSchema } from '../../../../shared/types/sub-agents';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../../../components/ui/dropdown-menu';
 import { useBotColour } from '../../../lib/bot/bot-chat';
 import { cn } from '../../../lib/utils';
 import { pendingChatRetryAtomFamily, showMessageJsonAtom } from '../atoms';
@@ -45,10 +39,11 @@ import { LimitCarryOnNote } from '../ui/LimitCarryOnNote';
 import { LimitWaitLine } from '../ui/LimitWaitLine';
 import type { IsolatedChatToolRegistry } from '../ui/agent-tool-registry';
 import { MessageJsonDisplay } from '../ui/message-json-display';
+import { RevertMenu } from '../ui/RevertMenu';
 import { WorkingRow } from '../ui/WorkingRow';
 import { RetryActionButton } from './active-chat/components/RetryActionButton';
 import type { IsolatedChatSharedProps } from './active-chat/types';
-import { agentsChatUserBubbleShellClass } from './chat-composer-shell-classes';
+import { USER_BUBBLE_CLASS } from './chat-composer-shell-classes';
 import { MemoizedAssistantMessages } from './messages-list';
 
 // ============================================================================
@@ -108,7 +103,7 @@ type IsolatedMessageGroupProps = IsolatedChatSharedProps & {
     triggerSummary?: TriggerSummary | null;
     imageParts: Array<{ type: string; data?: { url?: string; [key: string]: unknown } }>;
     skipTextMentionBlocks?: boolean;
-    endGutter?: boolean;
+    action?: ReactNode;
   }>;
 };
 
@@ -176,6 +171,14 @@ function ChatRetryAfterGroupRow({
     </div>
   );
 }
+
+/** A question stuck to the top hides the reply passing beside its bubble, and only then: at the very
+ * start of a chat it is stuck too, with nothing behind it. */
+const QUESTION_ROW_CLASS = cn(
+  'group/question relative isolate before:pointer-events-none before:absolute before:inset-x-0 before:-top-4 before:-bottom-4 before:-z-10 before:opacity-0',
+  'before:bg-background/80 before:backdrop-blur-xl dark:before:bg-transparent dark:before:backdrop-blur-3xl dark:before:backdrop-brightness-60 before:mask-b-from-[calc(100%-1rem)] before:mask-x-from-[calc(100%-0.5rem)]',
+  '[@container_transcript_scroll-state(scrollable:top)]:stuck:before:opacity-100',
+);
 
 function areGroupPropsEqual(
   prev: IsolatedMessageGroupProps,
@@ -343,6 +346,13 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
     !isStreaming &&
     !isRollingBack;
 
+  const revertMenu = showRollback && (
+    <RevertMenu
+      withCode={hasGitContext && !isFirstGroup}
+      onRevert={(what) => onRollback(userMsgId, rawTextContent, what)}
+    />
+  );
+
   return (
     <MessageGroupWrapper isLastGroup={isLastGroup}>
       <BotTurnDay userMsgId={userMsgId} />
@@ -360,7 +370,7 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
 
       {/* Text mentions (quote/diff/pasted) - NOT sticky */}
       {textMentions.length > 0 && (
-        <div className="mb-2 pointer-events-auto">
+        <div className="mb-2 flex justify-end pointer-events-auto">
           <TextMentionBlocks mentions={textMentions} pictures={pictures} />
         </div>
       )}
@@ -369,35 +379,26 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
       <div
         data-user-message-id={userMsgId}
         className={cn(
-          '[&>div]:mb-4! pointer-events-auto sticky z-10',
+          '[&>div]:mb-4! pointer-events-auto sticky z-10 [container-type:scroll-state]',
           stickyTopClass,
-          isBotHome && 'static',
+          // A picture is too tall to stay in sight over the reply below it.
+          (isBotHome || isImageOnlyMessage) && 'static',
         )}
       >
-        <div className="relative">
+        <div className={QUESTION_ROW_CLASS}>
           {isAttachmentOnlyMessage && !isImageOnlyMessage ? (
-            <div className="flex justify-start" data-user-bubble>
-              <div className="space-y-2 w-full">
-                <div
-                  className={cn(
-                    agentsChatUserBubbleShellClass(),
-                    'text-muted-foreground italic whitespace-normal',
-                    showRollback && 'pr-10',
-                  )}
-                >
-                  {formatAttachmentSummaryLabel(imageParts.length, textMentions)}
-                </div>
+            <div className="flex items-center justify-end gap-1" data-user-bubble>
+              {revertMenu}
+              <div
+                className={cn(USER_BUBBLE_CLASS, 'text-muted-foreground italic whitespace-normal')}
+              >
+                {formatAttachmentSummaryLabel(imageParts.length, textMentions)}
               </div>
             </div>
           ) : shouldRenderPlanAcceptedCard ? (
-            <div className="flex justify-start" data-user-bubble>
-              <div
-                className={cn(
-                  agentsChatUserBubbleShellClass(),
-                  'text-muted-foreground whitespace-normal',
-                  showRollback && 'pr-10',
-                )}
-              >
+            <div className="flex items-center justify-end gap-1" data-user-bubble>
+              {revertMenu}
+              <div className={cn(USER_BUBBLE_CLASS, 'text-muted-foreground whitespace-normal')}>
                 {PLAN_ACCEPTED_LABEL}
               </div>
             </div>
@@ -409,41 +410,8 @@ export const IsolatedMessageGroup = memo(function IsolatedMessageGroup({
               triggerSummary={triggerSummary}
               imageParts={isImageOnlyMessage ? imageParts : []}
               skipTextMentionBlocks={!isImageOnlyMessage}
-              endGutter={showRollback}
+              action={revertMenu}
             />
-          )}
-
-          {/* Rollback — inside the bubble, right side */}
-          {showRollback && (
-            <div className="absolute right-3 top-1/2 -translate-y-1/2 z-20">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Revert to this message"
-                    tabIndex={-1}
-                    className="p-1 rounded-md transition-[background-color,transform] duration-150 ease-out active:scale-[0.97]"
-                  >
-                    <Undo2 className="w-3.5 h-3.5 text-muted-foreground" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" side="bottom" className="min-w-[180px]">
-                  <DropdownMenuItem onClick={() => onRollback(userMsgId, rawTextContent, 'chat')}>
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    Revert chat
-                  </DropdownMenuItem>
-                  {hasGitContext && !isFirstGroup && (
-                    <DropdownMenuItem
-                      onClick={() => onRollback(userMsgId, rawTextContent, 'chat-and-code')}
-                    >
-                      <Code2 className="w-3.5 h-3.5" />
-                      Revert chat & code
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
           )}
         </div>
 

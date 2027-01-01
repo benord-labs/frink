@@ -1,7 +1,7 @@
 import { useAtomValue } from 'jotai';
 import { type ReactElement, useMemo } from 'react';
 import { useUncommittedFiles } from '../../../../../lib/agent-chat/use-uncommitted-files';
-import { botHomeAtom } from '@/lib/bot/bot-chat';
+import { botHomeAtom, useBotLook } from '@/lib/bot/bot-chat';
 import { asksOf } from '../../../../../../shared/lib/bot/queue';
 import { useBotQueue } from '../../../../../lib/bot/use-bot-queue';
 import { activeGoalAtom } from '../../../../../lib/commands/goal';
@@ -52,7 +52,10 @@ type StackedCardsInput = Pick<
   'parentChatId' | 'subChatId' | 'queue' | 'changedFilesForSubChat' | 'projectPath' | 'isStreaming'
 >;
 
-/** What the stacked cards show: uncommitted files, Claude's running goal, and a reply read aloud. */
+const NO_FILES: SubChatFileChange[] = [];
+
+/** What the stacked cards show: uncommitted files, Claude's running goal, and a reply read aloud.
+ * The bot's chat is not about code, so its files are not offered for review. */
 function useStackedCards({
   parentChatId,
   subChatId,
@@ -61,7 +64,9 @@ function useStackedCards({
   projectPath,
   isStreaming,
 }: StackedCardsInput) {
-  const uncommittedFiles = useUncommittedFiles(changedFilesForSubChat, projectPath, isStreaming);
+  const isBotHome = useBotLook(parentChatId) !== null;
+  const changedFiles = isBotHome ? NO_FILES : changedFilesForSubChat;
+  const uncommittedFiles = useUncommittedFiles(changedFiles, projectPath, isStreaming);
   const goalAtom = useMemo(
     () => activeGoalAtom(perSubChatMessageIdsAtomFamily(subChatId), messageAtomFamily),
     [subChatId],

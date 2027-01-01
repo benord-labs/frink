@@ -283,7 +283,6 @@ describe('AgentsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Fix the flaky login test/ }));
 
     expect(await screen.findByText('Find why the login test flakes')).toBeInTheDocument();
-    expect(screen.getByText('Response')).toBeInTheDocument();
     expect(screen.getByText('The retry races the token refresh.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Worked for 1m 5s' }));
     fireEvent.click(screen.getByRole('button', { name: /Ran the login tests/ }));

@@ -203,8 +203,8 @@ type MemoizedTextPartProps = {
   text: string;
   messageId: string;
   partIndex: number;
+  /** The turn's answer, as opposed to what it wrote along the way. */
   isFinalText: boolean;
-  visibleStepsCount: number;
   isStreaming?: boolean;
   /** When false, render the text verbatim instead of as markdown (raw toggle). */
   renderMarkdown: boolean;
@@ -228,6 +228,15 @@ function TextSegmentBody({
   return <MemoizedMarkdown content={content} id={id} size="sm" />;
 }
 
+/** What the reply ends on waits for the person, so its last paragraph stands out from the rest. */
+const CLOSING_QUESTION_CLASS =
+  '[&_.chat-markdown>p:last-child]:font-medium [&_.chat-markdown>p:last-child]:text-foreground [&_.chat-markdown>:last-child>p:last-child]:font-medium [&_.chat-markdown>:last-child>p:last-child]:text-foreground';
+
+/** Whether the text ends with a question mark, in any script, whatever markup closes after it. */
+function asks(text: string): boolean {
+  return /[?？؟][*_`"'”’»)]*\s*$/.test(text);
+}
+
 // Inner component - pure render, no hooks that cause re-renders
 // Only re-renders when props change (text, styling props)
 const MemoizedTextPartInner = memo(
@@ -236,7 +245,6 @@ const MemoizedTextPartInner = memo(
     messageId,
     partIndex,
     isFinalText,
-    visibleStepsCount,
     renderMarkdown,
   }: Omit<MemoizedTextPartProps, 'isStreaming'>) {
     const segments = useMemo(() => splitReproduceBlocks(text), [text]);
@@ -245,16 +253,11 @@ const MemoizedTextPartInner = memo(
 
     return (
       <div
-        className={cn('text-foreground px-2', isFinalText && visibleStepsCount > 0 && 'pt-3')}
+        className={cn('text-foreground px-2', isFinalText && asks(text) && CLOSING_QUESTION_CLASS)}
         data-message-id={messageId}
         data-part-index={partIndex}
         data-part-type="text"
       >
-        {isFinalText && visibleStepsCount > 0 && (
-          <div className="text-[12px] uppercase tracking-wider text-muted-foreground/60 font-medium mb-1">
-            Response
-          </div>
-        )}
         {/* Split segments, never verbatim text: raw mode must not dump stripped steps.
             The stable card key keeps it mounted as text appears ahead of it mid-stream. */}
         {segments.map((seg, idx) =>
@@ -278,7 +281,6 @@ const MemoizedTextPartInner = memo(
       prev.messageId === next.messageId &&
       prev.partIndex === next.partIndex &&
       prev.isFinalText === next.isFinalText &&
-      prev.visibleStepsCount === next.visibleStepsCount &&
       prev.renderMarkdown === next.renderMarkdown
     );
   },
@@ -293,7 +295,6 @@ export const MemoizedTextPart = memo(
     messageId,
     partIndex,
     isFinalText,
-    visibleStepsCount,
     isStreaming = false,
     renderMarkdown,
   }: MemoizedTextPartProps) {
@@ -333,7 +334,6 @@ export const MemoizedTextPart = memo(
           messageId={messageId}
           partIndex={partIndex}
           isFinalText={isFinalText}
-          visibleStepsCount={visibleStepsCount}
           renderMarkdown={renderMarkdown}
         />
       </div>
@@ -347,7 +347,6 @@ export const MemoizedTextPart = memo(
       prev.messageId === next.messageId &&
       prev.partIndex === next.partIndex &&
       prev.isFinalText === next.isFinalText &&
-      prev.visibleStepsCount === next.visibleStepsCount &&
       prev.isStreaming === next.isStreaming &&
       prev.renderMarkdown === next.renderMarkdown
     );

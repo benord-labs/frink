@@ -34,6 +34,9 @@ import { BotReply } from '../bot-chat/BotReply';
 import { ChatArtifactCard } from '../ChatArtifactCard';
 import { HtmlArtifactCard } from '../HtmlArtifactCard';
 import { cn } from '../../../lib/utils';
+import { useReading } from '../../../lib/voice/read-aloud';
+import { changedFilesLabel } from '../../../../shared/lib/elapsed-time/format-elapsed-time';
+import { changedPaths } from '../hooks/changed-file-filter';
 import { FileLinkScope } from '../mentions/FileLinkBadge';
 import { PeerMessageQuote } from '../PeerMessageQuote';
 import { SubAgentCard } from '../SubAgentCard';
@@ -142,18 +145,24 @@ const AssistantMessageJsonDebug = memo(function AssistantMessageJsonDebug({
   );
 });
 
+const OLDER_ROW_CLASS =
+  '-mb-4 opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100';
+
 /** Copy / read aloud / usage row for assistant messages. */
 const AssistantMessageFooterRow = memo(function AssistantMessageFooterRow({
   message,
   chatId,
   subChatId,
   isStreaming,
+  isNewest,
   isMobile,
 }: {
   message: Message;
   chatId: string;
   subChatId: string;
   isStreaming: boolean;
+  /** The chat's newest reply keeps its row in sight; older ones show theirs when reached for. */
+  isNewest: boolean;
   isMobile: boolean;
 }) {
   const msgMetadata = message?.metadata as AgentMessageMetadata;
@@ -161,6 +170,7 @@ const AssistantMessageFooterRow = memo(function AssistantMessageFooterRow({
   const answer = getAnswerText(message);
   // One toggle governs every text part of the message (getMessageTextContent joins them).
   const { renderMarkdown, showToggle, toggle } = useChatMarkdownToggle('assistant', text);
+  const isReading = useReading(message.id) !== null;
   if (useBotColour() !== null) {
     if (!text) return null;
     return (
@@ -171,7 +181,12 @@ const AssistantMessageFooterRow = memo(function AssistantMessageFooterRow({
     );
   }
   return (
-    <div className="flex justify-between items-center h-6 px-2 mt-1">
+    <div
+      className={cn(
+        'flex justify-between items-center h-6 px-2 mt-1',
+        !isNewest && !isReading && OLDER_ROW_CLASS,
+      )}
+    >
       <div className="flex items-center gap-0.5">
         {text && (
           <>
@@ -289,6 +304,10 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
     [collapsedStepEntries, nestedToolIds, isAlwaysShown],
   );
   const visibleStepsCount = collapsedSegments.length;
+  const changed = useMemo(
+    () => changedFilesLabel(changedPaths(messagePartsForRender)),
+    [messagePartsForRender],
+  );
   const foldedCallIds = useMemo(
     () => collapsedStepEntries.flatMap(({ part }) => part.toolCallId ?? []),
     [collapsedStepEntries],
@@ -333,7 +352,6 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
               messageId={message.id}
               partIndex={idx}
               isFinalText={isFinalText}
-              visibleStepsCount={isBotHome ? 0 : visibleStepsCount}
               isStreaming={isTextStreaming}
               renderMarkdown={renderMarkdown}
             />
@@ -550,7 +568,6 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
       nestedToolsMap,
       nestedToolIds,
       collapseBeforeIndex,
-      visibleStepsCount,
       status,
       isLastMessage,
       isLastAssistantMessage,
@@ -560,7 +577,6 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
       todoScopeId,
       message.id,
       renderMarkdown,
-      isBotHome,
     ],
   );
 
@@ -572,7 +588,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
       <div
         ref={root}
         data-assistant-message-id={message.id}
-        className={cn('group/message w-full', isBotHome ? 'mb-1' : 'mb-4')}
+        className={cn('group/message flow-root w-full', isBotHome ? 'mb-1' : 'mb-4')}
       >
         {peerMessage && <PeerMessageQuote message={peerMessage} />}
         <div className="flex flex-col gap-1.5">
@@ -583,6 +599,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
                   durationMs={message.metadata?.durationMs}
                   startedAt={message.metadata?.startedAt}
                   continuing={continuing}
+                  changed={changed}
                 />
               }
               toolCallIds={foldedCallIds}
@@ -605,13 +622,15 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         {/* Survives the reload that caused it — the matching error IPC does not. */}
         {interruptedBy && <AgentTurnInterrupted reason={interruptedBy} />}
 
-        {/* One action row per TURN: isLastAssistantMessage is per-group, not chat-wide. */}
-        {hasTextOrPlan && isLastAssistantMessage && (!isStreaming || !isLastMessage) && (
+        {/* One action row per TURN: isLastAssistantMessage is per-group, not chat-wide. It takes the
+            place of the "Working for" line in the same moment, or the chat would jump up and back. */}
+        {hasTextOrPlan && isLastAssistantMessage && !isLiveMessage && (
           <AssistantMessageFooterRow
             message={message}
             chatId={chatId}
             subChatId={subChatId}
             isStreaming={isStreaming}
+            isNewest={isLastMessage}
             isMobile={isMobile}
           />
         )}

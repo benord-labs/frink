@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   agentsChatComposerShellClass,
-  agentsChatUserBubbleShellClass,
+  USER_BUBBLE_CLASS,
   COMPOSER_ACTION_ROW_CLASS,
   COMPOSER_CONTROL_CLASS,
   COMPOSER_CONTROL_LABEL_CLASS,
@@ -75,12 +75,9 @@ describe('composer footer contract', () => {
 });
 
 describe('chat surfaces', () => {
-  it('put user bubbles and the composer on the glass material with its blur', () => {
-    for (const surface of [
-      agentsChatUserBubbleShellClass(),
-      agentsChatComposerShellClass(false, false),
-    ])
-      expect(surface).toMatch(/(^|\s)glass-float(\s|$)/);
+  it('puts the composer on the glass material, and your message on a plain block', () => {
+    expect(agentsChatComposerShellClass(false, false)).toMatch(/(^|\s)glass-float(\s|$)/);
+    expect(USER_BUBBLE_CLASS).not.toMatch(/glass/);
   });
 
   // The composer, flow strip, paused bar, question card and park card all hold the composer's slot.

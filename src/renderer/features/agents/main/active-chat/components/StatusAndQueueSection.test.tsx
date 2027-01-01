@@ -5,6 +5,8 @@ import { Chat } from '@ai-sdk/react';
 import type { UIMessage } from 'ai';
 import { createStore, Provider } from 'jotai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BOT_PROFILE } from '../../../../../../shared/types/bot';
+import { botChatAtom } from '../../../../../lib/bot/bot-chat';
 import { wakeHeldAtomFamily } from '../../../../../lib/stores/active-transport-registry';
 import { startReading, stopReading } from '../../../../../lib/voice/read-aloud';
 import type { SubChatFileChange } from '../../../atoms';
@@ -20,8 +22,13 @@ import { StatusAndQueueSection } from './StatusAndQueueSection';
 // the steer allow-list knows, plus undefined for a still-loading query.
 const accountType = { current: 'claude-code' as 'claude-code' | 'codex' | undefined };
 
+// The chat of the bot always mounts its answers.
+const mutation = { useMutation: () => ({ mutate: () => undefined }) };
+
 vi.mock('../../../../../lib/trpc', () => ({
   trpc: {
+    useUtils: () => ({}),
+    bot: new Proxy({}, { get: () => mutation }),
     claudeCode: {
       getResolvedAccount: {
         useQuery: () => ({ data: { type: accountType.current } }),
@@ -76,6 +83,7 @@ const changedFile = [
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   allCommitted.current = false;
 });
 
@@ -142,6 +150,18 @@ describe('StatusAndQueueSection', () => {
       <StatusAndQueueSection {...baseProps()} changedFilesForSubChat={changedFile} />,
     );
     expect(getByTestId('status-card')).toBeInTheDocument();
+  });
+
+  it('offers no review of files in the chat of the bot', () => {
+    const store = createStore();
+    store.set(botChatAtom, { chatId: 'chat-1', profile: BOT_PROFILE });
+    const { container } = render(
+      <Provider store={store}>
+        <StatusAndQueueSection {...baseProps()} changedFilesForSubChat={changedFile} />
+      </Provider>,
+    );
+    expect(screen.queryByTestId('status-card')).toBeNull();
+    expect(container.firstElementChild).not.toHaveAttribute('data-stacked-cards');
   });
 
   it('renders queue indicator and status card when both queue and changed files are present', () => {

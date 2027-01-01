@@ -224,14 +224,7 @@ function renderReply(
       <TooltipProvider>
         <CurrentChatWorktreeProvider worktreePath={worktreePath} chatId="chat-1">
           <FileLinkBadgeProvider>
-            <MemoizedTextPart
-              text={text}
-              messageId="m1"
-              partIndex={0}
-              isFinalText
-              visibleStepsCount={1}
-              renderMarkdown
-            />
+            <MemoizedTextPart text={text} messageId="m1" partIndex={0} isFinalText renderMarkdown />
           </FileLinkBadgeProvider>
         </CurrentChatWorktreeProvider>
       </TooltipProvider>
@@ -608,7 +601,6 @@ describe('file badges in a chat transcript', () => {
               messageId="m1"
               partIndex={0}
               isFinalText
-              visibleStepsCount={1}
               renderMarkdown
             />
           </section>
@@ -664,7 +656,6 @@ describe('file badges in a chat transcript', () => {
                     messageId="m1"
                     partIndex={0}
                     isFinalText
-                    visibleStepsCount={0}
                     renderMarkdown
                   />
                 </FileLinkBadgeProvider>
@@ -718,7 +709,6 @@ function renderScopedReply(
                     messageId="m1"
                     partIndex={partIndex}
                     isFinalText
-                    visibleStepsCount={0}
                     renderMarkdown
                   />
                 ))}

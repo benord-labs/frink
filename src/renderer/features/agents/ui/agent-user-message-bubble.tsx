@@ -28,7 +28,7 @@ import {
 import { cn } from '../../../lib/utils';
 import { parseSlashCommandDisplayParts } from '../commands/parse-slash-command-display';
 import { dataImageSrc, splitPagePictures } from '../lib/message-parts';
-import { agentsChatUserBubbleShellClass } from '../main/chat-composer-shell-classes';
+import { USER_BUBBLE_CLASS } from '../main/chat-composer-shell-classes';
 import {
   MentionChip,
   RenderFileMentions,
@@ -61,8 +61,8 @@ type AgentUserMessageBubbleProps = {
   }>;
   /** If true, renders only images and text - no TextMentionBlocks (they're rendered by parent) */
   skipTextMentionBlocks?: boolean;
-  /** Reserves the bubble's right edge for an overlaid control so text never runs under it. */
-  endGutter?: boolean;
+  /** A control for this message, drawn beside the bubble. */
+  action?: ReactNode;
   /** A borderless block, for a panel where a bordered card would read as a second input box. */
   flat?: boolean;
 };
@@ -83,7 +83,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
   triggerSummary,
   imageParts: messageImages = [],
   skipTextMentionBlocks = false,
-  endGutter = false,
+  action,
   flat = false,
 }: AgentUserMessageBubbleProps) {
   const [isExpanded, setIsExpanded] = useState(false);
@@ -176,11 +176,14 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
   const isOverflowing = showGradient && !isExpanded;
   const botColour = useBotColour();
   const isBotHome = botColour !== null;
-  const plainShell = flat ? FLAT_SHELL : agentsChatUserBubbleShellClass();
+  const plainShell = flat ? FLAT_SHELL : USER_BUBBLE_CLASS;
   const shell = isBotHome ? cn(BOT_BUBBLE_CLASS, BOT_ACCENT_CLASS) : plainShell;
 
   // After all hooks: hidden wake prompts render nothing.
   if (isHiddenWake) return null;
+
+  // A card fills the column, so there is no room beside it: the control sits in its corner.
+  const cardAction = action && <div className="absolute top-1.5 right-1.5">{action}</div>;
 
   // Answer messages are generated and text-only — never images or mentions — so the card replaces
   // the bubble body entirely. It keeps `data-user-bubble` (MessageGroup measures it for
@@ -189,26 +192,30 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
     return (
       <div className="flex justify-start" data-user-bubble>
         <div
-          className="w-full"
+          className="relative w-full"
           data-message-id={messageId}
           data-part-index={0}
           data-part-type="text"
         >
           <AnsweredQuestionsCard entries={answeredQuestions} />
+          {cardAction}
         </div>
       </div>
     );
   }
 
+  const hasText = !triggerData && Boolean(commandText || cleanedText);
+
   return (
     <div className="flex justify-start" data-user-bubble>
       <div
-        className={cn('w-full', isBotHome ? 'flex flex-col items-end gap-2 px-2' : 'space-y-2')}
+        className={cn('flex w-full flex-col gap-2', !flat && 'items-end', isBotHome && 'px-2')}
         style={botColour ? botAccentStyle(botColour) : undefined}
       >
         {/* Show attached images from stored message */}
         {imageParts.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
+          <div className={cn('flex flex-wrap items-center gap-1.5', !flat && 'justify-end')}>
+            {!hasText && action}
             {(() => {
               const images = imageParts.map((img, idx) => ({
                 id: `${messageId}-img-${idx}`,
@@ -226,6 +233,7 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
                   url={img.url}
                   allImages={allImages}
                   imageIndex={idx}
+                  large
                 />
               ));
             })()}
@@ -238,22 +246,31 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
         {/* Trigger bubble - clean summary for triggered tasks */}
         {/* The card stands in for the text, so it carries the search scroll-to-match anchor. */}
         {triggerData && (
-          <div data-message-id={messageId} data-part-index={0} data-part-type="text">
+          <div
+            className="relative w-full"
+            data-message-id={messageId}
+            data-part-index={0}
+            data-part-type="text"
+          >
             <TriggerBubble
               data={triggerData}
               triggerContext={triggerContext}
               fullPrompt={triggerFullPrompt}
             />
+            {imageParts.length === 0 && cardAction}
           </div>
         )}
         {/* Task bubble - show attached task metadata */}
-        {taskData && <TaskBubble data={taskData} />}
+        {taskData && (
+          <div className="w-full">
+            <TaskBubble data={taskData} />
+          </div>
+        )}
         {/* Text bubble with inline expand/collapse */}
-        {!triggerData && (commandText || cleanedText) ? (
-          <>
-            {/* One opaque card: the clipped text, its fade and the toggle row, so a bubble stuck to
-                the top of the chat never lets text scroll through beside the toggle. */}
-            <div className={cn(shell, endGutter && 'pr-10')}>
+        {hasText ? (
+          <div className={cn('flex w-full items-center gap-1', !flat && 'justify-end')}>
+            {action}
+            <div className={shell}>
               <div className="relative">
                 <div
                   ref={contentRef}
@@ -333,15 +350,14 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
                 </div>
               )}
             </div>
-          </>
-        ) : (imageParts.length > 0 || textMentions.length > 0) && !skipTextMentionBlocks ? (
+          </div>
+        ) : textMentions.length > 0 && !skipTextMentionBlocks ? (
           // Show "Using X" summary when no text but have attachments rendered inline
           <div
             className={cn(
               shell,
               isBotHome ? BOT_ACCENT_MUTED_CLASS : 'text-muted-foreground',
               'italic whitespace-normal',
-              endGutter && 'pr-10',
             )}
           >
             {formatAttachmentSummaryLabel(imageParts.length, textMentions)}

@@ -17,8 +17,25 @@ export function formatWorkingLabel(ms: number): string {
 
 /** A finished turn's collapsed header: "Worked for 1m 20s", or "Worked" when it was not timed. A
  * turn whose chat still waits on background work is only paused, so it says it carries on. */
-export function formatWorkedLabel(durationMs: number | undefined, continuing = false): string {
+export function formatWorkedLabel(
+  durationMs: number | undefined,
+  continuing = false,
+  changed = '',
+): string {
   const elapsed = formatElapsedTime(durationMs ?? 0);
   const worked = elapsed ? `Worked for ${elapsed}` : 'Worked';
-  return continuing ? `${worked} so far · continuing in the background` : worked;
+  return [
+    continuing ? `${worked} so far` : worked,
+    changed,
+    continuing ? 'continuing in the background' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** What a turn did to files, for its header: the name of the one it changed, or how many. */
+export function changedFilesLabel(paths: readonly string[]): string {
+  const files = new Set(paths);
+  if (files.size !== 1) return files.size ? `changed ${files.size} files` : '';
+  return `changed ${paths[0].split(/[\\/]/).pop()}`;
 }
