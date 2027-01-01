@@ -114,7 +114,7 @@ function useRevealed<T extends HTMLElement>(
     if (until === null || !element || Date.now() > until) return;
     reveal();
     // At once: a turn far from the view is not laid out, and its size reports nothing until it is.
-    scrollTo(element, block);
+    if (block === 'start') scrollTo(element, block);
     // Its output opens and fills in over the next moments: keep the whole card above the composer.
     const follow = new ResizeObserver(() => scrollTo(element, block));
     follow.observe(element);
