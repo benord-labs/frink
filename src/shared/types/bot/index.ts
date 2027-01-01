@@ -16,10 +16,16 @@ export type BotJobState =
 export const BOT_ASK_KINDS = ['question', 'sign_in', 'human_check', 'warning'] as const;
 export type BotAskKind = (typeof BOT_ASK_KINDS)[number];
 
-/** `time` is local, 'HH:MM'; `weekdays` is Monday to Friday; `at` is epoch ms; `event` is each time
- * the app tells that news. */
+/** From Sunday, as a `Date` counts them. */
+export const BOT_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+
+/** `time` is local, 'HH:MM'; `weekdays` is Monday to Friday; `day` is of the month, or its last one if
+ * that comes first; `at` is epoch ms; `event` is each time the app tells that news. */
 export type BotRoutineWhen =
-  | { kind: 'daily' | 'weekdays'; time: string }
+  | { kind: 'daily'; time: string }
+  | { kind: 'weekdays'; time: string }
+  | { kind: 'weekly'; days: (typeof BOT_DAYS)[number][]; time: string }
+  | { kind: 'monthly'; day: number; time: string }
   | { kind: 'every'; minutes: number }
   | { kind: 'once'; at: number }
   | BotNewsWhen;

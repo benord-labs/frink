@@ -9,7 +9,7 @@ import { type InstalledApp, installedApps } from '../../../apps/installed';
 import { remindFromChat } from '../../follow-ups';
 import { botHost } from '../../host';
 import { beginsAt } from '../../replies';
-import { assertFits, comingUp, deleteRoutine, saveRoutine } from '../../routines';
+import { assertFits, comingUp, deleteRoutine, saveRoutine, skipDays } from '../../routines';
 import { cancelJob } from '../../runner';
 import { isPublicSite } from '../../scope';
 import {
@@ -24,7 +24,7 @@ import {
   wasReminded,
 } from '../../store';
 import { PROOF } from '../../tools';
-import { laterAt, localTime } from '../../when';
+import { laterAt, localTime, startOfDay } from '../../when';
 import { namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
 import { agreedTo, asksForLater, saidLately } from '../consent';
@@ -138,6 +138,26 @@ export function unschedule({ id }: Input<'unschedule'>): string {
   if (!comingUp().some((task) => task.id === id)) throw noTask(id);
   deleteRoutine(id);
   return 'Dropped.';
+}
+
+/** Only ever leaves some out, so it needs no yes. */
+export function skip({ id, first, last, back }: Input<'skip'>): string {
+  const task = comingUp().find((each) => each.id === id);
+  if (!task) throw noTask(id);
+  if (task.when.kind === 'once' || task.when.kind === 'event') {
+    throw new ToolRefusal('That one does not repeat. Drop it with unschedule.');
+  }
+  const [from, until] = [startOfDay(first), startOfDay(last, 1)];
+  if (until <= from) throw new ToolRefusal('last is before first.');
+  if (until <= botHost.now()) {
+    throw new ToolRefusal(`Those days are over. It is ${localTime(botHost.now())} now.`);
+  }
+  const out = skipDays(id, { from, until }, back).map(
+    (days) => `${localTime(days.from)} until ${localTime(days.until)}`,
+  );
+  const nextAt = comingUp().find((each) => each.id === id)?.nextAt ?? null;
+  const next = nextAt === null ? '' : ` Next: ${localTime(nextAt)}.`;
+  return `Left out now: ${out.join('; ') || 'nothing'}.${next}`;
 }
 
 /** For an answer that waits for its time. */
