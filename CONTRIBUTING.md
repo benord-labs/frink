@@ -42,8 +42,9 @@ claim against the QA build (`scripts/qa/README.md`).
 
 ### What the bot is told
 
-When you change the bot's instructions (`src/main/lib/bot/home/prompt.ts`) or the description of a tool
-it has, a unit test can't show what that does. Try it on a real model:
+When you change the bot's instructions in its chat (`src/main/lib/bot/home/prompt.ts`) or in its jobs
+(`src/main/lib/bot/prompt.ts`), or the description of a tool it has, a unit test can't show what that
+does. Try it on a real model:
 
 ```bash
 bun run eval:bot --base origin/main                     # every case, before and after your change
@@ -61,9 +62,9 @@ doesn't run it.
 - `worse` is at least 3 fewer passes than the base. `unsure` is 1 or 2 fewer: run that case again with
   `--runs 10`. It finds large drops, not small ones.
 
-It tries one message in a new chat, on one model, with made-up answers from every tool. It doesn't cover
-longer chats, question cards, web search, or the notes Frink adds to a message. What must never happen
-belongs in code, not in the instructions.
+It tries one message in a new chat or one run of a job, on one model, with made-up answers from every
+tool. It doesn't cover longer chats, question cards, web search, or the notes Frink adds to a message.
+What must never happen belongs in code, not in the instructions.
 
 ## Committing
 
