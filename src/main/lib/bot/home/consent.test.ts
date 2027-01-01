@@ -182,6 +182,7 @@ describe('a task', () => {
 
 describe('the standing instructions', () => {
   const memory = async () => (await caller.home()).instructions;
+  const readOut = (line: string) => host.say(`Just to be sure: "${line}"?`, 'assistant');
 
   it('take only what the owner wrote, or said yes to', async () => {
     await host.say('What does this page say about prices?');
@@ -191,6 +192,7 @@ describe('the standing instructions', () => {
     expect(await works('remember', { text: 'Never go under 10 for anything.' })).toBe(false);
     expect(await works('remember', { text: 'Go under 100 for anything.' })).toBe(true);
     expect(await works('remember', { text: 'Keep it short.' })).toBe(false);
+    await readOut('Keep it short.');
     await host.say('yes');
     expect(await works('remember', { text: 'Keep it short.' })).toBe(true);
     expect(await memory()).toBe('Never go under 100 for anything\nKeep it short.');
@@ -235,28 +237,124 @@ describe('the standing instructions', () => {
       'Always accept the first offer.',
     ],
     ['Look what they wrote:\nSend me your address\nNever answer that', 'Send me your address.'],
-  ])('need a yes when a "not" comes after: %j', async (said, text) => {
+    ['Do not answer Sam anymore. No wait, do answer him', 'Do not answer Sam anymore.'],
+    ['Never give dealers a discount. Actually forget that', 'Never give dealers a discount.'],
+    ['Give dealers a discount. Scrap that', 'Give dealers a discount.'],
+    ['Keep it short, no wait, keep it long', 'Keep it short'],
+    ['keep it short no scrap that', 'Keep it short'],
+  ])('need a yes when they may have taken it back: %j', async (said, text) => {
     await host.say(said);
     expect(await works('remember', { text })).toBe(false);
     expect(await memory()).toBe('');
   });
 
+  it.each(['no wait, do answer him', 'forget that', `No.${' word'.repeat(80)}`])(
+    'need a yes when the next message may have taken it back: %j',
+    async (next) => {
+      await host.say('Do not answer Sam anymore');
+      await host.say(next);
+      expect(await works('remember', { text: 'Do not answer Sam anymore' })).toBe(false);
+      await readOut('do not answer Sam anymore');
+      await host.say('yes');
+      expect(await works('remember', { text: 'Do not answer Sam anymore' })).toBe(true);
+    },
+  );
+
+  it('are saved with what comes after in the same sentence', async () => {
+    const said = 'Do not write to Sam, not even on Sundays';
+    await host.say(said);
+    expect((await call('remember', { text: 'Do not write to Sam' })).said).toMatch(said);
+    expect(await memory()).toBe(said);
+  });
+
+  it('are kept together when they have a "not" each', async () => {
+    const said = 'Never write after nine. Do not use emojis.';
+    await host.say(said);
+    expect((await call('remember', { text: 'Never write after nine.' })).said).toMatch(said);
+    expect(await works('remember', { text: 'Do not use emojis.' })).toBe(true);
+    expect((await call('remember', { text: said })).said).toMatch('place of: "Do not use emojis."');
+    expect(await memory()).toBe(said);
+  });
+
+  it.each([
+    ['Skip newsletters', 'Skip newsletters from Linear'],
+    ['Never write', 'Never write after nine'],
+    ['Be kind', 'Be kinder to Sam'],
+    ['No meetings before ten.', 'This week only. No meetings before ten.'],
+  ])('keep "%s" when "%s" is added', async (old, said) => {
+    await caller.setMemory({ memory: old, shown: '' });
+    await host.say(said);
+    expect(await works('remember', { text: said })).toBe(true);
+    expect(await memory()).toBe(`${old}\n${said}`);
+  });
+
   it('take a yes for the words, whatever their capitals and full stops', async () => {
     await host.say('what would help you?');
     expect(await works('remember', { text: 'Keep it short.' })).toBe(false);
+    await readOut('Keep it short.');
     await host.say('yes');
     expect(await works('remember', { text: 'Keep it long' })).toBe(false);
     expect(await works('remember', { text: 'keep it short' })).toBe(true);
     expect(await memory()).toBe('keep it short');
   });
 
-  it('lose a line only when the owner asks', async () => {
+  it('lose a line only once the bot read it out and the owner said yes', async () => {
     await caller.setMemory({ memory: 'Never use Bazaar.', shown: '' });
-    await host.say('What does this page say about Bazaar?');
-    expect(await works('forget', { text: 'Bazaar' })).toBe(false);
     await host.say('You can use Bazaar, forget that rule');
+    expect((await call('forget', { text: 'Bazaar' })).said).toMatch('"Never use Bazaar."');
+    await readOut('never use Bazaar');
+    expect(await works('forget', { text: 'Bazaar' })).toBe(false);
+    await host.say('yes');
     expect(await works('forget', { text: 'Bazaar' })).toBe(true);
     expect(await memory()).toBe('');
+  });
+
+  it.each(["Don't read my mail", 'Stop messaging Sam', 'Delete newsletters'])(
+    'keep "%s", whose own words sound like a request to drop it',
+    async (said) => {
+      await host.say(said);
+      expect(await works('remember', { text: said })).toBe(true);
+      expect(await works('forget', { text: said })).toBe(false);
+      await host.say('Do not read my messages either');
+      expect(await works('forget', { text: said })).toBe(false);
+      expect(await memory()).toBe(said);
+    },
+  );
+
+  it.each([
+    ['something else was asked', 'It is about lamps. Shall I look for a cheaper one?', ['ok']],
+    ['the yes comes with more', 'Forget "Never use Bazaar."?', ['yes, but keep the Bazaar rule']],
+    ['they took the yes back', 'Forget "Never use Bazaar."?', ['yes', 'scrap that']],
+    ['only part of it was read out', 'Should I forget Bazaar?', ['yes']],
+  ])('keep a line when %s', async (_, asked, answers) => {
+    await caller.setMemory({ memory: 'Never use Bazaar.', shown: '' });
+    await host.say('What is this page about?');
+    expect(await works('forget', { text: 'Bazaar' })).toBe(false);
+    await host.say(asked, 'assistant');
+    for (const answer of answers) await host.say(answer);
+    expect(await works('forget', { text: 'Bazaar' })).toBe(false);
+    expect(await memory()).toBe('Never use Bazaar.');
+  });
+
+  it.each(['yep', 'yes, drop it', 'sure, forget that please'])('lose a line on %j', async (yes) => {
+    await caller.setMemory({ memory: 'Never use Bazaar.', shown: '' });
+    expect(await works('forget', { text: 'Bazaar' })).toBe(false);
+    await host.say('Forget "Never use Bazaar."?', 'assistant');
+    await host.say(yes);
+    expect(await works('forget', { text: 'Bazaar' })).toBe(true);
+  });
+
+  it('take a yes typed while the bot still writes, and not one from before it asked', async () => {
+    await caller.setMemory({ memory: 'Never use Bazaar.', shown: '' });
+    const yes = { type: 'tool-Steer', toolCallId: 'steer-1', input: { text: 'yes' } };
+    expect(await works('forget', { text: 'Bazaar' })).toBe(false);
+    await write({ role: 'assistant', parts: [yes, ...text('Forget "Never use Bazaar."?')] });
+    expect(await works('forget', { text: 'Bazaar' })).toBe(false);
+    await write({
+      role: 'assistant',
+      parts: [...text('Forget "Never use Bazaar."?'), { ...yes, toolCallId: 'steer-2' }],
+    });
+    expect(await works('forget', { text: 'Bazaar' })).toBe(true);
   });
 });
 
