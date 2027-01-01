@@ -1,5 +1,6 @@
 // bun run eval:bot [--base <git ref>] [--runs <n>] [--case <glob>]
-// Tries every case on a real model with what this checkout tells the bot, and with what `base` told it.
+// Tries every case on a real model with what this checkout tells the bot, and with what it was told
+// where this branch left `base`.
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -7,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ANSWERS, type Case, CASES, type Grader, MAIL_TOOLS } from './cases';
-import { readTold, type Told } from './told';
+import { readChat, readJob } from './told';
 import { countTries, type EvalResult, IS_BAD, verdictOn } from './verdict';
 
 const ROOT = resolve(import.meta.dirname, '../../..');
@@ -15,8 +16,8 @@ const ROOT = resolve(import.meta.dirname, '../../..');
 const OUT = mkdtempSync(join(tmpdir(), 'bot-evals-'));
 const CLAUDE = join(ROOT, `resources/bin/${process.platform}-${process.arch}/claude`);
 const MODEL = 'claude-sonnet-5-6';
-// The bot's own chat has none of these, but for ToolSearch: without it every tool's description is in
-// view from the start, as the app has it there.
+// The bot has none of these, but for ToolSearch in its own chat: without it every tool's description is
+// in view from the start, as the app has it there.
 const NOT_THE_BOTS = ['Agent', 'Skill', 'Glob', 'Grep', 'ToolSearch'];
 
 // What vitest.setup.ts does for tests: no Electron is downloaded, and crash reporting, which needs a
@@ -50,29 +51,32 @@ const inFull = (grader: Grader) =>
     ? { ...grader, tool: `mcp__plugin_frink_frink__${grader.tool}` }
     : grader;
 
-function writePlugin(folder: string, { prompt, tools }: Told): void {
+async function writePlugin(folder: string, root: string): Promise<void> {
   const write = (file: string, content: string) => {
     mkdirSync(dirname(join(folder, file)), { recursive: true });
     writeFileSync(join(folder, file), content);
   };
-  const all = [...tools, ...MAIL_TOOLS];
-  const usual = new Map(Object.entries(ANSWERS));
+  const chat = await readChat(root, folder);
+  const job = await readJob(root);
+  const usual = Object.entries(ANSWERS);
   write('.claude-plugin/plugin.json', JSON.stringify({ name: 'frink', version: '0.0.0' }));
   write('.mcp.json', JSON.stringify({ mcpServers: { frink: { command: 'false' } } }));
-  write('evals/mocks/frink/_tools.json', JSON.stringify({ tools: all }));
-  for (const { name } of all) {
-    const answer = usual.get(name);
-    const head = { type: 'fixed', error: answer === undefined };
-    write(`evals/mocks/frink/${name}.md`, markdown(head, answer ?? 'That did not work.'));
-  }
-  for (const [name, { ask, answers = {}, graders }] of Object.entries<Case>(CASES)) {
+  for (const [name, each] of Object.entries<Case>(CASES)) {
+    const { prompt, tools } =
+      'job' in each ? job : { ...chat, tools: [...chat.tools, ...MAIL_TOOLS] };
     const head = { max_turns: 15, timeout_seconds: 120, append_system_prompt: prompt };
-    write(`evals/${name}/prompt.md`, markdown(head, ask));
-    for (const [tool, answer] of Object.entries(answers)) {
-      if (!all.some((each) => each.name === tool)) continue;
-      write(`evals/${name}/mocks/frink/${tool}.md`, markdown({ type: 'fixed' }, answer));
+    write(
+      `evals/${name}/prompt.md`,
+      markdown(head, 'job' in each ? job.message(each.job) : each.ask),
+    );
+    write(`evals/${name}/mocks/frink/_tools.json`, JSON.stringify({ tools }));
+    const answers = new Map([...usual, ...Object.entries(each.answers ?? {})]);
+    for (const { name: tool } of tools) {
+      const answer = answers.get(tool);
+      const type = { type: 'fixed', error: answer === undefined };
+      write(`evals/${name}/mocks/frink/${tool}.md`, markdown(type, answer ?? 'That did not work.'));
     }
-    for (const [title, grader] of Object.entries(graders)) {
+    for (const [title, grader] of Object.entries(each.graders)) {
       const { criteria, ...rest } = { criteria: undefined, ...inFull(grader) };
       write(`evals/${name}/graders/${title}.md`, markdown(rest, criteria));
     }
@@ -83,7 +87,7 @@ function writePlugin(folder: string, { prompt, tools }: Told): void {
 async function prepare(side: string, root: string): Promise<string> {
   const folder = join(OUT, side);
   mkdirSync(folder, { recursive: true });
-  writePlugin(folder, await readTold(root, folder));
+  await writePlugin(folder, root);
   return folder;
 }
 
@@ -103,12 +107,16 @@ async function runCases(folder: string): Promise<EvalResult> {
 
 /** The source at `ref`, inside the repository so that what it imports is found in node_modules. */
 async function prepareBase(ref: string): Promise<string> {
+  // Not `ref` itself: what was merged there since is no part of this branch.
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+  const left = git('merge-base', 'HEAD', ref).trim();
+  console.log(`Base: ${git('log', '-1', '--format=%h %s', left).trim()}`);
   const cache = join(ROOT, '.cache');
   mkdirSync(cache, { recursive: true });
   const source = mkdtempSync(join(cache, 'bot-evals-base-'));
   try {
     const archive = join(OUT, 'base.tar');
-    execFileSync('git', ['archive', '-o', archive, ref], { cwd: ROOT });
+    git('archive', '-o', archive, left);
     execFileSync('tar', ['-xf', archive, '-C', source]);
     return await prepare('base', source);
   } finally {
