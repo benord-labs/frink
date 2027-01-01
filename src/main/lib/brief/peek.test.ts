@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import * as database from '../db';
+import { chats, claudeCodeCredentials, subChatMessages, subChats } from '../db/schema';
+import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
+import * as limitWaits from '../limit-waits';
+import * as mobileChat from '../mobile/domain/chat';
+import { peekTabs } from './peek';
+import { storeRows } from './store';
+
+let db: TestDb;
+
+function seed(id: string, text: string, chat: Partial<typeof chats.$inferInsert> = {}) {
+  db.insert(chats)
+    .values({ id, name: `Chat ${id}`, accountId: 'login', ...chat })
+    .run();
+  db.insert(subChats)
+    .values({ id: `${id}-1`, chatId: id, updatedAt: new Date() })
+    .run();
+  const message = JSON.stringify({
+    id: `${id}-m`,
+    role: 'assistant',
+    parts: [{ type: 'text', text }],
+  });
+  db.insert(subChatMessages)
+    .values({ subChatId: `${id}-1`, seq: 0, message })
+    .run();
+}
+
+beforeEach(() => {
+  db = freshDb();
+  vi.spyOn(database, 'getDatabase').mockReturnValue(db);
+  vi.spyOn(limitWaits, 'listLimitWaits').mockReturnValue([]);
+  db.insert(claudeCodeCredentials).values({ id: 'login', type: 'claude-code' }).run();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+it('gives a waiting chat its question, and opens it at the message that asks', async () => {
+  seed('a', 'Should I merge it?');
+  const { peeks, rows } = await peekTabs(['a-1']);
+  expect(peeks).toMatchObject([
+    {
+      id: 'a-1',
+      chat: 'Chat a',
+      state: 'needs_you',
+      target: { chatId: 'a', subChatId: 'a-1', messageId: 'a-m' },
+      row: { key: 'ask:a-1', title: 'Should I merge it?' },
+    },
+  ]);
+  expect(rows.map(({ row }) => row.key)).toEqual(['ask:a-1']);
+});
+
+it('tells a finished chat from one still at work', async () => {
+  seed('a', 'All done.');
+  seed('b', 'On it.');
+  vi.spyOn(mobileChat, 'subChatActivity').mockImplementation((id) =>
+    id === 'b-1' ? 'running' : 'idle',
+  );
+  const { peeks } = await peekTabs(['a-1', 'b-1']);
+  expect(peeks.map(({ id, state, row }) => [id, state, row])).toEqual([
+    ['a-1', 'done', null],
+    ['b-1', 'working', null],
+  ]);
+});
+
+it('leaves out a chat that is archived, was never there or is the bot’s own', async () => {
+  seed('a', 'Should I merge it?', { archivedAt: new Date() });
+  expect(await peekTabs(['a-1', 'nope'])).toEqual({ peeks: [], rows: [] });
+});
+
+it('still says that a chat put aside in the brief needs the person, without asking again', async () => {
+  seed('a', 'Should I merge it?');
+  const [asking] = (await peekTabs(['a-1'])).rows;
+  storeRows([{ subChatId: 'a-1', textHash: asking.row.reply?.textHash ?? '', dismissed: true }]);
+  const { peeks, rows } = await peekTabs(['a-1']);
+  expect(peeks).toMatchObject([{ state: 'needs_you', row: null }]);
+  expect(rows).toEqual([]);
+});
+
+it('says that Frink takes up a chat again once its usage limit is over', async () => {
+  seed('a', 'You have hit your limit.');
+  vi.spyOn(limitWaits, 'listLimitWaits').mockReturnValue([
+    {
+      chatId: 'a',
+      subChatId: 'a-1',
+      provider: 'claude-code',
+      state: 'waiting',
+      kind: 'continue',
+      restart: null,
+      resetsAt: Date.now() + 60_000,
+      resumeAt: Date.now() + 60_000,
+      keepsAwake: false,
+    },
+  ]);
+  expect((await peekTabs(['a-1'])).peeks).toMatchObject([{ state: 'paused', row: null }]);
+});

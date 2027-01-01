@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { afterEach, describe, expect, it } from 'vitest';
+import { remarkChatLinks } from '../lib/chat-links/remark-chat-links';
 import { FILE_LINK_ELEMENT, remarkFileLinks } from '../lib/file-links/remark-file-links';
 import { MENTION_ELEMENT, MENTION_REMARK_PLUGINS } from '../lib/mentions/remark-mentions';
 import {
@@ -47,11 +48,12 @@ describe('stripEmojis', () => {
 // render-time win. If any of these break, the 73ms `Ct` regression is back.
 
 describe('REMARK_PLUGINS', () => {
-  it('contains remarkGfm, remarkBreaks, the mention plugins and file links in order (GFM first so breaks extend it)', () => {
+  it('contains remarkGfm, remarkBreaks, the mention plugins, chat links and file links in order (GFM first so breaks extend it)', () => {
     expect(REMARK_PLUGINS).toEqual([
       remarkGfm,
       remarkBreaks,
       ...MENTION_REMARK_PLUGINS,
+      remarkChatLinks,
       remarkFileLinks,
     ]);
   });

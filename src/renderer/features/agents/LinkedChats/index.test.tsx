@@ -1,0 +1,176 @@
+// @vitest-environment happy-dom
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { z } from 'zod';
+import { ChatMarkdownRenderer } from '@/components/chat-markdown-renderer';
+import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
+import type { BriefAnswer, BriefRow } from '../../../../shared/types/brief';
+import type { ChatPeek } from '../../../../shared/types/brief/peek';
+import { LinkedChats } from '.';
+
+vi.hoisted(() => {
+  Object.assign(globalThis, {
+    electronTRPC: { onMessage: () => () => undefined, sendMessage: () => undefined },
+  });
+});
+
+const target = { chatId: 'c', subChatId: 'tab-1', messageId: 'm' };
+const peek: ChatPeek = {
+  id: 'tab-1',
+  chat: 'Lamp photos',
+  project: 'lamp-shop',
+  state: 'needs_you',
+  says: 'Should I make them smaller?',
+  at: Date.now(),
+  target,
+  row: {
+    key: 'ask:tab-1',
+    kind: 'ask',
+    chatId: 'c',
+    subChatId: 'tab-1',
+    chat: 'Lamp photos',
+    project: 'lamp-shop',
+    title: 'Should I make them smaller?',
+    why: null,
+    options: ['Yes', 'No'],
+    since: Date.now(),
+    reply: { messageId: 'm', textHash: 'h' },
+    target,
+  },
+};
+const TEXT = 'See [the photos](frink://chat/tab-1) and [an old one](frink://chat/gone).';
+
+const wordsSchema = z.object({ text: z.string() });
+
+type Shown = {
+  isNewest?: boolean;
+  fails?: string;
+  answers?: BriefAnswer[];
+  row?: Partial<BriefRow>;
+};
+
+function show({ isNewest = true, fails, answers = [], row = {} }: Shown = {}) {
+  const asked = vi.fn();
+  renderWithTrpc(
+    <LinkedChats text={TEXT} isNewest={isNewest} isStreaming={false}>
+      <ChatMarkdownRenderer content={TEXT} />
+    </LinkedChats>,
+    async ({ path, input }) => {
+      if (path === 'brief.peek') return [{ ...peek, row: peek.row && { ...peek.row, ...row } }];
+      if (path === 'brief.answers') return [...answers];
+      asked(path, input);
+      if (path === 'brief.undo') return true;
+      if (path !== 'brief.answer') return null;
+      if (fails) throw new Error(fails);
+      return {
+        id: 'a',
+        rowKey: 'ask:tab-1',
+        ...wordsSchema.parse(input),
+        state: 'held',
+        sendsAt: 1,
+        reason: null,
+      };
+    },
+  );
+  return asked;
+}
+
+it('opens a linked chat where it asks, and leaves one that is gone as words', async () => {
+  const asked = show();
+  fireEvent.click(await screen.findByRole('link', { name: 'the photos' }));
+  await waitFor(() => expect(asked).toHaveBeenCalledWith('brief.openTarget', target));
+  expect(screen.queryByRole('link', { name: 'an old one' })).toBeNull();
+  expect(screen.getByText(/an old one/)).toBeTruthy();
+});
+
+it('sends an answer once, with the question it was given for, and offers to undo it', async () => {
+  const asked = show();
+  const yes = await screen.findByRole('button', { name: 'Yes' });
+  fireEvent.click(yes);
+  fireEvent.click(yes);
+  await screen.findByRole('button', { name: 'Undo' });
+  const sent = asked.mock.calls.filter(([path]) => path === 'brief.answer');
+  expect(sent).toEqual([
+    ['brief.answer', { rowKey: 'ask:tab-1', reply: peek.row?.reply, text: 'Yes' }],
+  ]);
+});
+
+it('says an answer is sent once it has left', async () => {
+  const listeners: (() => void)[] = [];
+  const on = (_channel: string, heard: () => void) => {
+    listeners.push(heard);
+    return () => undefined;
+  };
+  vi.stubGlobal('desktopApi', { on });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const answers: BriefAnswer[] = [];
+  show({ answers });
+  fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
+  await screen.findByRole('button', { name: 'Undo' });
+  const sent: BriefAnswer = {
+    id: 'a',
+    rowKey: 'ask:tab-1',
+    text: 'Yes',
+    state: 'sent',
+    sendsAt: Date.now() + 1000,
+    reason: null,
+  };
+  answers.push(sent);
+  for (const heard of listeners) heard();
+  expect(await screen.findByText('Sent: Yes')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+});
+
+it('says why an answer was not sent, and lets you answer again', async () => {
+  show({ fails: 'That chat has moved on.' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
+  expect(await screen.findByText('Not sent. That chat has moved on.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Yes' })).toBeTruthy();
+});
+
+it('asks nothing under a reply that is no longer the newest', async () => {
+  show({ isNewest: false });
+  await screen.findByRole('link', { name: 'the photos' });
+  expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
+});
+
+it('sends own words on Enter, and gives them back when they are undone', async () => {
+  const asked = show({ row: { options: [] } });
+  const box = await screen.findByRole('textbox');
+  fireEvent.change(box, { target: { value: 'Only the big ones' } });
+  fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+  expect(asked).not.toHaveBeenCalled();
+  fireEvent.keyDown(box, { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(asked).toHaveBeenCalledWith('brief.undo', { id: 'a' }));
+  expect(await screen.findByDisplayValue('Only the big ones')).toBeTruthy();
+});
+
+it('always shows what a long question asks, and the rest on a press', async () => {
+  const start = 'The old shop has many photos. '.repeat(12).trim();
+  show({ row: { title: `${start} Should I delete them?` } });
+  expect(await screen.findByText('Should I delete them?')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  expect(screen.getByText(`${start} Should I delete them?`)).toBeTruthy();
+});
+
+it('opens a chat that wants to run something, and does not answer it here', async () => {
+  const asked = show({ row: { kind: 'review', title: 'Wants to run a command', options: [] } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Open chat' }));
+  await waitFor(() => expect(asked).toHaveBeenCalledWith('brief.openTarget', target));
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('leaves the rest of the reply as it is when its first link arrives', async () => {
+  const reply = (text: string) => (
+    <LinkedChats text={text} isNewest isStreaming>
+      <input aria-label="opened step" />
+    </LinkedChats>
+  );
+  const { rerender } = renderWithTrpc(reply('Looking'), async () => []);
+  const step = screen.getByRole('textbox');
+  rerender(reply(TEXT));
+  expect(screen.getByRole('textbox')).toBe(step);
+});
