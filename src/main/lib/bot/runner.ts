@@ -20,6 +20,7 @@ import { closeSettled, isAsked, noteAnswered, openQuestions } from './questions'
 import { beginsAt } from './replies';
 import { type BotOutcome, type BotScope, type Look, openBotScope, type Reminder } from './scope';
 import { answerHeld, markAnswered } from './sends';
+import { siteFreeAt } from './site-turns';
 import { PROOF } from './tools';
 import {
   besideId,
@@ -372,7 +373,10 @@ export function startJobs(): void {
   if (stopped || !botHost.isAwakeToStay()) return;
   const db = botHost.getDatabase();
   if (readPaused(db) || heldUntil() !== null) return;
-  const queued = jobsIn(db, ['queued']).map((job) => ({ job, at: beginsAt(job) }));
+  const queued = jobsIn(db, ['queued']).map((job) => ({
+    job,
+    at: beginsAt(job) ?? siteFreeAt(job),
+  }));
   lookAgainAt(queued.flatMap(({ at }) => at ?? []));
   for (const { job, at } of queued) {
     if (working.size >= MAX_RUNNING) return;
