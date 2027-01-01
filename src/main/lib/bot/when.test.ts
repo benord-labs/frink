@@ -29,6 +29,46 @@ describe('a time each week', () => {
   });
 });
 
+describe('a time every other week', () => {
+  const friday = { ...weekly('fri'), time: '17:00', weeks: { every: 2, from: '2027-01-08' } };
+  const january = (day: number, hour = 12) => at(1, day, hour, 2027);
+  const next = (now: number, when: BotRoutineWhen = friday) => nextTime({ when, since: 0 }, now);
+
+  it('leaves out the week between, from the first day on', () => {
+    expect(next(at(12, 31))).toBe(january(8, 17));
+    expect(next(january(8, 18))).toBe(january(22, 17));
+    expect(next(january(16))).toBe(january(22, 17));
+  });
+
+  it('is not due in the week between, nor before its first day', () => {
+    const due = (now: number) => dueTime({ when: friday, since: 0 }, now);
+    expect(due(at(12, 31))).toBeNull();
+    expect(due(january(7))).toBeNull();
+    expect(due(january(15, 18))).toBe(january(8, 17));
+    expect(due(january(22, 18))).toBe(january(22, 17));
+  });
+
+  it('keeps two days of one week together, from Monday to Sunday', () => {
+    const both = { ...friday, days: ['fri', 'sun'] } satisfies BotRoutineWhen;
+    expect(next(january(8, 18), both)).toBe(january(10, 17));
+    expect(next(january(10, 18), both)).toBe(january(22, 17));
+  });
+
+  it('goes on after one that is left out', () => {
+    const skips = [{ from: january(22, 0), until: january(23, 0) }];
+    expect(nextTime({ when: friday, since: 0, skips }, january(16))).toBe(at(2, 5, 17, 2027));
+  });
+
+  it('keeps count over a year with changes of the clocks', () => {
+    vi.stubEnv('TZ', 'Europe/London');
+    let now = january(1);
+    const days = Array.from({ length: 27 }, () => (now = next(now)!)).map((time) => new Date(time));
+    vi.unstubAllEnvs();
+    const apart = days.slice(1).map((day, i) => Math.round((+day - +days[i]) / 86_400_000));
+    expect(new Set(apart)).toEqual(new Set([14]));
+  });
+});
+
 describe('a time each month', () => {
   it('is on that date', () => {
     expect(timeOfDay(monthly(1), at(12, 31), 'next')).toBe(at(1, 1, 9, 2027));
@@ -96,6 +136,12 @@ it('takes no day that is none', () => {
   const repeats = z.union(repeatSchemas);
   expect(repeats.safeParse(bins).success).toBe(true);
   expect(repeats.safeParse(monthly(31)).success).toBe(true);
+  expect(repeats.safeParse({ ...bins, weeks: { every: 2, from: '2027-01-05' } }).success).toBe(
+    true,
+  );
+  expect(repeats.safeParse({ ...bins, weeks: { every: 1, from: '2027-01-05' } }).success).toBe(
+    false,
+  );
   for (const wrong of [weekly(), { ...bins, days: ['someday'] }, monthly(0), monthly(32)]) {
     expect(repeats.safeParse(wrong).success).toBe(false);
   }

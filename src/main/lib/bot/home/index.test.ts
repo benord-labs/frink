@@ -221,6 +221,22 @@ describe('what the owner says', () => {
     expect(new Date(task.nextAt!).getDay()).toBe(2);
   });
 
+  it('becomes a reminder every other Friday, from a first one that is a Friday', async () => {
+    await host.say('the bins go out once a fortnight, I always forget');
+    const every = (from: string) => ({
+      title: 'Bins',
+      instructions: 'Put the bins out.',
+      when: { kind: 'weekly', days: ['fri'], time: '17:00', weeks: { every: 2, from } },
+      reminder: true,
+    });
+    expect(await refused('schedule', every('2026-06-18'))).toMatch('2026-06-18 is a thu');
+    expect(await refused('schedule', every('2026-06-31'))).toMatch('There is no 2026-06-31');
+    expect(await works('schedule', every('2026-06-19'))).toMatch(/Next: Fri, 19 Jun/);
+    host.now = new Date(2026, 5, 20).getTime();
+    const [task] = (await caller.home()).tasks;
+    expect(new Date(task.nextAt!).getDate()).toBe(3);
+  });
+
   it('leaves out one day of what repeats, and goes on after it, with no yes', async () => {
     await host.say('remind me every day at 7pm to water the plants');
     const when = { kind: 'daily', time: '19:00' };

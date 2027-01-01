@@ -1,9 +1,10 @@
 import { normalizeAgentUrl, toOrigin } from '../../../../../shared/lib/browser/origin';
-import type {
-  BotMode,
-  BotRoutineInput,
-  BotRoutineWhen,
-  BotSites,
+import {
+  BOT_DAYS,
+  type BotMode,
+  type BotRoutineInput,
+  type BotRoutineWhen,
+  type BotSites,
 } from '../../../../../shared/types/bot';
 import { type InstalledApp, installedApps } from '../../../apps/installed';
 import { remindFromChat } from '../../follow-ups';
@@ -104,6 +105,10 @@ function wantedTask(task: BotRoutineInput): BotRoutineInput {
 
 function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
   if (when.kind === 'event') return newsWhen(findAppCalled(when.app), when.event);
+  if (when.kind === 'weekly' && when.weeks) {
+    const first = BOT_DAYS[new Date(startOfDay(when.weeks.from)).getDay()];
+    if (!when.days.includes(first)) throw new Error(`${when.weeks.from} is a ${first}.`);
+  }
   if (when.kind !== 'once') return when;
   return { kind: 'once', at: laterAt(when.at, botHost.now()) };
 }
