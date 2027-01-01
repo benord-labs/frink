@@ -2,7 +2,6 @@ import log from 'electron-log';
 import { listOpenTabs } from '../../../brief/open-tabs';
 import { normalizeAgentUrl, toOrigin } from '../../../../../shared/lib/browser/origin';
 import {
-  BOT_DAYS,
   type BotMode,
   type BotRoutineInput,
   type BotRoutineWhen,
@@ -11,6 +10,8 @@ import {
 import { type InstalledApp, installedApps } from '../../../apps/installed';
 import { remindFromChat } from '../../follow-ups';
 import { botHost } from '../../host';
+import { nextRepeat } from '../../repeat';
+import { dayOf, startOfDay } from '../../repeat/day';
 import { beginsAt } from '../../replies';
 import { assertFits, comingUp, deleteRoutine, IS_OFF, saveRoutine, WAITS } from '../../routines';
 import { cancelJob } from '../../runner';
@@ -28,7 +29,7 @@ import {
   wasReminded,
 } from '../../store';
 import { PROOF } from '../../tools';
-import { laterAt, localTime, saysLeftOut, startOfDay } from '../../when';
+import { laterAt, localTime, nextTimes, saysLeftOut } from '../../when';
 import { namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
 import { agreedTo, asksForLater, saidLately } from '../consent';
@@ -113,9 +114,14 @@ function wantedTask(task: BotRoutineInput): BotRoutineInput {
 
 function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
   if (when.kind === 'event') return newsWhen(findAppCalled(when.app), when.event);
-  if (when.kind === 'weekly' && when.weeks) {
-    const first = BOT_DAYS[new Date(startOfDay(when.weeks.from)).getDay()];
-    if (!when.days.includes(first)) throw new Error(`${when.weeks.from} is a ${first}.`);
+  if (when.kind === 'repeat') {
+    const { step, from } = when;
+    const first = step && from ? nextRepeat(when, startOfDay(from) - 1) : null;
+    if (from && first !== null && dayOf(first) !== from) {
+      const day = new Date(startOfDay(from)).toLocaleDateString('en-GB', { weekday: 'long' });
+      throw new Error(`${from} is a ${day}, and the rule does not come then.`);
+    }
+    if (nextRepeat(when, botHost.now()) === null) throw new Error('That never comes again.');
   }
   if (when.kind !== 'once') return when;
   return { kind: 'once', at: laterAt(when.at, botHost.now()) };
@@ -128,6 +134,14 @@ const heldBy = (whenSays?: string): string | undefined => {
     ? 'It starts again once the owner has answered what it asked.'
     : whenSays;
 };
+
+/** When a task comes next, and for a rule also after that, as one that is wrong may start out right. */
+function comesAt(id: string, nextAt: number): string {
+  const routine = readRoutines(botHost.getDatabase()).find((each) => each.id === id);
+  if (routine?.when.kind !== 'repeat') return localTime(nextAt);
+  const times = nextTimes(routine, botHost.now(), 3).map(localTime);
+  return `${times.join(', then ')}. Check that against what they asked for`;
+}
 
 export function schedule(input: Input<'schedule'>): string {
   const { id, title: name, instructions, reminder: isReminder, apps } = input;
@@ -146,7 +160,7 @@ export function schedule(input: Input<'schedule'>): string {
   if (when.kind === 'event') return `Set up as ${saved}. It starts each time the app says so.`;
   const { nextAt = null, whenSays } = comingUp().find((each) => each.id === saved) ?? {};
   const idle = heldBy(whenSays) ?? 'It starts once you are woken up.';
-  const next = nextAt === null ? idle : `Next: ${localTime(nextAt)}.`;
+  const next = nextAt === null ? idle : `Next: ${comesAt(saved, nextAt)}.`;
   return `Set up as ${saved}. ${next}`;
 }
 

@@ -35,7 +35,7 @@ const plants: Omit<BotRoutineInput, 'when'> = {
   isReminder: true,
 };
 const remind = (when: BotRoutineWhen, id?: string) => saveRoutine({ ...plants, when, id });
-const daily = { kind: 'daily', time: '09:00' } as const;
+const daily = { kind: 'repeat', cron: '0 9 * * *' } as const;
 const told = () => shownJobs(host.db).map(({ summary }) => summary);
 const look = (time: number) => {
   host.now = time;
@@ -114,7 +114,7 @@ it('still leaves those days out once it repeats again after a one-off', async ()
 });
 
 it('makes up for a time that was missed, though a later day is left out', async () => {
-  const id = remind({ kind: 'weekly', days: ['thu', 'fri'], time: '09:00' });
+  const id = remind({ kind: 'repeat', cron: '0 9 * * 4,5' });
   await days(id, 12, 12);
   look(at(12, 10));
   look(at(12, 11));
@@ -123,7 +123,7 @@ it('makes up for a time that was missed, though a later day is left out', async 
 
 it('leaves last night’s run waiting when today is left out after midnight', async () => {
   host.isAwake = false;
-  const late = { kind: 'daily', time: '23:00' } as const;
+  const late = { kind: 'repeat', cron: '0 23 * * *' } as const;
   const id = saveRoutine({ ...plants, isReminder: false, sites: 'any', when: late });
   look(at(10, 23));
   host.now = at(11, 0);
@@ -135,7 +135,7 @@ it('leaves last night’s run waiting when today is left out after midnight', as
 
 describe('days that are back', () => {
   it('do not bring a time that passed while it was left out', async () => {
-    const id = remind({ kind: 'weekly', days: ['thu'], time: '09:00' });
+    const id = remind({ kind: 'repeat', cron: '0 9 * * 4' });
     await days(id, 11, 14);
     look(at(11, 9));
     look(at(13, 12));
@@ -196,7 +196,7 @@ describe('what is left out of today', () => {
   it.each([true, false])(
     'brings no older one that it replaced (reminder: %s)',
     async (isReminder) => {
-      const when: BotRoutineWhen = { kind: 'weekly', days: ['thu', 'fri'], time: '09:00' };
+      const when: BotRoutineWhen = { kind: 'repeat', cron: '0 9 * * 4,5' };
       const id = isReminder ? remind(when) : work(when);
       await stopBot();
       host.now = at(12, 10);
@@ -255,7 +255,7 @@ describe('what is left out of today', () => {
 
   it('comes once for two days that are both back, as only one run ever waits', async () => {
     host.isAwake = false;
-    const id = work({ kind: 'weekly', days: ['thu', 'fri'], time: '09:00' });
+    const id = work({ kind: 'repeat', cron: '0 9 * * 4,5' });
     look(at(11, 9));
     await days(id, 11, 11);
     look(at(12, 9));
@@ -298,7 +298,7 @@ describe('what is left out of today', () => {
   });
 
   it('stays undone when it came on a day that was left out, also with an older one missed', async () => {
-    const id = remind({ kind: 'weekly', days: ['tue', 'wed'], time: '09:00' });
+    const id = remind({ kind: 'repeat', cron: '0 9 * * 2,3' });
     await days(id, 11, 16);
     look(at(17, 8));
     await days(id, 16, 16, true);
@@ -324,10 +324,10 @@ describe('what is left out of today', () => {
 
   it('names the time of one that is far off, but not left out for good', async () => {
     remind({
-      kind: 'weekly',
-      days: ['fri'],
-      time: '09:00',
-      weeks: { every: 2, from: '2040-01-06' },
+      kind: 'repeat',
+      cron: '0 9 * * 5',
+      step: { count: 2, unit: 'weeks' },
+      from: '2040-01-06',
     });
     const id = remind(daily);
     // Back on the last day that is not for good yet, at a time of day past that line.

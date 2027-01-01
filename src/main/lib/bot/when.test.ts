@@ -1,37 +1,43 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
-import type { BotRoutineWhen } from '../../../shared/types/bot';
+import type { BotRepeat, BotRoutineWhen } from '../../../shared/types/bot';
 import { startBot, stopBot } from '.';
 import { callHomeTool } from './home/tools';
+import { lastRepeat, nextRepeat } from './repeat';
 import { checkRoutines, saveRoutine } from './routines';
 import { resetBotScopesForTests } from './scope';
 import { jobsIn, shownJobs } from './store';
 import { TestHost } from './test-host';
-import { dueTime, nextTime, repeatSchemas, timeOfDay } from './when';
+import { dueTime, nextTime } from './when';
 
 const at = (month: number, day: number, hour = 12, year = 2026) =>
   new Date(year, month - 1, day, hour).getTime();
-const weekly = (...days: Extract<BotRoutineWhen, { kind: 'weekly' }>['days']) =>
-  ({ kind: 'weekly', days, time: '19:00' }) satisfies BotRoutineWhen;
-const bins = weekly('tue');
-const monthly = (day: number) => ({ kind: 'monthly', day, time: '09:00' }) as const;
+const rule = (cron: string): BotRepeat => ({ kind: 'repeat', cron });
+const weekly = (...days: number[]) => rule(`0 19 * * ${days.join(',')}`);
+const bins = weekly(2);
+const monthly = (day: number) => rule(`0 9 ${day} * *`);
+const timeOfDay = (when: BotRepeat, now: number, side: 'last' | 'next') =>
+  side === 'next' ? nextRepeat(when, now) : lastRepeat(when, now, now - 400 * 86_400_000);
 
 describe('a time each week', () => {
   // 31 December 2026 is a Thursday.
   const thursday = at(12, 31);
   it('is on the day asked for, before and after now', () => {
-    expect(timeOfDay(weekly('tue'), thursday, 'next')).toBe(at(1, 5, 19, 2027));
-    expect(timeOfDay(weekly('tue'), thursday, 'last')).toBe(at(12, 29, 19));
+    expect(timeOfDay(weekly(2), thursday, 'next')).toBe(at(1, 5, 19, 2027));
+    expect(timeOfDay(weekly(2), thursday, 'last')).toBe(at(12, 29, 19));
   });
 
   it('is the nearest of several days, and today only while it is to come', () => {
-    expect(timeOfDay(weekly('mon', 'thu'), thursday, 'next')).toBe(at(12, 31, 19));
-    expect(timeOfDay(weekly('mon', 'thu'), at(12, 31, 20), 'next')).toBe(at(1, 4, 19, 2027));
+    expect(timeOfDay(weekly(1, 4), thursday, 'next')).toBe(at(12, 31, 19));
+    expect(timeOfDay(weekly(1, 4), at(12, 31, 20), 'next')).toBe(at(1, 4, 19, 2027));
   });
 });
 
 describe('a time every other week', () => {
-  const friday = { ...weekly('fri'), time: '17:00', weeks: { every: 2, from: '2027-01-08' } };
+  const friday = {
+    ...rule('0 17 * * 5'),
+    step: { count: 2, unit: 'weeks' },
+    from: '2027-01-08',
+  } satisfies BotRepeat;
   const january = (day: number, hour = 12) => at(1, day, hour, 2027);
   const next = (now: number, when: BotRoutineWhen = friday) => nextTime({ when, since: 0 }, now);
 
@@ -50,7 +56,7 @@ describe('a time every other week', () => {
   });
 
   it('keeps two days of one week together, from Monday to Sunday', () => {
-    const both = { ...friday, days: ['fri', 'sun'] } satisfies BotRoutineWhen;
+    const both = { ...friday, cron: '0 17 * * 0,5' };
     expect(next(january(8, 18), both)).toBe(january(10, 17));
     expect(next(january(10, 18), both)).toBe(january(22, 17));
   });
@@ -85,12 +91,12 @@ describe('a time each month', () => {
 });
 
 describe('a time in some months of the year', () => {
-  const yearly = (month: number, day: number) => ({ ...monthly(day), months: [month] });
+  const yearly = (month: number, day: number) => rule(`0 9 ${day} ${month} *`);
 
   it('is once a year, or every few months', () => {
     expect(timeOfDay(yearly(3, 12), at(3, 12), 'next')).toBe(at(3, 12, 9, 2027));
     expect(timeOfDay(yearly(3, 12), at(3, 12), 'last')).toBe(at(3, 12, 9));
-    const quarterly = { ...monthly(31), months: [3, 6, 9, 12] };
+    const quarterly = rule('0 9 31 3,6,9,12 *');
     expect(timeOfDay(quarterly, at(4, 1), 'next')).toBe(at(6, 30, 9));
   });
 
@@ -104,7 +110,7 @@ describe('a time in some months of the year', () => {
 describe('a time that is left out', () => {
   const skip = { from: '2027-01-01', until: '2027-01-03' };
   const plants = {
-    when: { kind: 'daily', time: '19:00' } as const,
+    when: rule('0 19 * * *'),
     since: at(12, 30),
     skips: [skip],
   };
@@ -149,7 +155,7 @@ describe('when the clocks change', () => {
 
   it('keeps its time, also when a day on the way skips that hour', () => {
     // On Sunday 29 March 2026, 01:30 does not exist there.
-    const night = { ...bins, time: '01:30' };
+    const night = rule('30 1 * * 2');
     const next = new Date(nextTime({ when: night, since: 0 }, at(3, 26))!);
     expect([next.getDate(), next.getHours(), next.getMinutes()]).toEqual([31, 1, 30]);
     expect(new Date(2026, 2, 29, 1, 30).getHours()).toBe(2);
@@ -166,29 +172,6 @@ it('never comes at a kind of repeat that only a later version knows', () => {
   // SAFETY: as above, for one with no time of day.
   const when = JSON.parse('{"kind":"tides"}') as BotRoutineWhen;
   expect(nextTime({ when, since: 0 }, at(12, 31))).toBeNull();
-});
-
-it('takes no day that is none', () => {
-  const repeats = z.union(repeatSchemas);
-  expect(repeats.safeParse(bins).success).toBe(true);
-  expect(repeats.safeParse(monthly(31)).success).toBe(true);
-  expect(repeats.safeParse({ ...bins, weeks: { every: 2, from: '2027-01-05' } }).success).toBe(
-    true,
-  );
-  expect(repeats.safeParse({ ...bins, weeks: { every: 1, from: '2027-01-05' } }).success).toBe(
-    false,
-  );
-  expect(repeats.safeParse({ ...monthly(12), months: [3] }).success).toBe(true);
-  const months = [[], [0], [13]].map((each) => ({ ...monthly(12), months: each }));
-  for (const wrong of [
-    weekly(),
-    { ...bins, days: ['someday'] },
-    monthly(0),
-    monthly(32),
-    ...months,
-  ]) {
-    expect(repeats.safeParse(wrong).success).toBe(false);
-  }
 });
 
 describe('a reminder that comes each week or month', () => {
@@ -241,7 +224,7 @@ describe('a reminder that comes each week or month', () => {
     expect(told()).toEqual(words);
   });
 
-  const birthday = { ...monthly(12), months: [3] };
+  const birthday = rule('0 9 12 3 *');
 
   it('comes however late when it is for one month of the year, and once', () => {
     remind(birthday);
@@ -252,7 +235,7 @@ describe('a reminder that comes each week or month', () => {
   });
 
   it('comes the day after one that was told months late', () => {
-    remind({ ...monthly(1), months: [3, 6] });
+    remind(rule('0 9 1 3,6 *'));
     look(at(5, 31, 12, 2027));
     look(at(6, 1, 9, 2027));
     expect(told()).toHaveLength(2);
@@ -314,7 +297,7 @@ describe('a reminder that comes each week or month', () => {
     look(at(3, 17, 11, 2027));
     expect(words()).toEqual([expect.stringMatching(/^Post a letter\./)]);
     // On another day it is another task, and this year's is over.
-    change('Post the big card.', { ...birthday, day: 11 });
+    change('Post the big card.', rule('0 9 11 3 *'));
     look(at(3, 17, 12, 2027));
     expect(words()).toEqual([]);
   });

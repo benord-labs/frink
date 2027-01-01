@@ -22,7 +22,7 @@ const BOUGHT = { kind: 'event', appId: 'stockroom', event: 'bought', words: 'Bou
 const OFFER: BotRoutineInput = {
   name: 'Offer',
   instructions: 'OLD words.',
-  when: { kind: 'daily', time: '09:00' },
+  when: { kind: 'repeat', cron: '0 9 * * *' },
   sites: [SHOP],
   appIds: [],
   isReminder: false,
@@ -135,7 +135,7 @@ describe.each(['waits', 'runs'] as const)('a job at the usage limit, while it %s
   });
 
   it('still runs this year, with the new words, when it comes once a year', async () => {
-    const yearly: BotRoutineWhen = { kind: 'monthly', day: 11, months: [6], time: '09:00' };
+    const yearly: BotRoutineWhen = { kind: 'repeat', cron: '0 9 11 6 *' };
     const { id, start } = due(yearly);
     const change = () => saveRoutine({ ...OFFER, when: yearly, id, instructions: 'NEW words.' });
     await atLimit(when, start, change);
@@ -157,13 +157,13 @@ describe.each(['waits', 'runs'] as const)('a job at the usage limit, while it %s
     ['left out before that', 0, ['out', 'reminder']],
     ['work that is left out first', 0, ['out', 'words']],
   ])('changes once a year, over and over: %s', async (_, told, changes) => {
-    const yearly: BotRoutineWhen = { kind: 'monthly', day: 11, months: [6], time: '09:00' };
+    const yearly: BotRoutineWhen = { kind: 'repeat', cron: '0 9 11 6 *' };
     const { id, start } = due(yearly);
     let now: BotRoutineInput = { ...OFFER, id, when: yearly };
     const change = async (each: (typeof changes)[number]) => {
       if (each === 'out' || each === 'back') return void (await skip(id, each === 'back'));
       now = { ...now, instructions: 'NEW words.', isReminder: each !== 'words' };
-      if (each === 'later') now.when = { ...yearly, time: '11:00' };
+      if (each === 'later') now.when = { kind: 'repeat', cron: '0 11 11 6 *' };
       saveRoutine(now);
     };
     await atLimit(when, start, async () => {

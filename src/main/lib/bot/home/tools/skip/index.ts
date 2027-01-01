@@ -10,8 +10,8 @@ import {
   type Skip,
   type StoredRoutine,
 } from '../../../store';
+import { dayOf, startOfDay } from '../../../repeat/day';
 import {
-  dayOf,
   isLeftOut,
   leaveOut,
   localTime,
@@ -19,7 +19,6 @@ import {
   newestTime,
   saysLeftOut,
   skipAt,
-  startOfDay,
 } from '../../../when';
 import { ToolRefusal } from '../refusal';
 import type { Input } from '../schemas';

@@ -36,7 +36,7 @@ import { botScope, resetBotScopesForTests } from './scope';
 import { saveAsksToSend } from './sends/setting';
 import * as store from './store';
 import { type AgentTurn, finishes, SHOP, TestHost, worksForever } from './test-host';
-import { repeatSchemas } from './when';
+import { repeatSchema } from './repeat';
 
 const caller = botRouter.createCaller({ getWindow: () => null });
 const save = async (routine: BotRoutineInput) => saveRoutine(routine);
@@ -780,7 +780,7 @@ describe('routines', () => {
   const daily: BotRoutineInput = {
     name: 'Morning check',
     instructions: 'Read new messages.',
-    when: { kind: 'daily', time: '09:00' },
+    when: { kind: 'repeat', cron: '0 9 * * *' },
     sites: [SHOP],
     appIds: ['stockroom', 'gone'],
     isReminder: false,
@@ -848,7 +848,7 @@ describe('routines', () => {
     later(HOUR_MS / 2);
     await reaches((await jobs())[0].id, 'done');
     later(60_000);
-    await save({ ...daily, id, appIds: [], when: { kind: 'daily', time: '09:02' } });
+    await save({ ...daily, id, appIds: [], when: { kind: 'repeat', cron: '2 9 * * *' } });
     host.agent = async () => undefined;
     later(60_000);
     expect(await jobs()).toHaveLength(2);
@@ -1253,8 +1253,7 @@ describe('routines', () => {
   });
 
   it('takes no time that is none', () => {
-    const [atTime] = repeatSchemas;
-    expect(atTime.safeParse({ kind: 'daily', time: '08:00' }).success).toBe(true);
-    expect(atTime.safeParse({ kind: 'daily', time: '25:00' }).success).toBe(false);
+    expect(repeatSchema.safeParse({ kind: 'repeat', cron: '0 8 * * *' }).success).toBe(true);
+    expect(repeatSchema.safeParse({ kind: 'repeat', cron: '0 25 * * *' }).success).toBe(false);
   });
 });

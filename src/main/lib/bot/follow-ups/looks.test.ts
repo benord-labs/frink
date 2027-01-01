@@ -299,7 +299,7 @@ describe('a look the bot sets for itself', () => {
   it('is left as the owner made it once they changed it, also when its task runs again', async () => {
     const task = await repeats();
     const own = comingUp().find(({ isOwn }) => isOwn);
-    const when = { kind: 'daily', time: '20:00' } as const;
+    const when = { kind: 'repeat', cron: '0 20 * * *' } as const;
     const uses = { sites: [SHOP], appIds: [], isReminder: false };
     saveRoutine({ id: own?.id, name: 'Mine', instructions: 'My words.', when, ...uses });
     await goOn(3 * HOUR_MS);

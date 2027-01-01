@@ -25,7 +25,7 @@ const TASK: BotTask = {
   id: 'task-1',
   title: 'Morning news',
   instructions: 'Tell me the news',
-  when: { kind: 'daily', time: '08:00' },
+  when: { kind: 'repeat', cron: '0 8 * * *' },
   sites: [],
   appIds: [],
   isReminder: false,

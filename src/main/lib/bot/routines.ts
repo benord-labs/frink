@@ -16,7 +16,9 @@ import { dropQueued, dropWaiting, eachUntouched, openRuns } from './let-go';
 import { isGivenBy, mayTell, listedWords, whenSays } from './news/told';
 import { lookEnds, ON_NEWS, REPEATS } from './prompt';
 import { askedBy, holdsUp, isHeld } from './questions';
+import { paceOf } from './repeat';
 import { dayHasRoom, startOfToday, takeJob, tellOnceToday } from './requests';
+import { retryAt } from './retry';
 import { botChanged, cancelJob, openedAt, tellOwner } from './runner';
 import {
   type BotJobRow,
@@ -25,7 +27,6 @@ import {
   findJobByKey,
   freeKey,
   insertJob,
-  lastRuns,
   moveJob,
   type NewBotJob,
   newsRunKey,
@@ -43,6 +44,7 @@ import {
   dueTime,
   isBehind,
   isOff,
+  isOver,
   isSeldom,
   lateWords,
   maxLate,
@@ -55,24 +57,12 @@ import {
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MINUTES = 24 * 60;
-const FAILURES_BEFORE_WAIT = 3;
 /** Tasks that repeat leave the rest of the day to apps and to what the owner asks for once. */
 const REPEATS_A_DAY = 40;
 const MISSED = 'Frink was closed or I was asleep when this was due.';
 /** Over a day, so that the next run of a daily task can settle the question first. */
 const ASK_AGAIN_MS = 25 * HOUR_MS;
 const WEEK_MS = 7 * 24 * HOUR_MS;
-
-/** After three failures in a row a routine waits an hour, then four; null while it need not wait. */
-function retryAt({ id, since }: StoredRoutine): number | null {
-  const runs = lastRuns(botHost.getDatabase(), id, since, FAILURES_BEFORE_WAIT + 1);
-  const worked = runs.findIndex(({ state }) => state === 'done');
-  const failures = worked === -1 ? runs.length : worked;
-  if (failures < FAILURES_BEFORE_WAIT) return null;
-  const wait = failures > FAILURES_BEFORE_WAIT ? 4 * HOUR_MS : HOUR_MS;
-  const at = (runs[0].endedAt ?? 0) + wait;
-  return at > botHost.now() ? at : null;
-}
 
 export const WAITS = 'Waits for your answer';
 export const IS_OFF = 'Left out until you want it back';
@@ -87,10 +77,13 @@ export function comingUp(): BotTask[] {
     const isOwn = isUnasked(routine);
     if (when.kind === 'event') return { ...task, isOwn, whenSays: whenSays(when), nextAt: null };
     const due = nextTime(routine, botHost.now());
-    if (due !== null && isOff(routine, due, botHost.now()))
+    if (isOff(routine, due, botHost.now()))
       return { ...task, isOwn, whenSays: IS_OFF, nextAt: null };
     if (isHeld(askedBy(id))) return { ...task, isOwn, whenSays: WAITS, nextAt: null };
-    if (due === null) return { ...task, isOwn, whenSays: 'Needs a newer Frink', nextAt: null };
+    if (due === null) {
+      const says = when.kind === 'repeat' ? 'No more times to come' : 'Needs a newer Frink';
+      return { ...task, isOwn, whenSays: says, nextAt: null };
+    }
     const next = Math.max(due, retryAt(routine) ?? 0);
     return { ...task, isOwn, nextAt: (isReminder && !isOwn) || !isPaused ? next : null };
   });
@@ -99,10 +92,7 @@ export function comingUp(): BotTask[] {
 
 /** What a run is told of the other runs its task has. */
 const ENDS: Record<BotRoutineWhen['kind'], string> = {
-  daily: REPEATS,
-  weekdays: REPEATS,
-  weekly: REPEATS,
-  monthly: REPEATS,
+  repeat: REPEATS,
   every: REPEATS,
   once: '',
   event: ON_NEWS,
@@ -359,6 +349,15 @@ function checkRoutine(routine: StoredRoutine): void {
     settleAtOnce(routine, dueKey(routine, due), 'failed', whyMissed(routine));
 }
 
+/** Drops a task whose last day is over, once nothing of it is open or still to be told. */
+function dropOver(id: string): void {
+  const routine = readRoutines(botHost.getDatabase()).find((each) => each.id === id);
+  if (!routine || !isOver(routine.when, botHost.now()) || isBusy(routine)) return;
+  if (askedBy(id).length > 0 || (isSeldom(routine.when) && openDue(routine) !== null)) return;
+  remove(id);
+  botChanged();
+}
+
 /** Starts every routine that is due. Of the times missed while Frink was closed or the computer
  * slept, only the newest counts. */
 export function checkRoutines(): void {
@@ -367,6 +366,7 @@ export function checkRoutines(): void {
   for (const routine of readRoutines(db)) {
     if (!isPaused && routine.when.kind !== 'event') askAgain(routine);
     if (routine.isReminder || routine.when.kind === 'event' || !isPaused) checkRoutine(routine);
+    dropOver(routine.id);
   }
 }
 
@@ -374,6 +374,7 @@ export function checkRoutines(): void {
  * the others leave. */
 const runsADay = ({ when, isReminder }: BotRoutineInput): number => {
   if (isReminder || when.kind === 'once') return 0;
+  if (when.kind === 'repeat') return paceOf(when).timesADay;
   return when.kind === 'every' ? DAY_MINUTES / when.minutes : 1;
 };
 

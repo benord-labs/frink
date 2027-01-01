@@ -72,7 +72,7 @@ const pass = (ms: number): void => {
 const TASK: BotRoutineInput = {
   name: 'Answer buyers',
   instructions: 'Answer Ana.',
-  when: { kind: 'daily', time: '09:00' },
+  when: { kind: 'repeat', cron: '0 9 * * *' },
   sites: [SHOP],
   appIds: [],
   isReminder: false,

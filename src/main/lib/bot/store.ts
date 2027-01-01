@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   and,
   count,
@@ -26,6 +27,7 @@ import { chats, claudeCodeCredentials, subChats } from '../db/schema';
 import { botJobs } from '../db/schema/bot-jobs';
 import { createId } from '../db/utils';
 import { LOOK } from './follow-ups/rules';
+import { savedWhen } from './repeat/saved';
 import { savedSkips } from './when';
 
 type Db = ReturnType<typeof getDatabase>;
@@ -44,7 +46,7 @@ export type StoredRoutine = Required<BotRoutineInput> & {
   answeredAt?: number;
   /** The last runs of its that went on with an answer. */
   answeredRuns?: string[];
-  /** The due time that was dealt with last, for one that comes monthly or less often. */
+  /** The due time that was dealt with last, for one that has no other within days of it. */
   usedFor?: number | null;
   /** What the last run saw, in the bot's own words, for the next one to compare with. */
   note: string | null;
@@ -125,14 +127,20 @@ export const readRoutines = (db: Db): StoredRoutine[] =>
     }));
 export const saveRoutines = (db: Db, routines: StoredRoutine[]): void =>
   setPreference(db, ROUTINES_KEY, routines);
-/** Left-out days were kept as moments for a while. They become the days they are here and now. */
-export function renewSkips(db: Db): void {
-  const saved = getPreference<{ skips?: unknown }[]>(db, ROUTINES_KEY) ?? [];
+/** Brings what an earlier Frink saved up to date: left-out days were moments for a while, which become
+ * the days they are here and now, and each kind of repeat had a shape of its own. */
+export function renewRoutines(db: Db): void {
+  const saved = getPreference<{ skips?: unknown; when?: unknown }[]>(db, ROUTINES_KEY) ?? [];
   const renewed = saved.map((each) => {
     const skips = savedSkips.safeParse(each.skips);
-    return skips.success ? { ...each, skips: skips.data } : each;
+    const when = savedWhen.safeParse(each.when);
+    return {
+      ...each,
+      ...(skips.success && { skips: skips.data }),
+      ...(when.success && { when: when.data }),
+    };
   });
-  if (saved.some(({ skips }) => skips)) setPreference(db, ROUTINES_KEY, renewed);
+  if (!isDeepStrictEqual(saved, renewed)) setPreference(db, ROUTINES_KEY, renewed);
 }
 
 /** What the owner is told at most once a day: that no more jobs start, or no more on news. */
