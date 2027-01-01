@@ -448,7 +448,9 @@ describe('what the owner says', () => {
     const when = { kind: 'once', at: '2026-06-18T09:00' };
     const bill = { title: 'Fibre bill', instructions: 'It is due.', when, reminder: true };
     await works('schedule', { ...bill, unasked: true });
+    await host.say('No reminder for that, please');
     await works('unschedule', { id: (await caller.home()).tasks[0].id });
+    await host.say('Thanks');
     expect(await refused('schedule', { ...bill, unasked: true })).toMatch('dropped this lately');
   });
 

@@ -13,6 +13,7 @@ import { createAwakeClock } from '../power/awake';
 import { broadcastToRenderer, sendMessage } from '../socket/client';
 import { getActiveExecution } from '../socket/streaming/execution-registry';
 import { isSettling, limitBeforeWork, turnError } from '../socket/streaming/live-stream/turn-error';
+import { connectedServices, servicesLookedIn } from './services';
 
 /** A page that stays open from one read to the next. */
 export type KeptPage = Pick<ReturnType<typeof openUnseenPage>, 'read' | 'close' | 'isOpen'>;
@@ -30,9 +31,13 @@ export const botHost = {
   isAppRunning,
   readOnlyTools,
   toolMarks,
+  connectedServices,
+  servicesLookedIn,
   now: (): number => Date.now(),
   awakeMs: awake.awakeMs,
   isAwakeToStay: awake.isAwakeToStay,
+  /** Seconds since the last input anywhere on the computer. */
+  idleSeconds: (): number => powerMonitor.getSystemIdleTime(),
   /** Settles once the turn has started; it runs in this process, with no window needed. */
   send: ({ chatId, subChatId }: JobChat, text: string): Promise<void> =>
     sendMessage(

@@ -41,6 +41,9 @@ export class TestHost {
   db: TestDb;
   now = new Date(2026, 5, 10, 12, 0).getTime();
   agent: Agent = finishes;
+  /** Nobody is at the computer. */
+  idleSeconds = 3_600;
+  services: Awaited<ReturnType<typeof botHost.connectedServices>> = { reached: [], missed: [] };
   /** Where screenshots are kept. */
   shots = '/nowhere';
   /** Reads pages for apps in place of the browser. */
@@ -83,9 +86,18 @@ export class TestHost {
       isAppRunning: () => true,
       readOnlyTools: async () => ['get_phone'],
       toolMarks: async () => ({ reads: ['get_phone'], adds: ['tick_off'] }),
+      connectedServices: async (keptOut: string[]) => ({
+        reached: this.services.reached.filter(({ name }) => !keptOut.includes(name)),
+        missed: this.services.missed.filter((name) => !keptOut.includes(name)),
+      }),
+      servicesLookedIn: () => [
+        ...this.services.reached.map(({ name }) => name),
+        ...this.services.missed,
+      ],
       now: () => this.now,
       awakeMs: () => this.awakeMs(),
       isAwakeToStay: () => this.isAwake,
+      idleSeconds: () => this.idleSeconds,
       send: async (chat: { chatId: string; subChatId: string }, text: string) =>
         this.run(chat, text),
       isTurnRunning: (subChatId: string) => this.turns.has(subChatId),

@@ -9,6 +9,7 @@ import {
   BOT_FINISH,
   BOT_FRINK_TOOLS,
   BOT_LOOK_AGAIN,
+  BOT_MAY_LOOK,
   BOT_REMIND,
   type BotOutcome,
   type BotScope,
@@ -142,6 +143,27 @@ export const lookSchema = z.object({
   at: onceSchema,
 });
 
+const mayLookSchema = z.object({
+  services: z
+    .array(
+      z.object({
+        service: z.string().describe('Its name, as listed.'),
+        because: z
+          .string()
+          .optional()
+          .describe(
+            'First: the sentence of theirs that comes closest to keeping you out of it, or out of what it holds, word for word. Empty when none does.',
+          ),
+        stayOut: z
+          .enum(['yes', 'no', 'unsure'])
+          .describe(
+            'yes when that sentence means that they do not want you in it or in what it holds. unsure when it may mean that. no only when nothing they wrote could.',
+          ),
+      }),
+    )
+    .describe('One for each connected service you have tools for.'),
+});
+
 export type ToolCall = Pick<CallToolRequest['params'], 'name' | 'arguments'>;
 
 const TOOLS = [
@@ -168,6 +190,12 @@ const TOOLS = [
       'Has you look at something of this job again later, once, by yourself, when it is not settled yet and the owner would want to know how it ends, such as a parcel or an answer that has not come. You can only read then, on the same sites. One for each job: a second takes the place of the first. The job goes on.',
     inputSchema: z.toJSONSchema(lookSchema, { io: 'input' }),
   },
+  {
+    name: BOT_MAY_LOOK,
+    description:
+      'Opens the connected services the owner lets you into. Call it first: until then all are closed. Go by what they wrote themselves, in their standing instructions and in the chat, and by what they mean, in any words and any language: they may speak of what is in a service and not name it, or name only the ones they do let you into. This look goes through what is there, sums it up and tells of it: if they do not want one of those, or call it private, that closes the service too. How they want their own messages written, what they want to hear of, or what is not worth telling, such as adverts, keeps you out of nothing.',
+    inputSchema: z.toJSONSchema(mayLookSchema),
+  },
 ];
 /** Nobody waits for the bot's own look, so it cannot hold one up. */
 const LOOKS_ASK_NOBODY =
@@ -185,8 +213,12 @@ export function botToolList<T extends { name: string }>(subChatId: string | unde
   if (home) return [...all.filter(({ name }) => name !== MOVE_CHAT), ...home.tools];
   const scope = subChatId ? botScope(subChatId) : undefined;
   if (!scope) return all;
-  const has = ({ name }: { name: string }) =>
-    name === BOT_ASK ? !scope.isLook : name !== BOT_LOOK_AGAIN || !!scope.lookAgain;
+  const has = ({ name }: { name: string }) => {
+    if (name === BOT_ASK) return !scope.isLook;
+    if (name === BOT_REMIND) return !!scope.remind;
+    if (name === BOT_MAY_LOOK) return !!scope.mayLook;
+    return name !== BOT_LOOK_AGAIN || !!scope.lookAgain;
+  };
   return [...all.filter(({ name }) => BOT_FRINK_TOOLS.has(name)), ...TOOLS.filter(has)];
 }
 
@@ -252,7 +284,7 @@ async function endJob(scope: BotScope, call: ToolCall): Promise<McpToolResult> {
   return toolResult('Frink has it. End your turn now.');
 }
 
-/** The job sets something for later, and goes on. */
+/** The job sets something for later, or says what it may look in, and goes on. */
 function setLater<T>(
   schema: z.ZodType<T>,
   set: ((later: T) => string) | undefined,
@@ -283,6 +315,7 @@ async function callForScope(
   if (name === BOT_FINISH || name === BOT_ASK) return endJob(scope, call);
   if (name === BOT_REMIND) return setLater(remindSchema, scope.remind, call);
   if (name === BOT_LOOK_AGAIN) return setLater(lookSchema, scope.lookAgain, call);
+  if (name === BOT_MAY_LOOK) return setLater(mayLookSchema, scope.mayLook, call);
   if (name === 'browser_act' && readsOnly(scope) && !LOOKS.has(call.arguments?.action)) {
     return toolResult('This job may only read: scroll, or go to another page.', true);
   }

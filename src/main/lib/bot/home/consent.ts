@@ -79,6 +79,9 @@ function ownerWords(): Words[] {
   return tail?.messages.flatMap(wordsIn) ?? [];
 }
 
+/** Which message the owner wrote last. */
+export const newestWords = (): string | undefined => ownerWords().at(-1)?.id;
+
 /** How far the bot has written in its chat. It differs once the bot wrote more. */
 export function writtenSoFar(): string {
   const db = botHost.getDatabase();
@@ -172,6 +175,13 @@ export function agreedTo(key: string): boolean {
   const say = saidTo(key);
   return say === 'yes' || say === 'always';
 }
+
+/** Whether their newest message is the yes: an older one may have been to something else. */
+export const agreedJustNow = (key: string): boolean => {
+  const last = saidSince(key).at(-1);
+  const say = last === undefined ? null : sayOf(last);
+  return say === 'yes' || say === 'always';
+};
 
 export const wordsOf = (text: string): string[] =>
   text.toLowerCase().match(/[\p{L}\p{N}]+(?:[.,:'’@/-][\p{L}\p{N}]+)*/gu) ?? [];

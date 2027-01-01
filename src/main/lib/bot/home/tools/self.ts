@@ -1,5 +1,7 @@
 import { BOT_MEMORY_MAX } from '../../../../../shared/types/bot';
 import { botHost } from '../../host';
+import { connectedKeptOut, keepOut, outliveLine } from '../../follow-ups/daily/kept-out';
+import { stopDailyLook } from '../../follow-ups/daily/stop';
 import { readReplyTimes, saveReplyTimes } from '../../replies';
 import { botChanged, startJobs } from '../../runner';
 import { asksToSend, saveAsksToSend } from '../../sends/setting';
@@ -71,10 +73,20 @@ function keep(lines: string[]): void {
   botChanged();
 }
 
-export function remember({ text }: Input<'remember'>): string {
+/** Closes the services this line of theirs is about to the daily look; says so of those it read in. */
+function staysOut(names: string[], line: string): string {
+  const wasOut = connectedKeptOut().map(({ name }) => name);
+  for (const name of names) keepOut(name, line);
+  const out = connectedKeptOut().flatMap(({ name }) => (wasOut.includes(name) ? [] : [name]));
+  if (out.length === 0) return '';
+  stopDailyLook();
+  return ` It also keeps your daily look out of all of ${out.join(' and ')}: say so. If they may have meant only a part of it, turn that service on again with own_looks, which has you ask them; the instruction stays.`;
+}
+
+export function remember({ text, staysOutOf }: Input<'remember'>): string {
   const line = text.replace(/\s+/g, ' ');
   const lines = memoryLines();
-  if (lines.includes(line)) return 'Remembered.';
+  if (lines.includes(line)) return `Remembered.${staysOut(staysOutOf, line)}`;
   const theirs = theirWordsFor(line);
   if (!theirs) {
     const said = saidLately(1).join('') || 'nothing short enough to go by';
@@ -84,7 +96,8 @@ export function remember({ text }: Input<'remember'>): string {
   }
   const added = theirs ?? line;
   if (!lines.includes(added)) keep([...lines, added]);
-  return theirs ? `Remembered, as they wrote it: "${theirs}"` : 'Remembered.';
+  const done = theirs ? `Remembered, as they wrote it: "${theirs}"` : 'Remembered.';
+  return done + staysOut(staysOutOf, added);
 }
 
 export function forget({ text }: Input<'forget'>): string {
@@ -98,6 +111,7 @@ export function forget({ text }: Input<'forget'>): string {
   if (!dropsLine(found[0])) {
     needsYes(`forget:${found[0]}`, `Ask the owner if you should forget "${found[0]}".`);
   }
+  outliveLine(found[0]);
   keep(lines.filter((each) => each !== found[0]));
   return `Forgotten: ${found[0]}`;
 }

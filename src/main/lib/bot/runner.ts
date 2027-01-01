@@ -7,7 +7,8 @@ import { findApp, isWork } from '../apps/installed';
 import { getChatById } from '../db/repos/chats';
 import { setChatAiAccount } from '../db/repos/project-ai-accounts';
 import { captureContained } from '../sentry';
-import { isNight } from './follow-ups/rules';
+import { servicesFor } from './follow-ups/daily/last';
+import { DAILY_LOOK, isNight, LOOKS_NOW } from './follow-ups/rules';
 import { botHost } from './host';
 import { heldUntil, holdForLimit, loginNow } from './limit';
 import { rulesOut } from './home/avoid';
@@ -122,6 +123,8 @@ const isGiven = ({ sourceId, instructions }: BotJobRow): boolean =>
  * found, and what an app tells, is what the owner wanted to hear. */
 function newsOf(job: BotJobRow): string | null {
   const { sourceKind, sourceName, title, state, summary, nothingNew, dismissed } = job;
+  // It can wait until the owner next opens the chat.
+  if (job.sourceId === DAILY_LOOK && job.key.startsWith(LOOKS_NOW)) return null;
   if (isNews(job)) {
     if (isGiven(job)) return null;
     const found = foundBefore(job);
@@ -209,6 +212,8 @@ async function limitsOf(
 ): Promise<Pick<BotScope, 'apps' | 'sites' | 'isLook' | 'isSignedOut'>> {
   const { apps, sites } = job;
   const ways = { isLook: lookNumber(job) > 0, isSignedOut: isSignedOut(job) };
+  // It reads the owner's services, so it gets nothing that could carry their words elsewhere.
+  if (job.sourceId === DAILY_LOOK) return { ...ways, isLook: true, apps: [], sites: new Set() };
   if (sites !== 'any' && !ways.isLook) return { ...ways, apps, sites: new Set(sites) };
   const reading = apps.map(async ({ appId }) => ({
     appId,
@@ -241,6 +246,8 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
   if (!login) return NO_LOGIN;
   const startedOn = loginNow();
   const limits = await limitsOf(job);
+  const isDaily = job.sourceId === DAILY_LOOK;
+  const { reached: services, missed, ...gate } = await servicesFor(job);
   if (signal.aborted) {
     // SAFETY: `stop` always aborts with the end as its reason.
     return signal.reason as JobEnd;
@@ -275,18 +282,25 @@ async function runTurn(job: BotJobRow, signal: AbortSignal): Promise<JobEnd | nu
     ...chat,
     systemPrompt: botPrompt(readMemory(db)),
     ...limits,
-    isOwnTask: job.sourceKind === 'routine',
+    // The daily look is given only what reads, so there is nothing of it to show first.
+    isOwnTask: job.sourceKind === 'routine' && !isDaily,
+    services,
+    ...gate,
     files: new Set(job.files),
     signal,
     keepPicture: () => keepPicture(chat),
     isAsked: (about) => isAsked(db, job, about),
-    remind: hooks && ((reminder) => hooks?.remind(job, reminder) ?? ''),
-    lookAgain: hooks?.lookerFor(job),
+    // What it reads there is other people's, so it can leave nothing that acts later.
+    remind: isDaily ? undefined : hooks && ((reminder) => hooks?.remind(job, reminder) ?? ''),
+    lookAgain: isDaily ? undefined : hooks?.lookerFor(job),
   });
   answerHeld(chat.subChatId, job);
   const stopNoting = notePages({ jobId: job.id, chatId: chat.chatId });
   try {
-    await botHost.send(chat, jobMessage({ ...job, apps: limits.apps }, questions, now, told));
+    await botHost.send(
+      chat,
+      jobMessage({ ...job, apps: limits.apps, services, missed }, questions, now, told),
+    );
     await untilTurnOver(scope, signal);
     if (!scope.outcome && signal.aborted) {
       // SAFETY: `stop` always aborts with the end as its reason.
