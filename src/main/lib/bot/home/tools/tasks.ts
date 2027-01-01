@@ -31,7 +31,15 @@ import { PROOF } from '../../tools';
 import { laterAt, localTime, saysLeftOut, startOfDay } from '../../when';
 import { namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
-import { agreedTo, asksForLater, saidLately } from '../consent';
+import {
+  agreedTo,
+  asksForLater,
+  saidLately,
+  saidSince,
+  spend,
+  wasShown,
+  wordsOf,
+} from '../consent';
 import { homeHost } from '../host';
 import { isLimitedTurn } from '../registry';
 import { takeLeftOut } from '../shown';
@@ -84,12 +92,49 @@ export function notNamed(sites: BotSites, appIds: string[]): string[] {
 /** Tasks put to the owner for a yes, as they were then. */
 const asked = new Map<string, BotRoutineInput>();
 
+const withoutWords = ({ id, name, when, sites, appIds, isReminder }: BotRoutineInput): string =>
+  JSON.stringify([id, wordsOf(name).join(' ') || name, when, sites, appIds, isReminder]);
+
+/** What the owner was asked about a task like this, and that is not saved yet. */
+const alikeTo = (task: BotRoutineInput): string[] =>
+  [...asked].flatMap(([key, each]) =>
+    wasShown(key) && withoutWords(each) === withoutWords(task) ? [key] : [],
+  );
+
+/** Right after a yes the bot may pass a task on in other words. Once two that are alike wait, or the
+ * owner wrote more, only the words they were asked with tell which one it means. */
+function questionFor(task: BotRoutineInput): string {
+  const alike = alikeTo(task);
+  const [only] = alike;
+  if (alike.length === 1 && agreedTo(only) && saidSince(only).length === 1) return only;
+  return `task:${withoutWords(task)}:${task.instructions}`;
+}
+
+function settle(key: string): void {
+  spend(key);
+  asked.delete(key);
+}
+
+/** The task as the owner said yes to it. Without a yes they are asked first. */
+function agreedTask(task: BotRoutineInput, ask: string): BotRoutineInput {
+  const key = questionFor(task);
+  if (!agreedTo(key)) {
+    // What they answered with anything but a yes gives way to the new words.
+    for (const old of alikeTo(task)) if (!agreedTo(old) && saidSince(old).length > 0) settle(old);
+    asked.set(key, task);
+  }
+  needsYes(key, ask);
+  const agreed = asked.get(key) ?? task;
+  settle(key);
+  return agreed;
+}
+
 /** The task to save: one the owner asked for, on sites and with apps they wrote about, or the one
  * they said yes to, in the words it had when they were asked. A one-time reminder only tells them
  * something, so it takes no yes. On an app's news, one that only looks things up or reminds is saved
  * at once, and one that uses a site or an app always takes a yes. */
 function wantedTask(task: BotRoutineInput): BotRoutineInput {
-  const { id, name, instructions, when, sites, appIds, isReminder } = task;
+  const { name, instructions, when, sites, appIds, isReminder } = task;
   const news = notNamed(sites, appIds);
   const onlyLooks = sites === 'any' || sites.length === 0;
   const onlyTells = isReminder && when.kind === 'once';
@@ -105,10 +150,7 @@ function wantedTask(task: BotRoutineInput): BotRoutineInput {
       ? `It starts each time ${appName(when.appId)} says this, so tell them that too:\n${asData(when.words ?? '')}\n`
       : '';
   const ask = `The owner has not ${lacks}. Tell them in a few plain words what "${name}" would do, when and with what, and ask if you may set it up. All of it:\n${instructions}\n${starts}`;
-  const key = `task:${JSON.stringify([id, when, sites, appIds, isReminder])}`;
-  if (!agreedTo(key)) asked.set(key, task);
-  needsYes(key, ask);
-  return asked.get(key) ?? task;
+  return agreedTask(task, ask);
 }
 
 function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
