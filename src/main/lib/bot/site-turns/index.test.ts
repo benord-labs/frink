@@ -5,9 +5,9 @@ import { readBotHome } from '../home';
 import { requestJob } from '../requests';
 import { BOT_TIMING } from '../runner';
 import { resetBotScopesForTests } from '../scope';
-import { getJob } from '../store';
+import { getJob, ownKey } from '../store';
 import { type AgentTurn, finishes, SHOP, TestHost } from '../test-host';
-import { forgetSiteTurns, SITE_TIMING, waitForSite } from '.';
+import { forgetSiteTurns, SITE_TIMING, siteFreeAt, waitForSite } from '.';
 
 const DEFAULTS = { ...SITE_TIMING };
 const JOB_TIMING = { ...BOT_TIMING };
@@ -60,6 +60,13 @@ describe("the bot's chat and its jobs on one site", () => {
     expect(host.sent).toHaveLength(0);
     host.turns.delete(chat);
     await vi.waitFor(() => expect(stateOf(id)).toBe('done'));
+  });
+
+  it('keeps a look in the queue for nobody, as it only reads', async () => {
+    await waitForSite(chat, SHOP);
+    const job = { sites: [SHOP], sourceKind: 'routine' as const };
+    expect(siteFreeAt({ ...job, key: ownKey({ look: 1 }, 5) })).toBeNull();
+    expect(siteFreeAt({ ...job, key: '5' })).toBeGreaterThan(host.now);
   });
 
   it('makes the chat wait for a job that is there already, then lets it on', async () => {

@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { homeTools } from '../home/registry';
 import { botHost } from '../host';
 import { botScope, readsOnly } from '../scope';
-import { type BotJobRow, jobsIn } from '../store';
+import { type BotJobRow, jobsIn, lookNumber } from '../store';
 
 // The bot's chat and its jobs each have their own browser. Two of them on one site could both read the
 // same message and both answer it, so there they take turns.
@@ -73,9 +73,12 @@ export async function waitForSite(
   return null;
 }
 
-/** When a queued job may look again, if another is on one of its sites; null when they are free. */
-export function siteFreeAt({ sites }: Pick<BotJobRow, 'sites'>): number | null {
-  const isBusy = sites !== 'any' && sites.some((origin) => userOf(siteOf(origin)) !== undefined);
+type Queued = Pick<BotJobRow, 'sites' | 'sourceKind' | 'key'>;
+
+/** When a queued job may look again, if another is on one of its sites; null when it need not wait. */
+export function siteFreeAt(job: Queued): number | null {
+  const sites = job.sites === 'any' || lookNumber(job) > 0 ? [] : job.sites;
+  const isBusy = sites.some((origin) => userOf(siteOf(origin)) !== undefined);
   return isBusy ? botHost.now() + SITE_TIMING.queueMs : null;
 }
 
