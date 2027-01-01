@@ -29,7 +29,8 @@ export type AgentUserQuestion = {
   question: string;
   /** Short display heading for the question. */
   header: string;
-  options: Array<{ label: string; description: string }>;
+  /** `preview` is a drawing of the choice, already checked by `safePicture`. */
+  options: Array<{ label: string; description: string; preview?: string }>;
   multiSelect: boolean;
 };
 

@@ -507,3 +507,50 @@ describe('AgentUserQuestion — long question text', () => {
     expect(questionRegion().scrollTop).toBe(0);
   });
 });
+
+describe('AgentUserQuestion — drawn choices', () => {
+  beforeEach(() => {
+    cleanup();
+  });
+
+  it('draws a choice in a frame that runs no code, and still picks it by a click on its words', () => {
+    const { onAnswer } = renderCard([
+      {
+        ...makeQuestion('Which card?', 'Wide'),
+        options: [
+          { label: 'Wide', description: '', preview: '<div>Wide card</div>' },
+          { label: 'Tall', description: '' },
+        ],
+      },
+    ]);
+
+    const frames = screen.getAllByTitle('Drawing of this choice');
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toHaveAttribute('sandbox', 'allow-same-origin');
+    expect(frames[0].getAttribute('srcdoc')).toContain('<div>Wide card</div>');
+
+    clickText('Wide');
+    clickText('Submit');
+    expect(onAnswer).toHaveBeenCalledWith({ 'Which card?': 'Wide' });
+  });
+
+  it('moves between drawn choices with the sideways arrows, but not in a list of words', () => {
+    const drawn = {
+      ...makeMultiQ('Which card?', ['Wide', 'Tall']),
+      options: ['Wide', 'Tall'].map((label) => ({ label, description: '', preview: '<b>x</b>' })),
+    };
+    const { onAnswer } = renderCard([drawn, makeMultiQ('Which name?', ['A', 'B'])]);
+    const focused = () =>
+      screen.getAllByRole('option').findIndex((row) => row.getAttribute('tabindex') === '0');
+
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(focused()).toBe(1);
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(focused()).toBe(0);
+
+    fireEvent.click(screen.getByLabelText('Next question'));
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(focused()).toBe(0);
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+});

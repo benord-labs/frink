@@ -1,6 +1,7 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { cn } from '../../../../lib/utils';
+import { OptionPicture } from '../OptionPicture';
 
 type OptionRowProps = {
   number: string;
@@ -8,6 +9,9 @@ type OptionRowProps = {
   isFocused: boolean;
   isSubmitting: boolean;
   onSelect: () => void;
+  /** A drawing of the choice: above its words, or beside them where the card is narrow. */
+  picture?: string;
+  className?: string;
   children: ReactNode;
 };
 
@@ -18,6 +22,8 @@ export function OptionRow({
   isFocused,
   isSubmitting,
   onSelect,
+  picture,
+  className,
   children,
 }: OptionRowProps) {
   const select = () => {
@@ -41,7 +47,9 @@ export function OptionRow({
         // labels/descriptions wrap; min-w-0 lets the text column shrink inside the flex row.
         'w-full justify-start text-left font-normal',
         'flex items-start gap-3 p-2 text-sm rounded-md outline-hidden whitespace-normal min-w-0',
+        picture && '@md/question:flex-col @md/question:gap-2',
         isFocused && 'bg-muted/70',
+        className,
       )}
     >
       <div
@@ -67,15 +75,18 @@ export function OptionRow({
           select();
         }}
       >
-        <div
-          className={cn(
-            'shrink-0 w-5 h-5 rounded flex items-center justify-center text-[10px] font-medium transition-colors mt-0.5',
-            isSelected ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground',
-          )}
-        >
-          {number}
+        {picture && <OptionPicture html={picture} />}
+        <div className="flex w-full min-w-0 flex-1 items-start gap-3">
+          <div
+            className={cn(
+              'shrink-0 w-5 h-5 rounded flex items-center justify-center text-[10px] font-medium transition-colors mt-0.5',
+              isSelected ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground',
+            )}
+          >
+            {number}
+          </div>
+          <div className="flex flex-col gap-0.5 min-w-0 flex-1">{children}</div>
         </div>
-        <div className="flex flex-col gap-0.5 min-w-0 flex-1">{children}</div>
       </div>
     </Button>
   );

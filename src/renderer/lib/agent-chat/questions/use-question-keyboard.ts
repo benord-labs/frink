@@ -98,6 +98,15 @@ function pickByNumber(p: QuestionKeyboardParams, key: string): boolean {
 
 type KeyAction = (p: QuestionKeyboardParams, e: KeyboardEvent) => boolean;
 
+/** Drawn choices stand side by side, so the sideways arrows move between them too. */
+function moveSideways(move: (p: QuestionKeyboardParams) => void): KeyAction {
+  return (p) => {
+    if (!p.currentOptions.some((option) => option.preview)) return false;
+    move(p);
+    return true;
+  };
+}
+
 /** Named keys → the action they run. Each returns whether it consumed the key. */
 const KEY_ACTIONS = new Map<string, KeyAction>([
   [
@@ -114,6 +123,8 @@ const KEY_ACTIONS = new Map<string, KeyAction>([
       return true;
     },
   ],
+  ['ArrowRight', moveSideways(moveDown)],
+  ['ArrowLeft', moveSideways(moveUp)],
   [
     'Enter',
     (p, e) => {
