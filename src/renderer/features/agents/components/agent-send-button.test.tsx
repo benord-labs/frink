@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentSendButton } from './agent-send-button';
 
@@ -36,4 +36,18 @@ describe('AgentSendButton — Stop on an adopted wake hold', () => {
     expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument();
     expect(screen.getByTestId('tooltip-content')).not.toHaveTextContent(WARNING);
   });
+});
+
+it('stops on a click, and not on the second half of a double click on Send', () => {
+  const onStop = vi.fn();
+  const onClick = vi.fn();
+  const { rerender } = render(<AgentSendButton hasContent onClick={onClick} onStop={onStop} />);
+  fireEvent.click(screen.getByRole('button'), { detail: 1 });
+  expect(onClick).toHaveBeenCalledTimes(1);
+  rerender(<AgentSendButton isStreaming onClick={onClick} onStop={onStop} />);
+  fireEvent.click(screen.getByRole('button'), { detail: 2 });
+  expect(onStop).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button'), { detail: 1 });
+  expect(onStop).toHaveBeenCalledTimes(1);
+  expect(onClick).toHaveBeenCalledTimes(1);
 });

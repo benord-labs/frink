@@ -320,3 +320,18 @@ describe('AgentQueueIndicator — turn restored without its attachments', () => 
     expect(within(row).getAllByRole('button').length).toBeGreaterThanOrEqual(2);
   });
 });
+
+it('takes one message out of the queue on a double click, not also the next', () => {
+  const onRemove = vi.fn();
+  const next = { ...baseItem, id: 'q2', message: 'second message' };
+  const { rerender } = render(
+    <AgentQueueIndicator queue={[baseItem, next]} onRemoveItem={onRemove} />,
+  );
+  const remove = () => screen.getAllByRole('button', { name: 'Remove from queue' })[0];
+  fireEvent.click(remove(), { detail: 1 });
+  rerender(<AgentQueueIndicator queue={[next]} onRemoveItem={onRemove} />);
+  fireEvent.click(remove(), { detail: 2 });
+  expect(onRemove.mock.calls).toEqual([['q1']]);
+  fireEvent.click(remove(), { detail: 1 });
+  expect(onRemove.mock.calls).toEqual([['q1'], ['q2']]);
+});

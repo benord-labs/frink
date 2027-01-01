@@ -86,6 +86,8 @@ const QueueItemRow = memo(function QueueItemRow({
   const handleRemove = useCallback(
     (e: React.MouseEvent | React.KeyboardEvent) => {
       e.stopPropagation();
+      // The second half of a double click lands on the next message, which has moved up by then.
+      if (e.detail > 1) return;
       onRemove?.(item.id);
     },
     [item.id, onRemove],

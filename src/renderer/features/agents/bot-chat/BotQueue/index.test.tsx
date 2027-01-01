@@ -104,6 +104,29 @@ it('keeps the first same-title question on the message box, then shows the next'
   expect(screen.queryByRole('region', { name: 'Waiting for you' })).toBeNull();
 });
 
+it('takes a double click as an answer to the first question only', async () => {
+  renderIn('bot-chat');
+  const ask = (id: string) => ({
+    ...BOT_ITEM,
+    id,
+    state: 'needs_you' as const,
+    ask: 'question' as const,
+    question: `May I send the ${id} one?`,
+    preview: `To: ${id}`,
+  });
+  act(() => appStore.set(noteBotHomeAtom, { ...BOT_HOME, items: [ask('blue'), ask('red')] }));
+  const yes = () => screen.getByRole('button', { name: 'Yes, send it' });
+  fireEvent.click(yes(), { detail: 1 });
+  await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+  act(() => appStore.set(noteBotHomeAtom, { ...BOT_HOME, items: [ask('red')] }));
+  fireEvent.click(yes(), { detail: 2 });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(asked).toHaveBeenCalledTimes(1);
+  fireEvent.click(yes(), { detail: 1 });
+  await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2));
+  expect(asked.mock.calls.map(([, input]) => input.id)).toEqual(['blue', 'red']);
+});
+
 it('shows one card and one app name, however many questions of many apps wait', () => {
   renderIn('bot-chat');
   act(() =>
