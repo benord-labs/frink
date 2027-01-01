@@ -279,7 +279,7 @@ export type MobilePage<T> = { items: T[]; hasMore: boolean };
  * join to its `text`, which a phone without badges shows as it is. */
 export type MobileTextRun = {
   text: string;
-  mention?: 'file' | 'folder' | 'skill' | 'agent' | 'tool';
+  mention?: 'file' | 'folder' | 'skill' | 'agent' | 'tool' | 'chat';
 };
 export type MobileMessagePart =
   | { type: 'text'; text: string; runs?: MobileTextRun[] }

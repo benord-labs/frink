@@ -12,6 +12,7 @@ function keepsLabelInline(mention: ParsedMention): boolean {
     case 'skill':
     case 'agent':
     case 'tool':
+    case 'chat':
       return true;
     default:
       return false;
@@ -21,8 +22,8 @@ function keepsLabelInline(mention: ParsedMention): boolean {
 /** A message's own words, and the label of every token it carried. */
 export type PlainTextMessage = { text: string; labels: string[] };
 
-/** A message as readable text: chosen files, folders, skills, agents and tools read as their labels;
- * the open editor file and every selection or paste are removed. */
+/** A message as readable text: chosen files, folders, skills, agents, tools and chats read as their
+ * labels; the open editor file and every selection or paste are removed. */
 export function mentionsToPlainText(text: string): PlainTextMessage {
   const labels: string[] = [];
   let plain = '';

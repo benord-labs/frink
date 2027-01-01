@@ -417,6 +417,30 @@ describe('AgentsMentionsEditor.insertMention', () => {
     );
   });
 
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('with sendsPastTrigger %s, an Enter no match took sends %i messages', async (sends, times) => {
+    const onSubmit = vi.fn();
+    const onTrigger = vi.fn();
+    const { container } = render(
+      <AgentsMentionsEditor
+        onTrigger={onTrigger}
+        onCloseTrigger={vi.fn()}
+        onSubmit={onSubmit}
+        sendsPastTrigger={sends}
+      />,
+    );
+    const root = getEditorRoot(container);
+    root.replaceChildren(document.createTextNode('thank @anna'));
+    setCursorAtEnd(root);
+    fireEvent.input(root);
+    await vi.waitFor(() => expect(onTrigger).toHaveBeenCalled());
+
+    fireEvent.keyDown(root, { key: 'Enter' });
+    expect(onSubmit).toHaveBeenCalledTimes(times);
+  });
+
   it('closes the @ trigger on a refused pick, so Enter sends the message again', () => {
     const ref = createRef<AgentsMentionsEditorHandle>();
     const onSubmit = vi.fn();

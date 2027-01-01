@@ -40,6 +40,7 @@ type Props = {
   onRemoveTask?: () => void;
   onMentionTrigger: (params: { searchText: string; rect: DOMRect }) => void;
   onCloseTrigger: () => void;
+  sendsPastTrigger: boolean;
   onSlashTrigger: (params: { searchText: string; rect: DOMRect }) => void;
   onCloseSlashTrigger: () => void;
   onContentChange: (hasContent: boolean) => void;
@@ -74,6 +75,7 @@ export function EditorSection({
   onRemoveTask,
   onMentionTrigger,
   onCloseTrigger,
+  sendsPastTrigger,
   onSlashTrigger,
   onCloseSlashTrigger,
   onContentChange,
@@ -110,6 +112,7 @@ export function EditorSection({
         ref={editorRef}
         onTrigger={onMentionTrigger}
         onCloseTrigger={onCloseTrigger}
+        sendsPastTrigger={sendsPastTrigger}
         onSlashTrigger={onSlashTrigger}
         onCloseSlashTrigger={onCloseSlashTrigger}
         onContentChange={onContentChange}

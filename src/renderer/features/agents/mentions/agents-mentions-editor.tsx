@@ -21,14 +21,15 @@ import { parseMention } from '../../../../shared/lib/mentions/parse-mention';
 import { cn } from '../../../lib/utils';
 import { createFileIconElement } from './agents-file-mention';
 
-/** A file or folder token's chip, read by the shared parser so encoded paths decode. */
-function filePathOption(id: string): FileMentionOption | null {
+/** A file, folder or chat token's chip, read by the shared parser so encoded paths decode. */
+function parsedOption(id: string): FileMentionOption | null {
   const parsed = parseMention(id);
-  if (parsed?.type !== 'file' && parsed?.type !== 'folder') return null;
+  if (parsed?.type !== 'file' && parsed?.type !== 'folder' && parsed?.type !== 'chat') return null;
   return {
     id,
     label: parsed.label,
-    path: parsed.path,
+    // A chat's is its tab's id, which says nothing on hover.
+    path: parsed.type === 'chat' ? '' : parsed.path,
     repository: parsed.repository,
     type: parsed.type,
   };
@@ -60,6 +61,9 @@ type AgentsMentionsEditorProps = {
   initialValue?: string; // optional initial content
   onTrigger: (payload: TriggerPayload) => void;
   onCloseTrigger: () => void;
+  /** Enter sends when the @ menu has no match to take it. Only for a menu that never waits for its
+   * matches, or a fast Enter would send what it was meant to pick. */
+  sendsPastTrigger?: boolean;
   onSlashTrigger?: (payload: TriggerPayload) => void; // Slash command trigger
   onCloseSlashTrigger?: () => void; // Close slash command dropdown
   onContentChange?: (hasContent: boolean) => void; // lightweight callback for send button state
@@ -258,16 +262,7 @@ function buildMentionsInto(
     const id = currentMatch[1];
     match = MENTION_PARSE_REGEX.exec(serialized);
     // Try to resolve mention
-    let option: FileMentionOption | null = null;
-    if (resolveMention) {
-      option = resolveMention(id);
-    }
-    if (
-      !option &&
-      (id.startsWith(MENTION_PREFIXES.FILE) || id.startsWith(MENTION_PREFIXES.FOLDER))
-    ) {
-      option = filePathOption(id);
-    }
+    let option = resolveMention?.(id) ?? parsedOption(id);
     if (!option && id.startsWith(MENTION_PREFIXES.SKILL)) {
       // Parse skill mention: skill:skill-name
       const skillName = id.slice(MENTION_PREFIXES.SKILL.length);
@@ -520,6 +515,7 @@ export const AgentsMentionsEditor = memo(
       initialValue,
       onTrigger,
       onCloseTrigger,
+      sendsPastTrigger = false,
       onSlashTrigger,
       onCloseSlashTrigger,
       onContentChange,
@@ -548,10 +544,8 @@ export const AgentsMentionsEditor = memo(
 
     // Resolve mention from id for rendering
     const resolveMention = useCallback((id: string): FileMentionOption | null => {
-      if (id.startsWith(MENTION_PREFIXES.FILE) || id.startsWith(MENTION_PREFIXES.FOLDER)) {
-        const option = filePathOption(id);
-        if (option) return option;
-      }
+      const option = parsedOption(id);
+      if (option) return option;
       if (id.startsWith(MENTION_PREFIXES.SKILL)) {
         const skillName = id.slice(MENTION_PREFIXES.SKILL.length);
         return { id, label: skillName, path: '', repository: '', type: 'skill' };
@@ -814,6 +808,12 @@ export const AgentsMentionsEditor = memo(
       (e: React.KeyboardEvent) => {
         // Prevent submission during IME composition (e.g., Chinese/Japanese/Korean input)
         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          // The @ menu takes an Enter it has a match for before it gets here.
+          if (triggerActive.current && sendsPastTrigger) {
+            triggerActive.current = false;
+            triggerStartIndex.current = null;
+            onCloseTrigger();
+          }
           if (triggerActive.current || slashTriggerActive.current) {
             // Let dropdown handle Enter
             return;
@@ -852,7 +852,7 @@ export const AgentsMentionsEditor = memo(
           onShiftTab?.();
         }
       },
-      [onSubmit, onForceSubmit, onCloseTrigger, onCloseSlashTrigger, onShiftTab],
+      [onSubmit, onForceSubmit, onCloseTrigger, sendsPastTrigger, onCloseSlashTrigger, onShiftTab],
     );
 
     // Expose methods via ref (UNCONTROLLED pattern)

@@ -291,6 +291,7 @@ export const ChatInputArea = memo(function ChatInputArea({
   });
 
   // Mention dropdown state
+  const linksChatsOnly = !projectPath && !repository && !projectId;
   const [showMentionDropdown, setShowMentionDropdown] = useState(false);
   const [mentionSearchText, setMentionSearchText] = useState('');
   const [mentionPosition, setMentionPosition] = useState({ top: 0, left: 0 });
@@ -549,13 +550,11 @@ export const ChatInputArea = memo(function ChatInputArea({
 
   const handleMentionTrigger = useCallback(
     ({ searchText, rect }: { searchText: string; rect: DOMRect }) => {
-      if (projectPath || repository || projectId) {
-        setMentionSearchText(searchText);
-        setMentionPosition({ top: rect.top, left: rect.left });
-        setShowMentionDropdown(true);
-      }
+      setMentionSearchText(searchText);
+      setMentionPosition({ top: rect.top, left: rect.left });
+      setShowMentionDropdown(true);
     },
-    [projectPath, repository, projectId],
+    [],
   );
 
   const handleCloseMentionTrigger = useCallback(() => {
@@ -779,6 +778,7 @@ export const ChatInputArea = memo(function ChatInputArea({
                   ref={editorRef}
                   onTrigger={handleMentionTrigger}
                   onCloseTrigger={handleCloseMentionTrigger}
+                  sendsPastTrigger={linksChatsOnly}
                   onSlashTrigger={handleSlashTrigger}
                   onCloseSlashTrigger={handleCloseSlashTrigger}
                   onContentChange={handleContentChange}
@@ -915,7 +915,8 @@ export const ChatInputArea = memo(function ChatInputArea({
       {/* File mention dropdown */}
       {/* Desktop: use projectPath for local file search */}
       <AgentsFileMention
-        isOpen={showMentionDropdown && (!!projectPath || !!repository || !!projectId)}
+        isOpen={showMentionDropdown}
+        chatsOnly={linksChatsOnly}
         onClose={() => {
           setShowMentionDropdown(false);
           // Reset subpage state when closing

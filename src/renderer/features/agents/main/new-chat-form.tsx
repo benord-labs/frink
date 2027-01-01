@@ -780,12 +780,9 @@ export function NewChatForm({
                         slashCommandListboxId={
                           editorHandlers.showSlashDropdown ? SLASH_COMMAND_LISTBOX_ID : undefined
                         }
-                        onMentionTrigger={(params) => {
-                          if (validatedProject) {
-                            editorHandlers.handleMentionTrigger(params);
-                          }
-                        }}
+                        onMentionTrigger={editorHandlers.handleMentionTrigger}
                         onCloseTrigger={editorHandlers.handleCloseTrigger}
+                        sendsPastTrigger={!validatedProject}
                         onSlashTrigger={editorHandlers.handleSlashTrigger}
                         onCloseSlashTrigger={editorHandlers.handleCloseSlashTrigger}
                         onContentChange={handleContentChange}
@@ -873,7 +870,8 @@ export function NewChatForm({
                       )}
 
                       <AgentsFileMention
-                        isOpen={editorHandlers.showMentionDropdown && !!validatedProject}
+                        isOpen={editorHandlers.showMentionDropdown}
+                        chatsOnly={!validatedProject}
                         onClose={editorHandlers.handleCloseTrigger}
                         onSelect={handleMentionSelect}
                         searchText={editorHandlers.mentionSearchText}
