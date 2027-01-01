@@ -180,7 +180,8 @@ async function tryCases(folders: string[]): Promise<Map<string, Verdict>> {
   return verdicts;
 }
 
-if (values.untried === '') throw new Error('Say why it need not be tried: --untried "a typo"');
+if (values.untried?.trim() === '')
+  throw new Error('Say why it need not be tried: --untried "a typo"');
 const isFree = values.check || values.untried !== undefined;
 // Both are ready before either starts: a base that can't be read costs nothing.
 const folders = isFree ? [] : [await prepare('now', ROOT)];
