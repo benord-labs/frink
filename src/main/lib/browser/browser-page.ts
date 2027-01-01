@@ -23,6 +23,7 @@ import {
   type SavedTab,
   type TabHistory,
 } from './saved-tabs';
+import { usesSharedLocks } from './shared-locks';
 import type {
   AgentLease,
   BrowserCdp,
@@ -400,8 +401,8 @@ export class Page implements BrowserPage {
   private async freezeNow(): Promise<void> {
     if (this.frozen || !this.isIdle()) return;
     await this.captureThumbnail();
-    // An agent may have claimed the page, or a slot shown it, during the capture.
-    if (!this.isIdle()) return;
+    // Meanwhile an agent may have claimed the page, or a slot shown it.
+    if ((await usesSharedLocks(this.cdp)) || !this.isIdle()) return;
     const view = this.view;
     await this.cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
     // A crash meanwhile closed this view; the one restored in its place is not frozen.
