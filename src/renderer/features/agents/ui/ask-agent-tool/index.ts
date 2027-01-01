@@ -30,8 +30,8 @@ const row = (going: string, over: string): ToolMeta => ({
   variant: 'simple',
 });
 
-/** The chat rows for Frink's sub-agent tools. By their full names, as another server may have a tool
- * called the same. */
+/** The chat rows for Frink's sub-agent tools and its list of the other chats. By their full names, as
+ * another server may have a tool called the same. */
 export const ASK_AGENT_TOOL_ENTRY = {
   [ASK_AGENT_PART]: {
     icon: Users,
@@ -45,4 +45,8 @@ export const ASK_AGENT_TOOL_ENTRY = {
     'Checked on a sub-agent',
   ),
   [`tool-${frinkToolPartName('stop_agent')}`]: row('Stopping a sub-agent', 'Stopped a sub-agent'),
+  [`tool-${frinkToolPartName('list_chats')}`]: row(
+    'Looking at your other chats',
+    'Looked at your other chats',
+  ),
 } satisfies Record<string, ToolMeta>;

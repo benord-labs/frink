@@ -247,7 +247,7 @@ describe('its one chat', () => {
     expect(names).toEqual(
       expect.arrayContaining(['browser_open', 'ask_agent', 'remember', 'schedule', 'set_app']),
     );
-    expect(names).not.toContain('requestSwitchProject');
+    for (const left of ['requestSwitchProject', 'list_chats']) expect(names).not.toContain(left);
     expect(await refused('requestSwitchProject')).toMatch('stays where it is');
     expect(homePrompt(subChatId)).toMatch(/You are Bo[\s\S]*Keep prices round\./);
     expect(botToolList('another', all)).toBe(all);
