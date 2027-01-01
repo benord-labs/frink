@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as database from '../../db';
 import { botRouter } from '../../trpc/routers/bot';
+import { BROWSER_TOOL_DEFINITIONS } from '../../mcp/browser-tools/schemas';
 import { startBot, stopBot } from '..';
 import { TestHost } from '../test-host';
+import { homeInstructions } from './prompt';
 import { homePrompt, setHomeTools, shownAbove } from './registry';
 
 const caller = botRouter.createCaller({ getWindow: () => null });
@@ -95,5 +97,15 @@ describe('a standing instruction that changes while the chat is in the cache', (
     await caller.setProfile({ name: 'Bo' });
     expect(homePrompt(chat)).toBe(start);
     expect(above()).toMatch('Your name is now Bo.');
+  });
+});
+
+it('is told of a page picture with options that the tool has', () => {
+  const told = homeInstructions('Pip', '');
+  const picture = BROWSER_TOOL_DEFINITIONS.find(({ name }) =>
+    told.includes(`${name} with includeImage false, of the photo alone when it has a ref`),
+  );
+  expect(picture?.inputSchema).toMatchObject({
+    properties: { includeImage: { type: 'boolean' }, ref: {} },
   });
 });
