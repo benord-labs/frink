@@ -25,7 +25,9 @@ function warningsOf(request: LoginRequest): string[] {
       : []),
     ...(sendsTo ? [`This page sends what you type to ${sendsTo}.`] : []),
     ...(isLocal
-      ? ['This page runs on your computer. If an agent wrote it, it can read what you type.']
+      ? [
+          'This page runs on your computer. The AI can only see your password if an AI built this page. If so, use a test password, not a real one.',
+        ]
       : []),
     ...(hasFailed ? ['The last login may not have worked. Check it and type it again.'] : []),
   ];
@@ -69,8 +71,8 @@ function LoginForm({ request }: { request: LoginRequest }): ReactElement {
         <CanvasDialogHeader className="space-y-2">
           <DialogTitle className="break-all">Sign in to {request.host}</DialogTitle>
           <DialogDescription>
-            {request.askedBy} needs to sign in here. Frink types it into the page. The AI never sees
-            your password.
+            {request.askedBy} needs to sign in here. Type your login below and Frink enters it for
+            you.{request.isLocal ? null : " The AI can't see your password."}
           </DialogDescription>
         </CanvasDialogHeader>
         <CanvasDialogBody className="space-y-3">
