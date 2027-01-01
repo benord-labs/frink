@@ -61,7 +61,7 @@ export const schemas = {
       .enum(SUB_AGENT_SENDING)
       .optional()
       .describe(
-        "Only in the bot's own chat, and needed there with every job, also with `id` and also when it only looks something up (then draft): what may happen to a message, email, post or form the job writes. draft: it only writes, and Frink stops it from sending. Pick this when the owner asked for a draft, asked what to say, or did not clearly ask for it to be sent. show: it may send once the owner saw the exact words on a card and said yes. Pick this when they asked to see or check it first, now or in their standing instructions. send: it may send without that. Only when the owner clearly asked for this to be sent.",
+        "Only in the bot's own chat, and needed there with every job, also with `id` and also when it only looks something up (then draft): what may happen to a message, email, post or form the job writes. draft: it only writes, and Frink stops it from sending. Pick this when the owner asked for a draft or asked what to say. show: it may send once the owner saw the exact words on a card and said yes. Pick this when they asked to see or check it first, now or in their standing instructions, and when they asked for a result and left it to you what to say for it, such as a refund, more time to pay or a complaint settled: they did not ask for a message, and it speaks for them; not when their standing instructions let you send such things. send: it may send without that. Only when the owner told you to ask or tell someone something, even for money back, or to go on with an exchange they already started.",
       ),
   }),
   check_agent: z.strictObject({

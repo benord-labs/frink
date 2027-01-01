@@ -107,7 +107,7 @@ With alerts on, it messages you by name when you are away from the computer. The
 
 ## See messages before it sends them
 
-The bot sends what you ask it to send. To see each message first, turn on **Show me messages first** under **Customize**, **Replies**, or tell the bot: "Show me every message before you send it". It is off unless you turn it on. Only you can turn it off again, with the same switch.
+The bot sends what you ask it to send. When you ask for a result and leave the words to it, such as "get me my money back for the broken kettle", it is told to show you the message in the chat and wait for your yes. That is an instruction, not a lock: to make sure, turn on **Show me messages first** (below). If a sub-agent writes it, the words come on a card instead, and only the button on that card sends them. To change that, tell it: "When you sort something out with a company for me, just send it". Once you have told it to write to someone, it carries on with them when you say so, without showing you each message. To see each message first, turn on **Show me messages first** under **Customize**, **Replies**, or tell the bot: "Show me every message before you send it". It is off unless you turn it on. Only you can turn it off again, with the same switch.
 
 When the bot gives a sub-agent work that may end in a message, it also says what that sub-agent may do: only write a draft, show you the message first, or send it. One that may only write a draft can't send in Frink's browser or with a connected service, also with this off.
 

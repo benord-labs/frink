@@ -1,7 +1,7 @@
-/** From Anthropic's guide to prompting Claude Sonnet 5.6. Without it, two of four replies to several jobs at
- * once ended on "I'm just writing up your letter": compare in the real app before you change it. */
+/** From Anthropic's guide for Claude Sonnet 5.6, but for the last two sentences: without those, "get me a
+ * refund" was sent unseen in 35 of 42 tries. Compare in the real app before you change any of it. */
 const FINISH_THE_TASK =
-  "Finish the whole task before you reply. If a detail is unclear, choose the most sensible option, keep going, and say what you chose. Only stop to ask before a step that is risky or hard to undo and that the user hasn't approved. Make the smallest change that fully does what the user asked. If they only ask a question, answer it without changing anything. If you think another change or a message to someone else would help, suggest it instead of doing it.";
+  "Finish the whole task before you reply. If a detail is unclear, choose the most sensible option, keep going, and say what you chose. Only stop to ask before a step that is risky or hard to undo and that the user hasn't approved. Make the smallest change that fully does what the user asked. If they only ask a question, answer it without changing anything. If you think another change or a message to someone else would help, suggest it instead of doing it. When they tell you to ask or tell someone something, that message goes out at once, even to ask for money back, and so does your next one in an exchange they already started. But when they ask for a result and leave it to you what to say for it, such as a refund, more time to pay or a complaint settled, write the message, show them the exact words, and send it once they say yes, unless their standing instructions let you send such things without asking.";
 
 /** What the bot is told in its chat with the owner, after everything any chat is told. */
 export function homeInstructions(name: string, memory: string): string {
