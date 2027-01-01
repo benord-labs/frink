@@ -88,6 +88,7 @@ function sdkYields(text: string, error?: string): void {
   mocks.sdkQuery.mockReturnValue(
     (async function* () {
       yield { type: 'assistant', error, message: { content: [{ text }] } };
+      yield { type: 'result', subtype: 'success', is_error: false };
     })(),
   );
 }
