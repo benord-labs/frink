@@ -14,7 +14,7 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 - "What was I doing before lunch?" It looks at what you last wrote in your other chats in Frink, and when. It can't see what you do outside Frink. Chats that use another login are only named.
 - "Remind me on Friday at 3." It does that once. Reminders come even while it is asleep.
 - "Remind me every Tuesday at 7pm to put the bins out", "every other Friday", or "on the 1st of every month". It does that each week, every other week or each month. In a month without a 31st, that means the last day.
-- "No plant reminder tomorrow", or "I'm away until Sunday". It leaves those days out, and the reminder then goes on by itself.
+- "No plant reminder tomorrow", or "I'm away until Sunday". It leaves those days out, and the reminder then goes on by itself. Changed your mind? "The plant reminder can come tomorrow after all" has the day back.
 - "Tell me when I buy a phone." If one of your apps tells that, it says yes, and you hear it the moment you do.
 - "Every time I buy a phone, look up what it sells for." It does that right then, each time.
 - "Stop checking the price." It stops.

@@ -55,7 +55,7 @@ describe('a time every other week', () => {
   });
 
   it('goes on after one that is left out', () => {
-    const skips = [{ from: january(22, 0), until: january(23, 0) }];
+    const skips = [{ from: '2027-01-22', until: '2027-01-23' }];
     expect(nextTime({ when: friday, since: 0, skips }, january(16))).toBe(at(2, 5, 17, 2027));
   });
 
@@ -84,7 +84,7 @@ describe('a time each month', () => {
 });
 
 describe('a time that is left out', () => {
-  const skip = { from: at(1, 1, 0, 2027), until: at(1, 3, 0, 2027) };
+  const skip = { from: '2027-01-01', until: '2027-01-03' };
   const plants = {
     when: { kind: 'daily', time: '19:00' } as const,
     since: at(12, 30),
@@ -95,15 +95,13 @@ describe('a time that is left out', () => {
     expect(nextTime(plants, at(12, 31))).toBe(at(12, 31, 19));
     expect(nextTime(plants, at(12, 31, 20))).toBe(at(1, 3, 19, 2027));
     expect(dueTime(plants, at(12, 31, 20))).toBe(at(12, 31, 19));
-    expect(dueTime(plants, at(1, 2, 20, 2027))).toBeNull();
+    // The one before it, which the caller knows has come.
+    expect(dueTime(plants, at(1, 2, 20, 2027))).toBe(at(12, 31, 19));
     expect(dueTime(plants, at(1, 3, 20, 2027))).toBe(at(1, 3, 19, 2027));
   });
 
   it('leaves out two that stand apart, and two in a row', () => {
-    const other = (from: number) => ({
-      from: at(1, from, 0, 2027),
-      until: at(1, from + 1, 0, 2027),
-    });
+    const other = (from: number) => ({ from: `2027-01-0${from}`, until: `2027-01-0${from + 1}` });
     const apart = { ...plants, skips: [skip, other(4)] };
     expect(nextTime(apart, at(1, 1, 5, 2027))).toBe(at(1, 3, 19, 2027));
     expect(nextTime(apart, at(1, 3, 20, 2027))).toBe(at(1, 5, 19, 2027));
@@ -116,6 +114,14 @@ describe('a time that is left out', () => {
     const hourly = { ...plants, when: { kind: 'every', minutes: 60 } } as const;
     expect(nextTime(hourly, at(1, 1, 5, 2027))).toBe(at(1, 3, 0, 2027));
     expect(dueTime(hourly, at(1, 1, 5, 2027))).toBeNull();
+  });
+
+  it('stays the same days when the computer is in another time zone', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    expect(nextTime(plants, at(1, 1, 5, 2027))).toBe(at(1, 3, 19, 2027));
+    vi.stubEnv('TZ', 'Asia/Tokyo');
+    expect(nextTime(plants, at(1, 1, 5, 2027))).toBe(at(1, 3, 19, 2027));
+    vi.unstubAllEnvs();
   });
 });
 
@@ -130,6 +136,18 @@ describe('when the clocks change', () => {
     expect([next.getDate(), next.getHours(), next.getMinutes()]).toEqual([31, 1, 30]);
     expect(new Date(2026, 2, 29, 1, 30).getHours()).toBe(2);
   });
+});
+
+it('never comes at a kind of repeat that only a later version knows', () => {
+  for (const kind of ['yearly', 'moon']) {
+    // SAFETY: what a later version may have saved, which the types of this one cannot hold.
+    const when = JSON.parse(`{"kind":"${kind}","time":"09:00","day":1}`) as BotRoutineWhen;
+    expect(nextTime({ when, since: 0 }, at(12, 31))).toBeNull();
+    expect(dueTime({ when, since: 0 }, at(12, 31))).toBeNull();
+  }
+  // SAFETY: as above, for one with no time of day.
+  const when = JSON.parse('{"kind":"tides"}') as BotRoutineWhen;
+  expect(nextTime({ when, since: 0 }, at(12, 31))).toBeNull();
 });
 
 it('takes no day that is none', () => {

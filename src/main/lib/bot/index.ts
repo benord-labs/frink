@@ -28,6 +28,7 @@ import {
   OPEN_STATES,
   readMemory,
   readPaused,
+  renewSkips,
   saveMemory,
   savePaused,
 } from './store';
@@ -116,6 +117,7 @@ export async function startBot(): Promise<void> {
     unsubscribe();
     stopWatchingSleep();
   };
+  renewSkips(botHost.getDatabase());
   // Frink may have closed right after the owner turned some news off.
   dropUntold();
   openRunner({ startMore: startOnNews, remind: remindFromJob, lookerFor, tellBeside, alertHeld });

@@ -29,7 +29,7 @@ import { botRouter } from '../trpc/routers/bot';
 import { getRouter } from '../trpc/routers/chats/get';
 import { botBriefRows, dismissBotRow, startBot, stopBot } from '.';
 import { botHost } from './host';
-import { type JobRequest, requestJob } from './requests';
+import { type JobRequest, requestJob, retryJob } from './requests';
 import { checkRoutines, comingUp, saveRoutine } from './routines';
 import { BOT_TIMING, startJobs } from './runner';
 import { botScope, resetBotScopesForTests } from './scope';
@@ -841,6 +841,36 @@ describe('routines', () => {
     }
   });
 
+  it('comes at its new time, and runs again when asked, soon after it ran', async () => {
+    host.now = new Date(2030, 0, 10, 8, 30).getTime();
+    const id = await save({ ...daily, appIds: [] });
+    later(HOUR_MS / 2);
+    await reaches((await jobs())[0].id, 'done');
+    later(60_000);
+    await save({ ...daily, id, appIds: [], when: { kind: 'daily', time: '09:02' } });
+    host.agent = async () => undefined;
+    later(60_000);
+    expect(await jobs()).toHaveLength(2);
+    const failed = (await jobs()).find(({ state }) => state !== 'done')!;
+    await reaches(failed.id, 'failed');
+    host.agent = finishes;
+    retryJob(failed.id);
+    await reaches(failed.id, 'done');
+    later(24 * HOUR_MS);
+    expect(await jobs()).toHaveLength(3);
+  });
+
+  it('goes on once a clock that was ahead is right again', async () => {
+    host.now = new Date(2030, 0, 9, 10).getTime();
+    await save({ ...daily, appIds: [], isReminder: true });
+    host.now = new Date(2031, 0, 10, 9).getTime();
+    checkRoutines();
+    expect(await jobs()).toHaveLength(1);
+    host.now = new Date(2030, 0, 10, 9).getTime();
+    checkRoutines();
+    expect(await jobs()).toHaveLength(2);
+  });
+
   it('looks as each minute begins, whenever Frink was started', async () => {
     await stopBot();
     host.now += 45_000;
@@ -887,7 +917,6 @@ describe('routines', () => {
   it('skips a time while its last run is not over or waits at a login', async () => {
     host.agent = ({ call }) => call('bot_ask', { question: 'Sign in?', kind: 'sign_in' });
     await save({ ...daily, appIds: [], when: { kind: 'every', minutes: 60 } });
-    const start = host.now;
     later(59 * 60_000);
     expect(await jobs()).toEqual([]);
     later(60_000);
@@ -895,7 +924,7 @@ describe('routines', () => {
     await reaches(job.id, 'needs_you');
     later(125 * 60_000);
     expect(await jobs()).toHaveLength(1);
-    expect((await saved()).skippedAt).toBe(start + 3 * HOUR_MS);
+    expect((await saved()).skippedAt).toBe(host.now);
     await caller.cancel({ id: job.id });
     checkRoutines();
     expect(await jobs()).toHaveLength(1);
@@ -908,7 +937,6 @@ describe('routines', () => {
   it('skips a time that came before its last run was over, though it is by now', async () => {
     host.agent = worksForever;
     await save({ ...daily, appIds: [], when: { kind: 'every', minutes: 60 } });
-    const start = host.now;
     later(HOUR_MS);
     const [{ id }] = await jobs();
     host.now += HOUR_MS + 20_000;
@@ -916,7 +944,7 @@ describe('routines', () => {
     await reaches(id, 'cancelled');
     checkRoutines();
     expect(await jobs()).toHaveLength(1);
-    expect((await saved()).skippedAt).toBe(start + 2 * HOUR_MS);
+    expect((await saved()).skippedAt).toBe(host.now);
     host.agent = finishes;
     later(HOUR_MS);
     expect(await jobs()).toHaveLength(2);

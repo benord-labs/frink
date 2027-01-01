@@ -7,6 +7,8 @@ const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 /** The longest any time that was missed is made up for. */
 const LATEST_MS = 72 * HOUR_MS;
+/** What has not come by then never does. */
+const YEAR_AND_MORE = 400;
 
 const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Pick a time, such as 09:00.');
 
@@ -27,7 +29,7 @@ export const repeatSchemas = [
       .object({ every: z.number().int().min(2).max(8), from: daySchema })
       .optional()
       .describe(
-        'Only for every other week or more: every 2 is every other. from is the first day it comes. Say that day, as they may mean the week after.',
+        'Only for every other week or more: every 2 is every other. from is the first day it comes. Say that day, as they may mean the week after. Weeks start on Monday: for days that go over into the next, like Saturday to Monday, make two tasks.',
       ),
   }),
   z.object({
@@ -43,6 +45,16 @@ export const onceSchema = z
   .string()
   .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/, 'Once is like 2030-01-31T09:00.')
   .describe("The owner's local time, like 2030-01-31T09:00.");
+
+/** The last day there is. A later one has a longer year, and days are compared as text. */
+const LAST_DAY = '9999-12-31';
+/** The day a time is on. Days written like this sort by date. */
+export const dayOf = (at: number): string =>
+  at < new Date(9999, 11, 31).getTime() ? new Date(at).toLocaleDateString('sv') : LAST_DAY;
+
+/** One kept as epoch ms is a midnight, maybe of another time zone: the day is that of the nearest here. */
+const savedDay = z.union([daySchema, z.number().transform((at) => dayOf(at + DAY_MS / 2))]);
+export const savedSkips = z.array(z.object({ from: savedDay, until: savedDay }));
 
 /** A time as the bot is told it. */
 export const localTime = (at: number): string =>
@@ -82,12 +94,16 @@ function isOnDay(when: TimeOfDay, at: Date): boolean {
   if (when.kind === 'weekly')
     return when.days.includes(BOT_DAYS[at.getDay()]) && isInWeek(at, when.weeks);
   if (when.kind === 'weekdays') return at.getDay() !== 0 && at.getDay() !== 6;
+  // A later version of Frink may have saved a kind that this one does not know.
+  if (when.kind !== 'monthly') return false;
   const lastDay = new Date(at.getFullYear(), at.getMonth() + 1, 0).getDate();
   return at.getDate() === Math.min(when.day, lastDay);
 }
 
-/** The time of day a routine starts nearest to now, in local time: the last one, or the next. */
-export function timeOfDay(when: TimeOfDay, now: number, side: 'last' | 'next'): number {
+/** The time of day a routine starts nearest to now, in local time: the last one, or the next. Null for
+ * one that never comes. */
+export function timeOfDay(when: TimeOfDay, now: number, side: 'last' | 'next'): number | null {
+  if (!('time' in when)) return null;
   const [hours, minutes] = when.time.split(':').map(Number);
   const step = side === 'last' ? -1 : 1;
   const today = new Date(now);
@@ -95,60 +111,95 @@ export function timeOfDay(when: TimeOfDay, now: number, side: 'last' | 'next'): 
   const onDay = (days: number) =>
     new Date(today.getFullYear(), today.getMonth(), today.getDate() + days, hours, minutes);
   const isOnSide = (at: Date) => (side === 'last' ? at.getTime() <= now : at.getTime() > now);
-  let days = 0;
-  while (!isOnSide(onDay(days)) || !isOnDay(when, onDay(days))) days += step;
-  return onDay(days).getTime();
+  for (let days = 0; Math.abs(days) < YEAR_AND_MORE; days += step) {
+    const at = onDay(days);
+    if (isOnSide(at) && isOnDay(when, at)) return at.getTime();
+  }
+  return null;
 }
 
 /** Before this none comes. */
 const firstDay = (when: TimeOfDay): number =>
   when.kind === 'weekly' && when.weeks ? startOfDay(when.weeks.from) : 0;
 
+const isRare = (when: BotRoutineWhen): boolean => when.kind === 'every' && when.minutes > 24 * 60;
+
 /** How late a time that was missed is still made up for. One with no other for days gets longer. */
 export function maxLate(when: BotRoutineWhen): number {
-  const isRare = when.kind === 'every' && when.minutes > 24 * 60;
-  return isRare || when.kind === 'weekly' || when.kind === 'monthly' ? LATEST_MS : 12 * HOUR_MS;
+  return isRare(when) || when.kind === 'weekly' || when.kind === 'monthly'
+    ? LATEST_MS
+    : 12 * HOUR_MS;
 }
 
-/** The newest time a routine should have started; null while none has come since it was saved, and
- * while the owner wants none. */
-export function dueTime({ when, since, skips }: Timed, now: number): number | null {
-  const due = lastTime(when, since, now);
-  return due === null || skipAt(due, skips) ? null : due;
+/** The newest time a routine should have started, bar those left out; null while none has come since
+ * it was saved. */
+export function dueTime(routine: Timed, now: number): number | null {
+  const due = newestTime(routine, now);
+  const skip = skipAt(due, routine.skips);
+  // One that comes every few minutes has no time of its own to make up for on a day without it.
+  if (skip && routine.when.kind === 'every' && !isRare(routine.when)) return null;
+  return skip ? dueTime(routine, startOfDay(skip.from) - 1) : due;
 }
 
-const skipAt = (at: number, skips: Skip[] = []): Skip | undefined =>
-  skips.find(({ from, until }) => at >= from && at < until);
+/** Whether a due time was dealt with, by the moment that was: a flight moves the due time itself.
+ * A moment still to come was written by a wrong clock, and counts for nothing. */
+export function isBehind(
+  { skippedAt, lastRunAt }: Pick<StoredRoutine, 'skippedAt' | 'lastRunAt'>,
+  due: number,
+  now: number,
+): boolean {
+  return [skippedAt, lastRunAt].some((done) => done !== null && due <= done && done <= now);
+}
+
+export function isLeftOut(at: number, { from, until }: Skip): boolean {
+  const day = dayOf(at);
+  return day >= from && day < until;
+}
+
+export const skipAt = (at: number | null, skips: Skip[] = []): Skip | undefined =>
+  at === null ? undefined : skips.find((each) => isLeftOut(at, each));
 
 /** Those that are left with this stretch taken out of them. */
 const without = (skips: Skip[], { from, until }: Skip): Skip[] =>
   skips
     .flatMap((each) => [
-      { from: each.from, until: Math.min(each.until, from) },
-      { from: Math.max(each.from, until), until: each.until },
+      { from: each.from, until: each.until < from ? each.until : from },
+      { from: each.from > until ? each.from : until, until: each.until },
     ])
     .filter((each) => each.from < each.until);
 
 /** What is left out once these days are too, or are back. One that is over still counts while what it
  * left out could be made up for as missed. */
 export function leaveOut(known: Skip[] = [], days: Skip, isBack: boolean, now: number): Skip[] {
-  const rest = without(known, days).filter(({ until }) => until > now - LATEST_MS);
-  return isBack ? rest : [...rest, days].sort((a, b) => a.from - b.from);
+  const oldest = dayOf(now - LATEST_MS);
+  const rest = without(known, days).filter(({ until }) => until > oldest);
+  return isBack ? rest : [...rest, days].sort((a, b) => (a.from < b.from ? -1 : 1));
 }
 
-function lastTime(when: BotRoutineWhen, since: number, now: number): number | null {
+/** What is left out from now on, in words. */
+export function saysLeftOut(skips: Skip[] = [], now: number): string[] {
+  const today = dayOf(now);
+  return skips
+    .filter(({ until }) => until > today)
+    .map(
+      (each) => `${localTime(startOfDay(each.from))} until ${localTime(startOfDay(each.until))}`,
+    );
+}
+
+/** The newest time a routine has had since it was saved, also one that is left out. */
+export function newestTime({ when, since }: Timed, now: number): number | null {
   if (when.kind === 'event') return null;
   if (when.kind === 'once') return when.at <= now ? when.at : null;
   if (when.kind !== 'every') {
     const due = timeOfDay(when, now, 'last');
-    return due > since && due >= firstDay(when) ? due : null;
+    return due !== null && due > since && due >= firstDay(when) ? due : null;
   }
   const step = when.minutes * MINUTE_MS;
   const times = Math.floor((now - since) / step);
   return times > 0 ? since + times * step : null;
 }
 
-/** Null for one that starts on an app's news. */
+/** Null for one that starts on an app's news, or never comes. */
 export function nextTime(routine: Timed, now: number): number | null {
   const { when, since, skips } = routine;
   if (when.kind === 'event') return null;
@@ -159,7 +210,7 @@ export function nextTime(routine: Timed, now: number): number | null {
       ? since + (Math.floor((now - since) / step) + 1) * step
       : timeOfDay(when, Math.max(now, firstDay(when) - 1), 'next');
   const skip = skipAt(next, skips);
-  return skip ? nextTime(routine, skip.until - 1) : next;
+  return skip ? nextTime(routine, startOfDay(skip.until) - 1) : next;
 }
 
 /** How often it still comes today. */
@@ -175,7 +226,8 @@ export function timesToday(routine: Timed, now: number): number {
 /** The start of a day the bot wrote, or of the one after it. */
 export function startOfDay(text: string, after = 0): number {
   const [year, month, day] = text.split('-').map(Number);
-  // One that is not on the calendar, such as 31 February, would become a day in March.
-  if (new Date(year, month - 1, day).getDate() !== day) throw new Error(`There is no ${text}.`);
+  // One that is not on the calendar, such as 31 February or month 13, would become another day.
+  if (dayOf(new Date(year, month - 1, day).getTime()) !== text)
+    throw new Error(`There is no ${text}.`);
   return new Date(year, month - 1, day + after).getTime();
 }
