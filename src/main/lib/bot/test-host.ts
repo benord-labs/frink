@@ -12,6 +12,7 @@ import {
 import type { McpToolResult } from '../mcp/tool-result';
 import type { BotMode } from '../../../shared/types/bot';
 import { forgetLimit } from './limit';
+import type { BriefRow } from '../../../shared/types/brief';
 import { forgetShown } from './home/consent';
 import { homeHost } from './home/host';
 import { readHome } from './home/store';
@@ -60,6 +61,8 @@ export class TestHost {
   awakeMs = (): number => performance.now();
   /** The owner presses Stop in a chat. */
   stop: (chat: { chatId: string; subChatId: string }) => void = () => undefined;
+  /** What the brief lists as waiting for the owner. */
+  waitingInFrink: BriefRow[] = [];
   readonly closed: string[] = [];
   /** The tabs of each chat's browser, and who is told of them. */
   private readonly tabs = new Map<string, Array<{ pageId: string; url: string }>>();
@@ -141,6 +144,7 @@ export class TestHost {
       page: () => null,
       isAsking: () => false,
       isUnread: () => true,
+      waitingInFrink: async () => this.waitingInFrink,
       connectorTools: async () => ({ connected: [], awaitingAuth: [] }),
       cookies: async () => [],
       isPhonePaired: async () => false,

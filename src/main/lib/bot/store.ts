@@ -7,6 +7,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lte,
   ne,
   not,
@@ -257,6 +258,20 @@ export function remindersTold(db: Db, idStart: string, since: number): BotJobRow
     .where(and(isOfIt, eq(botJobs.state, 'done'), gt(botJobs.endedAt, since)))
     .orderBy(botJobs.endedAt)
     .all();
+}
+
+const hasEnded = inArray(botJobs.state, ['done', 'failed']);
+
+/** The owner has the chat open: notes it for what ended since they last had. */
+export function noteJobsSeen(db: Db, since: number, now: number): void {
+  const isNew = and(hasEnded, isNull(botJobs.seenAt), gt(botJobs.endedAt, since));
+  db.update(botJobs).set({ seenAt: now }).where(isNew).run();
+}
+
+/** The owner wrote in the chat: notes it for what they saw since they last did. */
+export function noteOwnerWrote(db: Db, now: number): void {
+  const isNext = and(isNotNull(botJobs.seenAt), isNull(botJobs.wroteAt));
+  db.update(botJobs).set({ wroteAt: now }).where(isNext).run();
 }
 
 /** What the bot told the owner since then because of what it had set for itself. */

@@ -120,6 +120,8 @@ export function retryJob(id: string): void {
     createdAt: botHost.now(),
     startedAt: null,
     endedAt: null,
+    seenAt: null,
+    wroteAt: null,
     waitMs: null,
   });
   if (!row) throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
