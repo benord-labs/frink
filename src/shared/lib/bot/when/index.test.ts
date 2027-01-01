@@ -13,6 +13,14 @@ describe('comingWhen', () => {
     expect(comingWhen(at(20, 8), NOW)).toMatch(/20/);
   });
 
+  it('names the year of a day that is far off', () => {
+    const on = (year: number, month: number) =>
+      comingWhen(new Date(year, month, 12).getTime(), NOW);
+    expect(on(2027, 5)).toMatch(/2027/);
+    expect(on(2026, 11)).not.toMatch(/2026/);
+    expect(on(2027, 0)).not.toMatch(/2027/);
+  });
+
   it('goes by the calendar day, not by 24 hours', () => {
     expect(comingWhen(at(11, 0, 5), at(10, 23, 55))).toMatch(/^Tomorrow/);
   });

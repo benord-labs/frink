@@ -5,7 +5,7 @@ import type { Skip, StoredRoutine } from './store';
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
-/** The longest any time that was missed is made up for. */
+/** How late one that comes every few days or weeks is made up for. */
 const LATEST_MS = 72 * HOUR_MS;
 /** What has not come by then never does. */
 const YEAR_AND_MORE = 400;
@@ -36,6 +36,13 @@ export const repeatSchemas = [
     kind: z.literal('monthly'),
     day: z.number().int().min(1).max(31).describe('31 is the last day of any month.'),
     time: timeSchema,
+    months: z
+      .array(z.number().int().min(1).max(12))
+      .min(1)
+      .optional()
+      .describe(
+        'Only for some months of the year: [3] is once a year, in March. Leave out for every month.',
+      ),
   }),
   z.object({ kind: z.literal('every'), minutes: z.number().int().min(1).max(10_080) }),
 ] as const;
@@ -96,6 +103,7 @@ function isOnDay(when: TimeOfDay, at: Date): boolean {
   if (when.kind === 'weekdays') return at.getDay() !== 0 && at.getDay() !== 6;
   // A later version of Frink may have saved a kind that this one does not know.
   if (when.kind !== 'monthly') return false;
+  if (when.months && !when.months.includes(at.getMonth() + 1)) return false;
   const lastDay = new Date(at.getFullYear(), at.getMonth() + 1, 0).getDate();
   return at.getDate() === Math.min(when.day, lastDay);
 }
@@ -131,25 +139,62 @@ export function maxLate(when: BotRoutineWhen): number {
     : 12 * HOUR_MS;
 }
 
+/** One that has no other for so long that its owner hears of it however late. */
+export const isSeldom = (when: BotRoutineWhen): boolean =>
+  when.kind === 'once' || (when.kind === 'monthly' && when.months !== undefined);
+
+/** A reminder this late says so. */
+const LATE_MS = 5 * MINUTE_MS;
+
+/** Opens a reminder that comes late. One for an earlier day names it, as its words may say today. */
+export function lateWords(when: BotRoutineWhen, due: number, now: number): string {
+  if (now - due <= LATE_MS) return '';
+  if (when.kind === 'once' || !isSeldom(when) || dayOf(due) === dayOf(now))
+    return 'Sorry, this is late: ';
+  const day = new Date(due).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+  return `Sorry, this is late. It was for ${day}: `;
+}
+
+/** What was left out before this day is forgotten, so nothing from before it is due either. */
+const oldestDay = (now: number): string => dayOf(now - YEAR_AND_MORE * DAY_MS);
+
 /** The newest time a routine should have started, bar those left out; null while none has come since
  * it was saved. */
-export function dueTime(routine: Timed, now: number): number | null {
+export function dueTime(
+  routine: Timed,
+  now: number,
+  oldest: string = oldestDay(now),
+): number | null {
   const due = newestTime(routine, now);
   // A single time stands by itself. The days are kept for when it repeats again.
   const skip = routine.when.kind === 'once' ? undefined : skipAt(due, routine.skips);
   // One that comes every few minutes has no time of its own to make up for on a day without it.
   if (skip && routine.when.kind === 'every' && !isRare(routine.when)) return null;
-  return skip ? dueTime(routine, startOfDay(skip.from) - 1) : due;
+  if (!skip) return due;
+  const before = dueTime(routine, startOfDay(skip.from) - 1, oldest);
+  return before !== null && dayOf(before) >= oldest ? before : null;
 }
+
+/** The due time that is dealt with once a routine runs, or is saved after it that day. Kept only for one
+ * that comes monthly, whose next is never within a day of it. */
+export const usedFor = (routine: Timed, now: number): number | null =>
+  routine.when.kind === 'monthly' ? dueTime(routine, now) : null;
 
 /** Whether a due time was dealt with, by the moment that was: a flight moves the due time itself.
  * A moment still to come was written by a wrong clock, and counts for nothing. */
 export function isBehind(
-  { skippedAt, lastRunAt }: Pick<StoredRoutine, 'skippedAt' | 'lastRunAt'>,
+  {
+    skippedAt,
+    lastRunAt,
+    usedFor = null,
+  }: Pick<StoredRoutine, 'skippedAt' | 'lastRunAt' | 'usedFor'>,
   due: number,
   now: number,
 ): boolean {
-  return [skippedAt, lastRunAt].some((done) => done !== null && due <= done && done <= now);
+  const isDone = (done: number | null, room = 0) =>
+    done !== null && due <= done + room && done <= now;
+  // West of where it came, the time of that same day is still to come. That must not bring it back.
+  return isDone(skippedAt) || isDone(lastRunAt) || isDone(usedFor, DAY_MS);
 }
 
 export function isLeftOut(at: number, { from, until }: Skip): boolean {
@@ -172,7 +217,7 @@ const without = (skips: Skip[], { from, until }: Skip): Skip[] =>
 /** What is left out once these days are too, or are back. One that is over still counts while what it
  * left out could be made up for as missed. */
 export function leaveOut(known: Skip[] = [], days: Skip, isBack: boolean, now: number): Skip[] {
-  const oldest = dayOf(now - LATEST_MS);
+  const oldest = oldestDay(now);
   const rest = without(known, days).filter(({ until }) => until > oldest);
   return isBack ? rest : [...rest, days].sort((a, b) => (a.from < b.from ? -1 : 1));
 }
