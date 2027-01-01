@@ -5,6 +5,7 @@ import type {
   Debugger,
   HandlerDetails,
   NavigationHistory,
+  ServiceWorkers,
   Session,
   WebContents,
   WebFrameMain,
@@ -81,6 +82,10 @@ class FakePage extends EventEmitter {
     setDevicePermissionHandler: () => undefined,
     setDisplayMediaRequestHandler: () => undefined,
     cookies: stub<Cookies>({ get: async () => [], flushStore: async () => undefined }),
+    serviceWorkers: stub<ServiceWorkers>({
+      getAllRunning: () => ({}),
+      on: () => this.session.serviceWorkers,
+    }),
   });
   private readonly debugger: Debugger = stub<Debugger>({
     attach: () => undefined,

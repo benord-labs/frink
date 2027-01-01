@@ -59,3 +59,17 @@ export function wireFor(wc: WebContents): CdpWire {
     waitForCommit: (timeoutMs) => waitForCommit(wc, timeoutMs),
   };
 }
+
+type Sender = { send<T>(method: string, params?: CdpParams): Promise<T> };
+
+/** Opens a world of Frink's own in the page's main frame, whose scripts the page's cannot reach. */
+export async function openIsolatedWorld(cdp: Sender, worldName: string): Promise<number> {
+  const { frameTree } = await cdp.send<{ frameTree: { frame: { id: string } } }>(
+    'Page.getFrameTree',
+  );
+  const { executionContextId } = await cdp.send<{ executionContextId: number }>(
+    'Page.createIsolatedWorld',
+    { frameId: frameTree.frame.id, worldName },
+  );
+  return executionContextId;
+}

@@ -132,6 +132,7 @@ function checkActInput(
 }
 
 const actCommon = { pageId, timeoutMs };
+const sends = ACT_FIELDS.sends.optional();
 
 /** Server-side validation of browser_act: exactly the fields each action takes. */
 export const browserActInputSchema = z
@@ -141,14 +142,9 @@ export const browserActInputSchema = z
       ...actCommon,
       ...anyTarget,
       button: ACT_FIELDS.button.optional(),
-      sends: ACT_FIELDS.sends.optional(),
+      sends,
     }),
-    z.strictObject({
-      action: z.literal('dblclick'),
-      ...actCommon,
-      ...anyTarget,
-      sends: ACT_FIELDS.sends.optional(),
-    }),
+    z.strictObject({ action: z.literal('dblclick'), ...actCommon, ...anyTarget, sends }),
     z.strictObject({ action: z.literal('hover'), ...actCommon, ...anyTarget }),
     z.strictObject({
       action: z.literal('type'),
@@ -163,7 +159,7 @@ export const browserActInputSchema = z
       ...elementTarget,
       key: ACT_FIELDS.key,
       modifiers: ACT_FIELDS.modifiers.optional(),
-      sends: ACT_FIELDS.sends.optional(),
+      sends,
     }),
     z.strictObject({
       action: z.literal('select'),
@@ -183,7 +179,7 @@ export const browserActInputSchema = z
       ...actCommon,
       ...anyTarget,
       to: ACT_FIELDS.to,
-      sends: ACT_FIELDS.sends.optional(),
+      sends,
     }),
     z.strictObject({
       action: z.literal('upload'),
@@ -291,6 +287,8 @@ export const browserSnapshotInputSchema = z.strictObject({
     .optional()
     .describe('Each text whole, up to 4,000 characters, instead of cut with … at 100.'),
 });
+
+export const browserLoginInputSchema = z.strictObject({ pageId });
 
 export const browserScreenshotInputSchema = z.strictObject({
   pageId,
@@ -458,6 +456,11 @@ export const BROWSER_TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
     'browser_act',
     `Act on a page. Target with ref from the latest browser_snapshot (preferred), a CSS selector, or viewport x and y as a last resort. click/dblclick/hover. type: text into the element (clear replaces the value). press: one key with modifiers, to the target or the focused element. select: values of a native <select>; for a custom dropdown, click it open, then click the option. scroll: deltaY (positive is down) on the target or the page. drag: target onto to. upload: absolute paths into a file input. dialog: accept or dismiss the open alert/confirm/prompt. wait_for: until text appears (or is gone), urlIncludes matches, or the ref/selector shows. Returns one result line, the snapshot lines that changed, and new page errors. A timed-out action may still have happened: check with browser_snapshot before retrying, never retry blindly. Fails while the user has taken control of the page. ${UNTRUSTED}`,
     browserActFlatSchema,
+  ),
+  actTool(
+    'browser_login',
+    'Sign in on a page that shows a login form. Frink uses the login the user saved for that site, or asks them for it in its own popup, and types it into the form and sends it. You never see it. Use it for every login page, and never type a password with browser_act or ask for one in the chat. It can take a minute.',
+    browserLoginInputSchema,
   ),
   readTool(
     'browser_screenshot',

@@ -46,6 +46,8 @@ export function seedCodexFixture(db: FixtureDb, projectPath: string): void {
       id: CODEX_FIXTURE.chatId,
       projectId: CODEX_FIXTURE.projectId,
       name: 'Codex model picker',
+      provider: 'codex',
+      accountId: CODEX_FIXTURE.accountId,
       createdAt: CREATED_AT,
       updatedAt: CREATED_AT,
     })

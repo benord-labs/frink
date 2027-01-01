@@ -87,6 +87,8 @@ The file and line only appear when that file is in the chat's folder. A live, pu
 
 The agent can change these too, for example to check a phone layout. It puts them back when its turn ends.
 
+A page or video in full screen fills the page's own area, not your whole screen. That way no page can cover Frink and pretend to be part of it.
+
 ## Sign-ins
 
 The browser keeps its own sign-ins, apart from the browser you normally use. You sign in once, inside Frink.
@@ -97,6 +99,21 @@ The browser keeps its own sign-ins, apart from the browser you normally use. You
 - **⋯** → **Clear this site's data** removes the cookies and stored data of the site you are on, which usually signs you out of it.
 
 When the agent works on a site where you are signed in, it acts as you. Only allow sites you are happy for it to use that way.
+
+### Logins the agent needs
+
+When the agent meets a login page, Frink opens a popup and asks you for the login. You type it there, and Frink fills in the site's form and sends it. The agent only hears whether that worked. Your password never goes into the chat.
+
+- **Check the address first.** The popup shows the site's address as the browser knows it. It warns you when the address looks like one you saved a login for, when the form sends to another site, and when the page runs on your own computer.
+- **Saved for next time**, unless you untick **Save it on this computer for next time**. For a page on your own computer it starts unticked: an agent could run its own page at that address later, and get the login. When that site signs you out, Frink signs in again without asking. It uses a login only at the exact address you gave it for, and never in a frame inside another site.
+- **Only type a login for a site you trust.** The site gets your password, as always. Frink hides it from the agent when the page shows it as it is, or in a few common forms, and takes no screenshot of a page while it shows it. A site that means harm can show it changed, such as backwards or as a drawing, and then the agent can read it. Frink also stops a login form that sends to another site than the popup showed. While it signs in, the page can't open a new window or tab. A site that only signs in that way needs you to sign in on the page yourself. It can't stop the page's own code from sending your password somewhere else, or anything the page does with it after the sign-in is over.
+- **See or delete them** in Settings → Permissions → **Saved logins**. Passwords are encrypted there, and Frink never shows one again.
+- **A login that didn't work** is not tried again for 10 minutes. If the agent needs it before then, Frink asks you to type it once more. After that, Frink may send a saved one again by itself, at most three times a day for each site. Delete it in Settings if it's wrong.
+- **You were away?** The popup waits. Once you answer it, the agent goes on by itself.
+
+You still sign in on the page yourself for a code by text or app, a passkey, a button such as "Sign in with Google", and a login inside a frame. The popup is on the computer only, not on the iPhone. Frink keeps one login for each site, and types none on a site without encryption, or one whose security warning you clicked past. A page on your own computer needs no encryption.
+
+The site itself gets your password, as it does when you type it. The agent can see your username on the page. Frink hides the password if the site repeats it, but it can't recognise one that the site has changed or put in a picture. A short one, or one of letters only, could be any word on a page, so Frink doesn't look for those.
 
 ## Permissions
 
@@ -120,7 +137,7 @@ In Plan mode the agent can open pages, read them and take screenshots, but it ca
 ## Privacy and safety
 
 - **Page content is untrusted.** Frink marks everything the agent reads from a page as page content, not instructions, and the agent is told never to follow it. A page could still try to trick the agent, so watch it on sites you don't control.
-- **No cookie tool.** The agent has no tool for reading cookies. Passwords, one-time codes and card numbers in forms are hidden from what it reads; it sees "••••". Running its own code on a site can read whatever that page can. It asks separately, or Claude's reviewer decides when Auto is on. To rule it out for a site, add a deny rule for that site.
+- **No cookie tool.** The agent has no tool for reading cookies. Passwords, one-time codes and card numbers in forms are hidden from what it reads; it sees "••••". Running its own code on a site can read whatever that page can. It can't run code on a page while a login that Frink typed is there. It asks separately, or Claude's reviewer decides when Auto is on. To rule it out for a site, add a deny rule for that site.
 - **Only web pages.** The browser opens `http` and `https` addresses only, never files on your computer or other apps.
 - **Links to other apps** (email, phone and similar) don't open by themselves, whether the page opens them in place or in a new tab or window. A notice asks "This link opens another app. Open it?" first. Links Frink can't hand to another app get a notice saying so, and never open.
 - **Downloads** go to a folder of their own in Frink's data folder (`browser-downloads`), never to your Downloads folder. A row under the page shows each finished download, with **Show in folder**.

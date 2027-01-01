@@ -23,6 +23,7 @@ import {
   promptLine,
   type RememberedAnswers,
 } from './native-prompt';
+import { watchOfflineCopies } from './offline-copies';
 import { isUnseen } from './unseen';
 
 type Listenable = { on: EventEmitter['on'] };
@@ -42,6 +43,9 @@ export const BROWSER_WEB_PREFERENCES: Readonly<WebPreferences> = {
   autoplayPolicy: 'document-user-activation-required',
   // A page an agent opens must not pull the keyboard out of the message the user is typing.
   focusOnNavigation: false,
+  // A page in full screen fills its own pane, never Frink's window or the screen, where it could
+  // draw anything Frink itself shows, such as its login popup.
+  disableHtmlFullscreenWindowResize: true,
 };
 
 export type GuestContents = Pick<
@@ -100,7 +104,37 @@ export function isNavigationAllowed(url: string, isMainFrame: boolean): boolean 
 /** Sign-in popups one page and its popups may hold open at once; more become pages. */
 const MAX_POPUPS = 2;
 
-type Popup = Pick<BrowserWindow, 'webContents' | 'isDestroyed' | 'close' | 'setTitle'> & Listenable;
+type Popup = Pick<BrowserWindow, 'webContents' | 'isDestroyed' | 'close' | 'destroy' | 'setTitle'> &
+  Listenable;
+
+/** The popups of one page and theirs. `reached`: one was open while the page showed what it shows
+ * now, so code in it could read that page or leave code there. */
+type Popups = {
+  open: Set<Popup>;
+  reached: boolean;
+  /** Hears of each new window or tab the page wants, while it gets none. */
+  refuse: ((details: HandlerDetails) => void) | null;
+};
+const popupsOf = new WeakMap<Listenable, Popups>();
+
+/** Runs `work` with every popup of a page closed, and refuses it any new window, tab or other app.
+ * `work` hears whether a popup could have reached the page: it keeps its link through a reload. */
+export async function withoutPopups<T>(
+  wc: Listenable,
+  work: (wasReached: boolean) => Promise<T>,
+  refused: (details: HandlerDetails) => void = () => undefined,
+): Promise<T> {
+  const popups = popupsOf.get(wc);
+  if (!popups) return work(false);
+  popups.refuse = refused;
+  try {
+    // Not `close`, which waits for the popup's own page.
+    for (const popup of [...popups.open]) if (!popup.isDestroyed()) popup.destroy();
+    return await work(popups.reached);
+  } finally {
+    popups.refuse = null;
+  }
+}
 
 /** A popup's title is its page's origin, never the title the page sets, so a sign-in window always
  * shows which site it really is. */
@@ -120,12 +154,16 @@ function windowOpenResponse(
   wc: GuestContents,
   details: HandlerDetails,
   options: GuestPolicyOptions,
-  popups: ReadonlySet<Popup>,
+  popups: Readonly<Popups>,
 ): WindowOpenHandlerResponse {
+  if (popups.refuse) {
+    popups.refuse(details);
+    return { action: 'deny' };
+  }
   // A sized popup (OAuth sign-in) keeps its opener, so it opens as a child window.
   if (
     details.disposition === 'new-window' &&
-    popups.size < MAX_POPUPS &&
+    popups.open.size < MAX_POPUPS &&
     options.mayOpenWindow?.() !== false &&
     (isWebUrl(details.url) || details.url === 'about:blank')
   ) {
@@ -187,9 +225,14 @@ export function installGuestPolicy(
   options: GuestPolicyOptions,
   deps: GuestPolicyDeps = defaultGuestDeps,
 ): void {
-  const popups = new Set<Popup>();
+  const popups: Popups = { open: new Set(), reached: false, refuse: null };
+  popupsOf.set(wc, popups);
+  watchOfflineCopies(wc.session);
   wc.on('destroyed', () => {
-    for (const popup of popups) if (!popup.isDestroyed()) popup.close();
+    for (const popup of popups.open) if (!popup.isDestroyed()) popup.close();
+  });
+  wc.on('did-navigate', () => {
+    popups.reached = popups.open.size > 0;
   });
   policeContents(wc, options, deps, popups);
 }
@@ -198,12 +241,13 @@ function policeContents(
   wc: GuestContents,
   options: GuestPolicyOptions,
   deps: GuestPolicyDeps,
-  popups: Set<Popup>,
+  popups: Popups,
 ): void {
   wc.setWindowOpenHandler((details) => windowOpenResponse(wc, details, options, popups));
   wc.on('did-create-window', (child: Popup) => {
-    popups.add(child);
-    child.on('closed', () => popups.delete(child));
+    popups.open.add(child);
+    popups.reached = true;
+    child.on('closed', () => popups.open.delete(child));
     titleWithOrigin(child);
     policeContents(child.webContents, options, deps, popups);
   });
@@ -255,6 +299,10 @@ function certificatePrompt(host: string, reason: string, certificate: Certificat
   };
 }
 
+/** Hosts the user let through with a certificate that proves nothing, until Frink quits. */
+const unproven = new Set<string>();
+export const isUnprovenHost = (host: string): boolean => unproven.has(host);
+
 function certificateErrorHandler(
   isBrowserContents: (wc: WebContents) => boolean,
   ask: AskUser,
@@ -296,7 +344,10 @@ function certificateErrorHandler(
       key,
       () => ask(certificatePrompt(parsed.host, reason, certificate)),
       true,
-    ).then(callback);
+    ).then((isYes) => {
+      if (isYes) unproven.add(parsed.host);
+      callback(isYes);
+    });
   };
 }
 

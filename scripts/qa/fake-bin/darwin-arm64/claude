@@ -230,6 +230,23 @@ SCENARIOS.askTests = {
 };
 // A job Frink's bot was asked to do: post a listing with a photo on the job's own test site.
 SCENARIOS.botJob = { request: 'Job from Stockroom:', title: 'Bot job', drive: postListing };
+/** How Frink's own message starts once a login was typed. */
+const LOGIN_GIVEN = 'The login for ';
+// Signs in to a site as an agent would, and goes on once the login was typed into Frink's popup.
+SCENARIOS.signIn = { request: 'Sign in at ', title: 'Sign in', drive: signInAt };
+SCENARIOS.loginGiven = { request: LOGIN_GIVEN, drive: signInAt };
+// The tool calls a check needs, as a JSON list of [name, input]. The newest list counts: a message
+// may come with the chat before it.
+SCENARIOS.toolCalls = {
+  request: 'Call these tools: ',
+  title: 'Tool calls',
+  drive: async (text) => {
+    for (const [name, input] of JSON.parse([...text.matchAll(/Call these tools: (\[.*\])/g)].at(-1)[1])) {
+      await useFrinkTool(name, input);
+    }
+  },
+  answer: 'Called them all.',
+};
 const STEP_MS = 1500;
 const MODEL = 'claude-sonnet-4-6';
 
@@ -361,6 +378,27 @@ async function postListing(job) {
   await useFrinkTool('bot_finish', { ok, summary, proof: after.match(/Navigated to (\S+)/)?.[1] });
 }
 
+async function signInAt(text) {
+  const url = [...text.matchAll(/Sign in at (\S+)/g)].at(-1)?.[1];
+  // A message may come with the chat before it, so the later of the two is the newest.
+  const isNew = text.lastIndexOf('Sign in at ') > text.lastIndexOf(LOGIN_GIVEN);
+  if (url && isNew) await useFrinkTool('browser_open', { url });
+  const answer = await useFrinkTool('browser_login', {});
+  if (answer.includes('have not typed it yet')) {
+    return assistant([{ type: 'text', text: 'I need your login for this site. Type it into the popup and I will go on.' }]);
+  }
+  const page = await useFrinkTool('browser_snapshot', {});
+  await useFrinkTool('browser_screenshot', {});
+  const order = page.match(/Your order arrives on \w+/)?.[0];
+  assistant([{ type: 'text', text: order ? `${order}.` : 'I could not sign in there.' }]);
+}
+
+/** Keeps what the agent was told beside its session, so a check can search it. */
+function noteHeard(what) {
+  if (!process.env.CLAUDE_CONFIG_DIR) return;
+  appendFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'qa-heard.jsonl'), `${JSON.stringify(what)}\n`);
+}
+
 /** Calls a tool on Frink's own MCP server as the real CLI does, and answers with its text the way
  * the CLI hands it back: the text blocks, or one string for an error. */
 async function useFrinkTool(name, input) {
@@ -375,6 +413,7 @@ async function useFrinkTool(name, input) {
   const blocks = result?.content.filter((block) => block.type === 'text') ?? [{ type: 'text', text: error.message }];
   const text = blocks.map((block) => block.text).join('\n');
   const isError = !result || result.isError === true;
+  noteHeard({ name, input, isError, text });
   toolResult(toolUseId, isError ? text : blocks, undefined, isError);
   return text;
 }
@@ -541,6 +580,7 @@ async function explain({ selected, followUp }) {
 const STARTERS = { shell: startShell, workflow: startWorkflow, agent: startAgent };
 
 async function runTurn(text) {
+  noteHeard({ message: text });
   send({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Workflow'], mcp_servers: [], model: MODEL, permissionMode: 'default', slash_commands: [], apiKeySource: 'none', output_style: 'default', ...base() });
   const explained = explainRequest(text);
   if (explained) return explain(explained);

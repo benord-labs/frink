@@ -80,6 +80,7 @@ const BROWSER_TOOLS = [
   'browser_navigate',
   'browser_snapshot',
   'browser_act',
+  'browser_login',
   'browser_screenshot',
   'browser_pages',
 ] as const satisfies readonly BrowserToolName[];

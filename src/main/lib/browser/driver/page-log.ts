@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { documentOrigin, toOrigin } from '../../../../shared/lib/browser/origin';
 import type { PageIssues } from '../../../../shared/types/chat-artifacts';
+import { scrub } from '../logins/scrub';
 import type { CdpParams, CdpValue } from '../types';
 
 type PageLogKind = 'error' | 'warn' | 'request-failed';
@@ -244,7 +245,7 @@ export class PageLog {
 
   push(entry: NewEntry): void {
     this.seq += 1;
-    this.entries.push({ ...entry, text: clip(entry.text), seq: this.seq });
+    this.entries.push({ ...entry, text: clip(scrub(entry.text)), seq: this.seq });
     if (this.entries.length > CAPACITY) this.entries.shift();
     for (const listener of this.listeners) listener();
   }
