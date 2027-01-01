@@ -11,6 +11,17 @@ const HEADER_BYTES = 32;
 // Low 16 bits of MINIDUMP_HEADER.version; the high bits carry the writer's implementation stamp.
 const MINIDUMP_VERSION = 0xa793;
 const CRASHPAD_INFO_STREAM_TYPE = 0x43500001;
+const MODULE_LIST_STREAM_TYPE = 4;
+const EXCEPTION_STREAM_TYPE = 6;
+const SYSTEM_INFO_STREAM_TYPE = 7;
+const MODULE_BYTES = 108;
+// A Mac app links over a thousand of the system's libraries.
+const MAX_LISTED_MODULES = 10_000;
+/** Where a saved set of registers keeps the next instruction, by processor: x64 and arm64. */
+const INSTRUCTION_AT = new Map([
+  [9, 248],
+  [12, 264],
+]);
 const DIRECTORY_ENTRY_BYTES = 12;
 const MODULE_LINK_BYTES = 12;
 const ANNOTATION_BYTES = 12;
@@ -76,23 +87,67 @@ function readCrashpadInfo(buf: Buffer, stream: Location) {
   return annotations;
 }
 
+function hasDumpHeader(buf: Buffer): boolean {
+  if (buf.length < HEADER_BYTES || buf.toString('latin1', 0, 4) !== MINIDUMP_SIGNATURE)
+    return false;
+  return (buf.readUInt32LE(4) & 0xffff) === MINIDUMP_VERSION;
+}
+
+/** Where a stream lies, or undefined when the dump has none of that type. */
+function findStream(buf: Buffer, type: number): Location | undefined {
+  const streamCount = buf.readUInt32LE(8);
+  const directoryRva = buf.readUInt32LE(12);
+  const end = directoryRva + streamCount * DIRECTORY_ENTRY_BYTES;
+  if (directoryRva < HEADER_BYTES || end > buf.length) throw new RangeError('stream directory');
+  for (let at = directoryRva; at < end; at += DIRECTORY_ENTRY_BYTES) {
+    if (buf.readUInt32LE(at) === type) return readLocation(buf, at + 4);
+  }
+  return undefined;
+}
+
 /** `{}` for a minidump without Crashpad annotations; `null` for anything truncated or not a minidump. */
 export function readCrashpadAnnotations(buf: Buffer): CrashpadAnnotations | null {
-  if (buf.length < HEADER_BYTES || buf.toString('latin1', 0, 4) !== MINIDUMP_SIGNATURE) return null;
-  if ((buf.readUInt32LE(4) & 0xffff) !== MINIDUMP_VERSION) return null;
+  if (!hasDumpHeader(buf)) return null;
   try {
-    const streamCount = buf.readUInt32LE(8);
-    const directoryRva = buf.readUInt32LE(12);
-    if (directoryRva < HEADER_BYTES) return null;
-    if (directoryRva + streamCount * DIRECTORY_ENTRY_BYTES > buf.length) return null;
-    for (let index = 0; index < streamCount; index += 1) {
-      const at = directoryRva + index * DIRECTORY_ENTRY_BYTES;
-      if (buf.readUInt32LE(at) !== CRASHPAD_INFO_STREAM_TYPE) continue;
-      return readCrashpadInfo(buf, readLocation(buf, at + 4));
-    }
-    return {};
+    const stream = findStream(buf, CRASHPAD_INFO_STREAM_TYPE);
+    return stream ? readCrashpadInfo(buf, stream) : {};
   } catch {
     // A truncated or malformed dump is no evidence; crash handling must not fail on it.
     return null;
   }
+}
+
+// MinidumpModule: base u64, size u32, checksum u32, timestamp u32, name rva u32, ...
+function findModuleAt(buf: Buffer, address: bigint): { name: string; base: bigint } | undefined {
+  const stream = findStream(buf, MODULE_LIST_STREAM_TYPE);
+  if (!stream) return undefined;
+  const modules = slice(buf, stream);
+  const count = modules.readUInt32LE(0);
+  if (count > MAX_LISTED_MODULES) throw new RangeError('module count');
+  for (let index = 0; index < count; index += 1) {
+    const at = 4 + index * MODULE_BYTES;
+    const base = modules.readBigUInt64LE(at);
+    if (address < base || address >= base + BigInt(modules.readUInt32LE(at + 8))) continue;
+    // A minidump string is a u32 byte length followed by UTF-16.
+    const nameRva = modules.readUInt32LE(at + 20);
+    const path = slice(buf, { rva: nameRva + 4, size: buf.readUInt32LE(nameRva) });
+    return { name: path.toString('utf16le').split(/[\\/]/).at(-1) ?? '', base };
+  }
+  return undefined;
+}
+
+/** Where the process crashed, as a place in a program file: "Electron Framework+0x1f2e3d". It says
+ * nothing of what was in memory. Null when the dump doesn't tell; throws on one it can't read. */
+export function readCrashPlace(buf: Buffer): string | null {
+  if (!hasDumpHeader(buf)) throw new RangeError('not a minidump');
+  const system = findStream(buf, SYSTEM_INFO_STREAM_TYPE);
+  const exception = findStream(buf, EXCEPTION_STREAM_TYPE);
+  if (!system || !exception) return null;
+  const instructionAt = INSTRUCTION_AT.get(slice(buf, system).readUInt16LE(0));
+  if (instructionAt === undefined) return null;
+  // The registers, as the exception's own address is on a Mac the one it failed to reach.
+  const registers = slice(buf, readLocation(slice(buf, exception), 160));
+  const address = registers.readBigUInt64LE(instructionAt);
+  const module = findModuleAt(buf, address);
+  return module ? `${module.name}+0x${(address - module.base).toString(16)}` : null;
 }

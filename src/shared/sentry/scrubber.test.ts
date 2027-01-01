@@ -13,6 +13,20 @@ describe('redactString', () => {
     expect(out).toBe('failed: [REDACTED]');
   });
 
+  it('cuts a web address down to its kind', () => {
+    expect(redactString("loading 'https://bank.example/account/12?key=a b' failed")).toBe(
+      "loading 'https://[REDACTED] b' failed",
+    );
+    expect(redactString('see (wss://relay.example/x?key=1), then file:///a')).toBe(
+      'see (wss://[REDACTED]), then file:///a',
+    );
+    expect(redactString("[_https://wiki.example/It's_(bar)_[a]?key=1].")).toBe(
+      '[_https://[REDACTED]].',
+    );
+    // A report can pass here twice.
+    expect(redactString('see https://[REDACTED].')).toBe('see https://[REDACTED].');
+  });
+
   it('leaves short strings alone', () => {
     expect(redactString('short')).toBe('short');
   });

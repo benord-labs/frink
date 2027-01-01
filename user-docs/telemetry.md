@@ -47,9 +47,10 @@ Before a report leaves your computer, Frink:
 
 - replaces your home folder name in error messages and file paths,
 - blanks anything in them shaped like a token or API key,
+- cuts web addresses in them down to their kind, such as `https`,
 - drops the whole report if the error came from code that handles prompts, file contents, terminal output or credentials.
 
-A crash of the app's native code also uploads a crash dump of the process that crashed.
+When the app's native code crashes, the report says which process crashed, why, and where in the program. The crash dump stays out of it, because it holds pieces of that process's memory. If a page in Frink's browser crashes, its address is left out too.
 
 The **Share Usage Analytics** switch does not turn crash reports off.
 

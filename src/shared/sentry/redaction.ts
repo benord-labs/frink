@@ -13,9 +13,15 @@ const USER_HOME_REGEX =
   /(?:\/Users\/|\/home\/)[^/\\\s'"`:;,()<>|]+|[A-Za-z]:\\+Users\\+(?:[^\\/:*?"<>|\r\n]+(?=\\)|[^\\/:*?"<>|\r\n]+?(?=['"`),\]](?:\W|$))|[^/\\\s'"`:;,()<>|]+)/g;
 const NORMALIZED_HOME = '/home/user';
 
+// A site the user has open, or the part of an address that holds a key. Brackets, quotes and dots can
+// be part of an address, and only at its end are they the sentence's.
+const WEB_ADDRESS_REGEX = /(https?|wss?):\/\/[^\s"<>]*[^\s"<>'`)\].,;:](?:(?<=\[REDACTED)\])?/gi;
+
 export function redactString(input: string): string {
   if (!input) return input;
-  return input.replace(TOKEN_LIKE_REGEX, REDACTED);
+  return input
+    .replace(WEB_ADDRESS_REGEX, (_address, kind: string) => `${kind}://${REDACTED}`)
+    .replace(TOKEN_LIKE_REGEX, REDACTED);
 }
 
 export function normalizeUserPath(input: string): string {
