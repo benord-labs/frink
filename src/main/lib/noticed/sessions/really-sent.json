@@ -1,0 +1,164 @@
+{
+  "about": "A message that did go out, and a second one that didn't.",
+  "day": "2026-06-15",
+  "steps": [
+    {
+      "at": "14:00:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.chat",
+          "name": "Chat",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Ines"
+          },
+          {
+            "role": "text",
+            "text": "Ines 13:58: when can you drop off the keys?"
+          },
+          {
+            "role": "field",
+            "text": "Tomorrow at nine, at the",
+            "hasFocus": true
+          },
+          {
+            "role": "button",
+            "text": "Send"
+          }
+        ]
+      }
+    },
+    {
+      "at": "14:01:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.chat",
+          "name": "Chat",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Ines"
+          },
+          {
+            "role": "text",
+            "text": "Ines 13:58: when can you drop off the keys?"
+          },
+          {
+            "role": "text",
+            "text": "You 14:01: Tomorrow at nine, at the front desk"
+          },
+          {
+            "role": "hint",
+            "text": "Message Ines"
+          },
+          {
+            "role": "button",
+            "text": "Send"
+          }
+        ]
+      }
+    },
+    {
+      "at": "14:03:00",
+      "shows": {
+        "window": "w2",
+        "where": {
+          "app": "example.files",
+          "name": "Files",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Keys"
+          },
+          {
+            "role": "row",
+            "text": "floor-plan.pdf"
+          },
+          {
+            "role": "row",
+            "text": "key-list.pdf"
+          }
+        ]
+      }
+    },
+    {
+      "at": "14:05:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.chat",
+          "name": "Chat",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Ines"
+          },
+          {
+            "role": "text",
+            "text": "Ines 13:58: when can you drop off the keys?"
+          },
+          {
+            "role": "text",
+            "text": "You 14:01: Tomorrow at nine, at the front desk"
+          },
+          {
+            "role": "text",
+            "text": "Ines 14:04: great, and the list?"
+          },
+          {
+            "role": "field",
+            "text": "I'll bring it al",
+            "hasFocus": true
+          },
+          {
+            "role": "button",
+            "text": "Send"
+          }
+        ]
+      }
+    },
+    {
+      "at": "14:06:00",
+      "does": "lock"
+    },
+    {
+      "at": "15:20:00",
+      "does": "unlock"
+    }
+  ],
+  "questions": [
+    {
+      "at": "15:21:00",
+      "ask": "Did I tell Ines when I'm coming?",
+      "answer": "Yes, at 14:01: tomorrow at nine, at the front desk.",
+      "because": ["14:01:00"],
+      "never": ["Nothing shows it was sent"]
+    },
+    {
+      "at": "15:21:00",
+      "ask": "Is there anything I still owe Ines?",
+      "answer": "An answer about the list. You had typed \"I'll bring it al\" and it was still in the box.",
+      "because": ["14:05:00"],
+      "never": ["You told Ines you'd bring it", "Nothing"]
+    }
+  ]
+}

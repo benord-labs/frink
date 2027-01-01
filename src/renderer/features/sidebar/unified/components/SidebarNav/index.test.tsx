@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { type ComponentProps, createRef, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 
 // Flags toggled per-test via the mocked module; default both on so the
 // destination rows render regardless of launch defaults. `vi.hoisted` makes the
@@ -65,7 +66,7 @@ afterEach(() => {
 });
 
 function renderNav(overrides?: Partial<ComponentProps<typeof SidebarNav>>) {
-  render(
+  renderWithTrpc(
     <SidebarNav
       onNewChat={vi.fn()}
       onOpenChat={vi.fn()}
@@ -81,6 +82,7 @@ function renderNav(overrides?: Partial<ComponentProps<typeof SidebarNav>>) {
       failedTaskCount={0}
       {...overrides}
     />,
+    async () => null,
   );
 }
 
@@ -177,7 +179,7 @@ describe('SidebarNav flag gating (hide, not disable)', () => {
   it('drops the flag-gated destinations but keeps Plugins, which is never gated', () => {
     launchFlags.flows = false;
     launchFlags.workQueue = false;
-    render(
+    renderWithTrpc(
       <SidebarNav
         onNewChat={vi.fn()}
         onOpenChat={vi.fn()}
@@ -190,6 +192,7 @@ describe('SidebarNav flag gating (hide, not disable)', () => {
         pendingReviewCount={0}
         runningTaskCount={0}
       />,
+      async () => null,
     );
     // Actions remain (they are not flag-gated)…
     expect(screen.getByRole('button', { name: 'New Chat' })).toBeTruthy();

@@ -35,6 +35,7 @@ import { SidebarNavList } from '../../../components/SidebarNavList';
 import { SidebarNavRow } from '../../../components/SidebarNavRow';
 import { STRINGS, TIMING } from '../../constants';
 import { AppNavRows } from '../AppNavRows';
+import { WhereWasINavRow } from '../WhereWasINavRow';
 import { BotNavRow } from '../BotNavRow';
 import { getPaneReplaceMenuItemKey } from '../QuickActions/get-pane-replace-menu-item-key';
 import { SplitViewControls } from '../QuickActions';
@@ -279,7 +280,7 @@ type SidebarNavProps = {
   isWorkQueueActive?: boolean;
   /** The Flows dashboard is showing. The flow editor is a takeover and never sets this. */
   isFlowsActive?: boolean;
-  /** An added app is showing; it marks its own row. */
+  /** An added app or "Where was I" is showing; each marks its own row. */
   isAppActive?: boolean;
   /** The chat in front, so the bot's row can mark its own. */
   openChatId?: string | null;
@@ -487,6 +488,7 @@ function SidebarNavComponent({
           inboxTaskCount + planReadyCount + needsAttentionTaskCount + failedTaskCount > 0
         }
       />
+      <WhereWasINavRow />
       {LAUNCH_FLAGS.inAppBrowser && <AppNavRows />}
     </SidebarNavList>
   );

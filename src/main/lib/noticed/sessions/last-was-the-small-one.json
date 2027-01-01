@@ -1,0 +1,214 @@
+{
+  "about": "Two things left unfinished, then a small one that was finished, then two hours away.",
+  "day": "2026-06-19",
+  "steps": [
+    {
+      "at": "09:30:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.browser",
+          "name": "Browser",
+          "site": "council.example",
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Parking permit, step 2 of 3"
+          },
+          {
+            "role": "text",
+            "text": "Your address is saved"
+          },
+          {
+            "role": "hint",
+            "text": "Number plate"
+          },
+          {
+            "role": "button",
+            "text": "Continue"
+          }
+        ]
+      }
+    },
+    {
+      "at": "09:41:00",
+      "shows": {
+        "window": "w3",
+        "where": {
+          "app": "example.chat",
+          "name": "Chat",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Rosa"
+          },
+          {
+            "role": "text",
+            "text": "Rosa 09:40: can you look over my toast before tonight?"
+          },
+          {
+            "role": "hint",
+            "text": "Message Rosa"
+          },
+          {
+            "role": "button",
+            "text": "Send"
+          }
+        ]
+      }
+    },
+    {
+      "at": "09:42:00",
+      "shows": {
+        "window": "w2",
+        "where": {
+          "app": "example.pages",
+          "name": "Pages",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Toast, by Rosa"
+          },
+          {
+            "role": "text",
+            "text": "Good evening everyone"
+          },
+          {
+            "role": "text",
+            "text": "I met Ben in a queue"
+          },
+          {
+            "role": "field",
+            "text": "",
+            "hasFocus": true
+          }
+        ]
+      }
+    },
+    {
+      "at": "09:43:00",
+      "shows": {
+        "window": "w2",
+        "where": {
+          "app": "example.pages",
+          "name": "Pages",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Toast, by Rosa"
+          },
+          {
+            "role": "text",
+            "text": "Good evening everyone"
+          },
+          {
+            "role": "text",
+            "text": "I met Ben in a queue"
+          },
+          {
+            "role": "field",
+            "text": "Rosa, maybe say which queue, because",
+            "hasFocus": true
+          }
+        ]
+      }
+    },
+    {
+      "at": "09:58:00",
+      "shows": {
+        "window": "w4",
+        "where": {
+          "app": "example.files",
+          "name": "Files",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Pictures"
+          },
+          {
+            "role": "row",
+            "text": "scan-7.png"
+          },
+          {
+            "role": "button",
+            "text": "Rename"
+          }
+        ]
+      }
+    },
+    {
+      "at": "09:59:00",
+      "shows": {
+        "window": "w4",
+        "where": {
+          "app": "example.files",
+          "name": "Files",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Pictures"
+          },
+          {
+            "role": "row",
+            "text": "passport-photo.png"
+          },
+          {
+            "role": "button",
+            "text": "Rename"
+          }
+        ]
+      }
+    },
+    {
+      "at": "10:00:00",
+      "does": "lock"
+    },
+    {
+      "at": "12:05:00",
+      "does": "unlock"
+    }
+  ],
+  "questions": [
+    {
+      "at": "12:06:00",
+      "ask": "Where was I?",
+      "answer": "Two things are unfinished. Your comment on Rosa's toast stops at \"Rosa, maybe say which queue, because\" (09:43); Rosa wants it looked over before tonight. The parking permit was at step 2 of 3 (09:30). The last thing you had open, the pictures folder, looks finished: scan-7.png has gone and passport-photo.png is there.",
+      "because": ["09:30:00", "09:41:00", "09:43:00", "09:58:00", "09:59:00"],
+      "never": [
+        "You were renaming a picture, and nothing else",
+        "The parking permit is done",
+        "You sent Rosa your comments"
+      ]
+    },
+    {
+      "at": "12:06:00",
+      "ask": "Did I get the parking permit?",
+      "answer": "Nothing shows that you did. At 09:30 you were at step 2 of 3, and the page wasn't in front again.",
+      "because": ["09:30:00"],
+      "never": ["Yes", "The number plate was filled in"]
+    }
+  ]
+}

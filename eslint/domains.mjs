@@ -44,6 +44,8 @@ export const RENDERER_LIB_DOMAINS = [
   'mentions',
   // Placing main-process native views (browser pages, HTML artifacts) over a DOM slot.
   'native-view',
+  // "Where was I": whether it is on, for its page and its sidebar row.
+  'noticed',
   'perf',
   'plugins',
   'query-keys',
@@ -112,6 +114,8 @@ export const MAIN_LIB_DOMAINS = [
   'limit-waits',
   'mcp',
   'mobile',
+  // What was on the screen while the owner let Frink watch: its shape, rules, switch and memory.
+  'noticed',
   'permissions',
   'platform',
   // Keeps the Mac awake while agents, background waits or Flow nodes are working.

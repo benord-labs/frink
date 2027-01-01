@@ -11,10 +11,11 @@ export function newTestQueryClient(): QueryClient {
 
 // A real tRPC client answered in-process, so tests exercise real queries without module mocks.
 // Test files must set `globalThis.electronTRPC` in `vi.hoisted`: `lib/trpc` wires IPC on import.
-/** `answer` resolves one tRPC operation the way the main-process router would. */
+/** `answer` resolves one tRPC operation the way the main-process router would. A subscription that
+ * goes on says each thing with `tell`, and never resolves. */
 export function renderWithTrpc<TResult>(
   ui: ReactElement,
-  answer: (op: Operation) => Promise<TResult>,
+  answer: (op: Operation, tell: (data: TResult) => void) => Promise<TResult>,
   queryClient = newTestQueryClient(),
 ) {
   const client = trpc.createClient({
@@ -22,7 +23,7 @@ export function renderWithTrpc<TResult>(
       () =>
         ({ op }) =>
           observable((observer) => {
-            answer(op).then(
+            answer(op, (data) => observer.next({ result: { data } })).then(
               (data) => {
                 observer.next({ result: { data } });
                 observer.complete();

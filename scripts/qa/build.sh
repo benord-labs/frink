@@ -15,6 +15,8 @@ cd "$(dirname "$0")/../.."
 # the QA userData dir ("Frink Dev-21399", see env.sh) and auth-callback port. Values the app reads
 # from process.env at runtime are exported by boot.sh instead.
 export MAIN_VITE_AUTH_SERVER_PORT=21399
+# A made-up day to notice things in, 60 times as fast. Nothing reads the real screen.
+export MAIN_VITE_MADE_UP_DAY=60
 
 echo "[build.sh] bun run build --outDir out-qa" >&2
 # Trailing args reach only the last command of the `build` script chain (electron-vite build).
