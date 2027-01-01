@@ -1,11 +1,9 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen } from '@testing-library/react';
-import { getDefaultStore } from 'jotai';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseRule } from '../../../shared/lib/rule-parser';
 import type { PermissionRequest } from '../../hooks/usePermissionPrompts';
-import { selectedAgentChatIdAtom } from '../../lib/atoms/agent-navigation-atoms';
 import { renderWithTrpc } from '../../lib/test-utils/render-with-trpc';
 import { PermissionPrompt } from './index';
 import { buildFallbackRule } from './RuleStringDropdown';
@@ -16,13 +14,15 @@ await vi.hoisted(async () => {
   installFakeMain();
 });
 
+/** What the card asked the main process. */
+const asked = vi.fn();
+
 /** Draws a card where the main process knows one chat by name: `elsewhere`. */
 function render(ui: ReactElement) {
-  return renderWithTrpc(ui, async ({ input }) =>
-    JSON.stringify(input) === '{"id":"elsewhere"}'
-      ? { id: 'elsewhere', name: 'Voucher balance' }
-      : null,
-  );
+  return renderWithTrpc(ui, async ({ path, input }) => {
+    asked(path, input);
+    return JSON.stringify(input) === '{"id":"elsewhere"}' ? { name: 'Voucher balance' } : null;
+  });
 }
 
 function makeMoveChatRequest(): PermissionRequest {
@@ -141,7 +141,9 @@ describe('PermissionPrompt — who asks', () => {
     const answers = { onApprove: vi.fn(), onDeny: vi.fn() };
     render(<PermissionPrompt request={makeBashRequest({ chatId: 'elsewhere' })} {...answers} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Voucher balance' }));
-    expect(getDefaultStore().get(selectedAgentChatIdAtom)).toBe('elsewhere');
+    await waitFor(() =>
+      expect(asked).toHaveBeenCalledWith('brief.openTarget', { chatId: 'elsewhere' }),
+    );
     expect(answers.onApprove).not.toHaveBeenCalled();
     expect(answers.onDeny).not.toHaveBeenCalled();
   });
