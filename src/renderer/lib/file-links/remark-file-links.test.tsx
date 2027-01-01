@@ -69,7 +69,7 @@ function streamdownHtml(markdown: string, mode: Mode, plugins = REMARK_PLUGINS):
   return renderToStaticMarkup(
     <Streamdown
       mode={mode}
-      components={getStreamdownComponents('sm', 'file-links-test', false)}
+      components={getStreamdownComponents('sm', false)}
       remarkPlugins={plugins}
       allowedTags={ALLOWED_TAGS}
       controls={false}

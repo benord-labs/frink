@@ -2,7 +2,16 @@
 
 import { Button } from '@benord-labs/frink-primitives';
 import { Check, Copy } from 'lucide-react';
-import { createElement, memo, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Children,
+  createElement,
+  isValidElement,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { parseMarkdownIntoBlocks, Streamdown, type StreamdownProps } from 'streamdown';
@@ -96,14 +105,14 @@ const codeBlockTextSize = {
 function CodeBlock({
   language,
   children,
-  themeId,
   size = 'md',
 }: {
   language?: string;
   children: string;
-  themeId: string;
   size?: 'sm' | 'md' | 'lg';
 }) {
+  // Read here and not passed down: Streamdown skips a render when only `components` changed.
+  const themeId = useCodeTheme();
   const [copied, setCopied] = useState(false);
   const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
 
@@ -260,7 +269,7 @@ const textStyles = {
   inlineCode:
     'bg-foreground/6 dark:bg-foreground/10 font-mono text-[85%] rounded px-[0.4em] py-[0.2em] break-all',
   blockquote:
-    'border-l-2 border-foreground/15 pl-4 font-normal not-italic [&_p]:text-muted-foreground [&_p]:before:content-none [&_p]:after:content-none',
+    'border-l-2 border-foreground/15 pl-4 font-normal not-italic [&_p]:text-muted-foreground [&_li]:text-muted-foreground [&_p]:before:content-none [&_p]:after:content-none',
   hr: 'border-t border-border',
   table: 'w-full border-collapse text-sm',
   thead: 'border-b border-border',
@@ -271,7 +280,7 @@ const textStyles = {
 };
 
 // Custom code component that uses our theme system
-function createCodeComponent(codeTheme: string, size: MarkdownSize, isStreaming: boolean = false) {
+function createCodeComponent(size: MarkdownSize, isStreaming: boolean = false) {
   return function CodeComponent({
     className,
     children,
@@ -299,7 +308,7 @@ function createCodeComponent(codeTheme: string, size: MarkdownSize, isStreaming:
       }
 
       return (
-        <CodeBlock language={language} themeId={codeTheme} size={size}>
+        <CodeBlock language={language} size={size}>
           {codeContent.replace(TRAILING_NEWLINE_REGEX, '')}
         </CodeBlock>
       );
@@ -323,14 +332,10 @@ const List = styled('ol', textStyles.ol);
 const Table = styled('table', textStyles.table);
 
 function OrderedList(props: ElementProps) {
+  const items = Children.toArray(props.children).filter((child) => isValidElement(child));
+  const last = Number(props.start ?? 1) + items.length - 1;
   // Room for three digits, which would otherwise be cut off at the edge.
-  const isLong = Number(props.start) > 90;
-  return (
-    <List
-      {...props}
-      className={cn('has-[>li:nth-child(100)]:pl-8.5', isLong && 'pl-8.5', props.className)}
-    />
-  );
+  return <List {...props} className={cn(last >= 100 && 'pl-8.5', props.className)} />;
 }
 
 function MarkdownTable(props: ElementProps) {
@@ -341,14 +346,10 @@ function MarkdownTable(props: ElementProps) {
   );
 }
 
-// Build the Streamdown `components` object for a given (size, codeTheme, isStreaming).
+// Build the Streamdown `components` object for a given (size, isStreaming).
 // Pure and deterministic — safe to cache by a composite key so every block/renderer
 // shares the same reference (and react-markdown's internal memoization can bail out).
-function buildStreamdownComponents(
-  size: MarkdownSize,
-  codeTheme: string,
-  isStreaming: boolean,
-): StreamdownComponents {
+function buildStreamdownComponents(size: MarkdownSize, isStreaming: boolean): StreamdownComponents {
   const styles = { ...textStyles, ...headingStyles[size] };
   // Cast mirrors the previous inline usage (`components={components as StreamdownComponents}`).
   // Streamdown's component typings use strict per-tag HTMLAttributes; our loose
@@ -375,7 +376,7 @@ function buildStreamdownComponents(
     th: styled('th', styles.th),
     td: styled('td', styles.td),
     pre: ({ children }: { children?: React.ReactNode; [key: string]: unknown }) => <>{children}</>,
-    code: createCodeComponent(codeTheme, size, isStreaming),
+    code: createCodeComponent(size, isStreaming),
     a: MarkdownLink,
     img: MarkdownImage,
     // A <picture> source loads its address with no click. The image inside still asks.
@@ -386,28 +387,27 @@ function buildStreamdownComponents(
   return builtComponents as unknown as StreamdownComponents;
 }
 
-// Module-level cache so every renderer/block with the same (size, codeTheme, isStreaming)
+// Module-level cache so every renderer/block with the same (size, isStreaming)
 // shares ONE components reference. Without this, 120 MemoizedMarkdownBlock instances each
 // built their own useMemo'd object (same shape, different refs) — defeating Streamdown's
 // internal memo and forcing react-markdown (`Ct`) to re-render on every parent update.
 const componentsCache = new Map<string, StreamdownComponents>();
 
 /**
- * Returns a cached Streamdown `components` object for the given (size, codeTheme,
- * isStreaming) tuple. The cache is module-level so every block/renderer with the
+ * Returns a cached Streamdown `components` object for the given
+ * (size, isStreaming) pair. The cache is module-level so every block/renderer with the
  * same inputs shares ONE reference — this is what lets Streamdown's internal
  * memoization skip re-rendering `Ct` (react-markdown) when only siblings updated.
  * @internal exported for unit tests that verify the cache contract
  */
 export function getStreamdownComponents(
   size: MarkdownSize,
-  codeTheme: string,
   isStreaming: boolean,
 ): StreamdownComponents {
-  const key = `${size}|${codeTheme}|${isStreaming ? 1 : 0}`;
+  const key = `${size}|${isStreaming ? 1 : 0}`;
   let components = componentsCache.get(key);
   if (!components) {
-    components = buildStreamdownComponents(size, codeTheme, isStreaming);
+    components = buildStreamdownComponents(size, isStreaming);
     componentsCache.set(key, components);
   }
   return components;
@@ -420,19 +420,16 @@ export const ChatMarkdownRenderer = memo(function ChatMarkdownRenderer({
   isStreaming = false,
   stripEmojis: shouldStripEmojis = false,
 }: ChatMarkdownRendererProps) {
-  const codeTheme = useCodeTheme();
-
   const processedContent = useMemo(
     () => (shouldStripEmojis ? stripEmojis(content) : content),
     [content, shouldStripEmojis],
   );
 
-  const components = getStreamdownComponents(size, codeTheme, isStreaming);
+  const components = getStreamdownComponents(size, isStreaming);
 
   return (
     <div className={cn(PROSE_CLASSES, className)}>
       <Streamdown
-        key={codeTheme}
         mode="streaming"
         components={components}
         remarkPlugins={REMARK_PLUGINS}
@@ -456,27 +453,17 @@ export const ChatMarkdownRenderer = memo(function ChatMarkdownRenderer({
 
 // Individual block - only re-renders when its content changes
 const MemoizedMarkdownBlock = memo(
-  function MemoizedMarkdownBlock({
-    content,
-    size,
-    codeTheme,
-  }: {
-    content: string;
-    size: MarkdownSize;
-    codeTheme: string;
-  }) {
-    // Shared across all blocks with the same (size, codeTheme) — module-level cache
+  function MemoizedMarkdownBlock({ content, size }: { content: string; size: MarkdownSize }) {
+    // Shared across all blocks of the same size — module-level cache
     // keeps the reference stable so Streamdown/react-markdown can skip re-renders
     // when only unrelated siblings updated.
-    const components = getStreamdownComponents(size, codeTheme, false);
+    const components = getStreamdownComponents(size, false);
 
     // Don't render empty blocks
     if (!content.trim()) return null;
 
     return (
-      // Streamdown skips a render when only `components` changed, so new code colours need the key.
       <Streamdown
-        key={codeTheme}
         mode="static"
         components={components}
         remarkPlugins={REMARK_PLUGINS}
@@ -490,11 +477,7 @@ const MemoizedMarkdownBlock = memo(
   },
   (prevProps, nextProps) => {
     // Only re-render if content or styling actually changed
-    return (
-      prevProps.content === nextProps.content &&
-      prevProps.size === nextProps.size &&
-      prevProps.codeTheme === nextProps.codeTheme
-    );
+    return prevProps.content === nextProps.content && prevProps.size === nextProps.size;
   },
 );
 
@@ -519,8 +502,6 @@ export const MemoizedMarkdown = memo(
      */
     stripEmojis?: boolean;
   }) {
-    const codeTheme = useCodeTheme();
-
     const processedContent = useMemo(
       () => (shouldStripEmojis ? stripEmojis(content) : content),
       [content, shouldStripEmojis],
@@ -538,12 +519,7 @@ export const MemoizedMarkdown = memo(
     return (
       <div className={cn(PROSE_CLASSES, className)}>
         {blocks.map((block, index) => (
-          <MemoizedMarkdownBlock
-            key={`${id}-${index}`}
-            content={block}
-            size={size}
-            codeTheme={codeTheme}
-          />
+          <MemoizedMarkdownBlock key={`${id}-${index}`} content={block} size={size} />
         ))}
       </div>
     );
