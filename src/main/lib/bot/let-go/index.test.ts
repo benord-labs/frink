@@ -134,6 +134,52 @@ describe.each(['waits', 'runs'] as const)('a job at the usage limit, while it %s
     expect(sent()).toHaveLength(1);
   });
 
+  it('still runs this year, with the new words, when it comes once a year', async () => {
+    const yearly: BotRoutineWhen = { kind: 'monthly', day: 11, months: [6], time: '09:00' };
+    const { id, start } = due(yearly);
+    const change = () => saveRoutine({ ...OFFER, when: yearly, id, instructions: 'NEW words.' });
+    await atLimit(when, start, change);
+    await reset();
+    checkRoutines();
+    await vi.waitFor(() => expect(jobsIn(host.db, ['queued', 'running'])).toEqual([]));
+    checkRoutines();
+    expect(sent()).toEqual([expect.stringMatching(/NEW words/)]);
+  });
+
+  // What waits is told the moment it becomes a reminder, so a change after that is for the next one.
+  const early = when === 'waits' ? 1 : 0;
+  it.each<[string, number, ('reminder' | 'later' | 'out' | 'back' | 'words')[]]>([
+    ['told once, changed twice', 1, ['reminder', 'reminder']],
+    ['told once, changed before that', 1, ['words', 'reminder']],
+    ['told at its new time', 1 + early, ['reminder', 'later']],
+    ['left out after that', early, ['reminder', 'out']],
+    ['left out after that, and back', 1, ['reminder', 'out', 'back']],
+    ['left out before that', 0, ['out', 'reminder']],
+    ['work that is left out first', 0, ['out', 'words']],
+  ])('changes once a year, over and over: %s', async (_, told, changes) => {
+    const yearly: BotRoutineWhen = { kind: 'monthly', day: 11, months: [6], time: '09:00' };
+    const { id, start } = due(yearly);
+    let now: BotRoutineInput = { ...OFFER, id, when: yearly };
+    const change = async (each: (typeof changes)[number]) => {
+      if (each === 'out' || each === 'back') return void (await skip(id, each === 'back'));
+      now = { ...now, instructions: 'NEW words.', isReminder: each !== 'words' };
+      if (each === 'later') now.when = { ...yearly, time: '11:00' };
+      saveRoutine(now);
+    };
+    await atLimit(when, start, async () => {
+      for (const each of changes) await change(each);
+    });
+    checkRoutines();
+    await reset();
+    checkRoutines();
+    await vi.waitFor(() => expect(jobsIn(host.db, ['queued', 'running'])).toEqual([]));
+    expect(sent()).toEqual([]);
+    const said = runs().filter(({ state }) => state === 'done');
+    expect(said.map(({ summary }) => summary)).toEqual(
+      Array(told).fill(expect.stringMatching(/NEW words\.$/)),
+    );
+  });
+
   it('runs for its news with the new words, and its old chat stays the bot’s', async () => {
     const id = saveRoutine({ ...OFFER, when: BOUGHT });
     const start = () => tellNews('stockroom', { key: '1', event: 'bought', text: 'A phone' });

@@ -287,7 +287,7 @@ const UNSAYS = word('forget|scrap|undo|ignore|actually|never mind|cancel|wait|ho
 
 const TIMED = word(
   [
-    'every|each|daily|hourly|weekly|fortnight(?:ly)?|monthly|weekdays?|weekends?|regularly|tomorrow|tonight|later',
+    'every|each|daily|hourly|weekly|fortnight(?:ly)?|monthly|yearly|annually|once a year|weekdays?|weekends?|regularly|tomorrow|tonight|later',
     'remind|reminders?|schedule|keep (?:an eye|watch|track|\\p{L}+ing)',
     '(?:in the|this|by|until) (?:morning|afternoon|evening|night|noon|midnight)|at (?:noon|night|midnight)',
     'on (?:mon|tues|wednes|thurs|fri|satur|sun)days?',

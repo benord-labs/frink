@@ -44,6 +44,8 @@ export type StoredRoutine = Required<BotRoutineInput> & {
   answeredAt?: number;
   /** The last runs of its that went on with an answer. */
   answeredRuns?: string[];
+  /** The due time that was dealt with last, for one that comes monthly or less often. */
+  usedFor?: number | null;
   /** What the last run saw, in the bot's own words, for the next one to compare with. */
   note: string | null;
   /** Set for one the bot set for itself; for a look, with which one in a row it is. `asked`: a task of

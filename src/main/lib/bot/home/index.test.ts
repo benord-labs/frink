@@ -341,6 +341,22 @@ describe('what the owner says', () => {
     expect(new Date(task.nextAt!).getDate()).toBe(3);
   });
 
+  it('becomes a reminder once a year, without AI and with no yes', async () => {
+    await host.say('my sisters birthday is 12 march, remind me every year');
+    const when = { kind: 'monthly', day: 12, time: '09:00', months: [3] };
+    const birthday = { title: 'Birthday', instructions: 'It is her birthday.', when };
+    expect(await works('schedule', { ...birthday, reminder: true })).toMatch(
+      /Next: Fri, 12 Mar 2027/,
+    );
+  });
+
+  it.each(['yearly', 'annually', 'once a year'])('becomes work it asked for %s', async (often) => {
+    await host.say(`look up the car tax rates ${often}`);
+    const when = { kind: 'monthly', day: 1, time: '09:00', months: [4] };
+    const tax = { title: 'Car tax', instructions: 'Look up the car tax rates.', when };
+    expect(await works('schedule', { ...tax, sites: 'any' })).toMatch(/Next: Thu, 1 Apr 2027/);
+  });
+
   it('leaves out one day of what repeats, and goes on after it, with no yes', async () => {
     await host.say('remind me every day at 7pm to water the plants');
     const when = { kind: 'daily', time: '19:00' };

@@ -2,7 +2,8 @@ import type { BotNewsWhen } from '../../../../../shared/types/bot';
 import { setAppTells } from '../../../apps';
 import { type InstalledApp, isWork, tellsOf } from '../../../apps/installed';
 import { botHost } from '../../host';
-import { comingUp, isGivenBy, isTold } from '../../routines';
+import { isGivenBy, mayTell } from '../../news/told';
+import { comingUp } from '../../routines';
 import { isNews, shownJobs } from '../../store';
 import { isInLine } from '../given/store';
 import { asData, ToolRefusal } from './refusal';
@@ -49,7 +50,7 @@ function wordsOf(app: InstalledApp, event: string): string {
 export function newsWhen(app: InstalledApp, event: string): BotNewsWhen {
   const words = wordsOf(app, event);
   const when: BotNewsWhen = { kind: 'event', appId: app.id, event, words };
-  if (isTold(when)) return when;
+  if (mayTell(when)) return when;
   if (isGivenBy(when)) {
     throw new ToolRefusal('You start on that by yourself, so it needs no task. Tell them so.');
   }
@@ -71,7 +72,7 @@ export async function setNews(
   await setAppTells(id, news === 'on', event);
   const idle = comingUp().filter(
     ({ when }) =>
-      when.kind === 'event' && when.appId === id && when.words !== null && !isTold(when),
+      when.kind === 'event' && when.appId === id && when.words !== null && !mayTell(when),
   );
   if (news === 'on' || idle.length === 0) return done;
   const titles = idle.map(({ title }) => title).join(', ');
