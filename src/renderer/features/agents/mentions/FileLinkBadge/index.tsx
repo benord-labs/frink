@@ -16,6 +16,7 @@ import {
 } from '@/lib/file-links/file-link-target';
 import { useOpenFileLink } from '@/lib/file-links/use-open-file-link';
 import { trpc } from '@/lib/trpc';
+import { cn } from '@/lib/utils';
 import { isRealProjectPath } from '@/lib/workspace-context/project-paths';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../components/ui/tooltip';
 import { splitViewChatIdsAtom } from '../../atoms';
@@ -39,6 +40,10 @@ type FileLinkBadgeProps = {
 function badgeDetail({ suffix, line }: FileReference): string | undefined {
   return [suffix, line && `L${line}`].filter(Boolean).join(' · ') || undefined;
 }
+
+/** In running text a file is a word, not an attachment: the badge keeps its icon and drops its box. */
+const IN_TEXT =
+  'h-auto rounded-sm border-0 bg-transparent px-0 text-[length:inherit] leading-[inherit] font-normal text-foreground underline decoration-foreground/25 underline-offset-4 [button&]:hover:bg-transparent [button&]:hover:decoration-foreground/70';
 
 /** A file named in chat markdown as a mention badge, with its path in the tooltip. */
 export function FileLinkBadge({ reference, onOpen, projectName, where }: FileLinkBadgeProps) {
@@ -67,7 +72,7 @@ export function FileLinkBadge({ reference, onOpen, projectName, where }: FileLin
             filename={path.basename(reference.path)}
             project={projectName}
             detail={badgeDetail(reference)}
-            className={isName ? undefined : 'ml-1'}
+            className={cn(IN_TEXT, !isName && 'ml-1')}
             tabIndex={0}
             asButton={Boolean(onOpen)}
             skipSelection

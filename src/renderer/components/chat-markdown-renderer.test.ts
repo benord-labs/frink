@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
-import { cleanup, render } from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { cleanup, render, waitFor } from '@testing-library/react';
+import { createStore, Provider } from 'jotai';
 import { createElement } from 'react';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FILE_LINK_ELEMENT, remarkFileLinks } from '../lib/file-links/remark-file-links';
+import { activePaletteAtom } from '../lib/themes/palette/theme-atoms';
 import { MENTION_ELEMENT, MENTION_REMARK_PLUGINS } from '../lib/mentions/remark-mentions';
 import {
+  ChatMarkdownRenderer,
   getStreamdownComponents,
   MemoizedMarkdown,
   REMARK_PLUGINS,
@@ -155,5 +159,46 @@ describe('MemoizedMarkdown streaming', () => {
     expect(container.querySelector('pre')).toBe(pre);
     expect(container.querySelector('p')).toBe(intro);
     expect(pre?.textContent).toContain('const b = 2;');
+  });
+});
+
+describe('switching between light and dark', () => {
+  afterEach(cleanup);
+
+  const palette = (syntax: 'github-light' | 'github-dark') =>
+    // SAFETY: the renderer reads only the palette's syntax theme.
+    ({ syntax }) as NonNullable<ReturnType<(typeof activePaletteAtom)['read']>>;
+
+  it.each([
+    [
+      'a finished reply',
+      createElement(MemoizedMarkdown, { id: 'm', content: '```ts\nlet a;\n```' }),
+    ],
+    ['a plan', createElement(ChatMarkdownRenderer, { content: '```ts\nlet a;\n```' })],
+  ])('recolours the code of %s already on screen', async (_, markdown) => {
+    const store = createStore();
+    store.set(activePaletteAtom, palette('github-dark'));
+    const { container } = render(createElement(Provider, { store }, markdown));
+    const colour = () => container.querySelector('code span span')?.getAttribute('style');
+    await waitFor(() => expect(colour()).toBeTruthy());
+    const dark = colour();
+
+    store.set(activePaletteAtom, palette('github-light'));
+
+    await waitFor(() => expect(colour()).toBeTruthy());
+    expect(colour()).not.toBe(dark);
+  });
+});
+
+describe('a checklist', () => {
+  afterEach(cleanup);
+
+  it('is written in the same text as any other list', () => {
+    const { container } = render(
+      createElement(MemoizedMarkdown, { id: 'm', content: '- [x] Photos\n- [ ] Prices' }),
+    );
+    const item = container.querySelector('.task-list-item');
+    expect(item?.querySelector('input')).toBeTruthy();
+    expect(item?.parentElement).toHaveClass('contains-task-list', 'text-sm');
   });
 });

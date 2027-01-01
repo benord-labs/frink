@@ -82,7 +82,7 @@ function Diagram({ code, isStreaming = false }: MermaidBlockProps) {
   };
 
   return (
-    <div className="relative mt-2 mb-4 overflow-hidden rounded-lg bg-muted/50">
+    <div className="chat-markdown-block relative overflow-hidden rounded-lg bg-muted/50">
       <div className="absolute top-1.5 right-1.5 z-2 flex gap-0.5">
         <DiagramButton label={copied ? 'Copied' : 'Copy diagram code'} onClick={copyCode}>
           {copied ? <Check /> : <Copy />}
