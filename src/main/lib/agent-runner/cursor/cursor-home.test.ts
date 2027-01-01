@@ -382,6 +382,8 @@ function runShell(
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
     child.on('error', reject);
     child.on('close', (code) => resolve({ code, stdout }));
+    // A shell may end before it reads its input; the broken pipe is not an error.
+    child.stdin.on('error', () => {});
     child.stdin.end(input);
   });
 }
