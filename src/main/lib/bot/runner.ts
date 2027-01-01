@@ -19,7 +19,7 @@ import { botPrompt, jobMessage } from './prompt';
 import { closeSettled, isAsked, noteAnswered, openQuestions } from './questions';
 import { beginsAt } from './replies';
 import { type BotOutcome, type BotScope, type Look, openBotScope, type Reminder } from './scope';
-import { answerHeld } from './sends';
+import { answerHeld, markAnswered } from './sends';
 import { PROOF } from './tools';
 import {
   besideId,
@@ -150,7 +150,7 @@ export function tellOwner(job: BotJobRow): void {
 /** Whether that is worth telling, for the phone. */
 export const isTold = (job: BotJobRow): boolean => newsOf(job) !== null;
 
-function endFrom({ outcome, subChatId, held }: BotScope, login: string): JobEnd {
+function endFrom({ outcome, subChatId }: BotScope, login: string): JobEnd {
   if (outcome === null) {
     const limit = botHost.limitBeforeWork(subChatId);
     if (limit) {
@@ -160,11 +160,7 @@ function endFrom({ outcome, subChatId, held }: BotScope, login: string): JobEnd 
     const why = botHost.turnError(subChatId);
     return failed(why ? `${NO_OUTCOME} ${why.slice(0, 300)}` : NO_OUTCOME);
   }
-  if ('question' in outcome) {
-    // Frink adds the words itself: the owner says yes to them, not to what the agent says of them.
-    const preview = outcome.ask === 'question' && held ? { preview: held } : {};
-    return { ...NOTHING_SAID, ...outcome, ...preview, state: 'needs_you' };
-  }
+  if ('question' in outcome) return { ...NOTHING_SAID, ...outcome, state: 'needs_you' };
   const { ok, summary, nothingNew, note } = outcome;
   // Without a note, what the owner was told is what the next run compares with.
   const kept = note ?? (ok && !nothingNew ? summary : null);
@@ -293,6 +289,7 @@ function settle(job: BotJobRow, { note, ...end }: JobEnd, ifOpen: Working['ifOpe
       startedAt: job.startedAt,
       ask: job.ask,
       question: job.question,
+      preview: job.preview,
       reply: job.reply,
       summary: job.summary,
     }),
@@ -398,6 +395,8 @@ function queue(id: string, from: 'waiting' | 'needs_you', change: Queued): void 
   const row = moveJob(botHost.getDatabase(), id, [from], queued);
   if (!row) throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
   if (from === 'needs_you') noteAnswered(row);
+  // Before it starts: a task that goes on at once reads its answer right away.
+  if (row.subChatId && from === 'needs_you') markAnswered(row.subChatId);
   botChanged();
   startJobs();
 }
@@ -407,7 +406,7 @@ export const allowJob = (id: string, said: 'yes' | 'always'): void =>
   queue(id, 'waiting', { said });
 /** The owner answers what the bot asked, and it carries on. `shown` is the message above a button they
  * pressed: a screen can lag behind, and their yes is to that one. */
-export function answerJob(id: string, text: string, shown?: string): void {
+export function giveAnswer(id: string, text: string, shown?: string): void {
   if (shown !== undefined && getJob(botHost.getDatabase(), id)?.preview !== shown) {
     throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
   }

@@ -10,6 +10,7 @@ import {
 } from '../store';
 import { botHost } from '../host';
 import type { BotOutcome } from '../scope';
+import { asksToSend } from '../sends/setting';
 
 type Db = ReturnType<typeof botHost.getDatabase>;
 export type OpenQuestion = Pick<BotJobRow, 'id' | 'question' | 'about' | 'startedAt'>;
@@ -76,10 +77,10 @@ export const isAsked = (db: Db, { id, sourceId }: BotJobRow, about: string): boo
     (other) => other.sourceId === sourceId && other.id !== id && other.about === about,
   );
 
-/** Whether a task waits for this answer. Its next run would only meet the same login, check or warning,
- * or write the same message again; a question in words leaves it the rest of its work. */
+/** Whether a task's next run would only meet this again: a login, a check, a warning, or a message that
+ * is stopped. With the choice off none is, so that run gets on with the rest. */
 export const holdsUp = ({ ask, preview }: BotJobRow): boolean =>
-  ask !== 'question' || preview !== null;
+  ask !== 'question' || (preview !== null && asksToSend(botHost.getDatabase()));
 
 /** Ends only the very asks this turn was given. No answer or new turn is made. */
 export function settleQuestions(

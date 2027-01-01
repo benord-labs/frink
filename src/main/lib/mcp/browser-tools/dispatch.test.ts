@@ -323,7 +323,7 @@ function harness(overrides: Partial<BrowserToolDeps> = {}): Harness {
       return true;
     },
     checkFileRead: async () => null,
-    sends: { gateFor: () => undefined, ask: async () => null },
+    sends: { gateFor: () => undefined, ask: async () => null, isSeen: () => false },
     artifactsDir: (subChatId) => path.join(tmpdir(), 'no-artifacts', subChatId),
     attachedDir: async (subChatId) => path.join(tmpdir(), 'no-attached', subChatId),
     ...overrides,
@@ -376,7 +376,7 @@ describe('a message the owner has not seen', () => {
   };
 
   /** A driver that holds a message as the real one does, and lists the presses the page got. */
-  function sending(ask: () => Promise<string | null>, isUnsure = false) {
+  function sending(ask: () => Promise<string | null>, isUnsure = false, isSeen = true) {
     const pressed: string[] = [];
     let isApproved = false;
     const h = harness({
@@ -387,6 +387,7 @@ describe('a message the owner has not seen', () => {
           isApproved = refused === null;
           return refused;
         },
+        isSeen: () => isSeen,
       },
     });
     const words = { ...written, isUnsure };
@@ -437,6 +438,42 @@ describe('a message the owner has not seen', () => {
     expect(silent.pressed).toEqual([]);
   });
 
+  it.each<ToolCall>([
+    ['browser_act', { action: 'click', x: 5, y: 5 }],
+    ['browser_evaluate', { expression: 'document.forms[0].submit()' }],
+  ])('tells the agent of %s where the yes came from', async (name, args) => {
+    const seen = sending(async () => null);
+    expect(texts(await call(seen.h, name, args))).toContain('saw this exact message on a card');
+    // Nothing was asked this time: it heard of that yes before.
+    expect(texts(await call(seen.h, name, args))).not.toContain('on a card');
+
+    const byRule = texts(await call(sending(async () => null, false, false).h, name, args));
+    expect(byRule).toContain('A rule of the owner lets this message go without showing it');
+    expect(byRule).not.toContain('on a card');
+  });
+
+  it('tells it also when the step then fails, or the press leads to another page', async () => {
+    const click: ToolCall = ['browser_act', { action: 'click', x: 5, y: 5 }];
+    const failed = sending(async () => null);
+    const { act } = failed.h.deps.driver;
+    let isFirst = true;
+    failed.h.deps.driver.act = async (...args) => {
+      if (!isFirst) throw new Error('The button is gone.');
+      isFirst = false;
+      return act(...args);
+    };
+    const result = await call(failed.h, ...click);
+    expect(result.isError).toBe(true);
+    expect(texts(result)).toMatch(/on a card and said yes to it\. .*The button is gone\./s);
+    expect(texts(result)).toContain('may have been sent');
+    expect(texts(result).match(/on a card/g)).toHaveLength(1);
+
+    const moved = sending(async () => null);
+    const press = moved.h.deps.driver.act;
+    moved.h.deps.driver.act = async (...args) => ({ ...(await press(...args)), navGen: 7 });
+    expect(texts(await call(moved.h, ...click))).toContain('on a card');
+  });
+
   it('shows no password that the site put in a text box, and still goes after a yes', async () => {
     hideFromAgents({ username: 'sam', password: 'made-up-77' });
     const said = { ...written, isUnsure: false, messages: [{ name: '', value: 'made-up-77 hi' }] };
@@ -448,6 +485,7 @@ describe('a message the owner has not seen', () => {
           seen.push(words);
           return null;
         },
+        isSeen: (_ctx, words) => JSON.stringify(words) === JSON.stringify(seen[0]),
       },
     });
     const done = { pageId: 'p1', navigated: false, url: written.url, navGen: 0, text: '' };
@@ -460,6 +498,7 @@ describe('a message the owner has not seen', () => {
     forgetScrubForTests();
     expect(seen.map(({ messages }) => messages[0].value)).toEqual(['•••• hi']);
     expect(result.isError).toBe(false);
+    expect(texts(result)).toContain('on a card');
   });
 
   it('counts a yes to dots for no text where the page put a password in their place', async () => {
@@ -468,7 +507,7 @@ describe('a message the owner has not seen', () => {
       heard.push(words.messages[0].value);
       return false;
     };
-    const h = harness({ sends: { gateFor, ask: async () => 'Nothing was sent.' } });
+    const h = harness({ sends: { gateFor, ask: async () => 'Nothing was sent.', isSeen: () => false } });
     const withText = (value: string) => ({ ...written, messages: [{ name: '', value }] });
     h.deps.driver.act = async (_page, _input, _signal, _binding, maySend) => {
       maySend?.(withText('•••• hi'));
@@ -492,7 +531,7 @@ describe('a script that was stopped halfway', () => {
       hasRun: true,
       held: { url: '', title: '', button: null, fields: [], messages: [] },
     }));
-    const h = harness({ sends: { gateFor: () => () => false, ask: async () => null } });
+    const h = harness({ sends: { gateFor: () => () => false, ask: async () => null, isSeen: () => true } });
     h.deps.driver.evaluate = run;
     h.session.add('p1', 's1', 'https://mail.example.com/');
     const result = await call(h, 'browser_evaluate', { expression: 'addRow(); send()' });

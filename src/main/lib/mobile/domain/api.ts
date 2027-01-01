@@ -30,7 +30,9 @@ import { steerMobileMessage } from './steer';
 import { runMobileTaskAction } from './tasks';
 import { readMobileAppIcon } from '../apps';
 import { unwatchMobileChat, watchMobileChat, type MobileWatchContext } from '../stream/watch';
+import { botScope } from '../../bot/scope';
 import { captureContained } from '../../sentry';
+import { ownerWrote, waitOver } from '../../socket/streaming/live-stream/events';
 import { PhoneSafeRefusal } from '../../trpc/routers/task-refusals';
 
 // Reason: An exhaustive command switch keeps this transport boundary explicit.
@@ -62,7 +64,13 @@ async function dispatch(
     case 'createChat':
       return createMobileChat(request);
     case 'sendMessage':
-      return sendMobileMessage(request);
+      // Said first: a chat that is busy refuses the message, but its words may take back a yes.
+      if (botScope(request.subChatId)) return sendMobileMessage(request);
+      ownerWrote(request.subChatId, request.text, request.requestId);
+      return sendMobileMessage(request).catch((error) => {
+        waitOver(request.subChatId, request.requestId);
+        throw error;
+      });
     case 'steerMessage':
       return steerMobileMessage(request);
     case 'stopChat':

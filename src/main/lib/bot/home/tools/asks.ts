@@ -1,16 +1,48 @@
 import { setAppBotMode } from '../../../apps';
 import { findApp, type InstalledApp } from '../../../apps/installed';
 import { botHost } from '../../host';
+import { openCards, turnDown } from '../../sends';
+import { isYesOver, yesTypedAt } from '../../sends/moments';
 import { type BotJobRow, getJob } from '../../store';
 import { answerFor, askKey, pendingJobs, rulesFor } from '../answers';
 import { namesApp } from '../avoid';
-import { answerWith, noteShown, saidLately, saidSince, saidTo, spend } from '../consent';
+import {
+  answerWith,
+  isOnlyYes,
+  noteShown,
+  saidLately,
+  saidSince,
+  saidTo,
+  shownAt,
+  spend,
+} from '../consent';
+import { readHome } from '../store';
 import { setNews } from './news';
 import { asData, findAppCalled, needsYes, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
 
 const MODES = { always: 'auto', ask: 'ask', never: 'off' } as const;
 const PRESS = 'Ask them for a plain answer, or to press the button on the card.';
+const UNREAD = `The owner wrote something else after that yes, which you have not read yet, so the yes does not count anymore. End your reply now: their words come to you next. If none came, they took them back. ${PRESS}`;
+const TOO_EARLY = `The owner typed that yes before this was asked, so it is to something else. ${PRESS}`;
+
+/** An answer about a message, with all the owner wrote after it: that may take it back. */
+function withAllAfter(key: string, own: string): string {
+  const said = saidSince(key);
+  const after = said.slice(said.lastIndexOf(own) + 1);
+  if (!isOnlyYes(own)) return [own, ...after].join('\n');
+  if (after.length > 0) {
+    throw new ToolRefusal(
+      `After that yes the owner wrote:\n${after.at(-1)}\nSo the yes does not count anymore. ${PRESS}`,
+    );
+  }
+  const home = readHome(botHost.getDatabase());
+  if (!home) return own;
+  if (isYesOver(home.subChatId)) throw new ToolRefusal(UNREAD);
+  const at = yesTypedAt(home.subChatId);
+  if (at > 0 && at < shownAt(key)) throw new ToolRefusal(TOO_EARLY);
+  return own;
+}
 
 /** What to pass on of the owner's reply; a no only ever drops the job, so it needs none. */
 function replyFor(job: BotJobRow, reply: string): string {
@@ -23,7 +55,7 @@ function replyFor(job: BotJobRow, reply: string): string {
   if (job.state === 'needs_you' && job.ask === 'question') {
     // Whole, so that nothing they said with it is left out.
     const own = answerWith(key, reply);
-    if (own !== undefined) return own;
+    if (own !== undefined) return job.preview === null ? own : withAllAfter(key, own);
     const said = saidSince(key).join('\n');
     throw new ToolRefusal(
       `Pass on the owner's own words. Since this was asked they wrote:\n${said}`,
@@ -36,7 +68,21 @@ function replyFor(job: BotJobRow, reply: string): string {
   return reply;
 }
 
+/** A message on a card. Only ever a no: the button stays the one yes. */
+function answerCard(id: string, reply: string): string {
+  if (reply.toLowerCase() === 'no' && turnDown(id))
+    return 'The card is closed and nothing was sent. Ask for a new one only if they want other words sent.';
+  throw new ToolRefusal(
+    'Only the button on the card is a yes to a message. Ask them to press it, or reply no here if it should not go.',
+  );
+}
+
 export async function answer({ id, reply }: Input<'answer'>): Promise<string> {
+  const isCard = openCards().some((card) => card.id === id);
+  return isCard ? answerCard(id, reply) : answerAsked(id, reply);
+}
+
+async function answerAsked(id: string, reply: string): Promise<string> {
   const job = getJob(botHost.getDatabase(), id);
   if (!job || (job.state !== 'waiting' && job.state !== 'needs_you')) {
     throw new ToolRefusal('That is not waiting anymore. Call tasks to see what is.');

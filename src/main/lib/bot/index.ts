@@ -7,8 +7,17 @@ import { setAppsBot } from '../apps/host';
 import { findApp } from '../apps/installed';
 import { onAppsChanged } from '../apps/runner';
 import { captureContained } from '../sentry';
+import {
+  type LiveChatEvent,
+  onLiveChatEvent,
+  OWNER_WROTE,
+  TURN_SENT,
+  TURN_STEERED,
+  WAIT_OVER,
+} from '../socket/streaming/live-stream/events';
 import { alertHeld, lookerFor, remindFromJob, tellBeside } from './follow-ups';
 import { startHome, startOnGiven, stopHome } from './home';
+import { isOnlyYes, typed } from './home/consent';
 import { renewStart } from './home/start';
 import { readProfile } from './home/store';
 import { botHost } from './host';
@@ -17,7 +26,9 @@ import { dropReads, endReads } from './read';
 import { saveReplyTimes } from './replies';
 import { checkRoutines, dropUntold, startOnNews } from './routines';
 import { applyRule, botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
-import { reopenSends } from './sends';
+import { botScope } from './scope';
+import { reopenSends, stopWaitingFor, takeBackYeses, wordsRead } from './sends';
+import { noteOther, noteSteered, noteSteering, noteYes, typedAt } from './sends/moments';
 import { saveAsksToSend } from './sends/setting';
 import { type BotServer, startBotServer } from './server';
 import {
@@ -36,8 +47,8 @@ import {
 export { deleteRoutine } from './routines';
 export { readTrails } from './pages';
 export { retryJob } from './requests';
-export { answerJob, cancelJob } from './runner';
-export { decide } from './home/answers';
+export { cancelJob } from './runner';
+export { answerAsk as answerJob, decide } from './home/answers';
 export { readCustomize } from './home/customize';
 export { readFiles } from './home/files';
 export { markSeen, readBotHome, readSummary, setProfile } from './home';
@@ -82,6 +93,36 @@ function noteTimeZone(): void {
   if (process.env.TZ === undefined) delete process.env.TZ;
 }
 
+const HAS_WORDS = new Set([TURN_SENT, OWNER_WROTE]);
+
+/** Each message counts once, from the moment the owner typed it: also while the chat is busy and it
+ * waits in the queue. Only a yes that was read there counts as one. */
+function onWords(subChatId: string, words: string, id: string | undefined, isRead: boolean): void {
+  const at = typedAt(id);
+  const isQueued = !isRead && id !== undefined;
+  takeBackYeses(subChatId, { wrote: words, at, isUnread: isQueued });
+  if (!isOnlyYes(words)) noteOther(subChatId, at);
+  else if (isRead) noteYes(subChatId, at);
+  else if (!isQueued) noteSteering(subChatId, at);
+  if (isRead) wordsRead(subChatId, at);
+}
+
+/** The owner wrote in some chat, or what they wrote there got further. */
+function onWritten({ channel, subChatId, wrote, id }: LiveChatEvent): void {
+  if (!subChatId) return;
+  if (channel === WAIT_OVER) return stopWaitingFor(subChatId, typedAt(id));
+  if (channel === TURN_STEERED) return noteSteered(subChatId);
+  // Nobody writes in the chat of a job: what is sent there is Frink's. Nor does every turn start with
+  // words of the owner.
+  if (!HAS_WORDS.has(channel) || wrote === undefined || botScope(subChatId)) return;
+  try {
+    onWords(subChatId, typed(wrote), id, channel === TURN_SENT);
+  } catch (error) {
+    log.warn('[bot] could not take back a yes', error);
+    captureContained(error, { surface: 'bot', stage: 'a yes that was taken back' });
+  }
+}
+
 function check(): void {
   try {
     dropOldPages();
@@ -100,6 +141,7 @@ function check(): void {
 export async function startBot(): Promise<void> {
   if (stopWaking) return;
   const unsubscribe = onAppsChanged(onApps);
+  const stopHearing = onLiveChatEvent(onWritten);
   const stopWatchingSleep = botHost.onSleep(() => endReads('The computer went to sleep.'));
   let checkedAt = botHost.now();
   let timer: NodeJS.Timeout;
@@ -122,6 +164,7 @@ export async function startBot(): Promise<void> {
   stopWaking = () => {
     clearTimeout(timer);
     unsubscribe();
+    stopHearing();
     stopWatchingSleep();
   };
   renewSkips(botHost.getDatabase());

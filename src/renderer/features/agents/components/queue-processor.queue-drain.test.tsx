@@ -19,6 +19,7 @@ import { QUEUE_PROCESS_DELAY_MS, QueueProcessor } from './queue-processor';
 
 const SUB_CHAT_ID = 'sub-chat-queue-drain';
 type HoldsInput = { subChatId: string; queuedAt: number };
+type QueuedNote = { subChatId: string; text: string; id: string };
 
 const {
   mockAppStoreGet,
@@ -31,6 +32,8 @@ const {
   mockArmApprovedPlanState,
   mockUpdateSubChatMode,
   mockHoldsQueued,
+  mockNoteQueued,
+  mockNoteUnqueued,
   chatRegistrations,
 } = vi.hoisted(() => ({
   mockAppStoreGet: vi.fn(),
@@ -43,6 +46,8 @@ const {
   mockArmApprovedPlanState: vi.fn(),
   mockUpdateSubChatMode: vi.fn(),
   mockHoldsQueued: vi.fn(async (_input: HoldsInput) => false),
+  mockNoteQueued: vi.fn(),
+  mockNoteUnqueued: vi.fn(),
   chatRegistrations: new Set<(subChatId: string) => void>(),
 }));
 
@@ -51,7 +56,15 @@ vi.mock('../../../lib/trpc', () => ({
 }));
 
 const mockTrpcUtils = {
-  client: { limitWaits: { holdsQueued: { query: (input: HoldsInput) => mockHoldsQueued(input) } } },
+  client: {
+    limitWaits: { holdsQueued: { query: (input: HoldsInput) => mockHoldsQueued(input) } },
+    socket: {
+      noteQueued: { mutate: async (note: QueuedNote) => void mockNoteQueued(note) },
+      noteUnqueued: {
+        mutate: async (note: Omit<QueuedNote, 'text'>) => void mockNoteUnqueued(note),
+      },
+    },
+  },
   tasks: {
     getById: { setData: vi.fn(), invalidate: vi.fn() },
     listPaginated: { invalidate: vi.fn() },
@@ -329,7 +342,31 @@ describe('QueueProcessor — multi-item queue drain', () => {
     expect(mockSendMessage).toHaveBeenCalledTimes(2);
   });
 
-  it('forwards a flow-dispatch source as message metadata; human items send without metadata', async () => {
+  it('tells main of a typed message while it waits, and sends it as the one it told of', async () => {
+    mockNoteQueued.mockClear();
+    mockNoteUnqueued.mockClear();
+    renderQueueProcessor();
+    act(() => {
+      useMessageQueueStore
+        .getState()
+        .addToQueue(SUB_CHAT_ID, createQueueItem('typed', 'No, wait', [], [], [], []));
+    });
+    expect(mockNoteQueued.mock.calls).toEqual([
+      [{ subChatId: SUB_CHAT_ID, text: 'No, wait', id: 'typed' }],
+    ]);
+    expect(mockNoteUnqueued).not.toHaveBeenCalled();
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(QUEUE_PROCESS_DELAY_MS);
+    });
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: { queuedAs: 'typed' } }),
+    );
+    expect(mockNoteQueued).toHaveBeenCalledTimes(1);
+    expect(mockNoteUnqueued.mock.calls).toEqual([[{ subChatId: SUB_CHAT_ID, id: 'typed' }]]);
+  });
+
+  it('forwards a flow-dispatch source as message metadata; human items send without a source', async () => {
     // The transport's approve-then-execute flip keys off this metadata — a dropped tag re-flips a
     // later plan node to agent mode; a wrongly-tagged human reply would stop resuming parked plans.
     const flowItem = {
@@ -349,14 +386,14 @@ describe('QueueProcessor — multi-item queue drain', () => {
     });
     expect(mockSendMessage).toHaveBeenNthCalledWith(
       1,
-      expect.objectContaining({ metadata: { source: 'flow-dispatch' } }),
+      expect.objectContaining({ metadata: expect.objectContaining({ source: 'flow-dispatch' }) }),
     );
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(QUEUE_PROCESS_DELAY_MS);
     });
     expect(mockSendMessage).toHaveBeenCalledTimes(2);
-    expect(mockSendMessage.mock.calls[1][0]).not.toHaveProperty('metadata');
+    expect(mockSendMessage.mock.calls[1][0]).not.toHaveProperty('metadata.source');
   });
 
   it('does not duplicate send when second item is enqueued while first send is in flight (processingRef)', async () => {

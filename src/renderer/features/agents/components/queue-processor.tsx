@@ -23,7 +23,8 @@ import {
   pendingModeIntentAtomFamily,
   setLoading,
 } from '../atoms';
-import type { AgentQueueItem } from '../lib/queue-utils';
+import { tellOfQueued } from '../lib/queue-from-owner';
+import { type AgentQueueItem, queuedSendMetadata } from '../lib/queue-utils';
 import { invalidateTaskQueries } from '../main/active-chat/utils/task-query';
 import { agentChatStore, onChatRegistered } from '../stores/agent-chat-store';
 import { useMessageQueueStore } from '../stores/message-queue-store';
@@ -81,6 +82,8 @@ export function QueueProcessor() {
   // The queue effect below must not re-subscribe when this identity changes; read it via a ref.
   const trpcUtilsRef = useRef(trpcUtils);
   trpcUtilsRef.current = trpcUtils;
+
+  useEffect(() => tellOfQueued(() => trpcUtilsRef.current.client.socket), []);
 
   // Global execute-complete: refetch chat so UI shows response even when that chat's transport
   // was torn down (e.g. panel closed and reopened). Transport's onExecuteComplete only runs
@@ -368,15 +371,7 @@ export function QueueProcessor() {
         // `flow-agent-node-mode`); dispatchTaskId lets main bind the turn's mode to the
         // dispatching task by identity. Auto Mode is not carried here — the Flow seeds the
         // chat's own setting on dispatch instead.
-        const metadata = {
-          ...(item.source ? { source: item.source } : {}),
-          ...(item.dispatchTaskId ? { dispatchTaskId: item.dispatchTaskId } : {}),
-        };
-        await chat.sendMessage({
-          role: 'user',
-          parts,
-          ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
-        });
+        await chat.sendMessage({ role: 'user', parts, ...queuedSendMetadata(item) });
       } catch (_error) {
         disarmFailedPlanApproval(subChatId, item);
         // Requeue the item at the front so it can be retried

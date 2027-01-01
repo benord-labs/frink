@@ -5,6 +5,7 @@ import { cleanPageText } from '../../../browser/safety/untrusted-content';
 import { getPreference, setPreference } from '../../../db/repos/composer-settings';
 import { botHost } from '../../host';
 import { foundBefore } from '../../news/known';
+import { openCards } from '../../sends';
 import { type BotJobRow, isNews, OPEN_STATES } from '../../store';
 import { PROOF } from '../../tools';
 import { localTime } from '../../when';
@@ -24,6 +25,7 @@ const ITEMS_MAX = 15;
 const CHARS_MAX = 7_000;
 const TEXT_MAX = 400;
 const DETAILS_MAX = 500;
+const CARDS_MAX = 5;
 const LEFT_OUT_TEXT_MAX = 160;
 /** Well above what the chat shows at once: an old result shows again when a newer one is retried. */
 const KEYS_MAX = 300;
@@ -148,6 +150,17 @@ function noteOfAsk(
   return `This waits for the owner on the message box, right where they wrote their message now. ${yours}When their message can otherwise be read as a reply to it, call answer with its id before you write anything: ${how}. Never ask them whether they meant it as the answer: whoever asked reads their words and asks again if something is missing. A message that only asks for time, such as "hang on", or asks you something about it, such as "what's your take?", is no answer yet: reply to it, and leave this open. When it names another thing or person than this asks about, or is plainly about something else, leave this open too: reply to that, and do not bring this up.\n${asData(ask)}`;
 }
 
+/** The messages that wait on a card, said with every message while they do. The card has buttons the
+ * bot cannot press for a yes, but a typed no must not leave one up that sends it. */
+function noteOfCards(): string {
+  const cards = openCards().slice(-CARDS_MAX);
+  if (cards.length === 0) return '';
+  const lines = cards.map((card) =>
+    cleanPageText(JSON.stringify({ ...card, message: short(card.message, TEXT_MAX) }), CHARS_MAX),
+  );
+  return `These messages wait for the owner's yes, each on a card in front of them with its own button. Nothing went yet. When their message now means that one should not go, or not in these words, call answer with its id and no before you write anything: that closes the card. Never tell them to close it themselves. If they want other words, then write those and press again, which shows them a new card. If more than one waits and it could be either, ask which. A yes in words sends nothing: tell them to press the button. When their message is about something else, or asks for time or about the message, leave the card and do not bring it up.\n${asData(lines.join('\n'))}`;
+}
+
 const GIVEN_TEXT_MAX = 1_200;
 
 /** What the owner gave the bot in an app, for the turn that is for it. One text for whatever it is: the
@@ -213,9 +226,14 @@ export function readShownAbove(isNewSession: boolean, isLimited = false): ShownA
   const pinned = all.find(({ isPinned }) => isPinned);
   const ask = pinned && askedAt(pinned);
   const noteForAsk = pinned ? noteOfAsk(pinned.job, ask?.written === writtenSoFar()) : '';
-  const lines = newestLines(fresh, CHARS_MAX - noteForAsk.length);
+  const noteForCards = noteOfCards();
+  const lines = newestLines(fresh, CHARS_MAX - noteForAsk.length - noteForCards.length);
   const leftOut = fresh.slice(0, fresh.length - lines.length).map(({ job }) => job.id);
-  const notes = [fresh.length > 0 && noteOf(lines, leftOut.length), noteForAsk].filter(Boolean);
+  const notes = [
+    fresh.length > 0 && noteOf(lines, leftOut.length),
+    noteForAsk,
+    noteForCards,
+  ].filter(Boolean);
   if (notes.length === 0) return null;
   return {
     note: notes.join('\n\n'),

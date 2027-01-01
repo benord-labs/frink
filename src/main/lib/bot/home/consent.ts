@@ -6,6 +6,7 @@ import {
 } from '../../../../shared/lib/message-markers/person-authored';
 import { readTranscriptTail } from '../../db/repos/sub-chat-messages';
 import { botHost } from '../host';
+import { moment } from '../sends/moments';
 import { readHome } from './store';
 
 // A page can tell the bot anything, so a yes is looked for in what the owner really wrote. Pasted text
@@ -38,7 +39,7 @@ type Words = { id: string; text: string };
 
 /** A message without what the composer put in it: text picked from a page or a file is not the
  * owner's own. */
-function typed(text: string): string {
+export function typed(text: string): string {
   let rest = '';
   let cursor = 0;
   for (const { start, end } of findMentionTokens(text)) {
@@ -124,15 +125,18 @@ export const saidLately = (count = LATELY): string[] =>
     .slice(-count)
     .flatMap(({ text }) => (text.length <= OWN_WORDS_MAX ? [text] : []));
 
-/** What was put to the owner, with the messages of theirs that were there before it. */
-const shown = new Map<string, ReadonlySet<string>>();
+/** What was put to the owner: when, and the messages of theirs that were there before it. */
+const shown = new Map<string, { at: number; before: ReadonlySet<string> }>();
 
 export const wasShown = (key: string): boolean => shown.has(key);
 
 /** Something was put to the owner just now; only what they write after it can be a yes to it. */
 export function noteShown(key: string): void {
-  shown.set(key, new Set(ownerWords().map(({ id }) => id)));
+  shown.set(key, { at: moment(), before: new Set(ownerWords().map(({ id }) => id)) });
 }
+
+/** When this was last put to them. Words typed earlier can still wait in a queue and be read after it. */
+export const shownAt = (key: string): number => shown.get(key)?.at ?? 0;
 
 /** A yes is for one time. */
 export const spend = (key: string): boolean => shown.delete(key);
@@ -141,7 +145,7 @@ export const forgetShown = (): void => shown.clear();
 
 /** What the owner wrote since this was put to them, oldest first. */
 export function saidSince(key: string): string[] {
-  const before = shown.get(key);
+  const before = shown.get(key)?.before;
   return before
     ? ownerWords().flatMap(({ id, text }) => (before.has(id) || !text ? [] : [text]))
     : [];
@@ -219,7 +223,7 @@ export function agreedToLine(key: string, line: string, doing: keyof typeof DOIN
   const chat = chatParts();
   const at = chat.findLastIndex(({ isOwner }) => isOwner);
   const newest = chat[at];
-  if (!newest || !shown.has(key) || shown.get(key)?.has(newest.id)) return false;
+  if (!newest || !shown.has(key) || shown.get(key)?.before.has(newest.id)) return false;
   if (!isOnlyYes(newest.text, DOING[doing])) return false;
   const before = chat.slice(0, at);
   const asked = before.at(-1);

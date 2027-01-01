@@ -38,7 +38,7 @@ import { runSendSideNaming } from './naming';
 import { describeDelivery, type MessageDelivery } from './execution/message-provenance/origin';
 import { historyForSend } from './execution/prompt-prefix/stored-history';
 import { type SendOptions, withMessageAdmission } from './execution/send-admission';
-import { emitLiveChatEvent, TURN_SENT } from './streaming/live-stream/events';
+import { emitLiveChatEvent, turnSent } from './streaming/live-stream/events';
 import { createLiveStreamTransport } from './streaming/live-stream/transport';
 
 // Socket-specific message types (compatible with but distinct from renderer types)
@@ -245,7 +245,7 @@ export async function sendMessage(
       ? async () => !!transcriptHasMessage(getDatabase(), payload.subChatId, payload.userMessage.id)
       : undefined,
   );
-  emitLiveChatEvent(TURN_SENT, payload);
+  turnSent(payload);
 }
 
 /** The restart-resume gate reads `dispatchTaskId` as proof a task's prompt reached the chat, so only

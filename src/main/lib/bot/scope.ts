@@ -53,6 +53,8 @@ export type BotScope = {
   readonly isOwnTask?: boolean;
   /** The words of a message it may not send yet, which the owner sees beside its question. */
   held?: string;
+  /** It was told once to write a message on its page before it asks about it. */
+  isSentToPage?: boolean;
   /** Its browser is signed in nowhere, and stays so. */
   readonly isSignedOut?: boolean;
   /** Real paths the browser may attach. */
@@ -111,7 +113,7 @@ const scopes = new Map<string, BotScope>();
 
 /** Limits a chat to one job from now on, before its turn starts. */
 export function openBotScope(
-  limits: Omit<BotScope, 'running' | 'outcome' | 'blocked' | 'held'>,
+  limits: Omit<BotScope, 'running' | 'outcome' | 'blocked' | 'held' | 'isSentToPage'>,
 ): BotScope {
   const scope: BotScope = { ...limits, running: true, outcome: null, blocked: null };
   scopes.set(limits.subChatId, scope);

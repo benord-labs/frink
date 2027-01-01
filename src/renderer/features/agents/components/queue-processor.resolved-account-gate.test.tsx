@@ -46,7 +46,13 @@ vi.mock('../../../lib/trpc', () => ({
 }));
 
 const mockTrpcUtils = {
-  client: { limitWaits: { holdsQueued: { query: async () => false } } },
+  client: {
+    limitWaits: { holdsQueued: { query: async () => false } },
+    socket: {
+      noteQueued: { mutate: async () => undefined },
+      noteUnqueued: { mutate: async () => undefined },
+    },
+  },
   tasks: {
     getById: { setData: vi.fn(), invalidate: vi.fn() },
     listPaginated: { invalidate: vi.fn() },

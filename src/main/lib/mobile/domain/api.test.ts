@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fixture = vi.hoisted(() => ({
   deleteChat: vi.fn(),
   readChat: vi.fn(),
+  send: vi.fn(),
   capture: vi.fn(),
   overview: vi.fn(),
   chats: vi.fn(),
@@ -13,6 +14,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock('./chat', () => ({
   deleteMobileChat: fixture.deleteChat,
   readMobileChat: fixture.readChat,
+  sendMobileMessage: fixture.send,
 }));
 vi.mock('./composer', () => ({}));
 vi.mock('./flows', () => ({ readMobileFlow: fixture.flow }));
@@ -28,11 +30,19 @@ vi.mock('./context', async () => ({
 }));
 vi.mock('../../sentry', () => ({ captureContained: fixture.capture }));
 import type { MobileChatDetail, MobileRequest } from '../../../../shared/types/remote/mobile';
-import type { LiveChatEvent } from '../../socket/streaming/live-stream/events';
+import { openBotScope, resetBotScopesForTests } from '../../bot/scope';
+import {
+  type LiveChatEvent,
+  onLiveChatEvent,
+  OWNER_WROTE,
+  WAIT_OVER,
+} from '../../socket/streaming/live-stream/events';
 import { PhoneSafeRefusal } from '../../trpc/routers/task-refusals';
 import { createMobileStreamHub, type ChatEventEnvelope } from '../stream';
 import { MobileApiError } from './errors';
 import { executeMobileRequest } from './api';
+
+const REQUEST_ID = '0b0f2f7e-6a4e-4a53-9a57-5f6f0a3f7a11';
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -66,6 +76,41 @@ describe('executeMobileRequest', () => {
     expect(fixture.flow).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'flow', runLimit: 40 }),
     );
+  });
+
+  it('says what the owner wrote even when the chat is too busy to take it', async () => {
+    fixture.send.mockRejectedValue(new MobileApiError(409, 'This chat is busy.'));
+    const heard: LiveChatEvent[] = [];
+    const stop = onLiveChatEvent((event) => heard.push(event));
+    const message = { chatId: 'chat', subChatId: 'sub', requestId: REQUEST_ID, text: 'No, wait' };
+    await expect(executeMobileRequest({ type: 'sendMessage', ...message })).rejects.toThrow();
+    stop();
+    const wrote = { wrote: 'No, wait', id: REQUEST_ID };
+    expect(heard).toEqual([
+      { channel: OWNER_WROTE, subChatId: 'sub', ...wrote },
+      // It never starts a turn, so the bot does not wait for one.
+      { channel: WAIT_OVER, subChatId: 'sub', id: REQUEST_ID },
+    ]);
+  });
+
+  it('says nothing for the chat of a job, where the owner does not write', async () => {
+    openBotScope({
+      chatId: 'chat',
+      subChatId: 'job',
+      systemPrompt: '',
+      apps: [],
+      sites: new Set(),
+      files: new Set(),
+    });
+    const heard: LiveChatEvent[] = [];
+    const stop = onLiveChatEvent((event) => heard.push(event));
+    fixture.send.mockResolvedValue({ ok: true });
+    const message = { chatId: 'chat', subChatId: 'job', requestId: REQUEST_ID, text: 'Go on' };
+    await executeMobileRequest({ type: 'sendMessage', ...message });
+    stop();
+    resetBotScopesForTests();
+    expect(fixture.send).toHaveBeenCalledOnce();
+    expect(heard).toEqual([]);
   });
 
   it('routes a chat deletion to the delete handler', async () => {

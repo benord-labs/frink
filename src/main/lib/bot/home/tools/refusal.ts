@@ -1,13 +1,19 @@
 import { wrapPageText } from '../../../browser/safety/untrusted-content';
 import { findApp, type InstalledApp, installedApps } from '../../../apps/installed';
+import { usedUp } from '../answers';
 import { agreedTo, agreedToLine, noteShown, spend, wordsOf } from '../consent';
 
 /** Said to the bot as it is, so that it can put it right or ask the owner. */
 export class ToolRefusal extends Error {}
 
+function spendYes(key: string): void {
+  spend(key);
+  usedUp();
+}
+
 /** Holds a change back until the owner said yes to it, and says to the bot what to ask them. */
 export function needsYes(key: string, ask: string): void {
-  if (agreedTo(key)) return void spend(key);
+  if (agreedTo(key)) return spendYes(key);
   noteShown(key);
   throw new ToolRefusal(`${ask} Call this again once they reply with a plain yes.`);
 }
@@ -16,7 +22,7 @@ export function needsYes(key: string, ask: string): void {
 export function needsYesToLine(doing: 'remember' | 'forget', line: string, ask: string): void {
   // She may read it out with a full stop and save it without one.
   const key = `${doing}:${wordsOf(line).join(' ')}`;
-  if (agreedToLine(key, line, doing)) return void spend(key);
+  if (agreedToLine(key, line, doing)) return spendYes(key);
   noteShown(key);
   throw new ToolRefusal(
     `${ask} Put it to them word for word: "${line}". Call this again once they reply with a plain yes.`,

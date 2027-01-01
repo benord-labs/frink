@@ -77,8 +77,12 @@ export async function requestFlowInvocationConsent(
   return readFlowConsentDecision(response);
 }
 
-/** What the owner said to a message; `gone` when the card closed without an answer. */
-export type SendAnswer = { said: 'yes' | 'no' | 'gone' } | { said: 'refused'; why: string };
+/** What the owner said to a message; `gone` when the card closed without an answer. `isByRule` when a
+ * rule of theirs answered, so they saw no card. */
+export type SendAnswer =
+  | { said: 'yes'; isByRule?: true }
+  | { said: 'no' | 'gone' }
+  | { said: 'refused'; why: string };
 
 type SendFrom = { chatId: string; subChatId: string; projectPath?: string };
 
@@ -106,7 +110,7 @@ export async function ruleForSend(
 ): Promise<SendAnswer | null> {
   if (!projectPath) return NO_FOLDER;
   const { result } = await checkSend(projectPath, written);
-  if (result.decision === 'allow') return { said: 'yes' };
+  if (result.decision === 'allow') return { said: 'yes', isByRule: true };
   if (result.decision === 'deny') return { said: 'refused', why: formatDenyReason(result.reason) };
   return null;
 }
@@ -122,7 +126,7 @@ export async function requestSend(
   if (!projectPath) return NO_FOLDER;
   const db = getDatabase();
   const { project, origin, result } = await checkSend(projectPath, written);
-  if (result.decision === 'allow') return { said: 'yes' };
+  if (result.decision === 'allow') return { said: 'yes', isByRule: true };
   if (result.decision === 'deny') return { said: 'refused', why: formatDenyReason(result.reason) };
   const promptResult = await permissionRequests.request(
     {

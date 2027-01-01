@@ -11,6 +11,7 @@ import {
   recordLiveStreamChunk,
   recordLiveStreamStart,
 } from '../../socket/streaming/live-stream/registry';
+import { onLiveChatEvent, OWNER_WROTE, WAIT_OVER } from '../../socket/streaming/live-stream/events';
 import type { Context } from '../index';
 import { socketRouter } from './socket';
 
@@ -383,5 +384,61 @@ describe('socketRouter.sendMessage answer provenance', () => {
 
   it('still drops a mis-shaped payload rather than persisting a card that cannot render', async () => {
     await expect(send({ answeredQuestions: [{ label: 1, answer: 'x' }] })).rejects.toThrow();
+  });
+});
+
+describe('what main hears of the owner’s words', () => {
+  const heard: unknown[] = [];
+  let stop = () => {};
+  beforeEach(() => {
+    sendMessageMock.mockReset();
+    heard.length = 0;
+    stop = onLiveChatEvent(({ channel, wrote, id }) => {
+      if (channel === OWNER_WROTE || channel === WAIT_OVER) heard.push([channel, id, wrote]);
+    });
+  });
+  afterEach(() => stop());
+  const caller = socketRouter.createCaller({ getWindow: () => null } satisfies Context);
+
+  it('comes before the turn they start, which can take a while', async () => {
+    sendMessageMock.mockImplementation(async () => {
+      expect(heard).toEqual([[OWNER_WROTE, 'um-1', 'hi']]);
+    });
+    expect(await caller.sendMessage(minimalSendMessageInput())).toEqual({ success: true });
+    expect(heard).toHaveLength(1);
+  });
+
+  it('ends when that turn could not start', async () => {
+    sendMessageMock.mockRejectedValue(new Error('no login'));
+    expect(await caller.sendMessage(minimalSendMessageInput())).toMatchObject({ success: false });
+    expect(heard).toEqual([
+      [OWNER_WROTE, 'um-1', 'hi'],
+      [WAIT_OVER, 'um-1', undefined],
+    ]);
+  });
+
+  it('is nothing when a Flow sends', async () => {
+    const input = { ...minimalSendMessageInput(), dispatchTaskId: 'task-1' };
+    await caller.sendMessage(input);
+    expect(heard).toEqual([]);
+  });
+
+  it('ends when they leave the queue', async () => {
+    await caller.noteUnqueued({ subChatId: 'sub-1', id: 'q1' });
+    expect(heard).toEqual([[WAIT_OVER, 'q1', undefined]]);
+  });
+});
+
+describe('socketRouter.noteQueued', () => {
+  it.each(['No, wait', ''])('tells main what the owner left in the queue: "%s"', async (text) => {
+    const heard: unknown[] = [];
+    const stop = onLiveChatEvent(({ channel, subChatId, wrote, id }) => {
+      if (channel === OWNER_WROTE) heard.push([subChatId, wrote, id]);
+    });
+    await socketRouter
+      .createCaller({} as Context)
+      .noteQueued({ subChatId: 'sub-1', text, id: 'q1' });
+    stop();
+    expect(heard).toEqual([['sub-1', text, 'q1']]);
   });
 });
