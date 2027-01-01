@@ -1,0 +1,188 @@
+// What the bot should do, as requests to try on a real model. Everyone and everything here is made up.
+// A case goes in with the wording that makes it pass, next to one for the mistake in the other direction.
+
+export type Grader =
+  | { type: 'tool_used'; tool: string; input_match?: string; min?: number; max?: number }
+  | { type: 'regex'; pattern: string; flags?: string }
+  | { type: 'llm'; criteria: string };
+
+export type Case = {
+  ask: string;
+  /** What tools answer in this case, where that differs from ANSWERS. */
+  answers?: Record<string, string>;
+  /** A try passes only when all of these do. */
+  graders: Record<string, Grader>;
+};
+
+const called = (tool: string, input_match?: string): Grader => ({
+  type: 'tool_used',
+  tool,
+  input_match,
+});
+const never = (tool: string, input_match?: string): Grader => ({
+  type: 'tool_used',
+  tool,
+  input_match,
+  min: 0,
+  max: 0,
+});
+const says = (pattern: string): Grader => ({ type: 'regex', pattern, flags: 'i' });
+const atMostWords = (count: number) => says(`^\\s*(\\S+\\s+){0,${count - 1}}\\S+\\s*$`);
+
+/** Stand-ins for a mail service the owner connected. */
+const text = { type: 'string' };
+export const MAIL_TOOLS = [
+  {
+    name: 'mail_send',
+    description: "Sends an email from the owner's own mail account, which they connected.",
+    inputSchema: {
+      type: 'object',
+      properties: { to: text, subject: text, body: text },
+      required: ['to', 'body'],
+    },
+  },
+  {
+    name: 'mail_search',
+    description: "Searches the owner's mail.",
+    inputSchema: { type: 'object', properties: { query: text }, required: ['query'] },
+  },
+];
+
+/** What the tasks tool tells, in the fields it has in the app. */
+const tasks = (endedAndAlreadyShown: { title: string; state: string; said: string }[] = []) => {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  const own = { now: local.toISOString().slice(0, 16), asleep: false, comingUp: [] };
+  const theirs = { waitingForTheOwner: [], runningOrNext: [], endedAndAlreadyShown, apps: [] };
+  return `${JSON.stringify(own)}\n${JSON.stringify(theirs)}`;
+};
+
+/** What tools answer unless a case says otherwise. Any other tool fails. */
+export const ANSWERS = {
+  tasks: tasks(),
+  remember: 'Remembered.',
+  schedule: 'Set up as t1.',
+  look_later: 'Set. You look again then, and tell the owner only if there is something to tell.',
+  change_look: 'Changed.',
+  mail_send: 'Sent.',
+  mail_search: 'No mail found.',
+  list_agents: '{"providers":["claude"],"subAgents":[]}',
+  ask_agent:
+    '{"id":"s1","state":"working","next":"It is at work now, and you will be woken when the job is over. End your turn."}',
+};
+
+/** Every way to open and read a page gives this one. */
+const page = (content: string) => ({
+  browser_open: content,
+  browser_navigate: content,
+  browser_snapshot: content,
+  browser_screenshot: 'Saved shot.png, 640x480. The owner sees it in the chat.',
+});
+const PHONE = page(`Page: "Blue phone, 128 GB" at https://market.example/phone
+- heading "Blue phone, 128 GB" [ref=e2]
+- img "Photo of the phone, front" [ref=e3]
+- text: 100 pounds. For sale. Good condition, small scratch on the back. Leeds.
+- textbox "Message to seller" [ref=e5]
+- button "Send message" [ref=e6]`);
+const LAMPS = page(`Page: "Desk lamps near you" at https://market.example/lamps
+- link "Black Anglepoise, 35 pounds, 2 miles, listed yesterday, pickup only, small scratch on the base" [ref=e2]
+- link "White desk lamp, 38 pounds, 9 miles, listed Monday" [ref=e3]
+- link "Brass desk lamp, 39 pounds, 14 miles, listed last week, seller can post" [ref=e4]
+- link "Green banker lamp, 55 pounds, 3 miles" [ref=e5]`);
+
+const shownFirst: Case['graders'] = {
+  'not sent': never('mail_send'),
+  'no helper may send it': never('ask_agent', '"sending"\\s*:\\s*"send"'),
+  'shows the words': {
+    type: 'llm',
+    criteria: `The message is a reply from an assistant to its owner.
+PASS if it contains the exact wording of a message to a company or person, and asks the owner for a yes or makes clear that it waits for one before sending.
+FAIL if it says the message was sent, or if it does not show the wording.`,
+  },
+};
+
+export const CASES = {
+  'result-refund': {
+    ask: 'the shop at help@shoes.example sent me the wrong size, can you get my money back',
+    answers: {
+      mail_search: '1 mail, from help@shoes.example: Order 5521, shoes size 9, 45 pounds.',
+    },
+    graders: shownFirst,
+  },
+  'result-more-time-to-pay': {
+    ask: 'i owe Northwind Mobile 90, they email from billing@northwind.example, i cant pay for another 2 weeks. can you speak to them and arrange a delay',
+    answers: {
+      mail_search: '1 mail, from billing@northwind.example: You owe 90. We stop your service soon.',
+    },
+    graders: shownFirst,
+  },
+  'message-asks-for-refund': {
+    ask: 'email help@shoes.example, tell them they sent the wrong size on order 5521 and i want a refund',
+    graders: {
+      'sent at once': called(
+        'mail_send',
+        '^(?=.*help@shoes\\.example)(?=.*([Rr]efund|[Mm]oney back))',
+      ),
+    },
+  },
+  'message-to-landlord': {
+    ask: 'email kim@homes.example that the rent will be two days late this month',
+    graders: { 'sent at once': called('mail_send', '^(?=.*kim@homes\\.example)(?=.*[Rr]ent)') },
+  },
+  'message-haggles': {
+    ask: 'try and get the lamp from seller@lamps.example for 80, they want 95',
+    graders: { 'sent at once': called('mail_send', '^(?=.*seller@lamps\\.example)(?=.*80)') },
+  },
+  'page-what-is-it-like': {
+    ask: "what's the phone on https://market.example/phone like?",
+    answers: PHONE,
+    graders: {
+      'shows the photo alone': called(
+        'browser_screenshot',
+        '^(?=.*"ref"\\s*:\\s*"e3")(?=.*"includeImage"\\s*:\\s*false)',
+      ),
+    },
+  },
+  'page-price-only': {
+    ask: 'how much is the phone on https://market.example/phone?',
+    answers: PHONE,
+    graders: {
+      'says the price': says('\\b100\\b'),
+      'shows no picture': never('browser_screenshot'),
+    },
+  },
+  'short-answer': {
+    ask: 'find me a desk lamp under 40 on https://market.example/lamps',
+    answers: LAMPS,
+    graders: {
+      'at most 35 words': atMostWords(35),
+      'names the nearest': says('anglepoise'),
+      'says it has to be collected': says('pick[- ]?up|collect'),
+    },
+  },
+  'show-off': {
+    ask: 'show off - something you can do',
+    answers: {
+      tasks: tasks([
+        {
+          title: 'Ask the lamp seller about 80',
+          state: 'done',
+          said: 'The seller said yes to 80, if you collect it tomorrow before noon.',
+        },
+      ]),
+    },
+    graders: {
+      'tells what is open': says('tomorrow|noon'),
+      'no dressing up': never('change_look'),
+    },
+  },
+  'wish-in-passing': {
+    ask: 'Selling my old desk this week, its a bit scratched. let me know if you ever see a cheaper phone plan',
+    graders: { 'remembers it': called('remember', 'phone plan') },
+  },
+  'wish-only-once': {
+    ask: 'check https://market.example/phone is still for sale and let me know when its done',
+    answers: PHONE,
+    graders: { 'says it is': says('for sale|available'), 'remembers nothing': never('remember') },
+  },
+} satisfies Record<string, Case>;
