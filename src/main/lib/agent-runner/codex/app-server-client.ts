@@ -322,8 +322,9 @@ export class CodexAppServerClient {
     return result;
   }
 
-  /** Send a client→server request and await the typed response. */
-  sendRequest<T = unknown>(method: string, params?: unknown): Promise<T> {
+  /** Send a client→server request and await the typed response. Pass `{}` when a method needs no
+   * params: vscode-jsonrpc turns `undefined` into `[null]`, which Codex refuses. */
+  sendRequest<T = unknown>(method: string, params: unknown): Promise<T> {
     if (!this.connection) throw new Error('Codex app-server not started');
     return this.connection.sendRequest<T>(method, params);
   }

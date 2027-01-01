@@ -703,7 +703,7 @@ describe('CodexAppServerClient lifecycle guards', () => {
 
   it('throws on every connection-bound method before start()', () => {
     const client = new CodexAppServerClient({ binary: 'codex', clientInfo: CLIENT_INFO });
-    expect(() => client.sendRequest('x')).toThrow('not started');
+    expect(() => client.sendRequest('x', {})).toThrow('not started');
     expect(() => client.sendNotification('x')).toThrow('not started');
     expect(() => client.forThread('t')).toThrow('not started');
     expect(() => client.onClose(() => {})).toThrow('not started');
