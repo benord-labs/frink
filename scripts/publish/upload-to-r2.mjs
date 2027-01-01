@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { S3Client } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { assertPackagedAbi } from './assert-packaged-abi.mjs';
+import { assertPackagedFuses } from './assert-packaged-fuses.mjs';
 
 const RELEASE_DIR = 'release';
 const BUCKET = process.env.R2_BUCKET ?? 'frink-releases';
@@ -44,6 +45,8 @@ const isUploadable = (f) =>
 
 // Refuse to publish natives compiled for the wrong ABI/arch (the 0.0.10 boot-crash).
 await assertPackagedAbi(RELEASE_DIR);
+// Refuse an app that any program on the computer could debug.
+assertPackagedFuses(RELEASE_DIR);
 
 let files;
 try {
