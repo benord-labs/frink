@@ -193,12 +193,12 @@ export class TestHost {
     await updateSubChatMessages(this.db, subChatId, (all) => [...all, answer]);
   }
 
-  /** The owner writes in the bot's chat. */
-  async say(text: string): Promise<void> {
+  /** The owner, or the bot, writes in its chat. */
+  async say(text: string, role: 'user' | 'assistant' = 'user'): Promise<void> {
     const parts = [{ type: 'text', text }];
     await appendUserMessage(this.db, this.home().subChatId, {
       id: randomUUID(),
-      role: 'user',
+      role,
       parts,
     });
   }

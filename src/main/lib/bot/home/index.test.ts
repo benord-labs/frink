@@ -269,6 +269,9 @@ describe('what the owner says', () => {
     expect(await rules()).toBe('Never go under 100 pounds.\nWrite short messages.');
     expect(await refused('forget', { text: 'colour' })).toMatch('Write short messages.');
     await host.say('forget the 100 pounds');
+    expect(await refused('forget', { text: 'under 100' })).toMatch('Never go under 100 pounds.');
+    await host.say('Should I forget "never go under 100 pounds"?', 'assistant');
+    await host.say('yes');
     await works('forget', { text: 'under 100' });
     expect(await rules()).toBe('Write short messages.');
     await setRules(Array(10).fill('x'.repeat(395)).join('\n'));

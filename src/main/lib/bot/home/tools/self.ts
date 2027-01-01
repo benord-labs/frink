@@ -4,9 +4,9 @@ import { readReplyTimes, saveReplyTimes } from '../../replies';
 import { botChanged, startJobs } from '../../runner';
 import { asksToSend, saveAsksToSend } from '../../sends/setting';
 import { readMemory, saveMemory, savePaused } from '../../store';
-import { dropsLine, saidLately, theirWordsFor, wordsOf } from '../consent';
+import { newestFromOwner, saidLately, sentencesOf, theirWordsFor } from '../consent';
 import { readProfile, saveProfile } from '../store';
-import { needsYes, ToolRefusal } from './refusal';
+import { needsYesToLine, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
 
 export function changeLook({ name, ...look }: Input<'change_look'>): string {
@@ -71,6 +71,10 @@ function keep(lines: string[]): void {
   botChanged();
 }
 
+/** The lines saved from one message of the owner's, the newest. */
+const justSaved = new Set<string>();
+let savedFrom = '';
+
 export function remember({ text }: Input<'remember'>): string {
   const line = text.replace(/\s+/g, ' ');
   const lines = memoryLines();
@@ -78,13 +82,23 @@ export function remember({ text }: Input<'remember'>): string {
   const theirs = theirWordsFor(line);
   if (!theirs) {
     const said = saidLately(1).join('') || 'nothing short enough to go by';
-    const ask = `That is not what the owner wrote. Keep to their own words (they last wrote: "${said}"), or read this line to them and ask if you should remember it.`;
-    // She may read it out with a full stop and save it without one.
-    needsYes(`remember:${wordsOf(line).join(' ')}`, ask);
+    const ask = `The owner did not write that, or what they wrote after it may take it back. They last wrote: "${said}". If they still want it, save it in their own words together with what comes after it, or ask them if you should remember this line.`;
+    needsYesToLine('remember', line, ask);
   }
   const added = theirs ?? line;
-  if (!lines.includes(added)) keep([...lines, added]);
-  return theirs ? `Remembered, as they wrote it: "${theirs}"` : 'Remembered.';
+  const done = theirs ? `Remembered, as they wrote it: "${theirs}"` : 'Remembered.';
+  if (lines.includes(added)) return done;
+  // Half of this message, saved a moment ago. An older line may be more than it: "This week only."
+  const now = newestFromOwner() ?? '';
+  if (savedFrom !== now) justSaved.clear();
+  savedFrom = now;
+  const sentences = sentencesOf(added);
+  const inIt = lines.filter(
+    (each) => justSaved.has(each) && sentencesOf(each).every((one) => sentences.includes(one)),
+  );
+  keep([...lines.filter((each) => !inIt.includes(each)), added]);
+  if (theirs) justSaved.add(added);
+  return inIt.length > 0 ? `${done} It takes the place of: "${inIt.join('", "')}"` : done;
 }
 
 export function forget({ text }: Input<'forget'>): string {
@@ -95,9 +109,11 @@ export function forget({ text }: Input<'forget'>): string {
     const all = lines.join('\n') || 'There are none.';
     throw new ToolRefusal(`${found.length} lines have those words. The instructions are:\n${all}`);
   }
-  if (!dropsLine(found[0])) {
-    needsYes(`forget:${found[0]}`, `Ask the owner if you should forget "${found[0]}".`);
-  }
+  needsYesToLine(
+    'forget',
+    found[0],
+    'Ask the owner if you should forget this line. If a new one takes its place, call remember with that one first, so that one question covers both.',
+  );
   keep(lines.filter((each) => each !== found[0]));
   return `Forgotten: ${found[0]}`;
 }

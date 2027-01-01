@@ -79,6 +79,31 @@ function ownerWords(): Words[] {
   return tail?.messages.flatMap(wordsIn) ?? [];
 }
 
+type Said = Words & { isOwner: boolean };
+
+const ownersIn = (message: StoredMessage): Said[] =>
+  wordsIn(message).map(({ id, text }) => ({ id, text, isOwner: true }));
+
+/** The end of the bot's chat as it was written, one piece of text after the other. */
+function chatParts(): Said[] {
+  const db = botHost.getDatabase();
+  const home = readHome(db);
+  const tail = home && readTranscriptTail(db, home.subChatId, MESSAGES_READ);
+  return (tail?.messages ?? []).flatMap((message) => {
+    const { data } = messageSchema.safeParse(message);
+    if (data?.role !== 'assistant') return ownersIn(message);
+    return data.parts.flatMap((part): Said[] => {
+      const steered = ownersIn({ ...message, parts: [part] });
+      const text = partSchema.safeParse(part).data?.text;
+      if (steered.length > 0 || !text) return steered;
+      return [{ id: data.id, text, isOwner: false }];
+    });
+  });
+}
+
+/** The id of the newest thing the owner wrote. */
+export const newestFromOwner = (): string | undefined => ownerWords().at(-1)?.id;
+
 /** How far the bot has written in its chat. It differs once the bot wrote more. */
 export function writtenSoFar(): string {
   const db = botHost.getDatabase();
@@ -151,10 +176,11 @@ function sayOf(message: string): Say | null {
 
 const BESIDE_YES = word('please|pls|thanks|thank you|send(?: it)?');
 
-/** Nothing but a yes. "Yes, but say Monday" asks for other words, and is not one to these. */
-export function isOnlyYes(message: string): boolean {
+/** Nothing but a yes, with or without what it is to. "Yes, but say Monday" asks for other words, and
+ * is not one to these. */
+export function isOnlyYes(message: string, doing = BESIDE_YES): boolean {
   if (sayOf(message) !== 'yes') return false;
-  const rest = [YES, BESIDE_YES].reduce(
+  const rest = [YES, BESIDE_YES, doing].reduce(
     (text, words) => text.replace(new RegExp(words.source, 'giu'), ''),
     message,
   );
@@ -176,6 +202,28 @@ export function agreedTo(key: string): boolean {
 export const wordsOf = (text: string): string[] =>
   text.toLowerCase().match(/[\p{L}\p{N}]+(?:[.,:'’@/-][\p{L}\p{N}]+)*/gu) ?? [];
 
+const DOING = {
+  remember: word('(?:remember|save|add|keep)(?: (?:it|that|this))?'),
+  forget: word('(?:forget|drop|remove|delete)(?: (?:it|that|this))?'),
+};
+
+/** Whether the newest thing the owner wrote is nothing but a yes to doing this with the line, and the
+ * bot had just read it out to them: an "ok" to something else, or a yes they took back, is none. */
+export function agreedToLine(key: string, line: string, doing: keyof typeof DOING): boolean {
+  const chat = chatParts();
+  const at = chat.findLastIndex(({ isOwner }) => isOwner);
+  const newest = chat[at];
+  if (!newest || !shown.has(key) || shown.get(key)?.has(newest.id)) return false;
+  if (!isOnlyYes(newest.text, DOING[doing])) return false;
+  const before = chat.slice(0, at);
+  const asked = before.at(-1);
+  if (!asked || asked.isOwner) return false;
+  const said = before.filter(({ id, isOwner }) => !isOwner && id === asked.id);
+  const read = wordsOf(said.map(({ text }) => text).join(' ')).join(' ');
+  const words = wordsOf(line).join(' ');
+  return words !== '' && ` ${read} `.includes(` ${words} `);
+}
+
 /** The owner's own message, whole, that has these words in it; the newest one since it was asked. */
 export function answerWith(key: string, reply: string): string | undefined {
   const wanted = ` ${wordsOf(reply).join(' ')} `;
@@ -186,19 +234,29 @@ export function answerWith(key: string, reply: string): string | undefined {
 const SHORT = 2;
 const MOSTLY = 0.6;
 
+export const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?])\s+|\n+/);
+
 /** The owner's own whole sentences behind this line: half of one can say the opposite.
- * Undefined when there are none, or when a "not" after them may take them back. */
+ * Undefined when there are none, or when what they wrote after them may take them back. */
 export function theirWordsFor(line: string): string | undefined {
   const words = wordsOf(line).filter((each) => each.length > SHORT || /\d/.test(each));
-  for (const message of saidLately(3).reverse()) {
+  let after = '';
+  for (const { text: message } of ownerWords().slice(-3).toReversed()) {
+    const later = after;
+    after = `${message}\n${after}`;
+    if (message.length > OWN_WORDS_MAX) continue;
     const all = new Set(wordsOf(message));
     const theirs = words.filter((each) => all.has(each));
     if (theirs.length === 0 || theirs.length < words.length * MOSTLY) continue;
     if (words.some((each) => !all.has(each) && /[\d.@/]/.test(each))) continue;
-    const sentences = message.split(/(?<=[.!?])\s+|\n+/);
+    const sentences = sentencesOf(message);
     const { from, to } = shortestWith(theirs, sentences);
     const whole = sentences.slice(from, to).join(' ').replace(/\s+/g, ' ').trim();
-    if (NO.test(whole) || !NO.test(sentences.slice(to).join(' '))) return whole;
+    const spoken = wordsOf(whole);
+    const end = Math.max(...theirs.map((each) => spoken.indexOf(each))) + 1;
+    if (UNSAYS.test(spoken.slice(end).join(' '))) continue;
+    const rest = `${sentences.slice(to).join(' ')}\n${later}`;
+    if (!NO.test(rest) && !DROPS.test(rest)) return whole;
   }
   return undefined;
 }
@@ -218,15 +276,8 @@ function shortestWith(words: string[], sentences: string[]) {
 const DROPS = word(
   "forget|drop|remove|delete|scrap|clear|undo|ignore|change|instead|actually|stop|never mind|no longer|not|(?:do|is|does)n['’]?t|any ?more",
 );
-
-/** Whether the owner just asked to drop or change this line of their instructions. */
-export function dropsLine(line: string): boolean {
-  const words = wordsOf(line).filter((each) => each.length > SHORT || /\d/.test(each));
-  return saidLately(3).some((message) => {
-    const theirs = wordsOf(message);
-    return DROPS.test(message) && words.some((each) => theirs.includes(each));
-  });
-}
+/** Takes back the sentence it stands in. A "but not to dealers" there is kept with it instead. */
+const UNSAYS = word('forget|scrap|undo|ignore|actually|never mind|cancel|wait|hold on');
 
 const TIMED = word(
   [

@@ -32,6 +32,9 @@ async function remembers(text: string): Promise<void> {
 async function forgets(text: string): Promise<void> {
   await host.say(`forget this: ${text}`);
   await host.use('forget', { text });
+  await host.say(`Forget "${text}"?`, 'assistant');
+  await host.say('yes');
+  await host.use('forget', { text });
 }
 const setRules = async (memory: string) =>
   caller.setMemory({ memory, shown: (await caller.home()).instructions });
