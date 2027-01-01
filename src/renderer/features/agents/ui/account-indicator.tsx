@@ -98,6 +98,11 @@ export function isLoginRemoved(account: { isBlocked: boolean } | null | undefine
   return account === null || Boolean(account?.isBlocked);
 }
 
+/** Whether the login this chat ran on is gone, so sending on it could only fail again. */
+export function useIsLoginRemoved(chatId: string): boolean {
+  return isLoginRemoved(trpc.claudeCode.getResolvedAccount.useQuery({ chatId }).data);
+}
+
 /** One menu beside Retry for the other providers' logins, so a long list never crowds the error. */
 function ContinueWithMenu({
   accounts,

@@ -237,6 +237,21 @@ describe('usePermissionPrompts', () => {
       ]);
     });
 
+    it('tells which sub-chats wait for an answer, until each is answered', async () => {
+      const { appStore } = await import('../lib/jotai-store');
+      const { permissionSubChatIdsAtom } = await import('../lib/atoms/permission-sub-chats');
+      const waiting = () =>
+        vi
+          .mocked(appStore.set)
+          .mock.calls.findLast(([atom]) => atom === permissionSubChatIdsAtom)?.[1];
+      renderHook(() => usePermissionPrompts());
+      act(() => onSocketPermissionRequestCb?.(makeSocketRequest({ requestId: 'waits-1' })));
+      expect(waiting()).toEqual(['sub-1']);
+
+      act(() => onSocketPermissionDismissCb?.({ requestId: 'waits-1' }));
+      expect(waiting()).toEqual([]);
+    });
+
     it('does not resurrect a request dismissed while the pull is in flight', async () => {
       let resolvePull: (rows: Record<string, unknown>[]) => void = () => {};
       listPendingPermissionRequestsQueryMock.mockReturnValue(

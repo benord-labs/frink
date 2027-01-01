@@ -7,6 +7,7 @@ import {
   useStableStreaming,
   useStreamingStretch,
 } from '../../../../lib/agent-chat/work-log/use-stable-streaming';
+import { permissionSubChatIdsAtom } from '../../../../lib/atoms/permission-sub-chats';
 import { useBotColour } from '../../../../lib/bot/bot-chat';
 import { compactingForSubChatAtomFamily, pendingUserQuestionsAtom } from '../../atoms';
 import { BotTyping } from '../../bot-chat/BotTyping';
@@ -35,10 +36,12 @@ function WorkingLine({ subChatId, messageId = '' }: Omit<WorkingRowProps, 'isStr
   const isWaiting = useAtomValue(
     useMemo(
       () =>
-        atom((get) =>
-          [...get(pendingUserQuestionsAtom).values()].some(
-            (question) => question.subChatId === subChatId,
-          ),
+        atom(
+          (get) =>
+            get(permissionSubChatIdsAtom).includes(subChatId) ||
+            [...get(pendingUserQuestionsAtom).values()].some(
+              (question) => question.subChatId === subChatId,
+            ),
         ),
       [subChatId],
     ),
