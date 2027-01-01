@@ -18,6 +18,7 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 - "Tell me when I buy a phone." If one of your apps tells that, it says yes, and you hear it the moment you do.
 - "Every time I buy a phone, look up what it sells for." It does that right then, each time.
 - "Stop checking the price." It stops.
+- "What needs me?" It lists what waits for you, also in your other chats in Frink from the last 7 days.
 - "Never go below the asking price." It remembers that for everything it does.
 - "Call yourself Olive and wear a crown." It does.
 - "Don't answer anyone before 10." It keeps to those hours from then on.

@@ -19,6 +19,18 @@ const WORDS_MAX = 200;
 
 const timesSchema = z.object({ startedAt: z.number() }).optional().catch(undefined);
 
+type Tab = ReturnType<typeof listOpenTabs>[number];
+
+export const OTHER_LOGIN = 'Not shown to you: that chat uses another login.';
+
+/** What is written with one login is not passed on to another, so only a chat with the bot's own is read
+ * out to it. */
+export function sharesLogin(tabs: Tab[]): (tab: Tab | undefined) => boolean {
+  const own = tabs.find(({ isBotHome }) => isBotHome);
+  return (tab) =>
+    !!own && !!tab && tab.accountId === own.accountId && tab.provider === own.provider;
+}
+
 type Wrote = { at: number | null; words: string };
 
 /** What the owner wrote in a chat, newest first. Only replies keep a time, and not every one does, so
@@ -51,8 +63,8 @@ async function standsNow(subChatId: string): Promise<string> {
 export async function theirChats(): Promise<string> {
   const db = botHost.getDatabase();
   const tabs = listOpenTabs(db);
-  const own = tabs.find(({ isBotHome }) => isBotHome);
-  const theirs: Array<(typeof tabs)[number] & { wrote: Wrote[] }> = [];
+  const isSameLogin = sharesLogin(tabs);
+  const theirs: Array<Tab & { wrote: Wrote[] }> = [];
   for (const tab of tabs.slice(0, CHATS_LISTED)) {
     if (theirs.length === CHATS_READ) break;
     if (tab.isBotHome) continue;
@@ -65,19 +77,15 @@ export async function theirChats(): Promise<string> {
     .sort((a, b) => (b.wrote[0]?.at ?? 0) - (a.wrote[0]?.at ?? 0))
     .slice(0, CHATS_TOLD);
   const told = await Promise.all(
-    newest.map(async ({ id, chat, project, accountId, provider, wrote }) => {
-      // What is written with one login is not passed on to another.
-      const isSameLogin = accountId === own?.accountId && provider === own?.provider;
-      return {
-        chat,
-        project,
-        theyWrote: wrote.slice(0, WROTE_TOLD).map(({ at, words }) => ({
-          at: at === null ? 'unknown' : localTime(at),
-          words: isSameLogin ? words : 'Not shown to you: that chat uses another login.',
-        })),
-        now: await standsNow(id),
-      };
-    }),
+    newest.map(async (tab) => ({
+      chat: tab.chat,
+      project: tab.project,
+      theyWrote: tab.wrote.slice(0, WROTE_TOLD).map(({ at, words }) => ({
+        at: at === null ? 'unknown' : localTime(at),
+        words: isSameLogin(tab) ? words : OTHER_LOGIN,
+      })),
+      now: await standsNow(tab.id),
+    })),
   );
   return `${JSON.stringify({ now: localTime(botHost.now()) })}\n${asData(JSON.stringify(told))}`;
 }

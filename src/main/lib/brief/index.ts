@@ -18,6 +18,7 @@ import {
 import { notify } from '../../windows/notice';
 import { showFrinkAt } from '../../windows/tray';
 import { dismissBotRow } from '../bot';
+import { homeHost } from '../bot/home/host';
 import { getDatabase } from '../db';
 import { createAwayWatch, type PowerState } from '../power/away';
 import { broadcastToRenderer } from '../socket/client';
@@ -81,6 +82,11 @@ export function createBriefService({ isVisible, changed, notify, power }: BriefH
     const isTold = recaps.told();
     return done.filter((tab) => !leftOut.includes(tab.chatId) && !isTold(tab));
   }
+  /** Work left behind by chats that neither wait, work nor carry on after their usage limit. */
+  function unfinishedBeside(rows: GatheredRow[], working: Brief['working']): GatheredRow[] {
+    const busy = working.map(({ target }) => (target && 'chatId' in target ? target.chatId : null));
+    return looseEnds.read(new Set([...rows.map(({ row }) => row.chatId), ...busy]));
+  }
   /** Every row shown since launch, so an answer acts on the row the person read. */
   const shown = new Map<string, GatheredRow>();
 
@@ -109,13 +115,7 @@ export function createBriefService({ isVisible, changed, notify, power }: BriefH
     async readBrief(includeOlder: boolean): Promise<Brief> {
       const { brief, needs, older } = await gatherBrief(includeOlder, listed);
       const rows = [...needs, ...older];
-      // A chat still at work, or due to carry on after its usage limit, left nothing behind.
-      const working = brief.working.map(({ target }) =>
-        target && 'chatId' in target ? target.chatId : null,
-      );
-      const unfinished = looseEnds.read(
-        new Set([...rows.map(({ row }) => row.chatId), ...working]),
-      );
+      const unfinished = unfinishedBeside(rows, brief.working);
       const leftBehind = new Set(unfinished.map(({ row }) => row.chatId));
       for (const entry of [...rows, ...unfinished]) shown.set(entry.row.key, entry);
       writer.start(rows);
@@ -134,6 +134,12 @@ export function createBriefService({ isVisible, changed, notify, power }: BriefH
     /** What waits for the person, newest first. Unlike opening the brief, it never starts a model. */
     readNeeds: async (): Promise<BriefRow[]> =>
       (await gatherBrief(false)).needs.map(({ row }) => row),
+    /** The same, then the unfinished work. It starts no model either. */
+    async readWaiting(): Promise<BriefRow[]> {
+      const { needs, older, brief } = await gatherBrief(false);
+      const unfinished = unfinishedBeside([...needs, ...older], brief.working);
+      return [...needs, ...unfinished].map(({ row }) => row);
+    },
     answerRow: (input: RowReply & { text: string }): Promise<BriefAnswer> =>
       answers.answer(shown.get(input.rowKey), input),
     undoAnswer: answers.undo,
@@ -154,6 +160,16 @@ export function createBriefService({ isVisible, changed, notify, power }: BriefH
   };
 }
 
+const brief = createBriefService({
+  isVisible: isBriefVisible,
+  changed: () => broadcastToRenderer(BRIEF_CHANGED, {}),
+  notify: (title, body, sound) => notify({ title, body }, showBrief, { sound }),
+  power: {
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    state: () => powerMonitor.getSystemIdleState(1),
+  },
+});
+
 export const {
   answerRow,
   catchUp,
@@ -168,15 +184,7 @@ export const {
   startCatchUps,
   startLooseEnds,
   undoAnswer,
-} = createBriefService({
-  isVisible: isBriefVisible,
-  changed: () => broadcastToRenderer(BRIEF_CHANGED, {}),
-  notify: (title, body, sound) => notify({ title, body }, showBrief, { sound }),
-  power: {
-    idleSeconds: () => powerMonitor.getSystemIdleTime(),
-    state: () => powerMonitor.getSystemIdleState(1),
-  },
-});
+} = brief;
 
 export { readLeftOut };
 
@@ -213,3 +221,5 @@ export function saveBriefSettings(
   if (change.catchUp !== undefined) saveCatchUp(change.catchUp);
   return readBriefSettings();
 }
+
+homeHost.waitingInFrink = brief.readWaiting;

@@ -209,7 +209,7 @@ describe('a Flow', () => {
   it('is told to wait on the card, since a Flow goes on once its step ends its reply', async () => {
     runFlow(HOME, step);
     expect(await askToSend(step, letter('Friday?'))).toContain('awaiting_input');
-    expect(cards()).toHaveLength(1);
+    await shown();
   });
 });
 

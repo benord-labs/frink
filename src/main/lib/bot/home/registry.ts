@@ -44,9 +44,11 @@ export type HomeTools = {
 };
 
 let current: HomeTools | null = null;
+let hasLimits = false;
 
 export function setHomeTools(tools: HomeTools | null): void {
   current = tools;
+  if (!tools) hasLimits = false;
 }
 
 export const homeTools = (subChatId: string | undefined): HomeTools | null =>
@@ -130,8 +132,16 @@ export const ONLY_ON_CLAUDE =
   'What you give the bot in an app starts by itself only on Claude. Write to it here, or move this chat back to Claude.';
 
 /** What the turn that starts now may use; null when it has no limits, as in any other chat. */
-export const turnLimit = (subChatId: string): TurnLimit | null =>
-  homeTools(subChatId)?.limit() ?? null;
+export function turnLimit(subChatId: string): TurnLimit | null {
+  const home = homeTools(subChatId);
+  if (!home) return null;
+  const limit = home.limit();
+  hasLimits = limit !== null;
+  return limit;
+}
+
+/** Whether the bot's own chat is in a turn with limits, or had one last. A stranger's words may be in it. */
+export const isLimitedTurn = (): boolean => hasLimits;
 
 /** What the chat's instructions end with; nothing for any other chat. */
 export function homePrompt(subChatId: string): string {

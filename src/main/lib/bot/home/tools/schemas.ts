@@ -134,7 +134,7 @@ const DESCRIPTIONS: Record<Name, string> = {
     'Drops a task, reminder or look that is coming up. When the owner tells you that something is done, paid or here, look in tasks and drop what you had set for exactly that, without being asked; leave the rest.',
   skip: 'Leaves out some days of a task or reminder that repeats, which then goes on by itself: today when it is done already, or while the owner is away or does not need it. Call it once for each stretch of days. Or brings such days back.',
   tasks:
-    'What is coming up, running and waiting for the owner, what ended last, their apps with what each can tell them and told them last, and the time now.',
+    'What is coming up, running and waiting for the owner, also in their other chats in Frink, what ended last, their apps with what each can tell them and told them last, and the time now.',
   their_chats:
     'What the owner last wrote in their other chats in Frink, when, and how each stands, newest first. For what they were doing, or where they left something. Frink sees nothing they do outside it.',
   stop: 'Ends a job that runs or waits.',

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOT_PROFILE, type BotItem } from '../../../../shared/types/bot';
+import type { BriefRow } from '../../../../shared/types/brief';
 import { setAppBotMode } from '../../apps';
 import { findApp, saveApp } from '../../apps/installed';
 import { resetAppRunnerForTests } from '../../apps/runner';
@@ -27,11 +28,12 @@ import { botScope, judgeBotSite, judgeBotTool, resetBotScopesForTests } from '..
 import { type AgentTurn, finishes, SHOP, TestHost, worksForever } from '../test-host';
 import { botToolList, type ToolCall } from '../tools';
 import { botHost } from '../host';
-import { moveJob } from '../store';
+import { insertBotChat, moveJob } from '../store';
 import { countSignedIn } from './customize';
 import { serveBotPicture } from './files';
 import { homeHost } from './host';
-import { homePrompt, setHomeTools, tellBot } from './registry';
+import { limitTo } from './given/limit';
+import { homePrompt, homeTools, setHomeTools, tellBot, turnLimit } from './registry';
 import { HOME_TOOLS } from './tools';
 
 const caller = botRouter.createCaller({ getWindow: () => null });
@@ -93,6 +95,105 @@ const refused = async (name: string, args?: ToolCall['arguments']) => {
 const appMode = async () => findApp('stockroom')?.local?.bot?.mode;
 const rules = async () => (await caller.home()).instructions;
 const setRules = async (memory: string) => caller.setMemory({ memory, shown: await rules() });
+
+describe('what waits in the other chats', () => {
+  const row = (n: number, over: Partial<BriefRow> = {}): BriefRow => ({
+    key: `ask:${n}`,
+    kind: 'ask',
+    chatId: `c${n}`,
+    subChatId: `c${n}-1`,
+    chat: `Chat ${n}`,
+    project: 'Shop',
+    title: 'Should I merge it?',
+    why: null,
+    options: [],
+    since: host.now - HOUR_MS,
+    reply: null,
+    target: { chatId: `c${n}`, subChatId: `c${n}-1` },
+    ...over,
+  });
+  const told = async () => {
+    const [own, ...theirs] = (await works('tasks')).split('\n');
+    return { own, theirs: theirs.join('\n') };
+  };
+  /** A row of a chat that is there, with the bot's own login unless another is given. */
+  const waits = async (name: string, over: Partial<BriefRow> = {}, login = {}) => {
+    const { chatId } = await caller.home();
+    const [{ accountId }] = await host.db.select().from(chats).where(eq(chats.id, chatId));
+    const ids = insertBotChat(host.db, { name, accountId, archivedAt: null });
+    await host.db
+      .update(chats)
+      .set({ accountId, ...login })
+      .where(eq(chats.id, ids.chatId));
+    return row(1, { chat: name, ...ids, ...over });
+  };
+
+  it('is listed as data, without what waits in the chat of the bot', async () => {
+    await caller.home();
+    host.waitingInFrink = [
+      await waits('Chat 1'),
+      row(2, { title: 'Pip could not finish', target: { view: 'bot' } }),
+    ];
+    const { own, theirs } = await told();
+    expect(theirs).toMatch('kind="app-data"');
+    expect(theirs).toMatch(/"chat":"Chat 1","project":"Shop","needs":"Should I merge it\?"/);
+    expect(theirs).not.toMatch('Pip could not finish');
+    expect(own).not.toMatch('Should I merge it?');
+  });
+
+  it('is cut to a few short rows that say how many more there are', async () => {
+    await caller.home();
+    const long = await waits('Long', { title: 'x'.repeat(900) });
+    host.waitingInFrink = Array.from({ length: 11 }, () => long);
+    const { theirs } = await told();
+    expect(theirs.match(/"needs":/g)).toHaveLength(8);
+    expect(theirs).toMatch('"andMoreWaiting":3');
+    expect(theirs).not.toMatch('x'.repeat(201));
+  });
+
+  it('names a chat of another login, but passes on nothing written in it', async () => {
+    const words = { title: 'Delete the coupons?', why: 'Nobody uses them' };
+    host.waitingInFrink = [
+      await waits('Shop', words, { accountId: null }),
+      await waits('Site', words, { provider: 'codex' }),
+      row(3, { ...words, chat: 'Deploy', chatId: null, subChatId: null }),
+    ];
+    const { theirs } = await told();
+    expect(theirs).toMatch('"chat":"Shop","project":"Shop","needs":"Not shown to you: that chat');
+    expect(theirs).toMatch('"chat":"Site"');
+    // A Flow's step that waits is in no chat, so whose login wrote it is not known.
+    expect(theirs).toMatch('"chat":"Deploy","project":"Shop","needs":"Not shown to you."');
+    expect(theirs).not.toMatch(/coupons|Nobody/);
+  });
+
+  it('is not told in a turn with limits, which may hold a stranger’s words', async () => {
+    host.waitingInFrink = [await waits('Shop')];
+    const { subChatId } = await caller.home();
+    const home = homeTools(subChatId);
+    if (!home) throw new Error('no tools');
+    const limit = vi.spyOn(home, 'limit').mockReturnValue(limitTo([]));
+    turnLimit(subChatId);
+    const { theirs } = await told();
+    expect(theirs).toMatch('Not told in this reply, so do not say that nothing waits there');
+    expect(theirs).not.toMatch('Should I merge it?');
+    limit.mockReturnValue(null);
+    turnLimit(subChatId);
+    expect((await told()).theirs).toMatch('Should I merge it?');
+  });
+
+  it('says that older ones are not in it, also when it lists none', async () => {
+    await caller.home();
+    expect((await told()).theirs).toMatch('"onlyFrom":"the last 7 days.');
+  });
+
+  it('never passes for nothing when it cannot be read', async () => {
+    await caller.home();
+    homeHost.waitingInFrink = async () => {
+      throw new Error('busy');
+    };
+    expect((await told()).theirs).toMatch('do not say that nothing waits there');
+  });
+});
 
 describe('its one chat', () => {
   it('is made on first open, with nothing connected, and stays the same one', async () => {

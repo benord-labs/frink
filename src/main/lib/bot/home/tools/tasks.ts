@@ -1,3 +1,5 @@
+import log from 'electron-log';
+import { listOpenTabs } from '../../../brief/open-tabs';
 import { normalizeAgentUrl, toOrigin } from '../../../../../shared/lib/browser/origin';
 import type {
   BotMode,
@@ -28,12 +30,17 @@ import { laterAt, localTime, startOfDay } from '../../when';
 import { namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
 import { agreedTo, asksForLater, saidLately } from '../consent';
+import { homeHost } from '../host';
+import { isLimitedTurn } from '../registry';
 import { takeLeftOut } from '../shown';
+import { OTHER_LOGIN, sharesLogin } from './chats';
 import { lastNews, newsOfApp, newsWhen } from './news';
 import { appName, asData, findAppCalled, needsYes, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
 
 const ENDED_TOLD = 5;
+const WAITING_TOLD = 8;
+const WAITING_CHARS = 200;
 
 const ADDRESS = /https?:\/\/[^\s"'<>)]+|\blocalhost(?::\d+)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/gi;
 
@@ -183,7 +190,55 @@ const readsOfApp = ({ local }: InstalledApp) =>
 
 const MAY: Record<BotMode, Input<'set_app'>['may']> = { auto: 'always', ask: 'ask', off: 'never' };
 
-export function tasks(): string {
+const clip = (text: string): string =>
+  text.length > WAITING_CHARS ? `${text.slice(0, WAITING_CHARS)}…` : text;
+
+/** The owner's other chats that wait for them. What waits in the bot's own is listed by itself. */
+async function waitingInOtherChats() {
+  // Such a turn works on what may be a stranger's words, and can still search the web.
+  if (isLimitedTurn())
+    return {
+      waitingInOtherChats: 'Not told in this reply, so do not say that nothing waits there.',
+    };
+  try {
+    const rows = (await homeHost.waitingInFrink()).filter(
+      ({ target }) => !('view' in target && target.view === 'bot'),
+    );
+    const tabs = listOpenTabs(botHost.getDatabase());
+    const isSameLogin = sharesLogin(tabs);
+    const listed = rows
+      .slice(0, WAITING_TOLD)
+      .map(({ chatId, subChatId, chat, project, title, why, since }) => {
+        const tab = tabs.find(
+          (each) => each.id === subChatId || (!subChatId && each.chatId === chatId),
+        );
+        const isOwn = isSameLogin(tab);
+        return {
+          chat: clip(chat),
+          project,
+          needs: isOwn ? clip(title) : tab ? OTHER_LOGIN : 'Not shown to you.',
+          why: isOwn && why !== null ? clip(why) : undefined,
+          since: localTime(since),
+        };
+      });
+    const more = rows.length - listed.length;
+    return {
+      waitingInOtherChats: listed,
+      ...(more > 0 && { andMoreWaiting: more }),
+      // The brief leaves out what is older, and reading every old chat on each call would be slow.
+      onlyFrom: 'the last 7 days. The brief has older ones under Show older questions.',
+    };
+  } catch (error) {
+    log.warn('[bot] could not read what waits in other chats', error);
+    return {
+      waitingInOtherChats: 'Could not be read now, so do not say that nothing waits there.',
+    };
+  }
+}
+
+export async function tasks(): Promise<string> {
+  // Before the rest, some of which is told only once.
+  const elsewhere = await waitingInOtherChats();
   const db = botHost.getDatabase();
   const open = jobsIn(db, OPEN_STATES);
   const isWaiting = (state: string) => state === 'waiting' || state === 'needs_you';
@@ -212,6 +267,7 @@ export function tasks(): string {
       title,
       asks: state === 'waiting' ? 'May I? (yes, always or no)' : question,
     })),
+    ...elsewhere,
     runningOrNext: open
       .filter(({ state }) => !isWaiting(state))
       .map((job) => ({ id: job.id, title: job.title, repliesAt: replyTime(job) })),
