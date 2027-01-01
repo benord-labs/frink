@@ -8,8 +8,20 @@ import {
 } from '../../../shared/sentry/diagnostic-context';
 import { beforeBreadcrumb, beforeSend } from '../../../shared/sentry/scrubber';
 import { IS_DEV } from '../../constants';
+import { envelopeWithoutMemory, leaveMemoryOut } from './crash-report';
 
 let initialized = false;
+
+const onUnreadable = (fault: Error) =>
+  captureMainException(fault, { surface: 'crash-report', stage: 'read-crash-file' });
+
+const sendWithoutMemory = Sentry.makeElectronOfflineTransport((options) => {
+  const transport = Sentry.makeElectronTransport(options);
+  return {
+    ...transport,
+    send: (envelope) => transport.send(envelopeWithoutMemory(envelope, onUnreadable)),
+  };
+});
 
 export function initSentry(): void {
   if (initialized) return;
@@ -38,7 +50,9 @@ export function initSentry(): void {
         Sentry.onUnhandledRejectionIntegration(),
         Sentry.additionalContextIntegration(),
       ],
-      beforeSend: (event) => {
+      transport: sendWithoutMemory,
+      beforeSend: (event, hint) => {
+        leaveMemoryOut(event, hint, onUnreadable);
         const scrubbed = beforeSend(event);
         return scrubbed && tagNativeOomEvent(scrubbed);
       },
@@ -102,8 +116,7 @@ export function captureMainMessage(
 }
 
 /**
- * Updates the scope cached by the existing native-minidump integration. This
- * PR adds scalar context only; native minidump upload remains unchanged.
+ * Updates the scope that the native crash integration keeps for the report of a crash.
  */
 export function setMainDiagnosticContext(context: DiagnosticContext): void {
   if (!initialized) return;
