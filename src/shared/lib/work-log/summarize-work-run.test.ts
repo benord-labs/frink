@@ -65,6 +65,27 @@ describe('summarizeWorkRun', () => {
     expect(summarizeWorkRun(parts)).toBe('Ran 1 command, edited 1 file');
   });
 
+  it('counts every file of a Codex patch once', () => {
+    const patch = (...paths: string[]) => ({
+      type: 'tool-Edit',
+      input: { changes: paths.map((path) => ({ path })) },
+    });
+    expect(summarizeWorkRun([patch('/a.ts', '/b.ts'), patch('/a.ts', '/c.ts')])).toBe(
+      'Edited 3 files',
+    );
+    expect(summarizeWorkRun([patch()])).toBe('Edited 1 file');
+  });
+
+  it('leaves a failed edit out of the files that changed', () => {
+    const edit = (path: string, state: string) => ({
+      ...step('tool-Edit', { file_path: path }),
+      state,
+    });
+    const failed = edit('/locked.ts', 'output-error');
+    expect(summarizeWorkRun([edit('/a.ts', 'output-available'), failed])).toBe('Edited 1 file');
+    expect(summarizeWorkRun([failed])).toBe('Tried to edit 1 file');
+  });
+
   it('lowercases the second clause and leaves the rest to the opened run', () => {
     const parts = [step('tool-Read'), step('tool-Grep'), step('tool-WebFetch')];
     expect(summarizeWorkRun(parts)).toBe('Read 1 file, searched code');
