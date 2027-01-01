@@ -129,6 +129,7 @@ function harness(tabs = new Map<string, SavedTabs>()) {
   const views: FakeView[] = [];
   const browserSession = new FakeBrowserSession();
   const leased = new Set<WebContents>();
+  const usesLocks = new Map<WebContents, () => boolean>();
   const cdpCalls: Array<{ wc: WebContents; method: string; state?: string; params?: CdpParams }> =
     [];
   let freezeHold: Promise<void> | null = null;
@@ -172,8 +173,9 @@ function harness(tabs = new Map<string, SavedTabs>()) {
     send: async <T>(method: string, params?: CdpParams) => {
       cdpCalls.push({ wc, method, state: String(params?.state ?? ''), params });
       if (params?.state === 'frozen' && freezeHold) await freezeHold;
-      // SAFETY: the host reads no result from the lifecycle commands it sends.
-      return {} as T;
+      const value = method === 'Runtime.evaluate' && usesLocks.get(wc)?.();
+      // SAFETY: the only result the host reads is whether the page shares locks.
+      return { result: { value } } as T;
     },
     on: () => () => {},
     navGen: 0,
@@ -200,7 +202,9 @@ function harness(tabs = new Map<string, SavedTabs>()) {
     },
   });
   const lifecycle = (view: FakeView) =>
-    cdpCalls.filter((call) => call.wc === view.webContents).map((call) => call.state);
+    cdpCalls
+      .filter((call) => call.wc === view.webContents && call.method === 'Page.setWebLifecycleState')
+      .map((call) => call.state);
   const methods = (view: FakeView) =>
     cdpCalls.filter((call) => call.wc === view.webContents).map((call) => call.method);
   const lastParams = (view: FakeView, method: string) =>
@@ -216,6 +220,7 @@ function harness(tabs = new Map<string, SavedTabs>()) {
     registry,
     views,
     leased,
+    usesLocks,
     lifecycle,
     methods,
     lastParams,
@@ -309,6 +314,22 @@ describe('browser tiers', () => {
     h.leased.clear();
     await vi.advanceTimersByTimeAsync(FREEZE_AFTER_MS);
     expect(session.pages[0].tier).toBe('frozen');
+  });
+
+  it('never freezes a page that shares a lock or does not say, but still discards it', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 3);
+    h.usesLocks.set(h.views[0].webContents, () => true);
+    h.usesLocks.set(h.views[1].webContents, () => {
+      throw new Error('timed out');
+    });
+
+    await vi.advanceTimersByTimeAsync(FREEZE_AFTER_MS);
+    expect(session.pages.map(({ tier }) => tier)).toEqual(['hidden', 'hidden', 'frozen']);
+    expect(h.lifecycle(h.views[0])).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(DISCARD_AFTER_MS - FREEZE_AFTER_MS);
+    expect(session.pages[0].tier).toBe('discarded');
   });
 
   it('shows a frozen page at once and thaws it', async () => {
