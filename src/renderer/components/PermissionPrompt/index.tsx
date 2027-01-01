@@ -9,7 +9,7 @@
 
 import { Button } from '@benord-labs/frink-primitives';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef } from 'react';
 import type { ApprovalDecision, PermissionRequest } from '../../hooks/usePermissionPrompts';
 import { getPaneColor, getPanePermissionChrome } from '../../lib/pane-colors';
 import { cn } from '../../lib/utils';
@@ -127,6 +127,21 @@ function SubAgentLine({ title }: { title: string | undefined }) {
   );
 }
 
+/** How long a new card takes no answer. The next card comes up in the same place as the one just
+ * answered, so the second half of a double click would answer a question nobody has read. */
+const UNREAD_MS = 500;
+
+/** Runs an answer, unless the card of this request has only just come up. */
+function useOnceSeen(requestId: string) {
+  const shownAt = useRef(Number.POSITIVE_INFINITY);
+  useLayoutEffect(() => {
+    shownAt.current = performance.now();
+  }, [requestId]);
+  return useCallback((answer: () => void) => {
+    if (performance.now() - shownAt.current >= UNREAD_MS) answer();
+  }, []);
+}
+
 export const PermissionPrompt = memo(function PermissionPrompt({
   request,
   onApprove,
@@ -140,18 +155,24 @@ export const PermissionPrompt = memo(function PermissionPrompt({
 }: PermissionPromptProps) {
   const { badgeClassName, primaryCtaClassName, linkAccentClass } = paneStyleOf(paneNumber);
 
-  const handleDeny = useCallback(() => onDeny(request.requestId), [onDeny, request.requestId]);
+  const { requestId } = request;
+  const onceSeen = useOnceSeen(requestId);
+
+  const handleDeny = useCallback(
+    () => onceSeen(() => onDeny(requestId)),
+    [onceSeen, onDeny, requestId],
+  );
   const handleSimpleApprove = useCallback(
-    () => onApprove(request.requestId),
-    [onApprove, request.requestId],
+    () => onceSeen(() => onApprove(requestId)),
+    [onceSeen, onApprove, requestId],
   );
   const handleFourButtonApprove = useCallback(
-    (decision: ApprovalDecision) => onApprove(request.requestId, decision),
-    [onApprove, request.requestId],
+    (decision: ApprovalDecision) => onceSeen(() => onApprove(requestId, decision)),
+    [onceSeen, onApprove, requestId],
   );
   const handleFlowGrantAlways = useCallback(
-    () => onApprove(request.requestId, { flowGrant: true }),
-    [onApprove, request.requestId],
+    () => onceSeen(() => onApprove(requestId, { flowGrant: true })),
+    [onceSeen, onApprove, requestId],
   );
 
   return (

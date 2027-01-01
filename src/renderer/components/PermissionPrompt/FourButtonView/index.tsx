@@ -99,6 +99,8 @@ export const FourButtonView = memo(function FourButtonView({
   //   Escape → Deny.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      // A key still held from the card before is no answer to this one.
+      if (e.repeat) return;
       if (e.target instanceof HTMLElement && e.target.closest(OWN_KEYS)) return;
 
       if (e.key === 'Enter') {

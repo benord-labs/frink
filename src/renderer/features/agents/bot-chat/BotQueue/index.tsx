@@ -44,6 +44,10 @@ function Waiting({ chatId, items }: { chatId: string; items: BotItem[] }): React
       {item && (
         <section
           aria-label="Waiting for you"
+          // The next one takes this place at once: a double click is an answer to the first only.
+          onClickCapture={(e) => {
+            if (e.detail > 1) e.stopPropagation();
+          }}
           data-stacked-card
           className="border border-border glass-float rounded-t-2xl border-b-0 px-3 py-2 max-h-[40vh] overflow-y-auto"
         >

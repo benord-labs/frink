@@ -1,6 +1,6 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { ArrowUp, CornerDownLeft } from 'lucide-react';
-import { useState } from 'react';
+import { type MouseEvent, useState } from 'react';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
 import { Kbd } from '../../../components/ui/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../components/ui/tooltip';
@@ -123,8 +123,10 @@ export function AgentSendButton({
 }: AgentSendButtonProps) {
   const shouldShowQueueArrow = isStreaming && hasContent;
 
-  const handleClick = () => {
+  const handleClick = (e: MouseEvent) => {
     if (isStreaming && !hasContent && onStop) {
+      // The second half of a double click on Send lands here once the turn has begun.
+      if (e.detail > 1) return;
       onStop();
     } else {
       onClick();

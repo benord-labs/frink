@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseRule } from '../../../shared/lib/rule-parser';
 import type { PermissionRequest } from '../../hooks/usePermissionPrompts';
 import { PermissionPrompt } from './index';
@@ -74,6 +74,54 @@ function makeMcpRequest(overrides: Partial<PermissionRequest> = {}): PermissionR
     ...overrides,
   };
 }
+
+/** A card takes no press in its first half second, so each look at the clock here is a second on. */
+let clock = 0;
+beforeEach(() => {
+  clock = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => (clock += 1000));
+});
+
+describe('PermissionPrompt — a card that has only just come up', () => {
+  /** The card of one request, as the app shows it: a new card for each request. */
+  function card(requestId: string, answers: { onApprove: () => void; onDeny: () => void }) {
+    return (
+      <PermissionPrompt key={requestId} request={makeBashRequest({ requestId })} {...answers} />
+    );
+  }
+
+  it.each(['Allow this time', 'Deny'])('gives a double click on "%s" to one card only', (name) => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const answers = { onApprove: vi.fn(), onDeny: vi.fn() };
+    const { rerender } = render(card('first', answers));
+    const used = name === 'Deny' ? answers.onDeny : answers.onApprove;
+
+    now += 2000;
+    fireEvent.click(screen.getByText(name));
+    expect(used.mock.calls.map(([id]) => id)).toEqual(['first']);
+
+    rerender(card('second', answers));
+    now += 200;
+    fireEvent.click(screen.getByText(name));
+    expect(used.mock.calls.map(([id]) => id)).toEqual(['first']);
+
+    now += 400;
+    fireEvent.click(screen.getByText(name));
+    expect(used.mock.calls.map(([id]) => id)).toEqual(['first', 'second']);
+  });
+
+  it.each(['Enter', 'Escape'])('takes no answer from %s that is still held down', (key) => {
+    const answers = { onApprove: vi.fn(), onDeny: vi.fn() };
+    render(card('first', answers));
+    fireEvent.keyDown(window, { key, repeat: true });
+    expect(answers.onApprove).not.toHaveBeenCalled();
+    expect(answers.onDeny).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key });
+    expect(answers.onApprove.mock.calls.length + answers.onDeny.mock.calls.length).toBe(1);
+  });
+});
 
 describe('PermissionPrompt — who asks', () => {
   it('names the sub-agent that asks, and nobody for an ordinary chat', () => {
