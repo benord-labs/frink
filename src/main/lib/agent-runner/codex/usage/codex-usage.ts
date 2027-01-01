@@ -164,7 +164,8 @@ function newUsageClient(): UsageClient {
       await client.start();
     },
     readAccount: () => client.sendRequest<CodexAccountResponse>('account/read', {}),
-    readRateLimits: () => client.sendRequest<CodexRateLimitsResponse>('account/rateLimits/read'),
+    readRateLimits: () =>
+      client.sendRequest<CodexRateLimitsResponse>('account/rateLimits/read', {}),
     readModels: () =>
       client.sendRequest<CodexModelListResponse>('model/list', { includeHidden: true }),
     disposeAndWait: () => client.disposeAndWait(),

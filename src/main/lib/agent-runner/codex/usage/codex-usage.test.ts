@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { planUsageClock } from '../../../provider/plan-usage-cache';
+import * as codexBinary from '../codex-binary';
 import {
   type CodexAccountResponse,
   type CodexUsageSnapshot,
@@ -145,6 +149,24 @@ describe('codexAccountCatalog', () => {
   });
 });
 
+/** A stand-in `codex app-server` that, like the real one, refuses params sent as a list. */
+const FAKE_CODEX = `#!/usr/bin/env node
+const replies = {
+  initialize: { capabilities: { frinkHostToolPermission: 1 } },
+  'account/read': { account: { type: 'chatgpt', email: 'me@home.com', planType: 'plus' } },
+  'account/rateLimits/read': { rateLimits: { primary: { usedPercent: 5, windowDurationMins: 300 } } },
+  'model/list': { data: [{ model: 'gpt-6-astra', serviceTiers: [{ id: 'priority' }] }] },
+};
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  const answer = Array.isArray(params)
+    ? { error: { code: -32600, message: 'Invalid request: invalid type: null, expected a boolean' } }
+    : { result: replies[method] ?? {} };
+  console.log(JSON.stringify({ id, ...answer }));
+});
+`;
+
 describe('probeCodexUsage', () => {
   const weekly = { rateLimits: { primary: { usedPercent: 5, windowDurationMins: 300 } } };
 
@@ -169,6 +191,20 @@ describe('probeCodexUsage', () => {
       catalog: { tiers: { 'gpt-6-astra': ['fast'] } },
     });
     expect(client.disposeAndWait).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks a real process for the limits in a form Codex accepts', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'fake-codex-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const binary = path.join(dir, 'codex');
+    writeFileSync(binary, FAKE_CODEX, { mode: 0o755 });
+    const resolve = vi.spyOn(codexBinary, 'resolveCodexBinary').mockReturnValue(binary);
+    onTestFinished(() => resolve.mockRestore());
+
+    expect(await probeCodexUsage()).toMatchObject({
+      windows: { five_hour: { utilization: 5 } },
+      catalog: { tiers: { 'gpt-6-astra': ['fast'] } },
+    });
   });
 
   it('never asks an API-key login for plan limits, but still reads its model catalog', async () => {
