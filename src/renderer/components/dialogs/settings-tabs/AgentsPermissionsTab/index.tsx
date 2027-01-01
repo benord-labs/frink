@@ -4,6 +4,7 @@ import { trpc } from '../../../../lib/trpc';
 import { cn } from '../../../../lib/utils';
 import { SETTINGS_PANEL_MUTED_CLASS, SETTINGS_TAB_PAGE_CLASS } from '../settings-tab-surface';
 import { PermissionsHeader } from './PermissionsHeader';
+import { SavedLogins } from './SavedLogins';
 import { ProjectScopeSection, ScopeSection } from './ScopeSection';
 import { SystemDeniedPathsCard } from './SystemDeniedPathsCard';
 
@@ -46,6 +47,7 @@ export function AgentsPermissionsTab(): ReactElement {
         doc={userDoc.data}
         userScope
       />
+      <SavedLogins />
       <SystemDeniedPathsCard paths={systemDeniedPaths.data ?? []} />
       <div className="h-px shrink-0" />
     </div>

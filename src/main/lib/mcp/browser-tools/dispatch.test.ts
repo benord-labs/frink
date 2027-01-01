@@ -12,6 +12,7 @@ import type {
   BrowserStatusOutput,
   EmulationState,
 } from '../../../../shared/types/browser';
+import type { Written } from '../../../../shared/lib/browser/written';
 import type { ArtifactFile } from '../../../../shared/types/chat-artifacts';
 import {
   FOCUS_UNKNOWN,
@@ -27,6 +28,7 @@ import {
 } from '../../browser/control';
 import { openBotScope, resetBotScopesForTests } from '../../bot/scope';
 import { PageLog } from '../../browser/driver/page-log';
+import { forgetScrubForTests, hideFromAgents } from '../../browser/logins/scrub';
 import type {
   AgentLease,
   BrowserCdp,
@@ -433,6 +435,52 @@ describe('a message the owner has not seen', () => {
     const again = await call(silent.h, name, args);
     expect(texts(again), 'pressing again without a word is a message').toContain('said no');
     expect(silent.pressed).toEqual([]);
+  });
+
+  it('shows no password that the site put in a text box, and still goes after a yes', async () => {
+    hideFromAgents({ username: 'sam', password: 'made-up-77' });
+    const said = { ...written, isUnsure: false, messages: [{ name: '', value: 'made-up-77 hi' }] };
+    const seen: Written[] = [];
+    const h = harness({
+      sends: {
+        gateFor: () => (words) => seen.some((one) => JSON.stringify(one) === JSON.stringify(words)),
+        ask: async (_ctx, words) => {
+          seen.push(words);
+          return null;
+        },
+      },
+    });
+    const done = { pageId: 'p1', navigated: false, url: written.url, navGen: 0, text: '' };
+    h.deps.driver.act = async (_page, _input, _signal, _binding, maySend) =>
+      maySend?.(said)
+        ? { ...done, ok: true, summary: 'pressed' }
+        : { ...done, ok: false, summary: '', held: said };
+    h.session.add('p1', 's1', written.url);
+    const result = await call(h, 'browser_act', { action: 'click', x: 5, y: 5 });
+    forgetScrubForTests();
+    expect(seen.map(({ messages }) => messages[0].value)).toEqual(['•••• hi']);
+    expect(result.isError).toBe(false);
+  });
+
+  it('counts a yes to dots for no text where the page put a password in their place', async () => {
+    const heard: string[] = [];
+    const gateFor = () => (words: Written) => {
+      heard.push(words.messages[0].value);
+      return false;
+    };
+    const h = harness({ sends: { gateFor, ask: async () => 'Nothing was sent.' } });
+    const withText = (value: string) => ({ ...written, messages: [{ name: '', value }] });
+    h.deps.driver.act = async (_page, _input, _signal, _binding, maySend) => {
+      maySend?.(withText('•••• hi'));
+      // The site gets the first login of the day between the yes and the press.
+      hideFromAgents({ username: 'sam', password: 'made-up-77' });
+      for (const text of ['•••• hi', 'made-up-77 hi']) maySend?.(withText(text));
+      return { ok: true, summary: 'x', pageId: 'p1', navigated: false, url: '', navGen: 0, text: '' };
+    };
+    h.session.add('p1', 's1', written.url);
+    await call(h, 'browser_act', { action: 'click', x: 5, y: 5 });
+    forgetScrubForTests();
+    expect(heard).toEqual(['∙∙∙∙ hi', '∙∙∙∙ hi', '•••• hi']);
   });
 });
 

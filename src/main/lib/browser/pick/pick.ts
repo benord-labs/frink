@@ -5,6 +5,7 @@ import { toOrigin } from '../../../../shared/lib/browser/origin';
 import type { BrowserPickState, PickedElement } from '../../../../shared/types/browser';
 import type { EncodableImage } from '../../chat-artifacts';
 import type { CaptureHider } from '../control';
+import { openIsolatedWorld } from '../driver/cdp-wire';
 import { cleanPageText, wrapPageText } from '../safety';
 import type { BrowserCdpListener, CdpParams } from '../types';
 import { cropDataUrl } from './crop';
@@ -207,14 +208,7 @@ export class PickSession {
     // Inspect mode reports hovered nodes only once the document is bound; styles need CSS.
     await cdp.send('DOM.getDocument', { depth: 0 });
     await cdp.send('CSS.enable');
-    const { frameTree } = await cdp.send<{ frameTree: { frame: { id: string } } }>(
-      'Page.getFrameTree',
-    );
-    const { executionContextId } = await cdp.send<{ executionContextId: number }>(
-      'Page.createIsolatedWorld',
-      { frameId: frameTree.frame.id, worldName: 'frink-pick' },
-    );
-    this.world = executionContextId;
+    this.world = await openIsolatedWorld(cdp, 'frink-pick');
     for (const expression of this.worldScripts()) {
       await cdp.send('Runtime.evaluate', { expression, contextId: this.world });
     }

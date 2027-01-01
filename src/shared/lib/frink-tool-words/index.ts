@@ -13,6 +13,7 @@ const TOOLS = new Map<string, string>([
   ['browser_snapshot', READING],
   ['browser_screenshot', 'Taking a picture'],
   ['browser_act', 'Using the page'],
+  ['browser_login', 'Signing in'],
   ['list_agents', 'Seeing who can help'],
   ['ask_agent', 'Getting some help'],
   ['check_agent', 'Checking on the helper'],

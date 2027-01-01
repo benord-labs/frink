@@ -3,6 +3,7 @@ import type {
   Cookies,
   HandlerDetails,
   NavigationHistory,
+  ServiceWorkers,
   Session,
   WebContents,
   WebPreferences,
@@ -46,6 +47,10 @@ class FakeContents extends EventEmitter {
     setDevicePermissionHandler: () => undefined,
     setDisplayMediaRequestHandler: () => undefined,
     cookies: stub<Cookies>({ get: async () => [], flushStore: this.keptCookies }),
+    serviceWorkers: stub<ServiceWorkers>({
+      getAllRunning: () => ({}),
+      on: () => this.session.serviceWorkers,
+    }),
   });
   /** The page's view of these contents. */
   readonly webContents: WebContents = stub<WebContents>({

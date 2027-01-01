@@ -5,7 +5,6 @@ import type {
   ContextMenuParams,
   HandlerDetails,
   MenuItemConstructorOptions,
-  Session,
   WebContents,
   WindowOpenHandlerResponse,
 } from 'electron';
@@ -15,16 +14,18 @@ import {
   type GuestContents,
   type GuestPolicyDeps,
   installBrowserCertificatePolicy,
+  isUnprovenHost,
   installGuestPolicy,
   isNavigationAllowed,
+  withoutPopups,
 } from './guest-policy';
 import { markUnseen } from './unseen';
 
 type OpenHandler = (details: HandlerDetails) => WindowOpenHandlerResponse;
 type OpenHandlerSlot = { open?: OpenHandler };
 
-// SAFETY: the policy only passes the session through to child windows.
-const SESSION = {} as Session;
+// SAFETY: the policy passes the session on to child windows and follows its service workers.
+const SESSION = { serviceWorkers: { getAllRunning: () => ({}), on: () => undefined } } as never;
 // SAFETY: the policy only hands the host to Electron as a popup or menu parent.
 const HOST = {} as BrowserWindow;
 
@@ -58,8 +59,10 @@ function guest(address = { url: 'https://example.com/' }) {
 /** A popup window: its contents, and closing. */
 function popupWindow(webContents: ReturnType<typeof guest>['wc']) {
   const events = new EventEmitter();
+  const destroy = vi.fn(() => void events.emit('closed'));
   return {
     webContents,
+    destroy,
     events,
     on: events.on.bind(events),
     isDestroyed: () => false,
@@ -184,6 +187,7 @@ describe('installGuestPolicy', () => {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      disableHtmlFullscreenWindowResize: true,
     });
     expect(BROWSER_WEB_PREFERENCES).not.toHaveProperty('preload');
 
@@ -302,6 +306,51 @@ function clickArgs(): Parameters<NonNullable<MenuItemConstructorOptions['click']
   return [{}, undefined, {}] as Parameters<NonNullable<MenuItemConstructorOptions['click']>>;
 }
 
+describe('withoutPopups', () => {
+  const popupLink = { url: 'https://example.com/pop', disposition: 'new-window' as const };
+  const reached = (wc: GuestContents) => withoutPopups(wc, async (wasReached) => wasReached);
+
+  it('closes the popups of a page and theirs, and lets no window, tab or app open until the work is done', async () => {
+    const { wc, open, openPage } = harness();
+    const first = popupWindow(guest().wc);
+    const second = popupWindow(guest().wc);
+    wc.events.emit('did-create-window', first);
+    first.webContents.events.emit('did-create-window', second);
+    const links = [popupLink, { url: 'https://example.com/tab' }, { url: 'mailto:a@b.example' }];
+    const refused: string[] = [];
+    const work = async () => {
+      expect(first.destroy).toHaveBeenCalledTimes(1);
+      expect(second.destroy).toHaveBeenCalledTimes(1);
+      for (const link of links) expect(open(link)).toEqual({ action: 'deny' });
+    };
+    await withoutPopups(wc, work, ({ url }) => refused.push(url));
+    expect(refused).toEqual(links.map(({ url }) => url));
+    // A page of its own would be past every check on where a login goes.
+    expect(openPage).not.toHaveBeenCalled();
+    expect(open(popupLink)?.action).toBe('allow');
+  });
+
+  it('lets popups open again after the work failed', async () => {
+    const { wc, open } = harness();
+    await expect(withoutPopups(wc, () => Promise.reject(new Error('no')))).rejects.toThrow('no');
+    expect(open(popupLink)?.action).toBe('allow');
+  });
+
+  it('tells whether a popup could reach what the page shows now', async () => {
+    const { wc } = harness();
+    expect(await reached(wc)).toBe(false);
+    const popup = popupWindow(guest().wc);
+    wc.events.emit('did-create-window', popup);
+    // Its link outlives the page it was opened from.
+    wc.events.emit('did-navigate');
+    // One that closed itself may have left code in the page.
+    popup.events.emit('closed');
+    expect(await reached(wc)).toBe(true);
+    wc.events.emit('did-navigate');
+    expect(await reached(wc)).toBe(false);
+  });
+});
+
 describe('installBrowserCertificatePolicy', () => {
   // SAFETY: the policy reads only these three certificate fields.
   const cert = {
@@ -362,6 +411,13 @@ describe('installBrowserCertificatePolicy', () => {
       (await certError('https://staging.example/b', undefined, undefined, false)).trusted,
     ).toBe(true);
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('knows which hosts never proved who they are', async () => {
+    await certHarness(true).certError('https://let-in.example/a');
+    await certHarness(false).certError('https://kept-out.example/a');
+    expect(isUnprovenHost('let-in.example')).toBe(true);
+    expect(isUnprovenHost('kept-out.example')).toBe(false);
   });
 
   it('keeps a yes to the error it was given for, on the same host and certificate', async () => {

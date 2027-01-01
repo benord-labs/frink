@@ -38,7 +38,7 @@ describe('hidden QA app', () => {
   });
 
   it('never raises a window, while telling the app it is being watched', () => {
-    const window = { setOpacity: vi.fn() };
+    const window = { setOpacity: vi.fn(), setFullScreenable: vi.fn() };
     const raising = [
       'show',
       'showInactive',
@@ -56,11 +56,12 @@ describe('hidden QA app', () => {
 
     expect(native).not.toHaveBeenCalled();
     expect(window.setOpacity).toHaveBeenCalledWith(0);
+    expect(window.setFullScreenable).toHaveBeenCalledWith(false);
     expect([window.isVisible(), window.isFocused()]).toEqual([true, true]);
   });
 
   it('counts a window the app hid as unseen until the app shows it again', () => {
-    const window = { setOpacity: vi.fn(), show: native, hide: native };
+    const window = { setOpacity: vi.fn(), setFullScreenable: vi.fn(), show: native, hide: native };
     electron.app.emit('browser-window-created', {}, window);
 
     window.hide();
@@ -68,6 +69,24 @@ describe('hidden QA app', () => {
     window.show();
     expect([window.isVisible(), window.isFocused()]).toEqual([true, true]);
     expect(native).not.toHaveBeenCalled();
+  });
+
+  it('makes the popups of a page hidden, and changes nothing else about them', () => {
+    const set = vi.fn();
+    const contents = { setWindowOpenHandler: set };
+    electron.app.emit('web-contents-created', {}, contents);
+    const answers = {
+      popup: { action: 'allow', overrideBrowserWindowOptions: { width: 300 } },
+      link: { action: 'deny' },
+    };
+    contents.setWindowOpenHandler(({ url }) => answers[url]);
+
+    const answer = set.mock.calls[0][0];
+    expect(answer({ url: 'popup' })).toEqual({
+      action: 'allow',
+      overrideBrowserWindowOptions: { width: 300, show: false },
+    });
+    expect(answer({ url: 'link' }).action).toBe('deny');
   });
 
   it('opens no DevTools window, notification, sound, link, file or folder', async () => {

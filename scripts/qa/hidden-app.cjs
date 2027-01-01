@@ -23,6 +23,8 @@ Notification.prototype.show = process.env.FRINK_QA_REFUSE_NOTICES
 app.on('browser-window-created', (_event, window) => {
   // A second lock: whatever still raises the window raises a transparent one.
   window.setOpacity(0);
+  // A page can ask for full screen, which takes the whole screen without calling anything below.
+  window.setFullScreenable(false);
   let shown = true;
   const raise = () => {
     shown = true;
@@ -45,7 +47,18 @@ app.on('browser-window-created', (_event, window) => {
   });
 });
 app.on('web-contents-created', (_event, contents) => {
-  Object.assign(contents, { openDevTools: noop, toggleDevTools: noop });
+  // A page's popup is on screen before `browser-window-created` can hide it, so it is made hidden.
+  const { setWindowOpenHandler } = contents;
+  const hidden = (answer) => ({
+    ...answer,
+    overrideBrowserWindowOptions: { ...answer.overrideBrowserWindowOptions, show: false },
+  });
+  Object.assign(contents, {
+    openDevTools: noop,
+    toggleDevTools: noop,
+    setWindowOpenHandler: (handler) =>
+      setWindowOpenHandler.call(contents, (details) => hidden(handler(details))),
+  });
 });
 
 // Another app opening would take the person's focus just as the QA app's own window would.

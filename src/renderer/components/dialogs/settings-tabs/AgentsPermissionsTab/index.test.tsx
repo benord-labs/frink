@@ -12,6 +12,7 @@ const projectsListMock = vi.fn();
 vi.mock('../../../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({
+      logins: { list: { invalidate: vi.fn() } },
       permissions: {
         listProjectRules: { invalidate: vi.fn() },
         listUserRules: { invalidate: vi.fn() },
@@ -40,6 +41,10 @@ vi.mock('../../../../lib/trpc', () => ({
       removeUserRule: {
         useMutation: () => ({ mutate: vi.fn(), isPending: false }),
       },
+    },
+    logins: {
+      list: { useQuery: () => ({ data: [] }) },
+      delete: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
     },
     projects: {
       list: { useQuery: (...args: unknown[]) => projectsListMock(...args) },

@@ -8,6 +8,7 @@ import { FOCUS_UNKNOWN, isFocusUnknown, noteFocusKnown } from '../../browser/con
 import { type ActTarget, type MaySend, PAGE_NAVIGATED } from '../../browser/driver';
 import type { Written } from '../../../../shared/lib/browser/written';
 import { emulate } from '../../browser/emulation';
+import { refusePageCode } from '../../browser/logins/page-code';
 import { markAgentSeen, takeAgentProblems } from '../../browser/watch';
 import { artifactToolResult, type McpToolResult } from '../tool-result';
 import {
@@ -16,6 +17,7 @@ import {
   type BrowserToolContext,
   type BrowserToolDeps,
   claimPage,
+  failure,
   isResult,
   movedResult,
   openPageEnv,
@@ -261,6 +263,8 @@ export async function browserEvaluate(
 ): Promise<McpToolResult> {
   const env = await openPageEnv(ctx, deps, input.pageId, 'script');
   if (isResult(env)) return env;
+  const refused = refusePageCode(env.page);
+  if (refused) return failure(refused);
   const run = await runShown(env, input.sends, (maySend) =>
     runAgentAction(env, { caption: () => 'Running a script' }, (signal) =>
       deps.driver.evaluate(env.page, input, signal, binding(env), maySend),

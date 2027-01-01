@@ -94,6 +94,13 @@ export const SETTINGS_NAV_SECTIONS: readonly SettingsNavSection[] = [
   },
   {
     label: 'Security',
-    tabs: [{ id: 'permissions', label: 'Permissions', icon: Shield, keywords: 'allow approve' }],
+    tabs: [
+      {
+        id: 'permissions',
+        label: 'Permissions',
+        icon: Shield,
+        keywords: 'allow approve login password',
+      },
+    ],
   },
 ];

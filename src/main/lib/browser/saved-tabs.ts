@@ -1,6 +1,7 @@
 import type { NavigationEntry, WebContents } from 'electron';
 import type { getDatabase } from '../db';
 import { deletePreference, getPreference, setPreference } from '../db/repos/composer-settings';
+import { scrubAll } from './logins/scrub';
 
 /** How far back a tab can go after a restart. */
 const HISTORY_KEPT = 10;
@@ -55,7 +56,7 @@ export function historyToSave({ entries, index }: TabHistory): TabHistory | null
   if (at < 0) return null;
   const from = Math.max(0, at + 1 - HISTORY_KEPT);
   const kept = web.slice(from, from + HISTORY_KEPT);
-  return { entries: kept.map(({ url, title }) => ({ url, title })), index: at - from };
+  return { entries: scrubAll(kept.map(({ url, title }) => ({ url, title }))), index: at - from };
 }
 
 const keyFor = (chatId: string) => `browser.tabs.${chatId}`;

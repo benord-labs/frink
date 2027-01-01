@@ -14,6 +14,7 @@ import type {
   ViewRect,
 } from '../../../shared/types/browser';
 import { refitEmulation, syncEmulation } from './emulation';
+import { takePicture } from './logins/pictures';
 import { watchPageStatus } from './page-status';
 import {
   historyToSave,
@@ -76,7 +77,6 @@ export type BrowserPageContext = {
 };
 
 type Annotations = Required<BrowserPageStatePatch>;
-type CdpScreenshot = { data: string };
 type ScreenshotParams = {
   format: BrowserScreenshotOptions['format'];
   captureBeyondViewport: boolean;
@@ -224,8 +224,7 @@ export class Page implements BrowserPage {
   async screenshot(opts: BrowserScreenshotOptions): Promise<NativeImage> {
     await this.wake();
     const clip = opts.clip ?? (opts.fullPage ? await this.fullPageClip() : undefined);
-    const params = captureParams(opts, clip);
-    const { data } = await this.cdp.send<CdpScreenshot>('Page.captureScreenshot', params);
+    const data = await takePicture(this.webContents, this.cdp, captureParams(opts, clip));
     return nativeImage.createFromBuffer(Buffer.from(data, 'base64'));
   }
 

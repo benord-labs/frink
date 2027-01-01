@@ -23,6 +23,7 @@ import { hooksRouter } from './hooks';
 import { integrationsRouter } from './integrations';
 import { limitWaitsRouter } from './limit-waits';
 import { listeningRouter } from './listening';
+import { loginsRouter } from './logins';
 import { mcpRouter } from './mcp';
 import { mobileRouter } from './mobile';
 import { permissionsRouter } from './permissions';
@@ -89,6 +90,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     triggerSetup: triggerSetupRouter,
     triggerBindings: triggerBindingsRouter,
     secretRequests: secretRequestsRouter,
+    logins: loginsRouter,
     socket: socketRouter,
     subAgents: subAgentsRouter,
     usage: usageRouter,
