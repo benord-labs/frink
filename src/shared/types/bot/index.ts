@@ -16,20 +16,19 @@ export type BotJobState =
 export const BOT_ASK_KINDS = ['question', 'sign_in', 'human_check', 'warning'] as const;
 export type BotAskKind = (typeof BOT_ASK_KINDS)[number];
 
-/** From Sunday, as a `Date` counts them. */
-export const BOT_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+/** A cron rule of five parts in local time, from and until days like 2030-01-31, both included. `step`
+ * counts from the day, week or month of `from`, for what cron cannot say, such as every other week. */
+export type BotRepeat = {
+  kind: 'repeat';
+  cron: string;
+  step?: { count: number; unit: 'days' | 'weeks' | 'months' };
+  from?: string;
+  until?: string;
+};
 
-/** Every so many weeks, counted from the week of a day like 2030-01-31, and never before that day. */
-export type BotWeeks = { every: number; from: string };
-
-/** `time` is local, 'HH:MM'; `weekdays` is Monday to Friday; `day` is of the month, or its last one if
- * that comes first, and `months` count from 1, all of them when left out; `at` is epoch ms; `event` is
- * each time the app tells that news. */
+/** `at` is epoch ms; `event` is each time the app tells that news. */
 export type BotRoutineWhen =
-  | { kind: 'daily'; time: string }
-  | { kind: 'weekdays'; time: string }
-  | { kind: 'weekly'; days: (typeof BOT_DAYS)[number][]; time: string; weeks?: BotWeeks }
-  | { kind: 'monthly'; day: number; time: string; months?: number[] }
+  | BotRepeat
   | { kind: 'every'; minutes: number }
   | { kind: 'once'; at: number }
   | BotNewsWhen;

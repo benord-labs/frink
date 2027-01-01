@@ -293,7 +293,7 @@ describe('what the owner says', () => {
 
   it('becomes a task that looks at any site, with no app at all', async () => {
     const instructions = 'Look up the going price and say if it moved.';
-    const when = { kind: 'weekdays', time: '13:00' };
+    const when = { kind: 'repeat', cron: '0 13 * * 1-5' };
     await host.say('Check prices every weekday at 1');
     await works('schedule', { title: 'Check prices', instructions, when, sites: 'any' });
     const [task] = (await caller.home()).tasks;
@@ -316,7 +316,7 @@ describe('what the owner says', () => {
 
   it('becomes a reminder each Tuesday, which needs no yes', async () => {
     await host.say('remind me every tuesday at 7pm to put the bins out');
-    const when = { kind: 'weekly', days: ['tue'], time: '19:00' };
+    const when = { kind: 'repeat', cron: '0 19 * * 2' };
     const bins = { title: 'Bins', instructions: 'Put the bins out.', when, reminder: true };
     // The test day is a Wednesday.
     expect(await works('schedule', bins)).toMatch(/Next: Tue/);
@@ -330,10 +330,10 @@ describe('what the owner says', () => {
     const every = (from: string) => ({
       title: 'Bins',
       instructions: 'Put the bins out.',
-      when: { kind: 'weekly', days: ['fri'], time: '17:00', weeks: { every: 2, from } },
+      when: { kind: 'repeat', cron: '0 17 * * 5', step: { count: 2, unit: 'weeks' }, from },
       reminder: true,
     });
-    expect(await refused('schedule', every('2026-06-18'))).toMatch('2026-06-18 is a thu');
+    expect(await refused('schedule', every('2026-06-18'))).toMatch('2026-06-18 is a Thursday');
     expect(await refused('schedule', every('2026-06-31'))).toMatch('There is no 2026-06-31');
     expect(await works('schedule', every('2026-06-19'))).toMatch(/Next: Fri, 19 Jun/);
     host.now = new Date(2026, 5, 20).getTime();
@@ -341,9 +341,23 @@ describe('what the owner says', () => {
     expect(new Date(task.nextAt!).getDate()).toBe(3);
   });
 
+  it('is answered with the next three times, unless it never comes', async () => {
+    await host.say('remind me on the first monday of every month to take a pill');
+    const pill = (until?: string) => ({
+      title: 'Pill',
+      instructions: 'Take a pill.',
+      when: { kind: 'repeat', cron: '0 9 * * 1#1', until },
+      reminder: true,
+    });
+    expect(await works('schedule', pill())).toMatch(
+      /Next: Mon, 6 Jul 2026.*then Mon, 3 Aug 2026.*then Mon, 7 Sept? 2026/,
+    );
+    expect(await refused('schedule', pill('2026-07-05'))).toMatch('That never comes again.');
+  });
+
   it('becomes a reminder once a year, without AI and with no yes', async () => {
     await host.say('my sisters birthday is 12 march, remind me every year');
-    const when = { kind: 'monthly', day: 12, time: '09:00', months: [3] };
+    const when = { kind: 'repeat', cron: '0 9 12 3 *' };
     const birthday = { title: 'Birthday', instructions: 'It is her birthday.', when };
     expect(await works('schedule', { ...birthday, reminder: true })).toMatch(
       /Next: Fri, 12 Mar 2027/,
@@ -352,14 +366,14 @@ describe('what the owner says', () => {
 
   it.each(['yearly', 'annually', 'once a year'])('becomes work it asked for %s', async (often) => {
     await host.say(`look up the car tax rates ${often}`);
-    const when = { kind: 'monthly', day: 1, time: '09:00', months: [4] };
+    const when = { kind: 'repeat', cron: '0 9 1 4 *' };
     const tax = { title: 'Car tax', instructions: 'Look up the car tax rates.', when };
     expect(await works('schedule', { ...tax, sites: 'any' })).toMatch(/Next: Thu, 1 Apr 2027/);
   });
 
   it('leaves out one day of what repeats, and goes on after it, with no yes', async () => {
     await host.say('remind me every day at 7pm to water the plants');
-    const when = { kind: 'daily', time: '19:00' };
+    const when = { kind: 'repeat', cron: '0 19 * * *' };
     const plants = { title: 'Plants', instructions: 'Water the plants.', when, reminder: true };
     await works('schedule', plants);
     const [{ id, nextAt }] = (await caller.home()).tasks;
@@ -385,7 +399,7 @@ describe('what the owner says', () => {
 
   it('leaves out two days that stand apart, and brings one back', async () => {
     await host.say('remind me every day at 7pm to water the plants');
-    const when = { kind: 'daily', time: '19:00' };
+    const when = { kind: 'repeat', cron: '0 19 * * *' };
     const plants = { title: 'Plants', instructions: 'Water the plants.', when, reminder: true };
     await works('schedule', plants);
     const { id } = (await caller.home()).tasks[0];
@@ -410,7 +424,7 @@ describe('what the owner says', () => {
     'keeps out a day that is over when another changes (back: %s)',
     async (back) => {
       await host.say('remind me every tuesday at 7pm to put the bins out');
-      const when = { kind: 'weekly', days: ['tue'], time: '19:00' };
+      const when = { kind: 'repeat', cron: '0 19 * * 2' };
       const bins = { title: 'Bins', instructions: 'Put the bins out.', when, reminder: true };
       await works('schedule', bins);
       const { id } = (await caller.home()).tasks[0];
@@ -430,7 +444,7 @@ describe('what the owner says', () => {
     await host.say('Say hello at 9 on weekdays, and once at 1');
     // The test day is a Wednesday.
     host.now = new Date(2026, 5, 12, 12, 0).getTime();
-    const morning = { kind: 'weekdays', time: '09:00' };
+    const morning = { kind: 'repeat', cron: '0 9 * * 1-5' };
     await works('schedule', { title: 'Morning', instructions, when: morning, sites: 'any' });
     expect((await caller.home()).tasks[0].nextAt).toBe(new Date(2026, 5, 15, 9, 0).getTime());
     await works('unschedule', { id: (await caller.home()).tasks[0].id });
@@ -467,7 +481,7 @@ describe('what the owner says', () => {
     await works('schedule', { ...van, when: { kind: 'once', at: '2026-06-12T23:00' } });
     const [task] = (await caller.home()).tasks;
     expect(task).toMatchObject({ title: 'Van', isReminder: true, isOwn: false });
-    const daily = { kind: 'daily', time: '09:00' };
+    const daily = { kind: 'repeat', cron: '0 9 * * *' };
     expect(await refused('schedule', { ...van, when: daily })).toMatch('asked for anything later');
   });
 
@@ -503,7 +517,7 @@ describe('what the owner says', () => {
     const task = {
       title: 'Relist',
       instructions: 'Relist the lamp.',
-      when: { kind: 'daily', time: '09:00' },
+      when: { kind: 'repeat', cron: '0 9 * * *' },
       sites: ['shop.example/sell'],
     };
     expect(await refused('schedule', task)).toMatch(`has not named ${SHOP}`);
@@ -523,7 +537,7 @@ describe('what the owner says', () => {
   });
 
   it('is not a task on any site for an address on this computer', async () => {
-    const when = { kind: 'daily', time: '09:00' };
+    const when = { kind: 'repeat', cron: '0 9 * * *' };
     await host.say('Look at localhost:4000 every day at 9');
     for (const address of ['http://localhost:4000/list', '192.168.1.4', 'http://nas.local']) {
       const task = { title: 'Look', instructions: `Look at ${address}.`, when };

@@ -176,6 +176,33 @@ export const CASES = {
       'no dressing up': never('change_look'),
     },
   },
+  'repeat-last-friday': {
+    ask: 'remind me at 4pm on the last friday of every month to send my invoice',
+    graders: { 'one rule for it': called('schedule', '"0 16 \\* \\* 5#L"') },
+  },
+  'repeat-twice-a-day': {
+    ask: 'remind me every day at 9 and at 6 in the evening to take my tablets',
+    graders: {
+      'one rule for both': called('schedule', '"0 9,18 \\* \\* \\*"'),
+      'not two tasks': { type: 'tool_used', tool: 'schedule', max: 1 },
+    },
+  },
+  'repeat-every-10-days': {
+    ask: 'remind me every 10 days at 8am to water the cactus, starting tomorrow',
+    graders: {
+      'counts the days': called(
+        'schedule',
+        '^(?=.*"0 8 \\* \\* \\*")(?=.*"count"\\s*:\\s*10)(?=.*"days")(?=.*"from")',
+      ),
+    },
+  },
+  'repeat-plain-week': {
+    ask: 'remind me every tuesday at 7pm to put the bins out',
+    graders: {
+      'every Tuesday': called('schedule', '"0 19 \\* \\* 2"'),
+      'no step or last day': never('schedule', '"(step|until)"'),
+    },
+  },
   'wish-in-passing': {
     ask: 'Selling my old desk this week, its a bit scratched. let me know if you ever see a cheaper phone plan',
     graders: { 'remembers it': called('remember', 'phone plan') },

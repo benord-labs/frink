@@ -8,12 +8,15 @@ import {
   BOT_NAME_MAX,
 } from '../../../../../shared/types/bot';
 import { lookSchema } from '../../tools';
-import { daySchema, onceSchema, repeatSchemas } from '../../when';
+import { repeatSchema } from '../../repeat';
+import { daySchema } from '../../repeat/day';
+import { everySchema, onceSchema } from '../../when';
 
 const line = (max: number) => z.string().trim().min(1).max(max);
 
 const whenSchema = z.discriminatedUnion('kind', [
-  ...repeatSchemas,
+  repeatSchema,
+  everySchema,
   z.object({
     kind: z.literal('once'),
     at: onceSchema,

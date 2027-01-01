@@ -584,7 +584,7 @@ describe('a task that starts on it', { timeout: 30_000 }, () => {
     for (let n = 0; n < 40; n++) tell({ key: `phone-${n}` });
     await over(40);
     host.now += 1_000;
-    const when = { kind: 'daily', time: '13:00' } as const;
+    const when = { kind: 'repeat', cron: '0 13 * * *' } as const;
     saveRoutine({ ...PRICE, name: 'Read the mail', instructions: 'Read it.', when });
     host.now += DAY_MS / 24;
     checkRoutines();
@@ -596,7 +596,7 @@ describe('a task that starts on it', { timeout: 30_000 }, () => {
 
   it('leaves a task its turn after a one-off, whichever of the news and that came first', async () => {
     saveRoutine(PRICE);
-    const daily = { kind: 'daily', time: '22:00' } as const;
+    const daily = { kind: 'repeat', cron: '0 22 * * *' } as const;
     saveRoutine({ ...PRICE, name: 'Read the mail', when: daily });
     const once = (at: number) =>
       saveRoutine({ ...PRICE, name: 'Call the shop', when: { kind: 'once', at } });
@@ -619,7 +619,7 @@ describe('a task that starts on it', { timeout: 30_000 }, () => {
   it('leaves a task its turn also on a day that it makes up for the one before', async () => {
     host.now = new Date(host.now).setHours(21, 0, 0, 0);
     saveRoutine(PRICE);
-    const when = { kind: 'daily', time: '22:00' } as const;
+    const when = { kind: 'repeat', cron: '0 22 * * *' } as const;
     saveRoutine({ ...PRICE, name: 'Read the mail', when });
     // Closed at 22:00, and open again at 8:00.
     host.now += 11 * (DAY_MS / 24);
@@ -651,12 +651,12 @@ describe('a task that starts on it', { timeout: 30_000 }, () => {
 
   it('that is added late does not take the turn of one that was there', async () => {
     saveRoutine(PRICE);
-    const mail = { kind: 'daily', time: '22:00' } as const;
+    const mail = { kind: 'repeat', cron: '0 22 * * *' } as const;
     saveRoutine({ ...PRICE, name: 'Read the mail', when: mail });
     for (let n = 0; n < 45; n++) tell({ key: `phone-${n}` });
     await over(39);
     host.now += 1_000;
-    saveRoutine({ ...PRICE, name: 'Read the news', when: { kind: 'daily', time: '13:00' } });
+    saveRoutine({ ...PRICE, name: 'Read the news', when: { kind: 'repeat', cron: '0 13 * * *' } });
     host.now = new Date(host.now).setHours(13, 0, 0, 0);
     checkRoutines();
     expect(runs()).toHaveLength(39);
@@ -782,7 +782,7 @@ describe('a task that starts on it', { timeout: 30_000 }, () => {
 
   it('leaves the tasks at set times their runs, and says once a day that the rest waits', async () => {
     saveRoutine(PRICE);
-    const when = { kind: 'daily', time: '13:00' } as const;
+    const when = { kind: 'repeat', cron: '0 13 * * *' } as const;
     saveRoutine({ ...PRICE, name: 'Read the mail', instructions: 'Read it.', when });
     for (let n = 0; n < 42; n++) tell({ key: `phone-${n}` });
     await over(39);

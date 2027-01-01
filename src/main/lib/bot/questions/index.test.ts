@@ -260,7 +260,7 @@ describe('a task whose question the owner has not answered', () => {
     saveRoutine({
       name: 'Shop check',
       instructions: 'Read new messages.',
-      when: { kind: 'daily', time: '09:00' },
+      when: { kind: 'repeat', cron: '0 9 * * *' },
       sites: [SHOP],
       appIds: [],
       isReminder: false,
