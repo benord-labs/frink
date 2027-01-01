@@ -441,6 +441,20 @@ describe('a look set in the chat', () => {
     expect(comingUp()).toEqual([]);
   });
 
+  it('can be dropped and set again upon one message, but not after what the owner dropped', async () => {
+    await host.say('Look on Tuesday whether they answered');
+    await use('look_later', { ...look, at });
+    await use('unschedule', { id: comingUp()[0].id });
+    expect(await use('look_later', { ...look, at })).toMatch('Set.');
+    await use('unschedule', { id: comingUp()[0].id });
+    await host.say('Thanks');
+    expect(await use('look_later', { ...look, at })).toMatch('dropped this lately');
+    const other = { ...look, title: 'The parcel' };
+    await use('look_later', { ...other, at });
+    await caller.deleteRoutine({ id: comingUp()[0].id });
+    expect(await use('look_later', { ...other, at })).toMatch('dropped this lately');
+  });
+
   it('says what it took the place of when another had its title', async () => {
     await use('look_later', { ...look, at });
     expect(await use('look_later', { ...look, at })).not.toMatch('took the place');
@@ -462,12 +476,32 @@ describe('a look set in the chat', () => {
 
   it('can be turned off at once, and on again only with a yes', async () => {
     await use('look_later', { ...look, at });
-    expect(await use('own_looks', { on: false })).toMatch('dropped');
+    expect(await use('own_looks', { which: 'all', on: false })).toMatch('dropped');
     expect(comingUp()).toEqual([]);
     expect(await use('look_later', { ...look, at })).toMatch('turned off');
-    expect(await use('own_looks', { on: true })).toMatch('Ask the owner');
+    const on = { which: 'all', on: true };
+    expect(await use('own_looks', on)).toMatch('Ask the owner');
     await host.say('yes');
-    expect(await use('own_looks', { on: true })).toMatch('You may');
+    expect(await use('own_looks', on)).toMatch('You may');
     expect(await use('look_later', { ...look, at })).toMatch('Set.');
+  });
+
+  it('is turned on again by no words written before it asked, nor by a yes to something else', async () => {
+    await use('own_looks', { which: 'all', on: false });
+    const on = { which: 'all', on: true };
+    await host.say('yes, the blue lamp');
+    expect(await use('own_looks', on)).toMatch('Ask the owner');
+    await host.say('yes');
+    await host.say('what is the weather in Cardiff');
+    expect(await use('own_looks', on)).toMatch('Ask the owner');
+    await host.say('yes');
+    expect(await use('own_looks', on)).toMatch('You may');
+  });
+
+  it('keeps following things through when only the daily look is turned off', async () => {
+    await use('look_later', { ...look, at });
+    expect(await use('own_looks', { which: 'daily', on: false })).toMatch('still look again');
+    expect(comingUp()).toMatchObject([{ title: look.title }]);
+    expect(await use('look_later', { ...look, title: 'Another', at })).toMatch('Set.');
   });
 });

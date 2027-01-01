@@ -23,6 +23,8 @@ import {
   type StoredRoutine,
 } from '../store';
 import { laterAt, localTime } from '../when';
+import { keepDailyLook } from './daily';
+import { putAway, stopDailyLook } from './daily/stop';
 import {
   DROPPED_FOR_MS,
   droppedWords,
@@ -30,9 +32,10 @@ import {
   mayFollowUp,
   mayLook,
   saveMayLook,
+  saveMayLookDaily,
   wasDropped,
 } from './limits';
-import { DAYTIME, isNight, LOOK, MAX_LOOKS } from './rules';
+import { DAILY_LOOK, DAYTIME, isNight, LOOK, MAX_LOOKS } from './rules';
 
 // What the bot sets for itself is a one-off like the owner's own. Pages it read may have put it up to
 // it, so how much, when and what it may do is limited here, not in its instructions.
@@ -42,7 +45,7 @@ const TITLE_MAX = 120;
 type Own = NonNullable<StoredRoutine['own']>;
 type Wish = Pick<StoredRoutine, 'name' | 'instructions' | 'sites' | 'appIds' | 'note'>;
 
-const REMINDER = 'reminder:';
+export const REMINDER = 'reminder:';
 
 const ownRoutines = (): StoredRoutine[] =>
   readRoutines(botHost.getDatabase()).filter(({ own }) => own);
@@ -205,11 +208,18 @@ export function lookerFor(job: BotJobRow): ((look: Look) => string) | undefined 
   return (look) => lookAgain({ ...look, title, sites, appIds, about: subjectOf(job) }, number);
 }
 
-/** Turning it off also drops the looks that wait, and stops any that began. */
-export function allowLooks(may: boolean): void {
-  saveMayLook(may);
-  if (may) return;
-  for (const { id, isReminder } of ownRoutines()) if (!isReminder) endRoutine(id);
+/** Turns on or off that the bot looks at things by itself, or only the look it has once a day. Off, it
+ * also drops those that wait, and stops any that began. */
+export function allowLooks(may: boolean, which: 'all' | 'daily' = 'all'): void {
+  const isAll = which === 'all';
+  saveMayLookDaily(may);
+  if (isAll) saveMayLook(may);
+  if (may) return keepDailyLook();
+  putAway();
+  endRoutine(DAILY_LOOK);
+  for (const { id, isReminder } of ownRoutines()) if (isAll && !isReminder) endRoutine(id);
+  stopDailyLook();
+  if (!isAll) return;
   for (const job of jobsIn(botHost.getDatabase(), OPEN_STATES)) {
     if (lookNumber(job) > 0) cancelJob(job.id);
   }

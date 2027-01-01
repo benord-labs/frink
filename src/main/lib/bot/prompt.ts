@@ -1,7 +1,7 @@
 import { wrapPageText } from '../browser/safety/untrusted-content';
 import { type OpenQuestion, questionText } from './questions';
 import type { BotScope } from './scope';
-import { MAX_LOOKS } from './follow-ups/rules';
+import { DAILY_LOOK, MAX_LOOKS } from './follow-ups/rules';
 import { type BotJobRow, isNewsRun, isSignedOut, lookNumber } from './store';
 import { localTime } from './when';
 
@@ -33,7 +33,8 @@ function list(label: string, items: string[]): string {
   return items.length === 0 ? '' : `\n\n${label}:\n${items.map((item) => `- ${item}`).join('\n')}`;
 }
 
-type SentJob = Omit<BotJobRow, 'apps'> & Pick<BotScope, 'apps'>;
+type SentJob = Omit<BotJobRow, 'apps'> &
+  Pick<BotScope, 'apps' | 'services'> & { missed?: string[] };
 
 function toolsOf({ apps }: SentJob): string[] {
   return apps.flatMap(({ appId, tools }) => {
@@ -50,6 +51,7 @@ function dataBlock(job: SentJob): string {
       ? ''
       : `\n\n${label}${wrapPageText({ text, origin: sourceId, kind: 'app-data' }).text}`;
   if (isNewsRun(job)) return block('What the app said:\n', says) + block('Its details:\n', data);
+  if (sourceId === DAILY_LOOK) return block('What you have to go on:\n', data);
   return block(sourceKind === 'routine' ? 'Your note from last time:\n' : '', data);
 }
 
@@ -76,6 +78,13 @@ const MORE_LOOKS =
 export const lookEnds = (look: number): string => `
 
 You set this look for yourself; the owner did not ask for it. First see whether it is settled already. Lists and previews are enough: opening a message can mark it as read. Tell the owner only what they would want to know now, and set nothingNew for anything else. ${look < MAX_LOOKS ? MORE_LOOKS : LAST_LOOK}`;
+
+/** Ends the instructions of the look over everything, once a day. */
+export const DAILY_ENDS = `
+
+Start with bot_may_look: every connected service is closed to you until you have said there what the owner lets you into. theyLetYouInto below are services they said yes to, and when; only what they wrote after that closes one again.
+
+Go through lists and previews, and read a message whole only when it may be one to tell of. End with a note to yourself in bot_finish, also when there is nothing to tell: what you saw, in a line or two, to compare with next time.`;
 
 const LOOK_AGAIN =
   'The owner says it is dealt with. Read the page again before you do anything: do not assume it is.';
@@ -140,5 +149,10 @@ ${
     sitesOf(job),
     list('Files you may attach', job.files),
     list('App tools you may use', toolsOf(job)),
+    list(
+      'Tools you may read with',
+      (job.services ?? []).flatMap(({ reads }) => reads),
+    ),
+    list('Connected services you cannot look in now', job.missed ?? []),
   ].join('');
 }

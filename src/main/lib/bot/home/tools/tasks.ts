@@ -8,7 +8,11 @@ import type {
   BotSites,
 } from '../../../../../shared/types/bot';
 import { type InstalledApp, installedApps } from '../../../apps/installed';
-import { remindFromChat } from '../../follow-ups';
+import { chatSubject, REMINDER, remindFromChat } from '../../follow-ups';
+import { connectedKeptOut, looksIn } from '../../follow-ups/daily/kept-out';
+import { lastLook } from '../../follow-ups/daily/last';
+import { takeBack } from '../../follow-ups/limits';
+import { DAILY_LOOK } from '../../follow-ups/rules';
 import { botHost } from '../../host';
 import { beginsAt } from '../../replies';
 import { assertFits, comingUp, deleteRoutine, saveRoutine, skipDays } from '../../routines';
@@ -29,7 +33,7 @@ import { PROOF } from '../../tools';
 import { laterAt, localTime, startOfDay } from '../../when';
 import { namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
-import { agreedTo, asksForLater, saidLately } from '../consent';
+import { agreedTo, asksForLater, newestWords, saidLately } from '../consent';
 import { homeHost } from '../host';
 import { isLimitedTurn } from '../registry';
 import { takeLeftOut } from '../shown';
@@ -122,6 +126,7 @@ export function schedule(input: Input<'schedule'>): string {
   const { id, title: name, instructions, reminder: isReminder, apps } = input;
   if (id !== undefined && !comingUp().some((task) => task.id === id)) throw noTask(id);
   if (input.unasked && isReminder && !id && input.when.kind === 'once') {
+    takeBack(REMINDER + chatSubject(name), newestWords());
     return remindFromChat(name, instructions, input.when.at);
   }
   const when = whenFor(input.when);
@@ -143,7 +148,7 @@ const noTask = (id: string) => new ToolRefusal(`There is no task ${id}. Call tas
 
 export function unschedule({ id }: Input<'unschedule'>): string {
   if (!comingUp().some((task) => task.id === id)) throw noTask(id);
-  deleteRoutine(id);
+  deleteRoutine(id, newestWords());
   return 'Dropped.';
 }
 
@@ -243,21 +248,27 @@ export async function tasks(): Promise<string> {
   const open = jobsIn(db, OPEN_STATES);
   const isWaiting = (state: string) => state === 'waiting' || state === 'needs_you';
   const next = comingUp();
+  const staysOutOf = connectedKeptOut();
   const own = {
     now: localTime(botHost.now()),
     // Someone on a trip writes from their phone, and means the time where they are.
     clock: `Every time here is by the clock of the computer Frink runs on, which is set to ${new Intl.DateTimeFormat().resolvedOptions().timeZone}. The owner may be elsewhere.`,
     asleep: readPaused(db),
+    dailyLookStaysOutOf: staysOutOf.length
+      ? staysOutOf.map(({ name, rule }) => ({ name, because: rule ?? 'they said so' }))
+      : undefined,
     comingUp: next.map(({ nextAt, lastRunAt, whenSays, when, ...task }) => ({
       ...task,
       when: when.kind === 'event' ? { kind: when.kind, event: when.event } : when,
       next: nextAt === null ? null : localTime(nextAt),
       held: when.kind !== 'event' && whenSays ? HELD : undefined,
+      ...(task.id === DAILY_LOOK && { readsIn: looksIn() }),
     })),
   };
   const theirs = {
     // First, as what does not fit is cut off at the end, and this is told only once.
     shownButLeftOut: takeLeftOut(),
+    yourLastDailyLook: lastLook(),
     startOnNews: next.flatMap(({ id, whenSays, when }) =>
       when.kind === 'event' ? [{ id, whenSays }] : [],
     ),

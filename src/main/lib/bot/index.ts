@@ -8,6 +8,7 @@ import { findApp } from '../apps/installed';
 import { onAppsChanged } from '../apps/runner';
 import { captureContained } from '../sentry';
 import { alertHeld, lookerFor, remindFromJob, tellBeside } from './follow-ups';
+import { keepDailyLook } from './follow-ups/daily';
 import { startHome, startOnGiven, stopHome } from './home';
 import { renewStart } from './home/start';
 import { readProfile } from './home/store';
@@ -75,9 +76,20 @@ function onApps(): void {
   botChanged();
 }
 
+/** What is wrong with the services it reads in holds up no task or reminder. */
+function keepLook(): void {
+  try {
+    keepDailyLook();
+  } catch (error) {
+    log.warn('[bot] the daily look was not set', error);
+    captureContained(error, { surface: 'bot', stage: 'daily look' });
+  }
+}
+
 function check(): void {
   try {
     dropOldPages();
+    keepLook();
     checkRoutines();
     alertHeld();
     // The timer for an answer that waits stands still while the computer sleeps.

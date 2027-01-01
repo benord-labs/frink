@@ -5,6 +5,7 @@ import type { BrowserToolName } from '../../../shared/lib/browser/tool-names';
 import { FRINK_MCP_KEY, frinkToolPartName } from '../../../shared/lib/mcp-tool-name';
 import type { BotAskKind } from '../../../shared/types/bot';
 import type { BotJobApp } from '../db/schema/bot-jobs';
+import type { Service } from './services';
 
 // What the chat of a job may use. Every gate asks here, so this file imports no other part of Frink.
 
@@ -38,6 +39,10 @@ export type Reminder = {
 };
 /** What a job wants to look at again, and what it saw this time. */
 export type Look = { what: string; saw: string | null; at: string };
+/** What the owner lets a job into, by their own words; `because` are those words. */
+export type MayLook = {
+  services: Array<{ service: string; stayOut: 'yes' | 'no' | 'unsure'; because?: string }>;
+};
 
 /** Named sites, or any public one but `except`, to read and change nothing. */
 type ScopeSites = ReadonlySet<string> | { except: (origin: string) => boolean };
@@ -53,6 +58,13 @@ export type BotScope = {
   readonly isOwnTask?: boolean;
   /** The words of a message it may not send yet, which the owner sees beside its question. */
   held?: string;
+  /** What the owner connected in Frink that the job may read in. Such a job may use no site: what it
+   * reads there could have it carry the owner's mail off in an address. */
+  readonly services?: readonly Service[];
+  /** Why the job may not read in this service now; null when it may. */
+  readonly closed?: (service: string) => string | null;
+  /** The job says what the owner lets it into, before it reads in any. */
+  readonly mayLook?: (said: MayLook) => string;
   /** Its browser is signed in nowhere, and stays so. */
   readonly isSignedOut?: boolean;
   /** Real paths the browser may attach. */
@@ -93,6 +105,7 @@ export const BOT_FINISH = 'bot_finish';
 export const BOT_ASK = 'bot_ask';
 export const BOT_REMIND = 'bot_remind';
 export const BOT_LOOK_AGAIN = 'bot_look_again';
+export const BOT_MAY_LOOK = 'bot_may_look';
 
 /** The tools of Frink's own server a job has. */
 export const BOT_FRINK_TOOLS: ReadonlySet<string> = new Set([
@@ -101,6 +114,7 @@ export const BOT_FRINK_TOOLS: ReadonlySet<string> = new Set([
   BOT_ASK,
   BOT_REMIND,
   BOT_LOOK_AGAIN,
+  BOT_MAY_LOOK,
 ]);
 
 const JOB_OVER = 'This job is over, so no tool can be used. Stop here.';
@@ -150,6 +164,13 @@ function appToolAllowed({ apps }: BotScope, fullName: string): boolean {
   });
 }
 
+function serviceVerdict({ services, closed }: BotScope, fullName: string): BotVerdict | undefined {
+  const service = services?.find(({ reads }) => reads.includes(fullName));
+  if (!service) return undefined;
+  const message = closed ? closed(service.name) : 'Closed.';
+  return message === null ? { allowed: true } : { allowed: false, message };
+}
+
 const mayAct = ({ running, outcome, signal }: BotScope): boolean =>
   running && outcome === null && !signal?.aborted;
 
@@ -176,7 +197,12 @@ export function judgeBotTool(subChatId: string, fullName: string): BotVerdict | 
   if (!mayAct(scope)) return { allowed: false, message: JOB_OVER };
   const own = [...BOT_FRINK_TOOLS].some((tool) => fullName === frinkToolPartName(tool));
   if (own || appToolAllowed(scope, fullName)) return { allowed: true };
-  return { allowed: false, message: `${fullName} is not one of this job's tools.` };
+  return (
+    serviceVerdict(scope, fullName) ?? {
+      allowed: false,
+      message: `${fullName} is not one of this job's tools.`,
+    }
+  );
 }
 
 /** The same answer as Claude's permission callback gives it. */
@@ -213,7 +239,11 @@ export function botServers<T extends object>(
 ): Record<string, T> | undefined {
   const scope = botScope(subChatId);
   if (!scope || !servers) return servers;
-  const names = new Set([FRINK_MCP_KEY, ...scope.apps.map(({ appId }) => appServer(appId))]);
+  const names = new Set([
+    FRINK_MCP_KEY,
+    ...scope.apps.map(({ appId }) => appServer(appId)),
+    ...(scope.services ?? []).map(({ server }) => server),
+  ]);
   return Object.fromEntries(
     Object.entries(servers).flatMap(([name, server]) =>
       names.has(name) ? [[name, { ...server, alwaysLoad: true }]] : [],
@@ -224,9 +254,12 @@ export function botServers<T extends object>(
 /** Spawn options that take away what a job never has: built-in tools, sub-agents, skills, plugins,
  * the owner's hooks and memory. Nothing for a chat that is not the bot's. */
 export function botSpawnOptions(subChatId: string) {
-  if (!botScope(subChatId)) return {};
+  const scope = botScope(subChatId);
+  if (!scope) return {};
   return {
     tools: [],
+    // Refused as well; left out here so that their descriptions cost nothing.
+    disallowedTools: (scope.services ?? []).flatMap(({ others }) => others),
     agents: {},
     settingSources: [],
     strictMcpConfig: true,

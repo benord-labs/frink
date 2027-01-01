@@ -6,12 +6,15 @@ import type {
   BotRoutineWhen,
   BotTask,
 } from '../../../shared/types/bot';
-import { findApp, isWork, tellsOf } from '../apps/installed';
+import { findApp } from '../apps/installed';
 import { captureContained } from '../sentry';
+import { dailyData, dailyDue } from './follow-ups/daily/run';
+import { dropDailyLook } from './follow-ups/daily/stop';
 import { mayFollowUp, noteDropped } from './follow-ups/limits';
-import { isNight, LOOK } from './follow-ups/rules';
+import { DAILY_LOOK, isNight, LOOK } from './follow-ups/rules';
 import { botHost } from './host';
-import { lookEnds, ON_NEWS, REPEATS } from './prompt';
+import { isGivenBy, listedWords, mayTell, whenSays } from './news/told';
+import { DAILY_ENDS, lookEnds, ON_NEWS, REPEATS } from './prompt';
 import { dayHasRoom, startOfToday, takeJob, tellOnceToday } from './requests';
 import { botChanged, cancelJob, openedAt, tellOwner } from './runner';
 import {
@@ -19,6 +22,7 @@ import {
   changeRoutine,
   countJobsSince,
   deleteJob,
+  DUE_KEY,
   findJobByKey,
   insertJob,
   jobsIn,
@@ -65,29 +69,6 @@ function retryAt({ id, since }: StoredRoutine): number | null {
   return at > botHost.now() ? at : null;
 }
 
-/** Whether the bot starts on this news by itself, as it is something the owner gave it to do. */
-export const isGivenBy = ({ appId, event }: BotNewsWhen): boolean =>
-  isWork(findApp(appId)?.local?.bot, event);
-
-/** Whether the app may tell the owner this now, in the words they agreed to. Only then does it start
- * a task. */
-export const isTold = (when: BotNewsWhen): boolean =>
-  !isGivenBy(when) && tellsOf(findApp(when.appId)?.local?.bot).get(when.event) === when.words;
-
-/** What the app says this news is, whether or not the owner turned it off. */
-const listedWords = ({ appId, event }: BotNewsWhen): string | undefined =>
-  new Map(Object.entries(findApp(appId)?.local?.bot?.tells ?? {})).get(event);
-
-/** What a task waits for, in plain words. */
-function whenSays(when: BotNewsWhen): string {
-  const app = findApp(when.appId);
-  if (!app) return 'Its app is gone';
-  const words = listedWords(when);
-  if (words === undefined) return `${app.name} doesn’t tell this anymore`;
-  if (words !== when.words) return `${app.name} changed, so ask me for this again`;
-  return `When ${app.name} says: ${words}${isTold(when) ? '' : ' (turned off)'}`;
-}
-
 /** What a task asked that the owner has yet to answer, oldest first. */
 const askedBy = (id: string): BotJobRow[] =>
   jobsIn(botHost.getDatabase(), ['needs_you']).filter(({ sourceId }) => sourceId === id);
@@ -110,7 +91,9 @@ export function comingUp(): BotTask[] {
     if (when.kind === 'event') return { ...task, isOwn, whenSays: whenSays(when), nextAt: null };
     if (isHeld(askedBy(id)))
       return { ...task, isOwn, whenSays: 'Waits for your answer', nextAt: null };
-    const next = Math.max(nextTime(routine, botHost.now()) ?? 0, retryAt(routine) ?? 0);
+    const soonest = nextTime(routine, botHost.now()) ?? 0;
+    const after = hasRun(routine, soonest) ? (nextTime(routine, soonest) ?? 0) : soonest;
+    const next = Math.max(after, retryAt(routine) ?? 0);
     return { ...task, isOwn, nextAt: (isReminder && !isOwn) || !isPaused ? next : null };
   });
   return tasks.sort((a, b) => (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity));
@@ -129,14 +112,16 @@ const ENDS: Record<BotRoutineWhen['kind'], string> = {
 
 function jobOf(routine: StoredRoutine, key: string): Omit<NewBotJob, 'createdAt'> {
   const { look } = routine.own ?? {};
+  const isDaily = routine.id === DAILY_LOOK;
+  const lookEnd = isDaily ? DAILY_ENDS : look && lookEnds(look);
   return {
     sourceKind: 'routine',
     sourceId: routine.id,
     sourceName: routine.name,
     key,
     title: routine.name,
-    instructions: routine.instructions + (look ? lookEnds(look) : ENDS[routine.when.kind]),
-    data: routine.note,
+    instructions: routine.instructions + (lookEnd || ENDS[routine.when.kind]),
+    data: isDaily ? dailyData(routine) : routine.note,
     // One of its apps may have been removed since.
     apps: routine.appIds.flatMap((appId) => (findApp(appId) ? [{ appId, tools: null }] : [])),
     sites: routine.sites,
@@ -263,7 +248,7 @@ function startDue(routine: StoredRoutine, due: number): void {
 /** Starts a task once for each time its app told the news, oldest first. Only the next one gets a run,
  * and only when it may start, so that all is checked then. The others are found by a later look. */
 function runOnNews(routine: StoredRoutine, when: BotNewsWhen): void {
-  if (!isTold(when)) return;
+  if (!mayTell(when)) return;
   const db = botHost.getDatabase();
   const waiting = newsWithoutRun(db, routine, when);
   if (routine.isReminder) {
@@ -309,7 +294,7 @@ export function dropUntold(): void {
   const now = botHost.now();
   for (const routine of readRoutines(db)) {
     const { id, name, when } = routine;
-    if (when.kind !== 'event' || isTold(when)) continue;
+    if (when.kind !== 'event' || mayTell(when)) continue;
     dropQueued(id);
     const isGiven = isGivenBy(when);
     const words = !isGiven && listedWords(when) === when.words ? when.words : null;
@@ -328,14 +313,18 @@ export function dropUntold(): void {
 function dueKey(routine: StoredRoutine, due: number): string {
   const { own, when, isReminder } = routine;
   if (own && isUnasked(routine)) return ownKey(own, due);
-  return isReminder && when.kind === 'once' ? REMINDED_KEY + due : `due:${due}`;
+  return isReminder && when.kind === 'once' ? REMINDED_KEY + due : DUE_KEY + due;
 }
+
+const hasRun = (routine: StoredRoutine, due: number): boolean =>
+  findJobByKey(botHost.getDatabase(), routine.id, dueKey(routine, due)) !== undefined;
 
 /** The time a routine is due for and did nothing about yet: the due time is the job's key. */
 function openDue(routine: StoredRoutine): number | null {
-  const due = dueTime(routine, botHost.now());
+  const isDaily = routine.id === DAILY_LOOK;
+  const due = isDaily ? dailyDue(routine) : dueTime(routine, botHost.now());
   if (due === null || due <= (routine.skippedAt ?? 0)) return null;
-  return findJobByKey(botHost.getDatabase(), routine.id, dueKey(routine, due)) ? null : due;
+  return hasRun(routine, due) ? null : due;
 }
 
 /** Does what a routine is due for, once. */
@@ -374,8 +363,8 @@ const runsADay = ({ when, isReminder }: BotRoutineInput): number => {
 
 /** The runs a task at a set time may still start today: one that is due now, and those to come. */
 function runsLeftToday(routine: StoredRoutine): number {
-  const { when, isReminder } = routine;
-  if (isReminder || when.kind === 'event' || when.kind === 'once') return 0;
+  const { when, isReminder, own } = routine;
+  if (own || isReminder || when.kind === 'event' || when.kind === 'once') return 0;
   const now = botHost.now();
   const due = openDue(routine);
   const isDue = due !== null && now - due <= maxLate(when);
@@ -411,10 +400,18 @@ function newsHasRoom({ id, name }: StoredRoutine): boolean {
   return false;
 }
 
-/** Refuses a task that would leave no runs for the others. */
+const ONLY_READS =
+  'This look only reads the connected services, so it can use no sites or apps. Make another task for those.';
+
+/** Refuses a task that would leave no runs for the others, or have the daily look do more than read. */
 export function assertFits(routine: BotRoutineInput): void {
+  if (routine.id === DAILY_LOOK && routine.sites.length + routine.appIds.length > 0) {
+    throw new Error(ONLY_READS);
+  }
   const runs = runsADay(routine);
-  const others = readRoutines(botHost.getDatabase()).filter(({ id }) => id !== routine.id);
+  const others = readRoutines(botHost.getDatabase()).filter(
+    ({ id, own }) => id !== routine.id && !own,
+  );
   const left = REPEATS_A_DAY - others.reduce((sum, other) => sum + runsADay(other), 0);
   if (runs === 0 || runs <= left) return;
   const limit = `All tasks that repeat may run ${REPEATS_A_DAY} times a day together.`;
@@ -437,7 +434,8 @@ export function saveRoutine(
   { id, ...input }: BotRoutineInput,
   own?: Required<Pick<StoredRoutine, 'own' | 'note'>>,
 ): string {
-  assertFits({ id, ...input });
+  // The bot's own have limits of their own, and take no room from the owner's.
+  if (!own) assertFits({ id, ...input });
   const db = botHost.getDatabase();
   const routines = readRoutines(db);
   const index = routines.findIndex((routine) => routine.id === id);
@@ -486,14 +484,15 @@ export function endRoutine(id: string): void {
 }
 
 /** The owner drops a routine, and with it the look the bot set about it, unless they made that theirs. */
-export function deleteRoutine(id: string): void {
+export function deleteRoutine(id: string, upon?: string): void {
   const routines = readRoutines(botHost.getDatabase());
   const own = routines.find((each) => each.id === id && each.own);
+  if (id === DAILY_LOOK) dropDailyLook();
   endRoutine(id);
-  if (own) return noteDropped(id, own.instructions);
+  if (own) return noteDropped(id, own.instructions, upon);
   const look = LOOK + id;
   if (routines.some((each) => each.id === look && !each.own)) return;
   // Also when none waits: a run that is not over yet could set one.
-  noteDropped(look);
+  noteDropped(look, undefined, upon);
   endRoutine(look);
 }

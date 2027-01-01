@@ -25,7 +25,7 @@ import { getPreference, setPreference } from '../db/repos/composer-settings';
 import { chats, claudeCodeCredentials, subChats } from '../db/schema';
 import { botJobs } from '../db/schema/bot-jobs';
 import { createId } from '../db/utils';
-import { LOOK } from './follow-ups/rules';
+import { DAILY_LOOK, LOOK } from './follow-ups/rules';
 
 type Db = ReturnType<typeof getDatabase>;
 /** A chat of the bot's, and its one tab. */
@@ -72,6 +72,8 @@ export const newsRunKey = (newsId: string): string => RUN_KEY + newsId;
 export const isNewsRun = ({ sourceKind, key }: Pick<BotJobRow, 'sourceKind' | 'key'>): boolean =>
   sourceKind === 'routine' && key.startsWith(RUN_KEY);
 
+/** Begins the key of a task's run at a set time. */
+export const DUE_KEY = 'due:';
 const OWN_KEY = 'own:';
 const LOOK_KEY = `${OWN_KEY}look:`;
 /** The key of what comes of a one-off the bot set for itself. */
@@ -293,16 +295,20 @@ export function countOwnToldSince(db: Db, since: number): number {
   return row?.told ?? 0;
 }
 
-/** Looks that ran since then or still will: one from before may have waited for its turn. */
+/** Looks that ran since then or still will. The daily look counts at a time the owner picked too, once a
+ * day however often they want it, or it would leave none for the others. */
 export function countLooksSince(db: Db, since: number): number {
-  const isLook = and(eq(botJobs.sourceKind, 'routine'), keyBegins(LOOK_KEY));
+  const isDaily = and(eq(botJobs.sourceId, DAILY_LOOK), keyBegins(DUE_KEY));
   const isSince = or(
     gte(botJobs.createdAt, since),
     gte(botJobs.startedAt, since),
     eq(botJobs.state, 'queued'),
   );
-  const row = db.select({ looks: count() }).from(botJobs).where(and(isLook, isSince)).get();
-  return row?.looks ?? 0;
+  const countOf = (isKind: SQL | undefined): number => {
+    const isIt = and(eq(botJobs.sourceKind, 'routine'), isKind, isSince);
+    return db.select({ looks: count() }).from(botJobs).where(isIt).get()?.looks ?? 0;
+  };
+  return countOf(keyBegins(LOOK_KEY)) + Math.min(1, countOf(isDaily));
 }
 
 /** News a task starts on that it has no run for; oldest first. */
@@ -366,8 +372,10 @@ export function resultNaming(db: Db, id: string, from: number, to: number) {
 export function countJobsSince(db: Db, since: number, runs?: 'timed' | 'news'): number {
   const tookAgent = or(ne(botJobs.state, 'done'), isNotNull(botJobs.startedAt));
   const isOnNews = keyBegins(RUN_KEY);
+  // The bot's own looks take none of the runs the owner's tasks have.
+  const isTimed = not(or(isOnNews, keyBegins(LOOK_KEY)) ?? isOnNews);
   const isKind =
-    runs && and(eq(botJobs.sourceKind, 'routine'), runs === 'news' ? isOnNews : not(isOnNews));
+    runs && and(eq(botJobs.sourceKind, 'routine'), runs === 'news' ? isOnNews : isTimed);
   const row = db
     .select({ jobs: count() })
     .from(botJobs)
