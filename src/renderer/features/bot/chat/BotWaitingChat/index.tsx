@@ -132,8 +132,10 @@ function Question({ children }: { children: string }): ReactElement {
 
 /** What another chat waits for, in that chat's own words, answered here. */
 export function BotWaitingChat(props: Props): ReactElement {
-  const { row, answer, onUndo, onOpen } = props;
+  const { row, answer, draft, onUndo, onOpen } = props;
   const isAnswered = answer && answer.state !== 'refused';
+  // Its words are in neither the box nor the buttons once the chat asks something else.
+  const isLost = answer && answer.text !== draft.trim() && !row.options.includes(answer.text);
   return (
     <li className="px-[15px] py-3 wrap-anywhere">
       <p className="flex items-baseline gap-3 text-xs leading-5 text-muted-foreground">
@@ -149,9 +151,13 @@ export function BotWaitingChat(props: Props): ReactElement {
       </p>
       <Question key={row.title}>{row.title}</Question>
       {row.why && <p className="text-sm leading-5 text-muted-foreground">{row.why}</p>}
+      {row.asked && (
+        <p className="text-sm leading-5 text-muted-foreground">It asked: {row.asked}</p>
+      )}
       {answer?.state === 'refused' && (
         <p role="status" className="mt-1.5 text-sm">
           Not sent. {answer.reason}
+          {isLost && ` You wrote: ${answer.text}`}
         </p>
       )}
       {isAnswered ? <Sent answer={answer} onUndo={onUndo} /> : <Answers {...props} />}

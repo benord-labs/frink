@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as traySources from '../../windows/tray/sources';
 import * as database from '../db';
+import * as flowRuns from '../db/repos/flow-runs';
 import { chats, claudeCodeCredentials, subChatMessages, subChats } from '../db/schema';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import * as limitWaits from '../limit-waits';
@@ -62,6 +63,44 @@ it('leads to its own tab when only the chat is known to wait', async () => {
   expect(peeks).toMatchObject([
     { state: 'needs_you', row: { key: 'wait:a:a-1', kind: 'review', subChatId: 'a-1' } },
   ]);
+});
+
+it('lists what each of two tabs of one chat asks permission for', async () => {
+  seed('a', 'On it.');
+  db.insert(subChats).values({ id: 'a-2', chatId: 'a', updatedAt: new Date() }).run();
+  const asks = (subChatId: string) => ({ chatId: 'a', subChatId, requestId: `ask-${subChatId}` });
+  vi.spyOn(traySources, 'readTrayLive').mockReturnValue({
+    permissions: [asks('a-1'), asks('a-2')],
+    questions: [],
+    working: [],
+    canApprove: false,
+  });
+  const { peeks } = await peekTabs(['a-1', 'a-2']);
+  expect(peeks.map(({ row }) => [row?.key, row?.subChatId])).toEqual([
+    ['permission:ask-a-1', 'a-1'],
+    ['permission:ask-a-2', 'a-2'],
+  ]);
+});
+
+it('opens a chat that asks while a Flow runs it, as the Flow takes no answer from outside', async () => {
+  seed('a', 'Should I merge it?');
+  vi.spyOn(flowRuns, 'getActiveFlowRunForSubChat').mockResolvedValue({ id: 'run' });
+  const { peeks, rows } = await peekTabs(['a-1']);
+  expect(peeks).toMatchObject([
+    { state: 'needs_you', row: { kind: 'review', title: 'Should I merge it?', options: [] } },
+  ]);
+  expect(rows).toMatchObject([{ action: { kind: 'open' } }]);
+});
+
+it('does not call a chat done that stopped before it answered', async () => {
+  seed('a', 'All done.');
+  const message = JSON.stringify({
+    id: 'mine',
+    role: 'user',
+    parts: [{ type: 'text', text: 'And the other one?' }],
+  });
+  db.insert(subChatMessages).values({ subChatId: 'a-1', seq: 1, message }).run();
+  expect((await peekTabs(['a-1'])).peeks).toMatchObject([{ state: 'stopped', says: null }]);
 });
 
 it('tells a finished chat from one still at work', async () => {

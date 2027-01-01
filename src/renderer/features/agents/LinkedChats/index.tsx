@@ -1,12 +1,12 @@
-import { type ReactElement, type ReactNode, useMemo, useState } from 'react';
+import { type ReactElement, type ReactNode, useMemo, useRef, useState } from 'react';
 import { BotChip, BotWaitingChat } from '@/features/bot';
-import { currentAnswers, keepRows } from '@/lib/brief/brief-rows';
+import { currentAnswers, draftKey, keepRows } from '@/lib/brief/brief-rows';
 import { useBriefAnswers } from '@/lib/brief/use-brief-answers';
 import { ChatPeeksContext } from '@/lib/chat-links/chat-peeks-context';
 import { useChatPeeks } from '@/lib/chat-links/use-chat-peeks';
 import { trpc } from '@/lib/trpc';
 import { chatLinksIn } from '../../../../shared/lib/chat-links';
-import type { BriefAnswer, BriefRow } from '../../../../shared/types/brief';
+import type { BriefRow } from '../../../../shared/types/brief';
 import type { ChatPeek } from '../../../../shared/types/brief/peek';
 
 type Props = {
@@ -32,10 +32,20 @@ function WaitingChats({ peeks, onOpen }: WaitingProps): ReactElement | null {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [isAll, setIsAll] = useState(false);
   const [seen, setSeen] = useState<Seen>({ peeks: null, rows: [] });
+  const sending = useRef<string | null>(null);
 
   const fresh = [...peeks.values()].flatMap(({ row }) => row ?? []);
   const answerOf = currentAnswers(answers, fresh, 0);
-  const isTyping = (key: string) => !answerOf.has(key) && Boolean(drafts[key]?.trim());
+  const draftOf = (row: BriefRow) => drafts[draftKey(row)] ?? '';
+  // Words stay until they are sent, so refused ones come back. Left as they were, they hold nothing.
+  const isTyping = (key: string) => {
+    const row = seen.rows.find((one) => one.key === key);
+    const words = row && draftOf(row).trim();
+    const given = answerOf.get(key);
+    return (
+      !!words && given?.state !== 'sent' && !(given?.state === 'refused' && given.text === words)
+    );
+  };
   const rows = keepRows(seen.rows, fresh, {
     isKept: (key) => answerOf.has(key) || isTyping(key),
     isTyping,
@@ -43,18 +53,13 @@ function WaitingChats({ peeks, onOpen }: WaitingProps): ReactElement | null {
   if (peeks !== seen.peeks) setSeen({ peeks, rows });
   if (rows.length === 0) return null;
 
-  const write = (key: string, words: string) => setDrafts((all) => ({ ...all, [key]: words }));
   function answer({ key, reply }: BriefRow, text: string): void {
-    send.mutate({ rowKey: key, reply, text });
-    write(key, '');
+    // A second press can come before the first one shows.
+    if (sending.current === key) return;
+    sending.current = key;
+    send.mutate({ rowKey: key, reply, text }, { onSettled: () => (sending.current = null) });
   }
-  function takeBack({ id, rowKey, text }: BriefAnswer, options: string[]): void {
-    undo.mutate(
-      { id },
-      // Null when it had already gone. Typed words come back to the box.
-      { onSuccess: (undone) => undone && !options.includes(text) && write(rowKey, text) },
-    );
-  }
+
   const more = isAll ? 0 : rows.length - ROWS_SHOWN;
   return (
     <ul
@@ -68,10 +73,10 @@ function WaitingChats({ peeks, onOpen }: WaitingProps): ReactElement | null {
             key={row.key}
             row={row}
             answer={answerOf.get(row.key)}
-            draft={drafts[row.key] ?? ''}
-            onDraft={(words) => write(row.key, words)}
-            onAnswer={(words) => answer(row, words)}
-            onUndo={(held) => takeBack(held, row.options)}
+            draft={draftOf(row)}
+            onDraft={(words) => setDrafts((all) => ({ ...all, [draftKey(row)]: words }))}
+            onAnswer={(text) => answer(row, text)}
+            onUndo={({ id }) => undo.mutate({ id })}
             onOpen={() => peek && onOpen(peek)}
           />
         );

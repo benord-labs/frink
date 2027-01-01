@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { z } from 'zod';
 import { ChatMarkdownRenderer } from '@/components/chat-markdown-renderer';
@@ -45,31 +45,37 @@ const wordsSchema = z.object({ text: z.string() });
 type Shown = {
   isNewest?: boolean;
   fails?: string;
+  /** Why the chat does not take an answer. */
+  refuses?: string;
   answers?: BriefAnswer[];
   row?: Partial<BriefRow>;
 };
 
-function show({ isNewest = true, fails, answers = [], row = {} }: Shown = {}) {
-  const asked = vi.fn();
+function show({ isNewest = true, fails, refuses, answers = [], row = {} }: Shown = {}) {
+  const peeked = vi.fn();
+  const asked = Object.assign(vi.fn(), { peeked });
   renderWithTrpc(
     <LinkedChats text={TEXT} isNewest={isNewest} isStreaming={false}>
       <ChatMarkdownRenderer content={TEXT} />
     </LinkedChats>,
     async ({ path, input }) => {
+      if (path === 'brief.peek') peeked();
       if (path === 'brief.peek') return [{ ...peek, row: peek.row && { ...peek.row, ...row } }];
       if (path === 'brief.answers') return [...answers];
       asked(path, input);
       if (path === 'brief.undo') return true;
       if (path !== 'brief.answer') return null;
       if (fails) throw new Error(fails);
-      return {
+      const answer: BriefAnswer = {
         id: 'a',
         rowKey: 'ask:tab-1',
         ...wordsSchema.parse(input),
-        state: 'held',
+        state: refuses ? 'refused' : 'held',
         sendsAt: 1,
-        reason: null,
+        reason: refuses ?? null,
       };
+      if (refuses) answers.splice(0, 1, answer);
+      return answer;
     },
   );
   return asked;
@@ -95,7 +101,8 @@ it('sends an answer once, with the question it was given for, and offers to undo
   ]);
 });
 
-it('says an answer is sent once it has left', async () => {
+/** Call it before `show`. What it returns tells every listener that something has changed. */
+function onChanges(): () => void {
   const listeners: (() => void)[] = [];
   const on = (_channel: string, heard: () => void) => {
     listeners.push(heard);
@@ -105,6 +112,13 @@ it('says an answer is sent once it has left', async () => {
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
+  return () => {
+    for (const heard of listeners) heard();
+  };
+}
+
+it('says an answer is sent once it has left', async () => {
+  const change = onChanges();
   const answers: BriefAnswer[] = [];
   show({ answers });
   fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
@@ -118,7 +132,7 @@ it('says an answer is sent once it has left', async () => {
     reason: null,
   };
   answers.push(sent);
-  for (const heard of listeners) heard();
+  change();
   expect(await screen.findByText('Sent: Yes')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 });
@@ -128,6 +142,77 @@ it('says why an answer was not sent, and lets you answer again', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
   expect(await screen.findByText('Not sent. That chat has moved on.')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Yes' })).toBeTruthy();
+});
+
+it('gives typed words back when they are refused, but never to a newer question', async () => {
+  const change = onChanges();
+  const row: Partial<BriefRow> = { options: [] };
+  show({ row, refuses: 'That chat has moved on.' });
+  const box = await screen.findByRole('textbox');
+  fireEvent.change(box, { target: { value: 'Only the big ones' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await screen.findByText('Not sent. That chat has moved on.');
+  expect(screen.getByRole('textbox')).toHaveProperty('value', 'Only the big ones');
+
+  Object.assign(row, { title: 'Delete them?', reply: { messageId: 'm2', textHash: 'h2' } });
+  change();
+  await screen.findByText('Delete them?');
+  expect(screen.getByRole('textbox')).toHaveProperty('value', '');
+  expect(screen.getByText(/You wrote: Only the big ones/)).toBeTruthy();
+});
+
+it('keeps the question while its refused answer is being changed', async () => {
+  const change = onChanges();
+  const row: Partial<BriefRow> = { options: [] };
+  const asked = show({ row, refuses: 'Try again.' });
+  const box = await screen.findByRole('textbox');
+  fireEvent.change(box, { target: { value: 'Only the big ones' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await screen.findByText('Not sent. Try again.');
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'All of them' } });
+
+  Object.assign(row, { title: 'Delete them?', reply: { messageId: 'm2', textHash: 'h2' } });
+  change();
+  await waitFor(() => expect(asked.peeked).toHaveBeenCalledTimes(2));
+  // Long enough for the newer question to have been drawn.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+  await waitFor(() =>
+    expect(asked).toHaveBeenLastCalledWith('brief.answer', {
+      rowKey: 'ask:tab-1',
+      reply: peek.row?.reply,
+      text: 'All of them',
+    }),
+  );
+});
+
+it('shows the chat’s own words beside a question that was put more plainly', async () => {
+  show({ row: { asked: 'Shall I downscale the assets?' } });
+  expect(await screen.findByText('It asked: Shall I downscale the assets?')).toBeTruthy();
+});
+
+it('reads only its own chats again when something changes', async () => {
+  const change = onChanges();
+  const peeked: unknown[] = [];
+  const reply = (id: string) => `See [it](frink://chat/${id}).`;
+  renderWithTrpc(
+    <>
+      {['one', 'two', 'three'].map((id) => (
+        <LinkedChats key={id} text={reply(id)} isNewest={false} isStreaming={false}>
+          {id}
+        </LinkedChats>
+      ))}
+    </>,
+    async ({ path, input }) => {
+      if (path === 'brief.peek') peeked.push(input);
+      return [];
+    },
+  );
+  await waitFor(() => expect(peeked).toHaveLength(3));
+  change();
+  await waitFor(() => expect(peeked.length).toBeGreaterThan(3));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(peeked).toHaveLength(6);
 });
 
 it('asks nothing under a reply that is no longer the newest', async () => {
