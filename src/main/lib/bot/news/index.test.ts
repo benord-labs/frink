@@ -1,15 +1,19 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BotItem, BotRoutineInput } from '../../../../shared/types/bot';
 import { setAppBotMode, setAppTells } from '../../apps';
 import { deleteApp, findApp, saveApp } from '../../apps/installed';
 import { appsChanged, resetAppRunnerForTests } from '../../apps/runner';
 import * as database from '../../db';
+import { subChats } from '../../db/schema';
 import { botRouter } from '../../trpc/routers/bot';
 import { startBot, stopBot } from '..';
+import { alertHeld } from '../follow-ups';
 import { readShownAbove } from '../home/shown';
+import { settleQuestions } from '../questions';
 import { requestJob } from '../requests';
 import { checkRoutines, comingUp, saveRoutine } from '../routines';
 import { BOT_TIMING } from '../runner';
@@ -206,8 +210,8 @@ describe('what an app tells', () => {
   describe('about a thing the bot worked on before', () => {
     const ID = '1158705463584875';
     const SOLD = `The pink phone has sold.${PROOF}shop.example/item/${ID}, "No sorry it sold"`;
-    const ended = (key: string, job: Partial<store.NewBotJob> = {}) =>
-      store.insertJob(host.db, {
+    const ended = (key: string, job: Partial<store.BotJobRow> = {}) => {
+      const row = store.insertJob(host.db, {
         sourceKind: 'app',
         sourceId: 'stockroom',
         sourceName: 'Stockroom',
@@ -221,9 +225,10 @@ describe('what an app tells', () => {
         state: 'done',
         summary: SOLD,
         createdAt: host.now,
-        endedAt: host.now,
-        ...job,
       });
+      const end = { startedAt: host.now, endedAt: host.now, ...job };
+      return store.moveJob(host.db, row.id, ['done'], end) ?? row;
+    };
     const offer = (key = `deal-${ID}-34000`, data?: string) => {
       host.now += 60_000;
       return tell({ key, text: 'A pink phone for £340', data });
@@ -231,7 +236,7 @@ describe('what an app tells', () => {
     const FOUND = 'What I last found, Wednesday 10 Jun: The pink phone has sold.';
 
     it('says what it last found, in the chat, the notification and what the model is told', async () => {
-      ended('1', { summary: `Offered £305.${PROOF}shop.example/item/${ID}` });
+      ended('1', { summary: `Offered £290.${PROOF}shop.example/item/${ID}` });
       host.now += 60_000;
       ended('2');
       offer();
@@ -241,6 +246,54 @@ describe('what an app tells', () => {
       });
       expect(host.notified.at(-1)).toBe(`Pip: Stockroom: A pink phone for £340\n${FOUND}`);
       expect(readShownAbove(false)?.note).toContain(`"youFoundBefore":"${FOUND}"`);
+    });
+
+    it('passes over words that are no finding, for the one that is', async () => {
+      const page = `shop.example/item/${ID}`;
+      const later = (job: Partial<store.BotJobRow>) => {
+        host.now += 60_000;
+        return ended(`offers-${host.now}`, { ...job, sourceKind: 'routine', sourceId: 'offers' });
+      };
+      ended('1');
+      later({ startedAt: null, summary: `Look at ${page} again.` });
+      const question = `Shall I offer £300 for ${page}?`;
+      const asked = later({ state: 'needs_you', ask: 'question', question });
+      host.now += 60_000;
+      settleQuestions(host.db, 'offers', [asked], [asked.id], host.now);
+      offer();
+      expect((await items()).at(-1)).toMatchObject({ isNews: true, found: FOUND });
+    });
+
+    it('goes by the newest run, also one that had nothing to tell', async () => {
+      ended('1', { summary: `Still for sale.${PROOF}shop.example/item/${ID}` });
+      host.now += 60_000;
+      ended('2', { nothingNew: true });
+      offer();
+      expect((await items()).at(-1)).toMatchObject({ isNews: true, found: FOUND });
+    });
+
+    it('keeps what a look found in the night once the owner is told in the morning', async () => {
+      host.now = new Date(2026, 5, 10, 23, 30).getTime();
+      const key = store.ownKey({ look: 1 }, host.now);
+      const look = ended(key, { sourceKind: 'routine', sourceId: 'look:x', dismissed: true });
+      const { subChatId } = store.createJobChat(host.db, look, store.claudeLogin(host.db) ?? '');
+      const last = { updatedAt: new Date(host.now) };
+      host.db.update(subChats).set(last).where(eq(subChats.id, subChatId)).run();
+      offer();
+      const found = async () => (await items()).find(({ isNews }) => isNews)?.found;
+      expect(await found()).toBe(FOUND);
+      host.now = new Date(2026, 5, 11, 8, 5).getTime();
+      alertHeld();
+      expect(host.notified.at(-1)).toContain('The pink phone has sold.');
+      expect(await found()).toBe(FOUND);
+    });
+
+    it('does not take what a look found after the news for what it knew before', async () => {
+      const key = store.ownKey({ look: 1 }, host.now);
+      const endedAt = host.now + 120_000;
+      ended(key, { sourceKind: 'routine', sourceId: 'look:x', endedAt });
+      offer();
+      expect((await items()).find(({ isNews }) => isNews)?.found).toBeNull();
     });
 
     it.each([

@@ -7,6 +7,7 @@ import {
   jobsIn,
   lookNumber,
   readRoutines,
+  SETTLED,
 } from '../store';
 import { botHost } from '../host';
 import type { BotOutcome } from '../scope';
@@ -96,7 +97,7 @@ export function settleQuestions(
       .update(botJobs)
       .set({
         state: 'done',
-        summary: `Already settled: ${question}`,
+        summary: SETTLED + question,
         question: null,
         ask: null,
         about: null,
