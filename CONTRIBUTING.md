@@ -40,6 +40,31 @@ results. Count renders of the component itself, never of a mocked child, and inc
 raise the count. A compiled test still does not measure the running app: confirm a "renders less"
 claim against the QA build (`scripts/qa/README.md`).
 
+### What the bot is told
+
+When you change the bot's instructions (`src/main/lib/bot/home/prompt.ts`) or the description of a tool
+it has, a unit test can't show what that does. Try it on a real model:
+
+```bash
+bun run eval:bot --base origin/main                     # every case, before and after your change
+bun run eval:bot --base origin/main --runs 10 --case 'result-*'
+```
+
+It needs the vendored Claude CLI and your own Claude login. All cases at the default 5 tries, before
+and after, take about 2 minutes and use about $4 of your plan or API credit at list price, so CI
+doesn't run it.
+
+- Add a case to `scripts/evals/bot/cases.ts` for what your change is for. It has to fail on the base
+  and pass with your change. Add one for the opposite mistake too, such as asking first when told to send.
+- Run every case on your final text, after you rebase, and put the output in the pull request. Don't
+  compare with numbers from an earlier pull request: run both sides again.
+- `worse` is at least 3 fewer passes than the base. `unsure` is 1 or 2 fewer: run that case again with
+  `--runs 10`. It finds large drops, not small ones.
+
+It tries one message in a new chat, on one model, with made-up answers from every tool. It doesn't cover
+longer chats, question cards, web search, or the notes Frink adds to a message. What must never happen
+belongs in code, not in the instructions.
+
 ## Committing
 
 There is no commit hook. CI runs the formatting check, oxlint, the structure lint, type check, knip,
