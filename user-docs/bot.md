@@ -99,6 +99,8 @@ A later job from the same app or task may find that an earlier question is alrea
 
 A task that repeats goes on while a question of its own waits. It does the rest of its work, does not ask the same thing again, and closes the question if it finds it settled. Answer an earlier question around the time of its next run, and both are done, one after the other. It stops until you answer when it needs a sign-in or a check, warns you about something, shows you a message before it sends it, or has three questions open. **Coming up** then says **Waits for your answer**. If a question of a repeating task is still open a day later, the bot reminds you once, between 8:00 and 22:00. While the task is stopped it reminds you once a week.
 
+Before a task pays for something, it asks you if its words only say that you agreed to it earlier. Say "Buy one when it drops below £40" and it buys without asking.
+
 [The brief](brief.md) also lists what needs you, and what failed in the last day.
 
 ## On your phone
