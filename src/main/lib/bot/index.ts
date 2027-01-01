@@ -76,6 +76,12 @@ function onApps(): void {
   botChanged();
 }
 
+/** Node keeps the time zone it started with, also once a laptop is taken to another. Deleting TZ,
+ * even where there is none, has it ask the computer again. One set on purpose stays. */
+function noteTimeZone(): void {
+  if (process.env.TZ === undefined) delete process.env.TZ;
+}
+
 function check(): void {
   try {
     dropOldPages();
@@ -103,6 +109,7 @@ export async function startBot(): Promise<void> {
       () => {
         const slept = botHost.now() - checkedAt > 2 * CHECK_MS;
         checkedAt = botHost.now();
+        noteTimeZone();
         // Right after the computer wakes its network may be missing, so what is due waits a minute.
         if (!slept) check();
         checkNextMinute();

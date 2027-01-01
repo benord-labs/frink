@@ -871,6 +871,48 @@ describe('routines', () => {
     expect(await jobs()).toHaveLength(2);
   });
 
+  it('asks the computer for its time zone each minute, unless one was set on purpose', async () => {
+    await stopBot();
+    const { env } = process;
+    const { TZ: _, ...rest } = env;
+    const asked = vi.fn(Reflect.deleteProperty);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      process.env = new Proxy<NodeJS.ProcessEnv>(rest, { deleteProperty: asked });
+      await startBot();
+      vi.advanceTimersByTime(120_000);
+      expect(asked.mock.calls.map(([, name]) => name)).toEqual(['TZ', 'TZ']);
+      process.env.TZ = 'Asia/Tokyo';
+      vi.advanceTimersByTime(60_000);
+      expect(process.env.TZ).toBe('Asia/Tokyo');
+      await stopBot();
+    } finally {
+      process.env = env;
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([true, false])(
+    'keeps to the clock where the computer is taken (reminder: %s)',
+    async (isReminder) => {
+      vi.stubEnv('TZ', 'Europe/London');
+      host.now = new Date(2030, 0, 10, 7).getTime();
+      await save({ ...daily, appIds: [], isReminder });
+      later(2 * HOUR_MS);
+      await reaches((await jobs())[0].id, 'done');
+      // Nine o'clock in Rome was an hour before nine in London, and that day's is done.
+      vi.stubEnv('TZ', 'Europe/Rome');
+      later(3 * HOUR_MS);
+      expect(await jobs()).toHaveLength(1);
+      host.now = new Date(2030, 0, 11, 8, 59).getTime();
+      checkRoutines();
+      expect(await jobs()).toHaveLength(1);
+      later(60_000);
+      expect(await jobs()).toHaveLength(2);
+      vi.unstubAllEnvs();
+    },
+  );
+
   it('looks as each minute begins, whenever Frink was started', async () => {
     await stopBot();
     host.now += 45_000;
