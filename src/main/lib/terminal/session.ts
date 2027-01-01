@@ -6,6 +6,7 @@ import { DataBatcher } from './data-batcher';
 import { buildTerminalEnv, FALLBACK_SHELL, getDefaultShell } from './env';
 import { ensureSpawnHelperExecutable } from './node-pty-spawn-helper';
 import type { InternalCreateSessionParams, TerminalSession } from './types';
+import { withClose } from './windows-close';
 
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
@@ -92,21 +93,25 @@ function spawnPty(params: {
   ensureSpawnHelperExecutable();
 
   try {
-    return pty.spawn(resolvedShell, shellArgs, {
-      name: 'xterm-256color',
-      cols,
-      rows,
-      cwd: resolvedCwd,
-      env,
-    });
+    return withClose(
+      pty.spawn(resolvedShell, shellArgs, {
+        name: 'xterm-256color',
+        cols,
+        rows,
+        cwd: resolvedCwd,
+        env,
+      }),
+    );
   } catch (_error) {
-    return pty.spawn(FALLBACK_SHELL, [], {
-      name: 'xterm-256color',
-      cols,
-      rows,
-      cwd: resolvedCwd,
-      env,
-    });
+    return withClose(
+      pty.spawn(FALLBACK_SHELL, [], {
+        name: 'xterm-256color',
+        cols,
+        rows,
+        cwd: resolvedCwd,
+        env,
+      }),
+    );
   }
 }
 

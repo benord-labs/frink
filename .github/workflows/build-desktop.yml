@@ -38,6 +38,7 @@ on:
       - 'scripts/skills/build-skill-content.ts'
       - 'scripts/smoke/smoke-native.cjs'
       - 'scripts/smoke/smoke-linux-launch.sh'
+      - 'scripts/publish/assert-packaged-fuses.mjs'
       - '.github/workflows/build-desktop.yml'
 
 # A new push to the same PR cancels the in-flight run (stale builds otherwise double-spend the
@@ -354,6 +355,9 @@ jobs:
         run: |
           test -d release/${{ matrix.unpacked }}/resources/app.asar.unpacked/node_modules || { echo "::error::packaged app.asar.unpacked/node_modules missing — packaging drift"; exit 1; }
 
+      - name: Assert the packaged app has no debugging mode
+        run: node scripts/publish/assert-packaged-fuses.mjs
+
       - name: Install the Linux launch smoke tools
         if: runner.os == 'Linux'
         timeout-minutes: 5
@@ -376,6 +380,28 @@ jobs:
         if: matrix.os == 'windows-2022'
         timeout-minutes: 2
         run: node scripts/smoke/smoke-command-shell.cjs
+
+      - name: Smoke — the packaged Windows app opens its window
+        if: matrix.os == 'windows-2022'
+        timeout-minutes: 3
+        shell: pwsh
+        env:
+          # A CI launch is not an install, so keep it out of the usage counts.
+          FRINK_DISABLE_USAGE_ANALYTICS: '1'
+        run: |
+          $app = Start-Process release/${{ matrix.unpacked }}/Frink.exe -PassThru
+          foreach ($second in 1..90) {
+            Start-Sleep 1
+            $app.Refresh()
+            if ($app.HasExited) { throw "Frink exited with code $($app.ExitCode) before it had a window" }
+            if ($app.MainWindowTitle -like 'Frink*') { break }
+          }
+          if ($app.MainWindowTitle -notlike 'Frink*') { throw 'No Frink window within 90s' }
+          # Give a crash after the first paint the chance to surface.
+          Start-Sleep 5
+          if ($app.HasExited) { throw 'Frink exited after opening its window' }
+          Write-Host "Frink opened its window: $($app.MainWindowTitle)"
+          Stop-Process -Id $app.Id -Force
 
       - name: Assert bundled agent binaries
         shell: bash

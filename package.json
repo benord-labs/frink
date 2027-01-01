@@ -211,6 +211,11 @@
     "appId": "dev.frink.app",
     "productName": "Frink",
     "npmRebuild": true,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false
+    },
     "protocols": [
       {
         "name": "Frink",

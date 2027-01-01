@@ -1,3 +1,8 @@
+import { closeDebugging } from './lib/platform/installed-app';
+
+// Before anything reads what it drops, here and in the windows Frink opens.
+closeDebugging();
+
 // Dev/isolation flag: `electron-vite dev` (ELECTRON_RENDERER_URL) or an isolated built bundle
 // (FRINK_CDP_PORT). Readers isolate the instance: own userData, CDP, mock keychain, frink-dev://.
 export const IS_DEV = !!process.env.ELECTRON_RENDERER_URL || !!process.env.FRINK_CDP_PORT;

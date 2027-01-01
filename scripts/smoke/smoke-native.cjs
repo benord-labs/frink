@@ -91,6 +91,51 @@ async function importPacked(root, name) {
   return import(pathToFileURL(entry).href);
 }
 
+/** How many `ping` commands run on this Windows machine. */
+function pings() {
+  const args = ['/FI', 'IMAGENAME eq PING.EXE', '/NH'];
+  return (
+    spawnSync('tasklist', args, { encoding: 'utf8' }).stdout.match(/^PING\.EXE/gim)?.length ?? 0
+  );
+}
+
+/**
+ * Closing a Windows terminal ends what runs in it, and never by starting Frink's program as Node:
+ * the packaged app refuses that, so a terminal's servers would live on.
+ */
+async function checkWindowsTerminalCloses(root) {
+  const childProcess = require('node:child_process');
+  const { fork } = childProcess;
+  let forks = 0;
+  childProcess.fork = () => {
+    forks += 1;
+    throw new Error('node-pty started the app as Node');
+  };
+  const until = async (isDone, what) => {
+    for (let i = 0; i < 40; i++) {
+      if (isDone()) return;
+      await new Promise((res) => setTimeout(res, 250));
+    }
+    throw new Error(`Windows terminal: ${what}`);
+  };
+  try {
+    const before = pings();
+    const { shell } = ptyCommand();
+    const term = require(join(root, 'node-pty')).spawn(shell, [], { cols: 80, rows: 24 });
+    // The same way Frink closes one (src/main/lib/terminal/windows-close.ts).
+    term._agent._getConsoleProcessList = async () => [];
+    term.onData(() => {});
+    term.write('ping -n 120 127.0.0.1\r');
+    await until(() => pings() > before, 'its command did not start');
+    spawnSync('taskkill', ['/PID', String(term.pid), '/T', '/F']);
+    term.kill();
+    await until(() => pings() === before, 'its command outlived it');
+    if (forks > 0) throw new Error('Windows terminal: closing it started the app as Node');
+  } finally {
+    childProcess.fork = fork;
+  }
+}
+
 /** koffi loads its own native binary, which the voice engine is called through. */
 function checkKoffi(root) {
   const koffi = require(join(packedModulesRoot(root), 'koffi'));
@@ -178,6 +223,10 @@ async function main() {
   console.log('[smoke-native] node:sqlite OK');
   await checkNodePty(root);
   console.log('[smoke-native] node-pty OK');
+  if (process.platform === 'win32') {
+    await checkWindowsTerminalCloses(root);
+    console.log('[smoke-native] closing a Windows terminal OK');
+  }
   checkKoffi(root);
   console.log('[smoke-native] koffi OK');
   await checkAgentSdks(root);
