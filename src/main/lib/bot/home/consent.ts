@@ -230,7 +230,7 @@ export function dropsLine(line: string): boolean {
 
 const TIMED = word(
   [
-    'every|each|daily|hourly|weekly|monthly|weekdays?|weekends?|regularly|tomorrow|tonight|later',
+    'every|each|daily|hourly|weekly|fortnight(?:ly)?|monthly|weekdays?|weekends?|regularly|tomorrow|tonight|later',
     'remind|reminders?|schedule|keep (?:an eye|watch|track|\\p{L}+ing)',
     '(?:in the|this|by|until) (?:morning|afternoon|evening|night|noon|midnight)|at (?:noon|night|midnight)',
     'on (?:mon|tues|wednes|thurs|fri|satur|sun)days?',

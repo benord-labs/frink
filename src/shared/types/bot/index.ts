@@ -19,12 +19,15 @@ export type BotAskKind = (typeof BOT_ASK_KINDS)[number];
 /** From Sunday, as a `Date` counts them. */
 export const BOT_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 
+/** Every so many weeks, counted from the week of a day like 2030-01-31, and never before that day. */
+export type BotWeeks = { every: number; from: string };
+
 /** `time` is local, 'HH:MM'; `weekdays` is Monday to Friday; `day` is of the month, or its last one if
  * that comes first; `at` is epoch ms; `event` is each time the app tells that news. */
 export type BotRoutineWhen =
   | { kind: 'daily'; time: string }
   | { kind: 'weekdays'; time: string }
-  | { kind: 'weekly'; days: (typeof BOT_DAYS)[number][]; time: string }
+  | { kind: 'weekly'; days: (typeof BOT_DAYS)[number][]; time: string; weeks?: BotWeeks }
   | { kind: 'monthly'; day: number; time: string }
   | { kind: 'every'; minutes: number }
   | { kind: 'once'; at: number }
