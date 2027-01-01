@@ -125,6 +125,15 @@ const over = () =>
 const pressYes = ({ id, preview }: store.BotJobRow) =>
   caller.answer({ id, text: SEND_IT, shown: preview ?? '' });
 
+/** What the owner types in the bot's chat: it may wait in the queue there before the bot reads it. */
+const typingIn = (subChatId: string) => ({
+  queues: (wrote: string, id: string) => emitLiveChatEvent(OWNER_WROTE, { subChatId, wrote, id }),
+  reads: async (wrote: string, id: string) => {
+    emitLiveChatEvent(TURN_SENT, { subChatId, wrote, id });
+    await host.say(wrote);
+  },
+});
+
 describe('a yes', () => {
   it('to another question lets nothing go that was stopped before', async () => {
     const seen: unknown[] = [];
@@ -353,12 +362,7 @@ describe('the owner who changes their mind in the chat', () => {
     async (what) => {
       const isChanged = what.startsWith('the new words');
       const subChatId = await openHome();
-      const queues = (wrote: string, id: string) =>
-        emitLiveChatEvent(OWNER_WROTE, { subChatId, wrote, id });
-      const reads = async (wrote: string, id: string) => {
-        emitLiveChatEvent(TURN_SENT, { subChatId, wrote, id });
-        await host.say(wrote);
-      };
+      const { queues, reads } = typingIn(subChatId);
       let text = 'Friday?';
       host.agent = async (turn) => {
         if (await press(turn, letter(text))) return finishes(turn);
@@ -494,8 +498,15 @@ describe('words of the owner that are not about their yes', () => {
 });
 
 describe('one typed yes', () => {
-  it.each(['typed', 'pressed'])('sends one of two messages, the first one %s', async (how) => {
-    await caller.home();
+  async function asksApp(key = 'phone-1', title = 'Post the blue phone'): Promise<void> {
+    const job = { key, title, instructions: 'Post it for 120 pounds.' };
+    await requestJob('stockroom', { ...job, tools: ['get_phone'], sites: [SHOP], files: [] });
+    pass(60_000);
+  }
+
+  /** Two tasks that each wait with a message: to Ana, and behind it to Bob. */
+  async function bothWait() {
+    const { subChatId } = await caller.home();
     const names = new Map<string, string>();
     host.agent = async (turn) => {
       const name = names.get(turn.subChatId) ?? (names.size ? 'To Bob' : 'To Ana');
@@ -509,6 +520,11 @@ describe('one typed yes', () => {
     checkRoutines();
     await vi.waitFor(() => expect([pendingJobs().length, host.turns.size]).toEqual([2, 0]));
     const [first, second] = pendingJobs();
+    return { subChatId, first, second };
+  }
+
+  it.each(['typed', 'pressed'])('sends one of two messages, the first one %s', async (how) => {
+    const { first, second } = await bothWait();
     await host.say('yes');
     if (how === 'pressed') await pressYes(first);
     else expect((await host.use('answer', { id: first.id, reply: 'yes' })).isError).toBeFalsy();
@@ -519,6 +535,43 @@ describe('one typed yes', () => {
     await host.say('yes');
     expect((await host.use('answer', { id: second.id, reply: 'yes' })).isError).toBeFalsy();
     await vi.waitFor(() => expect(sent).toHaveLength(2));
+  });
+
+  const skips = ({ id }: store.BotJobRow) => caller.decide({ id, say: 'no' });
+
+  it.each([
+    ['is read before the first is skipped', ['read', 'skip']],
+    ['waits in the queue while the first is skipped', ['queue', 'skip', 'read']],
+  ])('for the first of two messages does not send the second when it %s', async (_, steps) => {
+    const { subChatId, first, second } = await bothWait();
+    const { queues, reads } = typingIn(subChatId);
+    for (const step of steps) {
+      if (step === 'queue') queues('yes', 'q1');
+      else if (step === 'read') await reads('yes', 'q1');
+      else await skips(first);
+    }
+    expect(pendingJobs().map(({ id }) => id)).toEqual([second.id]);
+    expect((await host.use('answer', { id: second.id, reply: 'yes' })).isError).toBe(true);
+    expect(sent).toEqual([]);
+    await reads('yes', 'q2');
+    expect((await host.use('answer', { id: second.id, reply: 'yes' })).isError).toBeFalsy();
+    await vi.waitFor(() => expect(sent).toEqual(['To Bob']));
+  });
+
+  it('that waits behind other words for the first does not send the second', async () => {
+    const { subChatId, first, second } = await bothWait();
+    const { queues, reads } = typingIn(subChatId);
+    queues('Make it Monday', 'q1');
+    queues('ok, thanks', 'q2');
+    pass(60_000);
+    await reads('Make it Monday', 'q1');
+    const changed = await host.use('answer', { id: first.id, reply: 'Make it Monday' });
+    expect(changed.isError).toBeFalsy();
+    await vi.waitFor(() => expect([pendingJobs().length, host.turns.size]).toEqual([2, 0]));
+    expect(pendingJobs()[0].id).toBe(second.id);
+    await reads('ok, thanks', 'q2');
+    expect((await host.use('answer', { id: second.id, reply: 'ok, thanks' })).isError).toBe(true);
+    expect(sent).toEqual([]);
   });
 
   it.each(['a change it may make', 'a line of its memory'])(
@@ -552,6 +605,43 @@ describe('one typed yes', () => {
     },
   );
 
+  it('for a message that is then skipped starts no job of an app behind it', async () => {
+    const { subChatId } = await caller.home();
+    const { reads } = typingIn(subChatId);
+    host.addApp('ask');
+    host.agent = async (turn) => {
+      if (turn.text.includes('blue phone')) return finishes(turn);
+      await press(turn, letter('Friday?'));
+      await asksForIt(turn);
+    };
+    starts();
+    const message = await question(1);
+    await asksApp();
+    await reads('yes', 'm1');
+    await skips(message);
+    const [work] = pendingJobs();
+    expect((await host.use('answer', { id: work.id, reply: 'yes' })).isError).toBe(true);
+    expect(pendingJobs()).toHaveLength(1);
+    await reads('yes', 'm2');
+    expect((await host.use('answer', { id: work.id, reply: 'yes' })).isError).toBeFalsy();
+  });
+
+  it('for the job of an app that is then skipped does not start the next one', async () => {
+    const { subChatId } = await caller.home();
+    const { reads } = typingIn(subChatId);
+    host.addApp('ask');
+    host.agent = finishes;
+    starts();
+    await asksApp();
+    await asksApp('phone-2', 'Post the red phone');
+    const [first, next] = pendingJobs();
+    await reads('yes', 'm1');
+    await skips(first);
+    expect((await host.use('answer', { id: next.id, reply: 'yes' })).isError).toBe(true);
+    await reads('yes', 'm2');
+    expect((await host.use('answer', { id: next.id, reply: 'yes' })).isError).toBeFalsy();
+  });
+
   it.each(['the job of an app', 'the message of a task'])('is for %s alone', async (first) => {
     await caller.home();
     host.addApp('ask');
@@ -560,12 +650,6 @@ describe('one typed yes', () => {
       if (turn.text.includes('blue phone') || (await press(turn, letter('Friday?'))))
         return finishes(turn);
       await asksForIt(turn);
-    };
-    const asksApp = async () => {
-      const instructions = 'Post it for 120 pounds.';
-      const job = { key: 'phone-1', title: 'Post the blue phone', instructions };
-      await requestJob('stockroom', { ...job, tools: ['get_phone'], sites: [SHOP], files: [] });
-      pass(60_000);
     };
     if (isAppFirst) await asksApp();
     starts();

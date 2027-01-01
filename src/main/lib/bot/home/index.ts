@@ -59,14 +59,30 @@ const LINE_MAX = 140;
 
 let stopWatching: (() => void)[] = [];
 
+/** The ask that stands on the message box. */
+let onTop: string | undefined;
+
+function noteAsk(job: BotJobRow): void {
+  noteShown(askKey(job));
+  const request = requestOf(job);
+  if (request) noteShown(rulesFor(job.sourceId, request).key);
+}
+
+/** An ask that waits behind another shows none of its words. Once another one comes up on the message
+ * box, what the owner wrote before is no yes to a message or to work. A plain question only needs words. */
+function noteTop(): void {
+  const asks = jobsAsking();
+  const key = asks.length > 0 ? askKey(asks[0]) : undefined;
+  if (key === onTop) return;
+  onTop = key;
+  for (const each of asks) if (each.preview || each.ask !== 'question') noteAsk(each);
+}
+
 /** Notes what is put to the owner as it appears, so a reply after it can be told from one before. */
 function noteAsks(): boolean {
   const news = jobsAsking().filter((job) => !wasShown(askKey(job)));
-  for (const job of news) {
-    noteShown(askKey(job));
-    const request = requestOf(job);
-    if (request) noteShown(rulesFor(job.sourceId, request).key);
-  }
+  for (const job of news) noteAsk(job);
+  noteTop();
   return news.length > 0;
 }
 
