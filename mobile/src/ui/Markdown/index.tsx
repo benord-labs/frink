@@ -16,7 +16,8 @@ function markdownStyle(t: Theme) {
     marginTop: 0,
     marginBottom: 14,
   };
-  const heading = { ...body, fontWeight: '600', marginTop: 10, marginBottom: 8 };
+  // Nearer to what it heads than to what came before.
+  const heading = { ...body, fontWeight: '600', marginTop: 14, marginBottom: 6 };
   return {
     paragraph: body,
     h1: { ...heading, fontSize: 22, lineHeight: 28, fontWeight: '700' },
@@ -64,10 +65,10 @@ function markdownStyle(t: Theme) {
       ...body,
       fontSize: 14,
       lineHeight: 20,
-      borderColor: t.border,
+      borderColor: t.borderSubtle,
       borderWidth: 1,
-      headerBackgroundColor: t.fill,
-      headerTextColor: t.text,
+      headerBackgroundColor: 'transparent',
+      headerTextColor: t.muted,
       rowEvenBackgroundColor: 'transparent',
       rowOddBackgroundColor: 'transparent',
       cellPaddingHorizontal: 10,
