@@ -170,6 +170,8 @@ export function tasks(): string {
   const next = comingUp();
   const own = {
     now: localTime(botHost.now()),
+    // Someone on a trip writes from their phone, and means the time where they are.
+    clock: `Every time here is by the clock of the computer Frink runs on, which is set to ${new Intl.DateTimeFormat().resolvedOptions().timeZone}. The owner may be elsewhere.`,
     asleep: readPaused(db),
     comingUp: next.map(({ nextAt, lastRunAt, whenSays, when, ...task }) => ({
       ...task,

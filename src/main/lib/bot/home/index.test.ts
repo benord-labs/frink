@@ -358,6 +358,13 @@ describe('what the owner says', () => {
     const [own] = (await works('tasks')).split('\n');
     expect(JSON.parse(own)).toMatchObject({ comingUp: [{ id }], asleep: false });
   });
+
+  it('is told whose clock its times go by, as the owner may write from a trip', async () => {
+    vi.stubEnv('TZ', 'Asia/Tokyo');
+    const [own] = (await works('tasks')).split('\n');
+    vi.unstubAllEnvs();
+    expect(JSON.parse(own).clock).toMatch('set to Asia/Tokyo');
+  });
 });
 
 describe('a task on any site', () => {
