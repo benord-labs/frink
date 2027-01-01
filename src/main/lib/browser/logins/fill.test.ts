@@ -1,4 +1,5 @@
 import type { HandlerDetails, Session, WebContents } from 'electron';
+import type { BrowserDialogInfo } from '../../../../shared/types/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserCdp } from '../driver';
 import * as guestPolicy from '../safety/guest-policy';
@@ -13,6 +14,13 @@ import { forgetScrubForTests, scrub } from './scrub';
 const SITE = 'https://shop.example';
 const LOGIN = { username: 'sam', password: 'hunter-22', sendsTo: 'https://login.example' };
 
+interface FakeCdp {
+  navGen: number;
+  loading: boolean;
+  pendingDialog: BrowserDialogInfo | null;
+  handleDialog: () => Promise<void>;
+}
+
 /** What the site shows: one screen after the other, each a new document. */
 let screens: FormState[];
 let asked: FormAsk['do'][];
@@ -20,7 +28,18 @@ let isEcho: boolean;
 let filling: FormState;
 /** Each time Frink was told to skip the copies a site stored, or no longer to. */
 let skipped: Array<boolean | undefined>;
-const cdp = { navGen: 1, loading: false, pendingDialog: null };
+const cdp: FakeCdp = {
+  navGen: 1,
+  loading: false,
+  pendingDialog: null,
+  handleDialog: async () => {
+    cdp.pendingDialog = null;
+    screens = [behind];
+  },
+};
+/** A message box the page answers a login with, and what it shows once that is closed. */
+let opens: BrowserDialogInfo | null;
+let behind: FormState;
 const events = new Set<BrowserCdpListener>();
 /** What became of the requests of the page that the test holds up. */
 let requests: string[];
@@ -52,6 +71,10 @@ function answer(ask: FormAsk): FormState {
     for (const event of events) event('Fetch.requestPaused', requestPaused);
     return filling;
   }
+  if (opens) {
+    cdp.pendingDialog = opens;
+    return filling;
+  }
   if (filling === 'sent') {
     if (screens.length > 1) screens.shift();
     cdp.navGen += 1;
@@ -64,10 +87,11 @@ beforeEach(() => {
   skipped = [];
   requests = [];
   leavesFor = null;
+  opens = null;
   events.clear();
   isEcho = false;
   filling = 'sent';
-  Object.assign(cdp, { navGen: 1, loading: false });
+  Object.assign(cdp, { navGen: 1, loading: false, pendingDialog: null });
   let now = 0;
   // Every look at the clock is half a second later, so no test waits for real.
   vi.spyOn(Date, 'now').mockImplementation(() => (now += 500));
@@ -116,10 +140,27 @@ describe('signing in to a page', () => {
     ['wrong', ['both', 'both']],
     ['wrong', ['both', 'refused']],
     ['wrong', ['username', 'username']],
+    // Both of these can follow a wrong login, so it is not kept as one that works.
+    ['new', ['both', 'new']],
+    ['new', ['username', 'new']],
   ])('ends as %s after the screens %s', async (end, shown) => {
     screens = [...shown];
     expect(await run()).toBe(end);
   });
+
+  it.each([
+    ['alert', 'both', 'wrong'],
+    ['alert', 'none', 'sent'],
+    ['confirm', 'both', 'slow'],
+  ] as const)(
+    'after a page answers with %s and then shows %s, ends as %s',
+    async (type, then, end) => {
+      screens = ['both'];
+      opens = { type, message: 'Wrong password' };
+      behind = then;
+      expect(await run()).toBe(end);
+    },
+  );
 
   it('says so when the site had not answered in time', async () => {
     screens = ['both'];
@@ -223,6 +264,19 @@ describe('signing in to a page', () => {
     await run();
     expect(skipped).toEqual([true, false]);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('lets the site use it again before the next one gets its turn at the page', async () => {
+    screens = ['both', 'none'];
+    let atTurnEnd: typeof skipped = [];
+    const exclusive = async <T>(work: () => Promise<T>) => {
+      const value = await work();
+      atTurnEnd = [...skipped];
+      return value;
+    };
+    vi.spyOn(BrowserCdp.for(page.webContents), 'exclusive').mockImplementation(exclusive);
+    await run();
+    expect(atTurnEnd).toEqual([true, false]);
   });
 
   it('skips it no longer after the login could not be typed', async () => {
