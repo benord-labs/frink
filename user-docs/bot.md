@@ -116,18 +116,20 @@ When the bot gives a sub-agent work that may end in a message, it also says what
 With it on, the bot, every sub-agent that works for it and every Flow it starts show you a message on a card before they send it in Frink's browser. The card has the whole text and the site, and who it is for when the page shows an email address or has a box for it, on your computer and your iPhone.
 
 - Only a button on the card counts as a yes. A "yes" in the chat, on a page or from another agent does not.
+- Tell the bot that a message should not go, or should say something else, and it closes the card for you, also one from a sub-agent, a Flow it started or a connected service. In the chat of a sub-agent, anything you write except a bare yes closes that sub-agent's card.
 - A yes is for those exact words, once, and runs out after an hour. If the words change, it asks again.
 - The card waits for up to a day, and is there again if Frink restarts. When you answer, the bot carries on. If nobody answers, the card closes and the bot tells you what it did not send.
-- A step of a Flow waits a few minutes for your yes. After that the Flow stops and asks for you: press yes on the card, then answer the Flow.
+- A step of a Flow waits a few minutes for your yes. After that the Flow stops and asks for you. Answer the Flow first, with any words: the message then comes on a new card, and you press yes on that one.
 - Frink can miss a page that sends as soon as a file is attached, and a script that sends by itself instead of pressing the page's button, or presses it only once something else on the page has answered.
 - **Always allow** lets it send on that site without showing you, for example where it answers buyers. You can remove that in [Settings → Permissions](permissions.md).
 - It can't always tell what a button does. While its text is on the page it may also ask before a button that sends nothing.
 - A few words in a one-line box can be an answer to someone, or only a name or a price. The bot then has to say which before it goes on, and it can get that wrong.
 - With a connected service, such as Gmail, you see a card with what the tool is given. It asks before every tool that the service does not mark as only reading or as a private draft. A rule of yours that allows the tool still counts.
 - A command that would send a message is stopped by Claude's reviewer in Auto. Agents other than Claude have only their own reviewer for commands.
-- A task of yours that runs at a set time stops and asks, with the exact words below its question. Press **Yes, send it**, or answer with just a yes, and it sends those words, once. Any other answer, such as "yes, but say Monday", sends nothing: the bot reads it, and asks again with the new words.
+- A task of yours that runs at a set time stops and asks, with the exact words below its question. Press **Yes, send it**, or answer with just a yes, and it sends those words, once. Any other answer, such as "yes, but say Monday", sends nothing: the bot reads it, and asks again with the new words. It also takes back a yes that was not used yet, and so does a yes to a question that is not about a message. If two tasks wait, a typed yes is for the first one only.
+- Changed your mind right after a yes? Write anything in the same chat, such as "no, wait", and that yes is over if the message has not gone yet, also when the bot is busy and your words wait in the queue. What you typed before the yes doesn't count. In the bot's own chat this is for everything that is on its way, so it may ask once more, even if you only wrote "thanks". The bot is always told when a yes is over.
 
-An app's jobs are not held: they send only on the sites the app named, as described below.
+An app's jobs are not held: they send only on the sites the app named, as described below. Nor is what a task of yours sends with an app's own tools.
 
 ## What it can and can't do in the background
 

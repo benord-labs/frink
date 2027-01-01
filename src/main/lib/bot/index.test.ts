@@ -33,6 +33,7 @@ import { type JobRequest, requestJob, retryJob } from './requests';
 import { checkRoutines, comingUp, saveRoutine } from './routines';
 import { BOT_TIMING, startJobs } from './runner';
 import { botScope, resetBotScopesForTests } from './scope';
+import { saveAsksToSend } from './sends/setting';
 import * as store from './store';
 import { type AgentTurn, finishes, SHOP, TestHost, worksForever } from './test-host';
 import { repeatSchemas } from './when';
@@ -936,8 +937,9 @@ describe('routines', () => {
       const scope = botScope(subChatId);
       if (!scope?.isOwnTask) throw new Error('It is not one of their tasks.');
       scope.held = 'To: desk@shop.example\n\nIs Friday still fine?';
-      return call('bot_ask', { question: 'May I send this?', kind: 'question' });
+      return call('bot_ask', { question: 'May I send this?', kind: 'question', sendsHeld: true });
     };
+    saveAsksToSend(host.db, true);
     await save({ ...daily, appIds: [] });
     later(DAY_MS);
     const [job] = await jobs();

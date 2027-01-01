@@ -68,18 +68,20 @@ describe('queuedSendMetadata', () => {
     };
 
     expect(queuedSendMetadata(item)).toEqual({
-      metadata: { source: 'flow-dispatch', dispatchTaskId: 't1' },
+      metadata: { queuedAs: 'q', source: 'flow-dispatch', dispatchTaskId: 't1' },
     });
   });
 
   it('carries a task id alone for a non-headless dispatch', () => {
     const item = { ...createQueueItem('q', 'task prompt'), dispatchTaskId: 't1' };
 
-    expect(queuedSendMetadata(item)).toEqual({ metadata: { dispatchTaskId: 't1' } });
+    expect(queuedSendMetadata(item)).toEqual({
+      metadata: { queuedAs: 'q', dispatchTaskId: 't1' },
+    });
   });
 
-  it('adds no metadata key for a typed message', () => {
-    expect(queuedSendMetadata(createQueueItem('q', 'hi'))).toEqual({});
+  it('carries only the id it had in the queue for a typed message', () => {
+    expect(queuedSendMetadata(createQueueItem('q', 'hi'))).toEqual({ metadata: { queuedAs: 'q' } });
   });
 });
 

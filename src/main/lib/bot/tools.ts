@@ -17,6 +17,7 @@ import {
   readsOnly,
   takeBlockedNote,
 } from './scope';
+import { sendRule } from './sends/rule';
 import { onceSchema } from './when';
 
 const SAID_MAX = 1_000;
@@ -28,6 +29,10 @@ const ASKED =
   'The owner has a question about this to answer already, so this one was not asked. Leave it, do the rest of the job, and end it with bot_finish.';
 const NO_PAGE =
   'The owner does not get to see a page of this job, which stays signed out. Look on another site. If no other has it, end the job with bot_finish and say so.';
+const HELD_OR_NOT =
+  'Frink stopped a message of yours. Say in sendsHeld whether this question asks to send it exactly as it stands.';
+const WRITE_FIRST =
+  'Not asked yet. The owner wants to see each message as it stands on the page. If these words are to be sent on one of your sites, write them there now and press the button that sends them: Frink stops it before it goes, and you then ask once, with sendsHeld true. If not, call bot_ask again just as you did.';
 /** What stands between a summary and its proof. */
 export const PROOF = '\nProof: ';
 
@@ -101,6 +106,12 @@ const askSchema = z
       .enum(BOT_ASK_KINDS)
       .describe(
         'sign_in for a login, human_check for a CAPTCHA or a code, warning for a notice about the account: the owner deals with those on the page. question for anything they can answer in words.',
+      ),
+    sendsHeld: z
+      .boolean()
+      .optional()
+      .describe(
+        'Only after Frink stopped a message in this turn: true if you ask whether to send that message exactly as it stands. False for any other question, such as whether to write something else.',
       ),
     about: z
       .string()
@@ -194,17 +205,26 @@ export function botToolList<T extends { name: string }>(subChatId: string | unde
 const canChange = (scope: BotScope): boolean =>
   !readsOnly(scope) && 'size' in scope.sites && scope.sites.size > 0;
 
+/** The question a job ends with, and the words that go with it. */
+function readAsk(
+  { held }: BotScope,
+  { question, kind, about, words, to, sendsHeld }: z.infer<typeof askSchema>,
+): BotOutcome | { refusal: string } {
+  const isHeld = kind === 'question' && held !== undefined;
+  if (isHeld && sendsHeld === undefined) return { refusal: HELD_OR_NOT };
+  // Frink adds those words itself: the owner says yes to them, not to what the agent says of them.
+  const said = words ? `To: ${to}\n\n${words}` : null;
+  const preview = (isHeld && sendsHeld && held) || said;
+  return { question: question.slice(0, SAID_MAX), ask: kind, about: about || null, preview };
+}
+
 function readOutcome(
   scope: BotScope,
   { name, arguments: args }: ToolCall,
 ): BotOutcome | { refusal: string } {
   const parsed = name === BOT_FINISH ? finishSchema.safeParse(args) : askSchema.safeParse(args);
   if (!parsed.success) return { refusal: z.prettifyError(parsed.error) };
-  if ('question' in parsed.data) {
-    const { question, kind, about, words, to } = parsed.data;
-    const preview = words ? `To: ${to}\n\n${words}` : null;
-    return { question: question.slice(0, SAID_MAX), ask: kind, about: about || null, preview };
-  }
+  if ('question' in parsed.data) return readAsk(scope, parsed.data);
   const {
     ok,
     summary,
@@ -237,6 +257,15 @@ function readOutcome(
 const isAskedAlready = ({ isAsked }: BotScope, outcome: BotOutcome): boolean =>
   'question' in outcome && outcome.about !== null && !!isAsked?.(outcome.about);
 
+/** Whether the owner would be asked twice: about the words now, and about the page that has them later.
+ * An app's tool sends without being stopped, so a job that has one asks first. */
+function asksTooSoon(scope: BotScope, outcome: BotOutcome): boolean {
+  const isWords = 'ask' in outcome && outcome.ask === 'question' && outcome.preview !== null;
+  if (!isWords || outcome.preview === scope.held || scope.isSentToPage) return false;
+  if (!canChange(scope) || scope.apps.length > 0) return false;
+  return sendRule(scope) === 'show';
+}
+
 /** The agent says that its job is done, or stops it with a question. */
 async function endJob(scope: BotScope, call: ToolCall): Promise<McpToolResult> {
   const outcome = readOutcome(scope, call);
@@ -245,6 +274,10 @@ async function endJob(scope: BotScope, call: ToolCall): Promise<McpToolResult> {
   // On such a page the owner could sign in, and later jobs would then have that account.
   if (scope.isSignedOut && 'ask' in outcome && outcome.ask !== 'question') {
     return toolResult(NO_PAGE, true);
+  }
+  if (asksTooSoon(scope, outcome)) {
+    scope.isSentToPage = true;
+    return toolResult(WRITE_FIRST, true);
   }
   scope.outcome = outcome;
   // Taken now, as no tool can move the page anymore and it still is what the bot just saw.

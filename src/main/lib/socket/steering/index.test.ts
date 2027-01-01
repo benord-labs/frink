@@ -15,7 +15,7 @@ import type { UIMessageChunk } from '../../claude/types';
 import { __resetSessionsForTest, createSession, getSession } from '../claude-session-registry';
 import { createClaudeTurnContext } from '../claude-turn-context';
 import { runTurn } from '../execution/claude-session-loop';
-import { onLiveChatEvent, TURN_STEERED } from '../streaming/live-stream/events';
+import { onLiveChatEvent, OWNER_WROTE, TURN_STEERED } from '../streaming/live-stream/events';
 import { steerActiveTurn } from './index';
 
 /** The part of a Codex `turn/steer` request these tests read. */
@@ -243,6 +243,16 @@ describe('steerActiveTurn', () => {
     expect(heard).toEqual(['c-heard', 'codex-heard']);
     finish();
     await done;
+  });
+
+  it('says what the owner wrote even when the agent cannot take it', async () => {
+    const heard: unknown[] = [];
+    const stop = onLiveChatEvent(({ channel, subChatId, wrote }) => {
+      if (channel === OWNER_WROTE) heard.push([subChatId, wrote]);
+    });
+    await steerActiveTurn('ghost', { text: 'No, wait' });
+    stop();
+    expect(heard).toEqual([['ghost', 'No, wait']]);
   });
 
   it('refuses when no session exists at all', async () => {

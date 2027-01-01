@@ -6,7 +6,7 @@ import type { BrowserGrantKind, DevServerTarget } from '../../../../shared/types
 import type { ChatArtifact } from '../../../../shared/types/chat-artifacts';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
 import { botScope } from '../../bot/scope';
-import { askToSend, gateFor } from '../../bot/sends';
+import { askToSend, gateFor, isSeen } from '../../bot/sends';
 import { getBrowserRegistry } from '../../browser';
 import {
   beginAgentAction,
@@ -119,6 +119,8 @@ export type BrowserToolDeps = {
   sends: {
     gateFor: (ctx: BrowserToolContext) => MaySend | undefined;
     ask: (ctx: BrowserToolContext, written: Written) => Promise<string | null>;
+    /** Whether that yes came from a card, not from a rule of the owner's. */
+    isSeen: (ctx: BrowserToolContext, written: Written) => boolean;
   };
   artifactsDir: (subChatId: string) => string;
   /** Where the files the user attached to a chat are. */
@@ -168,7 +170,7 @@ export const DEFAULT_BROWSER_TOOL_DEPS: BrowserToolDeps = {
   saveScreenshot: saveScreenshotArtifact,
   publish: publishChatArtifact,
   checkFileRead: (ctx, filePath) => checkFileRead(ctx, filePath),
-  sends: { gateFor, ask: askToSend },
+  sends: { gateFor, ask: askToSend, isSeen },
   artifactsDir: (subChatId) => subChatArtifactsDir(subChatId),
   attachedDir: (subChatId) => pastedDirFor(subChatId),
 };

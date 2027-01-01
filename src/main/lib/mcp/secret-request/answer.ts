@@ -117,7 +117,13 @@ export async function answerSecretRequest(
     chatId: request.chatId,
     subChatId: answer.subChatId,
     projectId: chat?.projectId ?? '',
-    userMessage: { id: randomUUID(), role: 'user', parts: [{ type: 'text', text }] },
+    userMessage: {
+      id: randomUUID(),
+      role: 'user',
+      parts: [{ type: 'text', text }],
+      // Frink's words: the owner only pressed a button.
+      metadata: { source: 'secret-request' },
+    },
   };
   await sendMessage(payload, {
     rejectIfBusy: true,

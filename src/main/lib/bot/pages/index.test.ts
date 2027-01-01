@@ -4,7 +4,7 @@ import { botPages } from '../../db/schema/bot-pages';
 import { startBot, stopBot } from '..';
 import { botHost } from '../host';
 import { requestJob } from '../requests';
-import { answerJob, BOT_TIMING } from '../runner';
+import { BOT_TIMING, giveAnswer } from '../runner';
 import { resetBotScopesForTests } from '../scope';
 import { getJob, insertJob } from '../store';
 import { type AgentTurn, finishes, SHOP, TestHost } from '../test-host';
@@ -83,7 +83,7 @@ it('carries on after an answer without counting the page that was open already',
   const { id } = await ask('one');
   await over(id, 'needs_you');
   host.now += 60_000;
-  answerJob(id, 'The blue one');
+  giveAnswer(id, 'The blue one');
   await over(id, 'done');
   expect(readTrails()[0].pages).toEqual([
     { url: `${SHOP}/inbox`, ms: 1000 },

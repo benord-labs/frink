@@ -126,16 +126,20 @@ export type AgentQueueItem = {
   attachmentsLost?: true;
 };
 
-type QueuedSendMetadata = { source?: typeof FLOW_DISPATCH_SOURCE; dispatchTaskId?: string };
-type QueuedSendFields = { metadata?: QueuedSendMetadata };
+type QueuedSendMetadata = {
+  source?: typeof FLOW_DISPATCH_SOURCE;
+  dispatchTaskId?: string;
+  queuedAs: string;
+};
+type QueuedSendFields = { metadata: QueuedSendMetadata };
 
-/** The metadata a queued item's manual send must carry, as the auto-drain sends it; nothing for a
- * typed message. */
+/** The metadata a queued item carries when it is sent. Its id tells main that these are words it heard
+ * of when they were typed, and not new ones. */
 export function queuedSendMetadata(item: AgentQueueItem): QueuedSendFields {
-  const metadata: QueuedSendMetadata = {};
+  const metadata: QueuedSendMetadata = { queuedAs: item.id };
   if (item.source) metadata.source = item.source;
   if (item.dispatchTaskId) metadata.dispatchTaskId = item.dispatchTaskId;
-  return Object.keys(metadata).length > 0 ? { metadata } : {};
+  return { metadata };
 }
 
 export function isInternalQueueItem(item: AgentQueueItem | undefined): boolean {

@@ -24,6 +24,12 @@ import { listWakeHolds } from '../../socket/execution/wake-hold-registry-view';
 import { steerActiveTurn } from '../../socket/steering';
 import { getLiveStreamSeed, listLiveStreamHeaders } from '../../socket/streaming/live-stream';
 import {
+  ownerWrote,
+  turnAsked,
+  turnFailed,
+  waitOver,
+} from '../../socket/streaming/live-stream/events';
+import {
   listPendingMoveChatRequests,
   listPendingPermissionRequests,
 } from '../../socket/streaming/pending-permission';
@@ -62,6 +68,7 @@ const messageSchema = z.object({
       // Who stamped the message (a Flow dispatch, a Work Queue task's opening): main reads it to
       // tell machine text from a person's.
       source: z.string().optional(),
+      queuedAs: z.string().optional(),
     })
     .optional(),
 });
@@ -81,6 +88,9 @@ const executionSettingsSchema = z.object({
   // Claude Ultra tier: CLI session `ultracode` (parallel-agent orchestration).
   ultra: z.boolean().optional(),
 });
+
+/** A message in the window's queue, by the id it has there. */
+const waitingMessage = z.object({ subChatId: z.string().min(1), id: z.string().min(1) });
 
 export const socketRouter = router({
   /**
@@ -173,6 +183,7 @@ export const socketRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
+      turnAsked(input);
       try {
         await sendMessage({
           ...input,
@@ -182,6 +193,7 @@ export const socketRouter = router({
         });
         return { success: true as const };
       } catch (error) {
+        turnFailed(input);
         return {
           success: false as const,
           reason: error instanceof Error ? error.message : 'Failed to send message',
@@ -225,6 +237,17 @@ export const socketRouter = router({
         };
       }
     }),
+
+  /** The owner's message waits in the window's queue. Main hears of it now, as it may take back a yes
+   * before the turn ends. */
+  noteQueued: publicProcedure
+    .input(waitingMessage.extend({ text: z.string() }))
+    .mutation(({ input }) => ownerWrote(input.subChatId, input.text, input.id)),
+
+  /** It left the queue: it is on its way to the agent, or the owner took it out. */
+  noteUnqueued: publicProcedure
+    .input(waitingMessage)
+    .mutation(({ input }) => waitOver(input.subChatId, input.id)),
 
   /** Start the chat's Claude CLI ahead of its send, from what that send would carry. */
   prewarmClaudeSession: publicProcedure

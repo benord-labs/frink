@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageSendPayload } from '../../client';
-import { classifyMessageOrigin, describeDelivery } from './origin';
+import { classifyMessageOrigin, describeDelivery, typedIn } from './origin';
 
 const typed: MessageSendPayload = {
   chatId: 'c1',
@@ -78,5 +78,36 @@ describe('describeDelivery', () => {
       dispatchTaskId: undefined,
       messageSource: 'work-queue',
     });
+  });
+});
+
+describe('typedIn', () => {
+  const from = (over: Partial<MessageSendPayload> = {}, text = 'No, wait') =>
+    typedIn({
+      ...typed,
+      ...over,
+      userMessage: { ...typed.userMessage, parts: [{ type: 'text', text }], ...over.userMessage },
+    });
+  const stamped = (metadata: MessageSendPayload['userMessage']['metadata']) =>
+    from({
+      userMessage: { id: 'u', role: 'user', parts: [{ type: 'text', text: 'x' }], metadata },
+    });
+
+  it('gives what a person typed, under the id it had since', () => {
+    expect(from()).toEqual({ wrote: 'No, wait', id: 'u-typed' });
+    const waited = { sessionId: 'sess-1', queuedAs: 'q1' };
+    expect(stamped(waited)).toEqual({ wrote: 'x', id: 'q1' });
+  });
+
+  it.each([
+    ['a turn its session began by itself', from({ selfStarted: true })],
+    ['an older message sent again', from({ trigger: 'regenerate-message' })],
+    ['a wake of Frink', from({}, '<!--FRINK_HIDDEN_WAKE-->Go on.')],
+    ['a task', from({ dispatchTaskId: 't' })],
+    ['another agent', stamped({ source: 'sub-agent' })],
+    ['a secret that was saved', stamped({ source: 'secret-request' })],
+    ['carrying on after a limit', stamped({ limitCarryOn: { at: 1 } })],
+  ])('gives nothing for %s', (_who, words) => {
+    expect(words).toBeNull();
   });
 });

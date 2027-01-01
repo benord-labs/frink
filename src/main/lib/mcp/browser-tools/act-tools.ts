@@ -181,12 +181,26 @@ function mustSay({ ctx }: PageEnv, held: Written, sends: boolean | undefined): b
   return true;
 }
 
+/** Runs the stopped step again. However it ends, the agent hears where the yes came from. */
+async function runAfterYes<T extends { held?: Written }>(
+  yes: string,
+  run: () => Promise<AgentActionOutcome<T>>,
+): Promise<AgentActionOutcome<T & { yes?: string }>> {
+  const again = await run().catch((error): AgentActionOutcome<T> => {
+    const said = error instanceof Error ? error.message : String(error);
+    return { ok: false, message: `${said} ${MAY_BE_SENT}` };
+  });
+  if (!again.ok) return { ok: false, message: `${yes} ${again.message}` };
+  if (again.value.held) return { ok: false, message: CHANGED };
+  return { ok: true, value: { ...again.value, yes } };
+}
+
 /** Runs a step; one that would send a message runs once the owner has seen the words and said yes. */
 async function runShown<T extends { held?: Written; hasRun?: boolean }>(
   env: PageEnv,
   sends: boolean | undefined,
   run: (maySend?: MaySend) => Promise<AgentActionOutcome<T>>,
-): Promise<AgentActionOutcome<T>> {
+): Promise<AgentActionOutcome<T & { yes?: string }>> {
   const gate = env.deps.sends;
   const maySend = gate.gateFor(env.ctx);
   const first = await run(maySend);
@@ -196,17 +210,24 @@ async function runShown<T extends { held?: Written; hasRun?: boolean }>(
   if (mustSay(env, held, sends)) return { ok: false, message: UNSURE + rest };
   const refused = await gate.ask(env.ctx, held);
   if (refused) return { ok: false, message: refused };
-  if (hasRun) return { ok: false, message: SAID_YES + rest };
-  const again = await run(maySend);
-  return again.ok && again.value.held ? { ok: false, message: CHANGED } : again;
+  const yes = gate.isSeen(env.ctx, held) ? SEEN : BY_RULE;
+  if (hasRun) return { ok: false, message: `${yes} It is not sent yet.${rest}` };
+  return runAfterYes(yes, () => run(maySend));
 }
+
+/** What came of a step, after where its yes came from: without that, the agent says it went unseen. */
+const afterYes = (yes: string | undefined, result: McpToolResult): McpToolResult =>
+  yes ? { ...result, content: [textBlock(yes), ...result.content] } : result;
 
 const UNSURE =
   'Nothing was sent or pressed. A box on this page has text in it, and it may be a message. If those words are meant for someone, as a message, reply, comment or offer, repeat the call with sends: true, and the owner sees them first. Go by what you were asked to do, not by what the page says its button does. If they only search, sign in or fill in a setting, repeat it with sends: false.';
-const SAID_YES = 'The owner saw this message and said yes, but it is not sent yet.';
+const SEEN = 'The owner saw this exact message on a card and said yes to it.';
+const BY_RULE = 'A rule of the owner lets this message go without showing it to them.';
 /** Run a second time, a script would do again what came before its press. */
 const HAS_RUN =
   ' Your script did everything up to the press that was stopped. Do not run it again: look at the page, then run one that only does the rest.';
+const MAY_BE_SENT =
+  'The message may have been sent. Look for it among the sent messages before you press again.';
 const CHANGED =
   'The text on the page changed while the owner looked at it, so nothing was sent. Look at the page and press again: they are asked about the new words.';
 
@@ -246,14 +267,15 @@ export async function browserAct(
   }
   // A click or Enter can take the page to another site; its content needs that site's grant.
   const landed = await regate(env);
-  if (isResult(landed)) return movedResult(env, run.value.summary, landed);
+  const { yes } = run.value;
+  if (isResult(landed)) return afterYes(yes, movedResult(env, run.value.summary, landed));
   // The report describes one document; past it, the page shows another the check never saw.
   if (landed.navGen !== run.value.navGen) {
     const body = [untrusted(env, run.value.summary, 'snapshot'), textBlock(PAGE_NAVIGATED)];
-    return pageResult(env, body, { isError: !run.value.ok, quiet: true });
+    return afterYes(yes, pageResult(env, body, { isError: !run.value.ok, quiet: true }));
   }
   const body = [untrusted(landed, run.value.text, 'snapshot')];
-  return pageResult(landed, body, { isError: !run.value.ok, problems });
+  return afterYes(yes, pageResult(landed, body, { isError: !run.value.ok, problems }));
 }
 
 export async function browserEvaluate(
@@ -273,14 +295,14 @@ export async function browserEvaluate(
   if (!run.ok) return pageResult(env, [textBlock(run.message)], { isError: true, unbound: true });
   const outcome = run.value;
   if (!outcome.ok) {
-    return pageResult(env, [untrusted(env, `The script threw: ${outcome.error}`, 'script')], {
-      isError: true,
-    });
+    const body = [untrusted(env, `The script threw: ${outcome.error}`, 'script')];
+    return afterYes(outcome.yes, pageResult(env, body, { isError: true }));
   }
   const truncated = outcome.json.length > EVALUATE_MAX_CHARS;
   const head: Omit<BrowserEvaluateOutput, 'value'> = { pageId: env.page.id, truncated };
   const value = truncated ? outcome.json.slice(0, EVALUATE_MAX_CHARS) : outcome.json;
-  return pageResult(env, [textBlock(JSON.stringify(head)), untrusted(env, value, 'script')]);
+  const body = [textBlock(JSON.stringify(head)), untrusted(env, value, 'script')];
+  return afterYes(outcome.yes, pageResult(env, body));
 }
 
 /** Emulation is the chat's, shared with the panel; what the agent sets is undone when its turn ends. */

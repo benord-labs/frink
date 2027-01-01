@@ -3,8 +3,9 @@ import type { AppBotRequest, BotDecision } from '../../../../shared/types/bot';
 import { setAppBotMode } from '../../apps';
 import { findApp } from '../../apps/installed';
 import { botHost } from '../host';
-import { allowJob, answerJob, cancelJob, MOVED_ON } from '../runner';
+import { allowJob, cancelJob, giveAnswer, MOVED_ON } from '../runner';
 import { type BotJobRow, getJob, jobsIn } from '../store';
+import { isOnlyYes, noteShown } from './consent';
 
 /** Matches the order of asks in the chat on the computer and phone. */
 export const pendingJobs = (): BotJobRow[] =>
@@ -38,17 +39,33 @@ export async function decide(decision: BotDecision): Promise<void> {
   allowJob(job.id, decision.say);
 }
 
+/** A yes is for one thing: to the messages that wait beside it the owner has to say it again. After one
+ * to a message they say it again to everything. Without a job it was a yes to something else. */
+export function usedUp(job?: BotJobRow): void {
+  for (const other of pendingJobs())
+    if (other.id !== job?.id && (job?.preview || other.preview)) noteShown(askKey(other));
+}
+
+/** The owner answers what a task asked, with its button or in their own words. */
+export function answerAsk(id: string, text: string, shown?: string): void {
+  const job = getJob(botHost.getDatabase(), id);
+  giveAnswer(id, text, shown);
+  if (job && isOnlyYes(text)) usedUp(job);
+}
+
 /** Passes on what the owner said in the chat; returns what is wrong with it, if anything. */
 export async function answerFor(job: BotJobRow, reply: string): Promise<string | null> {
   const { id } = job;
   const say = reply.trim().toLowerCase();
   if (job.state === 'needs_you') {
     if (say === 'no' && job.ask !== 'question') cancelJob(id, 'no');
-    else answerJob(id, reply);
+    else answerAsk(id, reply);
     return null;
   }
-  if (say === 'yes' || say === 'no') await decide({ id, say });
-  else if (say === 'always') {
+  if (say === 'yes' || say === 'no') {
+    await decide({ id, say });
+    if (say === 'yes') usedUp(job);
+  } else if (say === 'always') {
     const shown = requestOf(job);
     if (!shown) return 'This app is gone.';
     await decide({ id, say, shown });

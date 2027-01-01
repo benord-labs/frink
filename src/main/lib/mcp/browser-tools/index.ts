@@ -121,6 +121,7 @@ function withoutPasswords(deps: BrowserToolDeps): BrowserToolDeps {
         return mayGo && ((written, ...rest) => mayGo(scrubAll(written, scrubShown), ...rest));
       },
       ask: (ctx, written) => sends.ask(ctx, scrubAll(written, scrubShown)),
+      isSeen: (ctx, written) => sends.isSeen(ctx, scrubAll(written, scrubShown)),
     },
   };
 }

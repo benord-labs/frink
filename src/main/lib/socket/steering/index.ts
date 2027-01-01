@@ -24,7 +24,7 @@ import {
 import { createMessageProvenance } from '../execution/message-provenance';
 import { codexComposerContext, projectComposerContext } from '../execution/prompt-prefix';
 import { withSavedPictures } from '../streaming/image-parts';
-import { emitLiveChatEvent, TURN_STEERED } from '../streaming/live-stream/events';
+import { emitLiveChatEvent, ownerWrote, TURN_STEERED } from '../streaming/live-stream/events';
 
 /**
  * The steer's own trace in the transcript, rendered as a card INSIDE the running assistant message.
@@ -161,6 +161,8 @@ export async function steerActiveTurn(
 ): Promise<SteerOutcome> {
   // Nobody writes in the bot's chats, not even while a job runs.
   if (botScope(subChatId)) return 'not-steerable';
+  // Said first: words the agent cannot take now still count, as they may take back a yes.
+  ownerWrote(subChatId, message.text);
   // Pin the turn SYNCHRONOUSLY, before the push and before any await, so the marker can only ever
   // land on the turn this steer actually joined.
   const steeredTurn = getSession(subChatId)?.currentTurn ?? null;
