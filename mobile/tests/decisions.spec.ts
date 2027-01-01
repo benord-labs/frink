@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { MobileQuestion } from '@frink/shared/types/remote/mobile';
 import { openApp, type AppState } from './fixtures/app';
-import { conversation, messageBox, openChat, requestsOf } from './fixtures/chat';
+import { changeChat, conversation, messageBox, openChat, requestsOf } from './fixtures/chat';
 import { overviewFixture } from './fixtures/data';
 import { openDestination } from './fixtures/navigation';
 
@@ -158,6 +158,38 @@ test.describe('questions and permissions', () => {
     await card.getByRole('button', { name: 'Show more' }).click();
     await expect(card.getByRole('button', { name: 'Show less' })).toBeVisible();
     await expect.poll(end).toBeGreaterThan(0);
+  });
+
+  test('a double tap allows one permission, not also the one that moves up', async ({ page }) => {
+    const ask = (requestId: string) => ({
+      requestId,
+      chatId: 'chat-1',
+      subChatId: 'sub-1',
+      title: `Run ${requestId}`,
+      description: `bun run ${requestId}`,
+      supported: true,
+    });
+    const state = await openApp(page, {
+      data: { chat: conversation({ permissions: [ask('one'), ask('two')] }) },
+      respond: (input) => {
+        if (input.type === 'respondPermission')
+          changeChat(state, conversation({ permissions: [ask('two')] }));
+        return undefined;
+      },
+    });
+    await openChat(page);
+    const allow = page.getByRole('button', { name: 'Allow this time', exact: true });
+    await expect(allow).toHaveCount(2);
+    await expect(allow.last()).toBeEnabled();
+    await allow.first().click();
+    await expect(page.getByText('Run one')).toHaveCount(0);
+    const { x, y } = (await allow.boundingBox())!;
+    await page.mouse.click(x + 20, y + 10);
+    await page.waitForTimeout(300);
+    const allowed = () => requestsOf(state, 'respondPermission').map((each) => each.requestId);
+    expect(allowed()).toEqual(['one']);
+    await allow.click();
+    await expect.poll(allowed).toEqual(['one', 'two']);
   });
 
   test('a permission is allowed this time from the phone', async ({ page }) => {

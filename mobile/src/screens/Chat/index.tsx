@@ -10,6 +10,7 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
+  useWindowDimensions,
   View,
   type KeyboardEventName,
 } from 'react-native';
@@ -30,7 +31,7 @@ import { Screen } from '../../ui/screen';
 import { GUTTER, space, useTheme } from '../../ui/theme';
 import { NewChat } from '../NewChat';
 import { BotCustomize } from './Bot/customize';
-import { BotQueue } from './Bot/queue';
+import { BotQueue, queueRoom } from './Bot/queue';
 import { useBotChat } from './Bot/use-bot-chat';
 import { chatPollInterval, decisionStillOpen, showsComposer } from './chat-state';
 import { Composer, useComposerAttachments, useComposerState, useSharedInto } from './Composer';
@@ -163,6 +164,8 @@ function ChatView({
   const headerHeight = useHeaderHeight();
   const keyboard = useKeyboardShown();
   const [composerHeight, setComposerHeight] = useState(0);
+  const { fontScale } = useWindowDimensions();
+  const [room, setRoom] = useState(0);
   const [subChatId, setSubChatId] = useState(initialSubChatId);
   const target = subChatId && subChatId !== initialSubChatId ? undefined : decisionTarget;
   const resource = useChatResource(id, subChatId);
@@ -253,6 +256,8 @@ function ChatView({
       {customizing && bot?.home?.replyTimes && (
         <BotCustomize
           replyTimes={bot.home.replyTimes}
+          asksToSend={bot.home.asksToSend}
+          comingUp={bot.home.comingUp}
           onSaved={bot.refresh}
           onClose={() => setCustomizing(false)}
         />
@@ -317,11 +322,15 @@ function ChatView({
         </PinnedStrip>
         <View
           pointerEvents="box-none"
+          onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
           style={{
             position: 'absolute',
             left: 0,
             right: 0,
+            // Never behind the header: what the bot asks gives way first, as when the keyboard is up.
+            top: (ios ? headerHeight : 0) + space.sm,
             bottom,
+            justifyContent: 'flex-end',
             paddingHorizontal: 10,
             gap: 10,
           }}
@@ -331,7 +340,14 @@ function ChatView({
             <View
               testID="composer"
               onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
-              style={{ width: '100%', maxWidth: 720, alignSelf: 'center' }}
+              style={{
+                width: '100%',
+                maxWidth: 720,
+                alignSelf: 'center',
+                flexShrink: 1,
+                // With too little room for all of it, Send stays in sight and not below the keyboard.
+                justifyContent: 'flex-end',
+              }}
             >
               {bot && <BotQueue bot={bot} />}
               <Composer
@@ -348,6 +364,7 @@ function ChatView({
                 name={bot?.look.name}
                 attachments={attachments}
                 input={input}
+                room={room && room - (bot ? queueRoom(bot, fontScale) : 0)}
                 onUpdate={(patch) => composerState.change({ type: 'updateComposer', patch })}
                 onMode={(mode) => composerState.change({ type: 'setMode', mode })}
                 onAccount={(accountId) => {

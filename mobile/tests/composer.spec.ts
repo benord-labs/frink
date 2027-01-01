@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { openApp } from './fixtures/app';
-import { conversation, messageBox, openChat, requestsOf } from './fixtures/chat';
+import { changeChat, conversation, messageBox, openChat, requestsOf } from './fixtures/chat';
 import { composerFixture } from './fixtures/data';
 
 /** Opens the model's full settings from its menu and waits for the slide-up to settle. */
@@ -180,6 +180,128 @@ test('without the native speech modules the composer has no microphone or voice 
     .poll(() => requestsOf(state, 'sendMessage').at(-1))
     .toMatchObject({ text: 'Typed, not spoken' });
 });
+
+test('a last word the keyboard corrects on the tap on Send is sent corrected, once, and the box empties', async ({
+  page,
+}) => {
+  const state = await openApp(page, { data: { chat: conversation() } });
+  await openChat(page);
+  await messageBox(page).fill('That is too mcuh');
+  // As on iOS: the tap is handled first, and the corrected text arrives straight after it.
+  await messageBox(page).evaluate((box: HTMLTextAreaElement) => {
+    const send = [...document.querySelectorAll<HTMLElement>('[aria-label="Send message"]')];
+    const button = send.find((each) => each.checkVisibility())!;
+    button.click();
+    button.click();
+    const { set } = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!;
+    set!.call(box, 'That is too much');
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect
+    .poll(() => requestsOf(state, 'sendMessage').map(({ text }) => text))
+    .toEqual(['That is too much']);
+  await expect(messageBox(page)).toHaveValue('');
+  // A second tap finds the box empty, and what it sent would go to the turn the first one started.
+  expect(requestsOf(state, 'steerMessage')).toEqual([]);
+});
+
+test('a second tap on Send sends nothing and stops nothing', async ({ page }) => {
+  const state = await openApp(page, {
+    data: { chat: conversation() },
+    respond: (input) => {
+      if (input.type === 'sendMessage') changeChat(state, conversation({}, 'running'));
+      return undefined;
+    },
+  });
+  await openChat(page);
+  await messageBox(page).fill('Hello');
+  const send = page.getByRole('button', { name: 'Send message', exact: true });
+  await expect(send).toBeEnabled();
+  const { x, y } = (await send.boundingBox())!;
+  await page.mouse.click(x + 10, y + 10);
+  // Down before the message went out, and up after it.
+  await page.mouse.down();
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+  const texts = (type: string) => requestsOf(state, type).map(({ text }) => text);
+  await expect.poll(() => texts('sendMessage')).toEqual(['Hello']);
+  // Once the turn runs, Stop is where Send was.
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  await page.mouse.click(x + 10, y + 10);
+  await page.waitForTimeout(300);
+  expect(texts('sendMessage')).toEqual(['Hello']);
+  expect(texts('steerMessage')).toEqual([]);
+  expect(requestsOf(state, 'stopChat')).toEqual([]);
+});
+
+test('Stop is a button of its own, so a press that began on Send cannot end on it', async ({
+  page,
+}) => {
+  const state = await openApp(page, {
+    data: { chat: conversation() },
+    respond: (input) => {
+      if (input.type === 'sendMessage') changeChat(state, conversation({}, 'running'));
+      return undefined;
+    },
+  });
+  await openChat(page);
+  await messageBox(page).fill('Hello');
+  const send = page.getByRole('button', { name: 'Send message', exact: true });
+  const pressed = (await send.elementHandle())!;
+  await send.click();
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  await expect(stop).toBeEnabled();
+  // iOS hands a press to what its button does by the time the finger lifts; a browser doesn't.
+  expect(await pressed.evaluate((button) => button.isConnected)).toBe(false);
+  await stop.click();
+  await expect.poll(() => requestsOf(state, 'stopChat')).toHaveLength(1);
+});
+
+for (const other of ['Half written', ''])
+  test(`Send, then another conversation at once, sends from the first (${other || 'empty'})`, async ({
+    page,
+  }) => {
+    const subChats = [
+      { id: 'sub-1', name: 'Release', activity: 'idle' as const },
+      { id: 'sub-2', name: 'Follow-up', activity: 'idle' as const },
+    ];
+    const primary = conversation({ subChats });
+    const state = await openApp(page, {
+      data: { chat: primary },
+      respond: (input) => {
+        const detail = { ...primary, subChatId: input.subChatId ?? 'sub-1' };
+        if (input.type === 'chat') return detail;
+        return input.type === 'watchChat' ? { sub: crypto.randomUUID(), detail } : undefined;
+      },
+    });
+    await openChat(page);
+    const open = async (name: string) => {
+      const tab = page.getByRole('tab', { name, exact: true });
+      await tab.click();
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+    };
+    await open('Follow-up');
+    await messageBox(page).fill(other);
+    await open('Release');
+    await expect(messageBox(page)).toHaveValue('');
+    await messageBox(page).fill('For Release');
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
+    // Both taps before the wait after Send is over, as on a phone that is stuck for a moment.
+    await page.evaluate(() => {
+      const seen = [...document.querySelectorAll<HTMLElement>('[aria-label="Send message"]')];
+      seen.find((each) => each.checkVisibility())!.click();
+      const tabs = [...document.querySelectorAll<HTMLElement>('[role="tab"]')];
+      tabs.find((each) => each.textContent === 'Follow-up' && each.checkVisibility())!.click();
+    });
+    await expect
+      .poll(() => requestsOf(state, 'sendMessage').map(({ subChatId, text }) => [subChatId, text]))
+      .toEqual([['sub-1', 'For Release']]);
+    await page.waitForTimeout(300);
+    expect(requestsOf(state, 'sendMessage')).toHaveLength(1);
+    await expect(messageBox(page)).toHaveValue(other);
+    await open('Release');
+    await expect(messageBox(page)).toHaveValue('');
+  });
 
 test('Auto shows its state and is changed with one tap', async ({ page }) => {
   const state = await openApp(page, { data: { chat: conversation() } });

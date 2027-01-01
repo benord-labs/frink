@@ -1,4 +1,4 @@
-import { skippedWords } from '@frink/shared/lib/bot/queue';
+import { skippedWords, withoutWords } from '@frink/shared/lib/bot/queue';
 import type { MobileBotItem } from '@frink/shared/types/remote/mobile-bot';
 import type { BotMood } from '../../../ui/BotCharacter';
 import { safeWebLink } from '../../../ui/Markdown/sanitize';
@@ -42,12 +42,12 @@ const forNews = ({ app, says }: MobileBotItem): string => (!app && says ? ` for:
 
 /** The bot's words for a job as it stands, as on the desktop; null while a live line says it. */
 export function itemWords(item: MobileBotItem): string | null {
-  const { title, state, question, summary, said } = item;
+  const { title, state, summary, said } = item;
   switch (state) {
     case 'waiting':
       return `${title}. Shall I?`;
     case 'needs_you':
-      return question ?? `I need you for “${title}”.`;
+      return withoutWords(item) ?? `I need you for “${title}”.`;
     case 'done':
       return summary ?? `Done: ${title}.`;
     case 'failed':

@@ -49,6 +49,7 @@ export function JobPicture({ item, eager }: { item: MobileBotItem; eager: boolea
     <Picture
       source={{ type: 'botPicture', id: item.id }}
       label={item.title}
+      openLabel={numbered('Open picture', item)}
       eager={eager}
       renderChip={(show) => <BotChip onPress={show}>Show picture</BotChip>}
       missing={
@@ -79,16 +80,33 @@ function Tile({ children }: { children: ReactNode }) {
   );
 }
 
-function TilePicture({ item, eager }: { item: MobileBotItem; eager: boolean }) {
+/** Which of several photos it is, for a screen reader. */
+const numbered = (words: string, { photoCount = 1 }: MobileBotItem, index = 0) =>
+  photoCount > 1 ? `${words} ${index + 1} of ${photoCount}` : undefined;
+
+function TilePicture({
+  item,
+  index,
+  eager,
+}: {
+  item: MobileBotItem;
+  index?: number;
+  eager: boolean;
+}) {
   const t = useTheme();
   return (
     <Picture
-      source={{ type: 'botPicture', id: item.id }}
+      source={{ type: 'botPicture', id: item.id, index }}
       label={item.title}
+      openLabel={numbered('Open picture', item, index)}
       fit="tile"
       eager={eager}
       renderChip={(show) => (
-        <Pressable accessibilityRole="button" accessibilityLabel="Show picture" onPress={show}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={numbered('Show picture', item, index) ?? 'Show picture'}
+          onPress={show}
+        >
           <Tile>
             <ImageIcon size={22} color={t.muted} />
           </Tile>
@@ -102,6 +120,31 @@ function TilePicture({ item, eager }: { item: MobileBotItem; eager: boolean }) {
         </Tile>
       }
     />
+  );
+}
+
+/** How many photos of one piece of news are fetched unasked. */
+const EAGER_PHOTOS = 4;
+
+/** The photos that came with news: the first as it is, and the rest as tiles under it. */
+export function NewsPhotos({ item, eager }: { item: MobileBotItem; eager: boolean }) {
+  const rest = Array.from({ length: (item.photoCount ?? 1) - 1 }, (_, index) => index + 1);
+  return (
+    <>
+      <JobPicture item={item} eager={eager} />
+      {rest.length > 0 && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {rest.map((index) => (
+            <TilePicture
+              key={index}
+              item={item}
+              index={index}
+              eager={eager && index < EAGER_PHOTOS}
+            />
+          ))}
+        </View>
+      )}
+    </>
   );
 }
 

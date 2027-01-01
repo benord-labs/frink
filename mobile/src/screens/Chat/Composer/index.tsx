@@ -1,6 +1,6 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -18,6 +18,7 @@ import type {
 } from '@frink/shared/types/remote/mobile';
 import { withReference } from '../../../lib/changes/view';
 import { useDraft } from '../../../lib/drafts';
+import { useSettled } from '../../../lib/use-settled';
 import { useDictation, voiceSupported } from '../../../lib/voice/use-dictation';
 import type { RootRoutes } from '../../../navigation/routes';
 import { IconButton } from '../../../ui/button';
@@ -33,7 +34,7 @@ import {
 import { Note } from '../note';
 import { ACTION, AttachButton, AttachmentTray, type Attachments } from './attach';
 import { AutoSwitch, ModeMenu, ModelMenus, type ComposerPatch } from './controls';
-import { LINE, messageInputSizing } from './input-sizing';
+import { LINE, linesThatFit, messageInputSizing } from './input-sizing';
 import { MicButton } from './mic';
 
 export { useComposerAttachments } from './use-attachments';
@@ -74,6 +75,8 @@ function ActionButton({
   const bg = !enabled ? t.fill : stop ? t.text : t.accent;
   return (
     <Pressable
+      // Its own button, so a press that began on Send can't end on Stop.
+      key={stop ? 'stop' : 'send'}
       accessibilityRole="button"
       accessibilityLabel={stop ? stopLabel : 'Send message'}
       accessibilityState={{ disabled: !enabled, busy }}
@@ -112,6 +115,29 @@ function useAskedText(value: string, update: (value: string) => void) {
   }, [ask]);
 }
 
+/** Sends just after the tap. iOS corrects the last word on that same tap, and says so after it: sent
+ * before that, the message goes out uncorrected and its text comes back in the emptied box. */
+function useSendSoon(draft: string, canSend: boolean, onSend: () => void) {
+  const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const latest = useRef({ canSend, onSend });
+  const send = () => {
+    if (!waiting.current) return;
+    clearTimeout(waiting.current);
+    waiting.current = undefined;
+    // By then a first tap may have sent it.
+    if (latest.current.canSend) latest.current.onSend();
+  };
+  // Another conversation takes the box over: what was tapped here goes first, from here.
+  useEffect(() => send, [draft]);
+  useEffect(() => {
+    latest.current = { canSend, onSend };
+  });
+  return () => {
+    clearTimeout(waiting.current);
+    waiting.current = setTimeout(send, 50);
+  };
+}
+
 export function Composer({
   activity,
   executionReady,
@@ -133,6 +159,7 @@ export function Composer({
   onAccount,
   onVoice,
   name,
+  room,
 }: {
   activity: MobileActivity;
   executionReady: boolean;
@@ -161,24 +188,28 @@ export function Composer({
   onVoice?: () => void;
   /** Who it writes to, when that isn't Frink. */
   name?: string;
+  /** The height there is for it. It grows to its usual lines without one. */
+  room?: number;
 }) {
   const t = useTheme();
   const line = useLine();
   const { value, update } = useDraft(draft, '');
   useAskedText(value, update);
   const [contentHeight, setContentHeight] = useState(LINE);
-  const sizing = messageInputSizing(Platform.OS === 'web', line, contentHeight, !!value);
   const mode = composerMode(
     activity,
     { text: value, files: attachments.items.length },
     executionReady,
     flowRun,
   );
+  // A second tap on Send finds Stop there, once the turn it started runs.
+  const settled = useSettled(mode, true);
   const dictation = useDictation(draft, mode !== 'unavailable');
   // Any message that can start a turn takes files, so Attach stays put as Stop turns into Send.
   const attachable = attach && acceptsMessage(activity, executionReady, flowRun);
   const enabled =
     !busy &&
+    (mode !== 'stop' || settled) &&
     actionEnabled(mode, {
       text: value,
       files: attachments.ids.length,
@@ -211,29 +242,49 @@ export function Composer({
         <AutoSwitch composer={composer} disabled={busy} onUpdate={onUpdate} />
       </>
     ));
+  const sendSoon = useSendSoon(draft, enabled && mode !== 'stop', onSend);
+  const [above, setAbove] = useState(0);
+  const [tray, setTray] = useState(0);
+  const hasAbove = !!shown || (executionReady && !!context);
+  const hasTray = attachable && attachments.items.length > 0;
+  // Only from what is measured apart from the text: going by its own height, it would never settle.
+  const others = (hasAbove ? above + 6 : 0) + (hasTray ? tray + 10 : 0);
+  const most = linesThatFit(room, others, line);
+  const sizing = messageInputSizing(Platform.OS === 'web', line, contentHeight, !!value, most);
   // Context stays above the floating composer; the model and Send share its lower row.
   return (
     <View style={{ gap: 6 }}>
-      {shown && (
-        <View style={{ paddingHorizontal: space.md }}>
-          <Note error={shown.error}>{shown.text}</Note>
-        </View>
-      )}
-      {executionReady && context && (
+      {hasAbove && (
         <View
-          style={{
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            columnGap: space.lg,
-            paddingHorizontal: space.lg,
-          }}
+          style={{ gap: 6 }}
+          onLayout={({ nativeEvent }) => setAbove(nativeEvent.layout.height)}
         >
-          {context}
+          {shown && (
+            <View style={{ paddingHorizontal: space.md }}>
+              <Note error={shown.error}>{shown.text}</Note>
+            </View>
+          )}
+          {executionReady && context && (
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                columnGap: space.lg,
+                paddingHorizontal: space.lg,
+              }}
+            >
+              {context}
+            </View>
+          )}
         </View>
       )}
       <GlassSurface style={{ borderRadius: 25, padding: 12, gap: 10 }}>
-        {attachable && <AttachmentTray attachments={attachments} />}
+        {hasTray && (
+          <View onLayout={({ nativeEvent }) => setTray(nativeEvent.layout.height)}>
+            <AttachmentTray attachments={attachments} />
+          </View>
+        )}
         <View style={{ paddingHorizontal: 4 }}>
           <TextInput
             ref={input}
@@ -290,7 +341,7 @@ export function Composer({
             stopLabel={flowRun ? 'Stop run' : 'Stop'}
             onSend={() => {
               dictation.abort();
-              onSend();
+              sendSoon();
             }}
             onStop={onStop}
           />
