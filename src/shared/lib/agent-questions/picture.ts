@@ -57,7 +57,7 @@ export function fitPicture(page: PicturePage) {
   const { clientWidth, clientHeight } = page.documentElement;
   const across = (clientWidth - 24) / Math.max(picture.offsetWidth, 1);
   const down = (clientHeight - 24) / Math.max(picture.offsetHeight, 1);
-  picture.style.transform = `scale(${Math.max(0.1, Math.min(1, across, down))})`;
+  picture.style.transform = `scale(${Math.max(0.01, Math.min(1, across, down))})`;
   picture.style.visibility = 'visible';
 }
 
@@ -70,7 +70,7 @@ export const FIT_PICTURE = `(function () {
     var room = document.documentElement;
     var across = (room.clientWidth - 24) / Math.max(picture.offsetWidth, 1);
     var down = (room.clientHeight - 24) / Math.max(picture.offsetHeight, 1);
-    picture.style.transform = 'scale(' + Math.max(0.1, Math.min(1, across, down)) + ')';
+    picture.style.transform = 'scale(' + Math.max(0.01, Math.min(1, across, down)) + ')';
     picture.style.visibility = 'visible';
   }
   fit();

@@ -65,7 +65,8 @@ describe('fitting a drawing', () => {
     ['too tall', [100, 304], [224, 176], 0.5],
     ['small', [50, 50], [224, 176], 1],
     ['empty', [0, 0], [224, 176], 1],
-    ['in no room', [400, 400], [0, 0], 0.1],
+    ['a whole long page', [1000, 3040], [224, 176], 0.05],
+    ['in no room', [400, 400], [0, 0], 0.01],
   ] as const)('scales one that is %s, the same in both apps', (_, drawn, room, scale) => {
     const desktop = page([...drawn], [...room]);
     fitPicture(desktop.document);
