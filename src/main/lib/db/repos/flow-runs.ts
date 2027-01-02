@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, not, or, sql } from 'drizzle-orm';
-import { union, unionAll } from 'drizzle-orm/sqlite-core';
+import { union } from 'drizzle-orm/sqlite-core';
 import { FLOW_DRIVING_STATUSES, SIGNAL_DEAD_RUN_STATUSES } from '../../../../shared/types/flow';
-import { fanOutItemChatRunIds, isPastFanOutLane } from '../../flows/fan-out/sql';
+import { isPastFanOutLane } from '../../flows/fan-out/sql';
 import type { getDatabase } from '../index';
 import {
   type Chat,
@@ -14,7 +14,12 @@ import {
   tasks,
 } from '../schema';
 import type { TaskStatus } from './tasks';
-import { chatLinkId, linkedFlowRunIds, triggerChatOwnsRun } from './task-queries/linked-flow-runs';
+import {
+  chatLinkId,
+  groupedRunIds,
+  linkedFlowRunIds,
+  triggerChatOwnsRun,
+} from './task-queries/linked-flow-runs';
 import {
   activeFlowRunForSubChatId,
   newestFlowRunForSubChatId,
@@ -280,20 +285,10 @@ export async function getActiveFlowRunForSubChat(
 /** A group is keyed by its batch, or by the run itself when it is not batched. */
 const GROUP_KEY = { groupId: sql<string>`coalesce(${flowRuns.batchId}, ${flowRuns.id})` };
 
-/** Runs the sidebar folds into one group: batch members, and Fan Out runs that opened item chats.
- * UNION ALL + a Set: SQLite plans a UNION as a sorted merge that scans every node_run. */
-async function listGroupedRunIds(db: Db): Promise<string[]> {
-  const rows = await unionAll(
-    db.select({ id: flowRuns.id }).from(flowRuns).where(isNotNull(flowRuns.batchId)),
-    db.select({ id: sql<string>`flow_run_id` }).from(sql`(${fanOutItemChatRunIds})`),
-  );
-  return [...new Set(rows.map((row) => row.id))];
-}
-
 /** chatId → sidebar group key (`batchId`, or the id of a Fan Out run that opened item chats). A chat
  * linked to several grouped runs resolves to the NEWEST run's group, deterministic across refetches. */
 export async function getBatchIdByChatId(db: Db): Promise<Map<string, string>> {
-  const runIds = await listGroupedRunIds(db);
+  const runIds = [...new Set((await groupedRunIds(db)).map((row) => row.id))];
   if (runIds.length === 0) return new Map();
   const grouped = inArray(flowRuns.id, runIds);
   const run = { ...GROUP_KEY, createdAt: flowRuns.createdAt };

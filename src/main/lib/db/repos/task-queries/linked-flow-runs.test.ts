@@ -12,7 +12,7 @@ import { setKv } from '../flow-kv-state';
 import { createTask, updateTaskStatus } from '../tasks';
 import { seedCompletedNodeRun, seedFlowRun } from '../../test-utils/flow-fixtures';
 import { freshDb, type TestDb } from '../../test-utils/fresh-db';
-import { linkedFlowRunIds } from './linked-flow-runs';
+import { groupedRunIds, linkedFlowRunIds } from './linked-flow-runs';
 import { activeFlowRunForSubChatId } from './subchat-driver';
 
 let db: TestDb;
@@ -62,6 +62,12 @@ describe('linkedFlowRunIds', () => {
     );
     expect(plan).toContain('USING INDEX node_runs_parent_fan_out_idx');
     expect(plan).not.toMatch(/SCAN fo_/);
+  });
+
+  it('finds the runs the sidebar groups through the batch index, not a flow_runs scan', () => {
+    const plan = queryPlan(groupedRunIds(db));
+    expect(plan).toContain('USING INDEX flow_runs_batch_idx');
+    expect(plan).not.toMatch(/SCAN (flow_runs|node_runs|fo_)/);
   });
 
   it('finds a run through node outputs and tolerates a malformed JSON row', async () => {
