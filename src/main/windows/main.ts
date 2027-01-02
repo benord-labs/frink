@@ -1,7 +1,7 @@
 /* eslint-disable max-lines, max-lines-per-function */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, clipboard, ipcMain, nativeImage, nativeTheme } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme } from 'electron';
 import log from 'electron-log';
 import { createIPCHandler, ELECTRON_TRPC_CHANNEL } from 'trpc-electron/main';
 import { LAUNCH_FLAGS } from '../../shared/launch-flags';
@@ -38,50 +38,11 @@ function registerIpcHandlers(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('app:version', () => app.getVersion());
   ipcMain.handle('app:isPackaged', () => app.isPackaged);
 
-  // Windows: Frame preference persistence
-  ipcMain.handle('window:set-frame-preference', (_event, useNativeFrame: boolean) => {
-    try {
-      writeWindowSettings({ useNativeFrame });
-      return true;
-    } catch (_error) {
-      return false;
-    }
-  });
-
   // Windows: Get current window frame state
   ipcMain.handle('window:get-frame-state', () => {
     if (process.platform !== 'win32') return false;
     const settings = readWindowSettings();
     return settings.useNativeFrame === true;
-  });
-
-  // Note: Update checking is now handled by auto-updater module (lib/auto-updater.ts)
-  ipcMain.handle('app:set-badge', (_event, count: number | null) => {
-    const win = getWindow();
-    if (process.platform === 'darwin') {
-      app.dock?.setBadge(count ? String(count) : '');
-    } else if (process.platform === 'win32' && win) {
-      // Windows: Update title with count as fallback
-      if (count !== null && count > 0) {
-        win.setTitle(`Frink (${count})`);
-      } else {
-        win.setTitle('Frink');
-        win.setOverlayIcon(null, '');
-      }
-    }
-  });
-
-  // Windows: Badge overlay icon
-  ipcMain.handle('app:set-badge-icon', (_event, imageData: string | null) => {
-    const win = getWindow();
-    if (process.platform === 'win32' && win) {
-      if (imageData) {
-        const image = nativeImage.createFromDataURL(imageData);
-        win.setOverlayIcon(image, 'New messages');
-      } else {
-        win.setOverlayIcon(null, '');
-      }
-    }
   });
 
   ipcMain.handle('app:show-notification', (_event, options: { title: string; body: string }) => {
@@ -113,22 +74,11 @@ function registerIpcHandlers(getWindow: () => BrowserWindow | null): void {
   });
   ipcMain.handle('window:close', () => getWindow()?.close());
   ipcMain.handle('window:is-maximized', () => getWindow()?.isMaximized() ?? false);
-  ipcMain.handle('window:toggle-fullscreen', () => {
-    const win = getWindow();
-    if (win) {
-      win.setFullScreen(!win.isFullScreen());
-    }
-  });
   ipcMain.handle('window:is-fullscreen', () => getWindow()?.isFullScreen() ?? false);
 
   // Zoom controls (persisted to window-settings.json). Cmd+Shift+Plus/Minus handled by renderer (zoom + grow/shrink pane).
   ipcMain.handle('window:zoom-in', doZoomIn);
   ipcMain.handle('window:zoom-out', doZoomOut);
-  ipcMain.handle('window:zoom-reset', doZoomReset);
-  ipcMain.handle(
-    'window:get-zoom',
-    () => getWindow()?.webContents.getZoomFactor() ?? DEFAULT_ZOOM_FACTOR,
-  );
 
   // DevTools - only allowed in dev mode or when unlocked
   ipcMain.handle('window:toggle-devtools', () => {
@@ -158,10 +108,6 @@ function registerIpcHandlers(getWindow: () => BrowserWindow | null): void {
 
   // Shell — only http(s)/mailto (defense in depth vs renderer)
   ipcMain.handle('shell:open-external', (_event, url: string) => shellOpenExternalGuarded(url));
-
-  // Clipboard
-  ipcMain.handle('clipboard:write', (_event, text: string) => clipboard.writeText(text));
-  ipcMain.handle('clipboard:read', () => clipboard.readText());
 
   registerGitWatcherIPC(getWindow);
   registerArtifactPreviewIpc(() => currentWindow);

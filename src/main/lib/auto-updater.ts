@@ -237,12 +237,6 @@ function registerIpcHandlers() {
   ipcMain.handle('update:install', () => {
     installDownloadedUpdate();
   });
-
-  ipcMain.handle('update:get-state', () => {
-    return {
-      currentVersion: app.getVersion(),
-    };
-  });
 }
 
 export async function checkForUpdates(force = false) {
