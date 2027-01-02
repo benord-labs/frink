@@ -1,6 +1,8 @@
 import type { NativeImage, Session, WebContents } from 'electron';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserController, BrowserPageState } from '../../../../shared/types/browser';
+import { isFocusUnknown } from '../../browser/control';
+import * as pageFind from '../../browser/find';
 import * as browserModule from '../../browser';
 import type {
   BrowserPage,
@@ -206,6 +208,24 @@ describe('browser router', () => {
     await caller().zoom({ chatId: 'c1', pageId: 'p1', step: 'reset' });
     await caller().zoom({ chatId: 'c1', pageId: 'p1', step: 'out' });
     expect(page.contents.zoom).toBe(0.9);
+  });
+
+  it('finds text on a page, and has nothing to end once the page is closed', async () => {
+    const page = fakePage('p1', 'http://localhost:3000/');
+    useRegistry([page]);
+    const find = vi.spyOn(pageFind, 'findOnPage').mockResolvedValue({ current: 1, total: 2 });
+    const stop = vi.spyOn(pageFind, 'stopFinding').mockReturnValue(undefined);
+    const shown = { chatId: 'c1', pageId: 'p1' };
+    await expect(caller().find({ ...shown, text: 'price', forward: false })).resolves.toEqual({
+      current: 1,
+      total: 2,
+    });
+    expect(find).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), 'price', false);
+    // A search is the person using the page, so an agent's next action waits for them.
+    expect(isFocusUnknown(find.mock.calls[0][0])).toBe(true);
+    await caller().stopFind({ ...shown, focus: true });
+    await caller().stopFind({ chatId: 'c1', pageId: 'closed', focus: true });
+    expect(stop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'p1' }), true);
   });
 
   it("clears a blob: page's data under the site that made it, and refuses a non-web page", async () => {

@@ -43,6 +43,9 @@ export type BrowserDownloadEntry = {
   at: number;
 };
 
+/** Where a search of a page is: match `current` of `total`. */
+export type BrowserFindResult = { current: number; total: number };
+
 export type BrowserZoomStep = 'in' | 'out' | 'reset';
 /** Page zoom moves in steps of 0.1 between these factors. */
 export const BROWSER_ZOOM_LIMITS = { min: 0.5, max: 3 } as const;

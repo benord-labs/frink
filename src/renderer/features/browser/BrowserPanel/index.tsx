@@ -12,6 +12,7 @@ import {
 } from '@/lib/browser/browser-shortcuts';
 import { useTabCommands } from '@/lib/browser/keys/tab-commands';
 import { useDevServers } from '@/lib/browser/dev-servers';
+import { useFinding } from '@/lib/browser/find/use-finding';
 import { hasPageProblem } from '@/lib/browser/page-labels';
 import { useRecentBrowserUrls } from '@/lib/browser/recent-urls';
 import { useBrowserFullScreen } from '@/lib/browser/full-screen/use-browser-full-screen';
@@ -21,6 +22,7 @@ import { BrowserAgentStrip } from '../BrowserAgentStrip';
 import { BrowserEditInspector } from '../BrowserEditInspector';
 import { BrowserEditStrip } from '../BrowserEditStrip';
 import { BrowserEmptyState } from '../BrowserEmptyState';
+import { BrowserFindBar } from '../BrowserFindBar';
 import { BrowserNotice } from '../BrowserNotice';
 import { BrowserPageProblem } from '../BrowserPageProblem';
 import { BrowserPageTabs } from '../BrowserPageTabs';
@@ -43,10 +45,18 @@ type PanelKeysOptions = {
   page: BrowserPageState | null;
   actions: BrowserActions;
   addressRef: RefObject<HTMLInputElement | null>;
+  onFind: () => void;
 };
 
 /** Answers the panel's keys: the address field, reload and zoom for the page, and its tabs. */
-function usePanelKeys({ chatId, isPaneActive, page, actions, addressRef }: PanelKeysOptions): void {
+function usePanelKeys({
+  chatId,
+  isPaneActive,
+  page,
+  actions,
+  addressRef,
+  onFind,
+}: PanelKeysOptions): void {
   const pageId = page?.pageId;
   const onCommand = useCallback(
     (command: BrowserPanelCommand) => {
@@ -59,7 +69,7 @@ function usePanelKeys({ chatId, isPaneActive, page, actions, addressRef }: Panel
   const isCovered = useAtomValue(activeOverlayAtom) !== null;
   useBrowserPanelCommands(chatId, isPaneActive && !isCovered, onCommand);
   const focusAddress = useCallback(() => addressRef.current?.focus(), [addressRef]);
-  useTabCommands(chatId, isPaneActive, page, actions, focusAddress);
+  useTabCommands(chatId, isPaneActive, page, actions, focusAddress, onFind);
 }
 
 /** While parts are picked or edited, Escape ends that first. */
@@ -68,20 +78,25 @@ const takesEscape = (
   { sending }: { sending: boolean },
 ): boolean => busy || pick !== null || sending;
 
+/** A page's address once it has loaded, to remember as a recent one. */
+const loadedUrl = (page: BrowserPageState | null): string | null =>
+  page && !page.loading ? page.url : null;
+
 /** The Browser tab: toolbar, page tabs, the page itself and the agent strip. */
 export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelProps) {
   const state = useBrowserState(chatId);
   const page = activeBrowserPage(state);
   const actions = useMemo(() => createBrowserActions(chatId), [chatId]);
   const devServers = useDevServers(cwd);
-  const recentUrls = useRecentBrowserUrls(cwd, page && !page.loading ? page.url : null);
+  const recentUrls = useRecentBrowserUrls(cwd, loadedUrl(page));
   const addressRef = useRef<HTMLInputElement>(null);
   const picker = useElementPicker(chatId, actions);
   const editor = usePageEditor(chatId, picker);
   const fullScreen = useBrowserFullScreen(chatId, Boolean(page), isPaneActive);
+  const finding = useFinding(page?.pageId);
   useBrowserShortcutBridge();
 
-  usePanelKeys({ chatId, isPaneActive, page, actions, addressRef });
+  usePanelKeys({ chatId, isPaneActive, page, actions, addressRef, onFind: finding.open });
 
   if (!state || !page) {
     return (
@@ -115,6 +130,7 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
         addressRef={addressRef}
         fullScreen={fullScreen.fullScreen}
         onToggleFullScreen={fullScreen.toggle}
+        onFind={finding.open}
       />
       <BrowserPickStrip picker={picker} />
       <BrowserEditStrip editor={editor} />
@@ -126,6 +142,7 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
         actions={actions}
       />
       <BrowserNotice page={page} downloads={state.downloads} actions={actions} />
+      <BrowserFindBar chatId={chatId} page={page} finding={finding} />
       {hasPageProblem(page) ? (
         <BrowserPageProblem page={page} onRetry={() => actions.reload(page.pageId)} />
       ) : (

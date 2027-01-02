@@ -12,6 +12,7 @@ import {
 } from '../../../../shared/lib/browser/origin';
 import { editOpSchema } from '../../../../shared/lib/browser/edit-properties';
 import type {
+  BrowserFindResult,
   BrowserPickEvent,
   BrowserState,
   BrowserTabKey,
@@ -32,6 +33,7 @@ import {
 } from '../../browser/control';
 import { agentLease, BrowserCdp } from '../../browser/driver';
 import { emulate, syncEmulation } from '../../browser/emulation';
+import { findOnPage, stopFinding } from '../../browser/find';
 import { zoomPage } from '../../browser/page-status';
 import {
   chatSourceFolder,
@@ -338,6 +340,21 @@ export const browserRouter = router({
     .mutation(async ({ input }) =>
       zoomPage(await userPage(input.chatId, input.pageId), input.step),
     ),
+  /** Highlights the text on the page and moves to the next match, or the one before. */
+  find: publicProcedure
+    .input(pageInput.extend({ text: z.string().min(1).max(1000), forward: z.boolean() }))
+    .mutation(async ({ input }): Promise<BrowserFindResult | null> => {
+      const page = byUser(await userPage(input.chatId, input.pageId));
+      return findOnPage(page, input.text, input.forward);
+    }),
+  /** Ends a search; a page closed meanwhile has nothing left to end. */
+  stopFind: publicProcedure
+    .input(pageInput.extend({ focus: z.boolean() }))
+    .mutation(async ({ input }) => {
+      const { pages } = await sessionFor(input.chatId);
+      const page = pages.find((candidate) => candidate.id === input.pageId);
+      if (page) stopFinding(page, input.focus);
+    }),
   /** open: hand the link the page wanted another app for to the OS, or show an app's link to another
    * site in Frink; dismiss: forget it. */
   externalLink: publicProcedure

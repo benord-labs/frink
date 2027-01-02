@@ -64,6 +64,7 @@ function chordsOn(mac: boolean) {
     ['previous-page', { ...tab, shiftKey: true }],
     ['back', { ...back, ...beside }],
     ['forward', { ...on, ...beside }],
+    ['find', { key: 'f', code: 'KeyF', ...main }],
   ] as const;
 }
 
