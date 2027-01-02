@@ -25,7 +25,8 @@ export function useChatFolders({
   const query = useRef(utils.chatFolders.list);
   query.current = utils.chatFolders.list;
   const { data } = trpc.chatFolders.list.useQuery(undefined, { refetchInterval: pollMs });
-  const { folders, chats } = data ?? NO_FOLDERS;
+  // While the app starts, a query's data can briefly be something other than its answer.
+  const { folders, chats } = Array.isArray(data?.folders) ? data : NO_FOLDERS;
   const rows = useMemo(
     () => (hideFlowChats ? chats.filter((chat) => !chat.taskId) : chats),
     [chats, hideFlowChats],
