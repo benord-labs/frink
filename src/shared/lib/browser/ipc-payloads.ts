@@ -39,6 +39,7 @@ const shortcutEventSchema = z.strictObject({
   control: z.boolean(),
   meta: z.boolean(),
   shift: z.boolean(),
+  repeat: z.boolean(),
 }) satisfies z.ZodType<BrowserShortcutEvent>;
 
 export function isBrowserPresentRequest(value: unknown): value is BrowserPresentRequest {

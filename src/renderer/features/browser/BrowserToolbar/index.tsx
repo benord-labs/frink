@@ -15,7 +15,9 @@ import type {
   DevServerTarget,
   EmulationState,
 } from '../../../../shared/types/browser';
+import { Kbd } from '@/components/ui/kbd';
 import type { BrowserActions } from '@/lib/browser/browser-actions';
+import { type BrowserKeyCommand, browserKeyLabel } from '@/lib/browser/keys/browser-keys';
 import type { ElementPicker } from '@/lib/browser/use-element-picker';
 import { BrowserAddressField } from '../BrowserAddressField';
 import { BrowserIconButton } from '../BrowserIconButton';
@@ -37,6 +39,12 @@ type BrowserToolbarProps = {
   fullScreen?: boolean;
   onToggleFullScreen?: () => void;
 };
+
+const withKey = (label: string, command: BrowserKeyCommand) => (
+  <>
+    {label} <Kbd>{browserKeyLabel(command)}</Kbd>
+  </>
+);
 
 /** Point at parts of the page; however picking ends, the picked parts go to the composer. */
 function PickButton({ picker }: { picker: ElementPicker }) {
@@ -112,12 +120,14 @@ export function BrowserToolbar({
       <BrowserIconButton
         icon={ArrowLeft}
         label="Back"
+        hint={withKey('Back', 'back')}
         disabled={!page.canGoBack}
         onClick={() => actions.back(pageId)}
       />
       <BrowserIconButton
         icon={ArrowRight}
         label="Forward"
+        hint={withKey('Forward', 'forward')}
         disabled={!page.canGoForward}
         onClick={() => actions.forward(pageId)}
       />

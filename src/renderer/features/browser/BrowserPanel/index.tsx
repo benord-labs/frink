@@ -1,5 +1,6 @@
 import { useAtomValue } from 'jotai';
 import { type RefObject, useCallback, useMemo, useRef } from 'react';
+import type { BrowserPageState } from '../../../../shared/types/browser';
 import { activeOverlayAtom } from '@/lib/atoms';
 import { activeBrowserPage, useBrowserState } from '@/lib/browser/browser-state';
 import { type BrowserActions, createBrowserActions } from '@/lib/browser/browser-actions';
@@ -9,6 +10,7 @@ import {
   useBrowserPanelCommands,
   useBrowserShortcutBridge,
 } from '@/lib/browser/browser-shortcuts';
+import { useTabCommands } from '@/lib/browser/keys/tab-commands';
 import { useDevServers } from '@/lib/browser/dev-servers';
 import { hasPageProblem } from '@/lib/browser/page-labels';
 import { useRecentBrowserUrls } from '@/lib/browser/recent-urls';
@@ -38,19 +40,14 @@ type BrowserPanelProps = {
 type PanelKeysOptions = {
   chatId: string;
   isPaneActive: boolean;
-  pageId: string | undefined;
+  page: BrowserPageState | null;
   actions: BrowserActions;
   addressRef: RefObject<HTMLInputElement | null>;
 };
 
-/** Answers the panel's keys: the address field, and reload and zoom for the page. */
-function usePanelKeys({
-  chatId,
-  isPaneActive,
-  pageId,
-  actions,
-  addressRef,
-}: PanelKeysOptions): void {
+/** Answers the panel's keys: the address field, reload and zoom for the page, and its tabs. */
+function usePanelKeys({ chatId, isPaneActive, page, actions, addressRef }: PanelKeysOptions): void {
+  const pageId = page?.pageId;
   const onCommand = useCallback(
     (command: BrowserPanelCommand) => {
       if (command === 'focus-address') addressRef.current?.focus();
@@ -61,6 +58,8 @@ function usePanelKeys({
   // Behind an app or another full page, the keys belong to what is on screen.
   const isCovered = useAtomValue(activeOverlayAtom) !== null;
   useBrowserPanelCommands(chatId, isPaneActive && !isCovered, onCommand);
+  const focusAddress = useCallback(() => addressRef.current?.focus(), [addressRef]);
+  useTabCommands(chatId, isPaneActive, page, actions, focusAddress);
 }
 
 /** While parts are picked or edited, Escape ends that first. */
@@ -82,7 +81,7 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
   const fullScreen = useBrowserFullScreen(chatId, Boolean(page), isPaneActive);
   useBrowserShortcutBridge();
 
-  usePanelKeys({ chatId, isPaneActive, pageId: page?.pageId, actions, addressRef });
+  usePanelKeys({ chatId, isPaneActive, page, actions, addressRef });
 
   if (!state || !page) {
     return (
@@ -98,6 +97,7 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
 
   return (
     <BrowserPanelFrame
+      chatId={chatId}
       fullScreen={fullScreen.fullScreen}
       escapeBlocked={takesEscape(picker, editor)}
       onExit={fullScreen.exit}

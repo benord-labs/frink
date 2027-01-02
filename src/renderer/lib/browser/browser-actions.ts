@@ -1,6 +1,7 @@
 import { toast } from 'sonner';
-import type { BrowserZoomStep, EmulationPatch } from '../../../shared/types/browser';
+import type { BrowserTabKey, BrowserZoomStep, EmulationPatch } from '../../../shared/types/browser';
 import { trpcClient } from '../trpc';
+import { requestAddressFocus } from './browser-shortcuts';
 import { sendCaptureToComposer, sendErrorsToComposer } from './composer-handoff';
 
 type BrowserControlOp = 'take' | 'handBack' | 'stop';
@@ -13,11 +14,15 @@ export type BrowserActions = {
   forward: (pageId: string) => void;
   reload: (pageId: string) => void;
   stop: (pageId: string) => void;
+  /** Without an address, a blank page whose address field takes the keyboard. */
   openPage: (url?: string) => void;
   closePage: (pageId: string) => void;
   selectPage: (pageId: string) => void;
   /** Opens the page closed last in this chat. */
   reopenPage: () => void;
+  /** Resolves once the page then shown can take the keyboard. */
+  tabKey: (key: BrowserTabKey) => Promise<void>;
+  focusPage: () => void;
   control: (pageId: string, op: BrowserControlOp) => void;
   emulate: (patch: EmulationPatch) => void;
   sendErrors: (pageId: string, url: string) => void;
@@ -37,8 +42,12 @@ type BrowserClient = typeof trpcClient.browser;
 
 const FAILED = 'The browser could not do that. Try again.';
 
-function run<T>(call: () => Promise<T>): void {
-  call().catch((error) => toast.error(error instanceof Error ? error.message : FAILED));
+async function run<T>(call: () => Promise<T>): Promise<void> {
+  try {
+    await call();
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : FAILED);
+  }
 }
 
 type PickOp = 'start' | 'edit' | 'done';
@@ -73,10 +82,15 @@ export function createBrowserActions(
     forward: (pageId) => run(() => client.forward.mutate({ chatId, pageId })),
     reload: (pageId) => run(() => client.reload.mutate({ chatId, pageId })),
     stop: (pageId) => run(() => client.stop.mutate({ chatId, pageId })),
-    openPage: (url) => run(() => client.openPage.mutate({ chatId, url })),
+    openPage: (url) => {
+      if (!url) requestAddressFocus(chatId);
+      run(() => client.openPage.mutate({ chatId, url }));
+    },
     closePage: (pageId) => run(() => client.closePage.mutate({ chatId, pageId })),
     selectPage: (pageId) => run(() => client.selectPage.mutate({ chatId, pageId })),
     reopenPage: () => run(() => client.reopenPage.mutate({ chatId })),
+    tabKey: (key) => run(() => client.tabKey.mutate({ chatId, key })),
+    focusPage: () => run(() => client.focusPage.mutate({ chatId })),
     control: (pageId, op) => run(() => client.control.mutate({ chatId, pageId, op })),
     emulate: (patch) => run(() => client.emulate.mutate({ chatId, patch })),
     sendErrors: (pageId, url) => run(() => sendErrors(client, chatId, pageId, url)),

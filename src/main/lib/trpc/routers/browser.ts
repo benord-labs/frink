@@ -11,7 +11,11 @@ import {
   toOrigin,
 } from '../../../../shared/lib/browser/origin';
 import { editOpSchema } from '../../../../shared/lib/browser/edit-properties';
-import type { BrowserPickEvent, BrowserState } from '../../../../shared/types/browser';
+import type {
+  BrowserPickEvent,
+  BrowserState,
+  BrowserTabKey,
+} from '../../../../shared/types/browser';
 import type { PageIssues } from '../../../../shared/types/chat-artifacts';
 import {
   type BrowserPage,
@@ -37,6 +41,7 @@ import {
   pickTargetFor,
   startPick,
 } from '../../browser/pick';
+import { pressTabKey } from '../../browser/tab-keys';
 import { readBadgeProblems } from '../../browser/watch';
 import { toComposerCopy } from '../../chat-artifacts';
 import { emulationPatchSchema, pageOrigin } from '../../mcp/browser-tools';
@@ -113,6 +118,24 @@ async function reopenPage(chatId: string): Promise<void> {
   if (!page) return;
   void finishPick(chatId, page.id);
   catchUp(session, page);
+}
+
+/** Resolves once the page then shown is awake, so it can take the keyboard. */
+async function tabKey(chatId: string, key: BrowserTabKey): Promise<void> {
+  const session = await sessionFor(chatId);
+  const page = await pressTabKey(session, key);
+  void finishPick(chatId, page?.id);
+  if (!page) return;
+  catchUp(session, page);
+  await page.wake();
+}
+
+async function focusPage(chatId: string): Promise<void> {
+  const session = await sessionFor(chatId);
+  const page = session.pages.find((candidate) => candidate.id === session.activePageId);
+  // Asleep it has nothing to focus; blank, the address field has the keyboard.
+  if (!page || page.tier === 'discarded' || page.state().url === 'about:blank') return;
+  page.webContents.focus();
 }
 
 function captureName(url: string): string {
@@ -254,6 +277,14 @@ export const browserRouter = router({
     if (page) catchUp(session, page);
   }),
   reopenPage: publicProcedure.input(chatInput).mutation(({ input }) => reopenPage(input.chatId)),
+  /** A key pressed in the browser: close, reopen, the tab beside this one, back or forward. */
+  tabKey: publicProcedure
+    .input(
+      chatInput.extend({ key: z.enum(['close', 'reopen', 'next', 'previous', 'back', 'forward']) }),
+    )
+    .mutation(({ input }) => tabKey(input.chatId, input.key)),
+  /** Hands the keyboard to the page the panel shows. */
+  focusPage: publicProcedure.input(chatInput).mutation(({ input }) => focusPage(input.chatId)),
   /** take: pause the agent on this page; handBack: let it continue; stop: abort its browser call. */
   control: publicProcedure
     .input(pageInput.extend({ op: z.enum(['take', 'handBack', 'stop']) }))

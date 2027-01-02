@@ -31,7 +31,7 @@ function fakeBridge() {
 function primaryChord(chatId: string, key: string): BrowserShortcutEvent {
   const mac = isMacOS();
   const code = `Key${key.toUpperCase()}`;
-  return { chatId, key, code, alt: false, control: !mac, meta: mac, shift: false };
+  return { chatId, key, code, alt: false, control: !mac, meta: mac, shift: false, repeat: false };
 }
 
 afterEach(cleanup);
@@ -66,6 +66,8 @@ describe('useBrowserShortcutBridge', () => {
     const { bridge, sent } = fakeBridge();
     renderHook(() => useBrowserShortcutBridge(bridge));
     expect(sent).toHaveLength(1);
+    const back = isMacOS() ? 'cmd+[' : 'alt+arrowleft';
+    expect(sent[0]?.browserHotkeys).toEqual(expect.arrayContaining(['ctrl+tab', back]));
     expect(sent[0]?.hotkeys).toEqual(expect.arrayContaining([isMacOS() ? 'cmd+l' : 'ctrl+l']));
   });
 

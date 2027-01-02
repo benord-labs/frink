@@ -15,7 +15,7 @@ import * as guarded from '../../open-external-guarded';
 import { browserRouter } from './browser';
 
 /** One page as the router sees it: what it was told to load and who drives it. */
-function fakePage(id: string, url: string) {
+function fakePage(id: string, url: string, tier: BrowserTier = 'visible') {
   let controller: BrowserController = { kind: 'none' };
   let externalLink: string | null = null;
   const loaded: string[] = [];
@@ -44,7 +44,6 @@ function fakePage(id: string, url: string) {
     getSize: () => ({ width: 200, height: 100 }),
     toJPEG: () => Buffer.from('jpeg'),
   };
-  const tier: BrowserTier = 'visible';
   const page = {
     id,
     ownerSubChatId: null,
@@ -100,6 +99,7 @@ function useRegistry(pages: Array<ReturnType<typeof fakePage>>) {
       pages.push(page);
       return stub<BrowserPage>(page);
     },
+    selectPage: vi.fn(),
     reopenPage: vi.fn(async (): Promise<BrowserPage | null> => null),
     state: () => ({ chatId: 'c1', pages: [], activePageId: null, emulation: {} }),
   };
@@ -155,6 +155,24 @@ describe('browser router', () => {
     session.reopenPage.mockResolvedValue(stub<BrowserPage>(page));
     await caller().reopenPage({ chatId: 'c1' });
     expect(wake).toHaveBeenCalledOnce();
+  });
+
+  it('hands the keyboard to the page shown, unless it is blank or asleep', async () => {
+    const page = fakePage('p1', 'https://docs.test/');
+    useRegistry([page]);
+    const wake = vi.spyOn(page, 'wake');
+    await caller().tabKey({ chatId: 'c1', key: 'next' });
+    expect(wake).toHaveBeenCalled();
+    await caller().focusPage({ chatId: 'c1' });
+    expect(page.contents.focus).toHaveBeenCalledOnce();
+
+    const blank = fakePage('p2', 'about:blank');
+    useRegistry([blank]);
+    await caller().focusPage({ chatId: 'c1' });
+    const asleep = fakePage('p3', 'https://docs.test/', 'discarded');
+    useRegistry([asleep]);
+    await caller().focusPage({ chatId: 'c1' });
+    expect([blank.contents.focus, asleep.contents.focus].flatMap((f) => f.mock.calls)).toEqual([]);
   });
 
   it('refuses addresses that are not web pages in plain words', async () => {

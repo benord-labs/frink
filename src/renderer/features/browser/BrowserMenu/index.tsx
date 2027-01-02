@@ -32,7 +32,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Kbd } from '@/components/ui/kbd';
 import type { BrowserActions } from '@/lib/browser/browser-actions';
+import { type BrowserKeyCommand, browserKeyLabel } from '@/lib/browser/keys/browser-keys';
 import { MAX_BROWSER_PAGES } from '@/lib/browser/page-labels';
 
 type BrowserMenuProps = {
@@ -55,13 +57,25 @@ function Choice({ label, selected, onSelect }: ChoiceProps) {
   );
 }
 
-type ActionProps = { icon: LucideIcon; label: string; onSelect: () => void; disabled?: boolean };
+type ActionProps = {
+  icon: LucideIcon;
+  label: string;
+  onSelect: () => void;
+  disabled?: boolean;
+  /** Shows the key that does the same. */
+  command?: BrowserKeyCommand;
+};
 
-function Action({ icon: Icon, label, onSelect, disabled }: ActionProps) {
+function Action({ icon: Icon, label, onSelect, disabled, command }: ActionProps) {
   return (
     <DropdownMenuItem onSelect={onSelect} disabled={disabled} className="text-xs">
       <Icon className="size-4" aria-hidden />
       {label}
+      {command && (
+        <Kbd className="ml-auto" aria-hidden>
+          {browserKeyLabel(command)}
+        </Kbd>
+      )}
     </DropdownMenuItem>
   );
 }
@@ -129,11 +143,13 @@ export function BrowserMenu({
       <DropdownMenuContent align="end" className="w-56">
         <Action
           icon={Plus}
+          command="new-page"
           label={pageCount >= MAX_BROWSER_PAGES ? 'New page (closes an old one)' : 'New page'}
           onSelect={() => actions.openPage()}
         />
         <Action
           icon={RotateCcw}
+          command="reopen-page"
           label="Reopen closed page"
           disabled={!canReopen}
           onSelect={() => actions.reopenPage()}

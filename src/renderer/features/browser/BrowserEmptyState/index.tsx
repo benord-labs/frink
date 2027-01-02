@@ -1,7 +1,8 @@
 import { Server } from 'lucide-react';
-import { type RefObject, useEffect } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 import type { DevServerTarget } from '../../../../shared/types/browser';
 import { takeAddressFocusRequest } from '@/lib/browser/browser-shortcuts';
+import { markBrowserPanel } from '@/lib/browser/keys/browser-keys';
 import { devServerAddress } from '@/lib/browser/page-labels';
 import { BrowserAddressField } from '../BrowserAddressField';
 
@@ -41,12 +42,21 @@ export function BrowserEmptyState({
   onOpen,
   addressRef,
 }: BrowserEmptyStateProps) {
-  // Only the Browser shortcut hands this field the keyboard; a panel restored on reload does not.
+  const root = useRef<HTMLDivElement>(null);
+  // The browser's keys work here too: one to bring a closed page back, one to open a new one.
+  useLayoutEffect(() => {
+    if (root.current) markBrowserPanel(root.current, chatId);
+  }, [chatId]);
+  // Only a key hands this field the keyboard; a panel restored on reload does not.
   useEffect(() => {
     if (takeAddressFocusRequest(chatId)) addressRef?.current?.focus();
   }, [chatId, addressRef]);
   return (
-    <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
+    <div
+      ref={root}
+      tabIndex={-1}
+      className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 outline-none"
+    >
       <h2 className="text-sm font-medium text-foreground">Open a page</h2>
       {/* A row, so the field grows across the panel rather than down it. */}
       <div className="flex">

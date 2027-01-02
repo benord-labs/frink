@@ -10,6 +10,7 @@ function Harness({ blocked = false, children }: { blocked?: boolean; children?: 
   return (
     <div style={{ zoom: 0.75, transform: 'translateZ(0)', filter: 'blur(0px)', contain: 'layout' }}>
       <BrowserPanelFrame
+        chatId="c1"
         fullScreen={fullScreen}
         escapeBlocked={blocked}
         onExit={() => setFullScreen(false)}
@@ -167,7 +168,7 @@ describe('BrowserPanelFrame', () => {
 
   it('keeps focus with the covering page when it exits into an inert chat', () => {
     const { container, rerender } = render(
-      <BrowserPanelFrame fullScreen escapeBlocked={false} onExit={vi.fn()}>
+      <BrowserPanelFrame chatId="c1" fullScreen escapeBlocked={false} onExit={vi.fn()}>
         <input aria-label="Address" />
       </BrowserPanelFrame>,
     );
@@ -176,7 +177,7 @@ describe('BrowserPanelFrame', () => {
     otherPage.focus();
     container.setAttribute('inert', '');
     rerender(
-      <BrowserPanelFrame fullScreen={false} escapeBlocked={false} onExit={vi.fn()}>
+      <BrowserPanelFrame chatId="c1" fullScreen={false} escapeBlocked={false} onExit={vi.fn()}>
         <input aria-label="Address" />
       </BrowserPanelFrame>,
     );

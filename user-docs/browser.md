@@ -31,6 +31,18 @@ The toolbar has back, forward, reload, the address field, a red error count, **P
 
 A chat can have up to 6 pages, shown as tabs above the page once there are two. Open more from **⋯** → **New page**. When you open a seventh, a page closes to make room: one that is asleep if there is one, and one the agent opened and has finished with before one of yours, starting with the page unused for longest. Frink never closes the page you're looking at, one the agent is using, one you took over, one playing sound, or a loaded page that you or the agent typed in; if that leaves none, it asks you to close one. A page you haven't looked at for a while goes to sleep to save memory, and later closes; it opens again at the same address when you come back to it. A chat's pages also come back after you restart Frink. They load when you or the agent next use them.
 
+While you use the browser, with the cursor in the page, the address field or the page tabs, the keys you know from other browsers work:
+
+| | macOS | Windows and Linux |
+| --- | --- | --- |
+| New page | **⌘T** | **Ctrl+T** |
+| Close the page | **⌘W** | **Ctrl+W** |
+| Reopen the page you closed | **⇧⌘T** | **Ctrl+Shift+T** |
+| Next page, previous page | **⌃Tab**, **⌃⇧Tab** | **Ctrl+Tab**, **Ctrl+Shift+Tab** |
+| Back, forward | **⌘[**, **⌘]** | **Alt+←**, **Alt+→** |
+
+Anywhere else, such as the message box or a terminal, these keys do what they always did. A page the agent is using doesn't close with the key; wait for it to finish first.
+
 Closed the wrong page? **⋯** → **Reopen closed page** brings it back at the same address, with its way back. Choose it again for the one before. Frink remembers the last 10 pages closed in a chat until you quit, but not what you had typed in them.
 
 The **⋯** menu also has zoom, **Open in your browser**, **Copy address**, **Clear this site's data** and **Developer tools**. Right-click the page for copy, paste, back, forward, reload, **Inspect element**, and **Open link in new page** on a link.

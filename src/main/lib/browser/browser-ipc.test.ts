@@ -12,7 +12,10 @@ import {
 import { stub } from './test-stub';
 import type { BrowserRegistry, BrowserSession } from './types';
 
-type KeyInput = Pick<Input, 'type' | 'key' | 'code' | 'meta' | 'control' | 'alt' | 'shift'>;
+type KeyInput = Pick<
+  Input,
+  'type' | 'key' | 'code' | 'meta' | 'control' | 'alt' | 'shift' | 'isAutoRepeat'
+>;
 
 function key(overrides: Partial<KeyInput>): KeyInput {
   return {
@@ -23,11 +26,12 @@ function key(overrides: Partial<KeyInput>): KeyInput {
     control: false,
     alt: false,
     shift: false,
+    isAutoRepeat: false,
     ...overrides,
   };
 }
 
-function guestHarness() {
+function guestHarness(chatId = 'chat-a') {
   const guest = new EventEmitter();
   const host = { isDestroyed: () => false, webContents: { focus: vi.fn(), send: vi.fn() } };
   // SAFETY: installGuestInput only subscribes to events on the guest.
@@ -36,7 +40,7 @@ function guestHarness() {
     isDestroyed: host.isDestroyed,
     webContents: stub<WebContents>(host.webContents),
   });
-  installGuestInput(wc, 'chat-a', () => hostWindow);
+  installGuestInput(wc, chatId, () => hostWindow);
   const press = (input: KeyInput) => {
     const event = { preventDefault: vi.fn() };
     guest.emit('before-input-event', event, input);
@@ -53,7 +57,7 @@ const PRIMARY_HELD: Array<[NodeJS.Platform, Partial<KeyInput>]> = [
 ];
 
 afterEach(() => {
-  setForwardedShortcuts([]);
+  setForwardedShortcuts({ hotkeys: [], browserHotkeys: [] });
 });
 
 describe('forwarded app shortcuts', () => {
@@ -147,7 +151,7 @@ describe('forwarded app shortcuts', () => {
 
   it('takes a registered chord from the page, hands focus back and sends it to the app', () => {
     const { host, press } = guestHarness();
-    setForwardedShortcuts(['cmd+alt+b'], 'darwin');
+    setForwardedShortcuts({ hotkeys: ['cmd+alt+b'], browserHotkeys: [] }, 'darwin');
 
     expect(press(key({ meta: true, alt: true }))).toBe(true);
     expect(host.webContents.focus).toHaveBeenCalled();
@@ -159,10 +163,36 @@ describe('forwarded app shortcuts', () => {
       control: false,
       meta: true,
       shift: false,
+      repeat: false,
     });
 
     expect(press(key({ meta: true }))).toBe(false);
     expect(press(key({ type: 'keyUp', meta: true, alt: true }))).toBe(false);
+  });
+
+  it("takes a browser's own keys from a chat's page, and leaves them to an added app", () => {
+    const request = {
+      hotkeys: ['cmd+n'],
+      browserHotkeys: ['ctrl+tab', 'ctrl+shift+tab', 'alt+arrowleft', 'ctrl+w'],
+    };
+    setForwardedShortcuts(request, 'win32');
+    const tab = { key: 'Tab', code: 'Tab', control: true };
+    const keys = [
+      key(tab),
+      key({ ...tab, shift: true }),
+      key({ key: 'ArrowLeft', code: 'ArrowLeft', alt: true }),
+      key({ key: 'w', code: 'KeyW', control: true }),
+    ];
+    const newChat = key({ key: 'n', code: 'KeyN', control: true });
+    const chat = guestHarness();
+    expect(keys.map(chat.press)).toEqual([true, true, true, true]);
+    chat.press(key({ ...tab, isAutoRepeat: true }));
+    expect(chat.host.webContents.send.mock.lastCall?.[1]).toMatchObject({ repeat: true });
+    for (const appPage of ['app:notes', 'app-links:notes']) {
+      const app = guestHarness(appPage);
+      expect(keys.map(app.press)).toEqual([false, false, false, false]);
+      expect(app.press(newChat)).toBe(true);
+    }
   });
 
   it('leaves the arrow keys, Enter and Esc with a page that is not picking', () => {
