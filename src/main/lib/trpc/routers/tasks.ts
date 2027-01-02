@@ -9,7 +9,6 @@
  */
 
 import { hostname } from 'node:os';
-import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import type { TaskChatReadyData } from '../../../../shared/types/task-chat-ready';
 import { getDatabase } from '../../db';
@@ -18,18 +17,14 @@ import {
   getWorkQueueOverviewCounts,
 } from '../../db/repos/task-queries/work-queue-overview-counts';
 import {
-  cancelAllPendingTasks,
-  completeAllDoneTasks,
   completeDoneTasksForFlowRun,
   createTask,
   type DeleteTaskResult,
   deleteTaskDetailed,
   deleteTasksMatchingStatuses,
-  getPendingTaskIds,
   getTaskById,
   getTaskCounts,
   listTasksWithProjectPaginated,
-  reassignTaskDetailed,
   startExecutionFromReviewDetailed,
   updateTaskStatus,
 } from '../../db/repos/tasks';
@@ -114,44 +109,11 @@ export const tasksRouter = router({
       });
     }),
 
-  /**
-   * Task for an already-open chat: an ordinary task that stashes chatId/subChatId in `result`
-   * so the renderer can reattach the run to the chat that asked for it.
-   */
-  createForRemoteChat: publicProcedure
-    .input(
-      z.object({
-        projectId: z.string().min(1),
-        chatId: z.string().min(1),
-        subChatId: z.string().min(1),
-        message: z.string(),
-      }),
-    )
-    .mutation(async ({ input }) => {
-      return createTask(getDatabase(), {
-        projectId: input.projectId,
-        description: input.message,
-        source: 'chat-continuation',
-        requiresFilesystem: true,
-        result: { chatId: input.chatId, subChatId: input.subChatId },
-      });
-    }),
-
   getById: publicProcedure
     .input(z.string().min(1))
     .query(async ({ input }): Promise<TaskWithRunOutcome | null> =>
       getTaskWithRunOutcome(getDatabase(), input),
     ),
-
-  listPending: publicProcedure.query(async (): Promise<Task[]> => {
-    const ids = await getPendingTaskIds(getDatabase());
-    const rows: Task[] = [];
-    for (const { id } of ids) {
-      const row = await getTaskById(getDatabase(), id);
-      if (row) rows.push(row);
-    }
-    return rows;
-  }),
 
   /** Dispatches a renderer missed while it was not listening; only still-running tasks. */
   listUndeliveredDispatches: publicProcedure.query(async (): Promise<TaskChatReadyData[]> => {
@@ -308,10 +270,6 @@ export const tasksRouter = router({
       return task;
     }),
 
-  cancelAllPending: publicProcedure.mutation(async () => cancelAllPendingTasks(getDatabase())),
-
-  completeAllDone: publicProcedure.mutation(async () => completeAllDoneTasks(getDatabase())),
-
   deleteMatching: publicProcedure
     .input(deleteMatchingInputSchema)
     .mutation(async ({ input }): Promise<{ deletedCount: number }> => {
@@ -319,49 +277,7 @@ export const tasksRouter = router({
       return { deletedCount: count };
     }),
 
-  reassign: publicProcedure
-    .input(
-      z.object({
-        taskId: z.string().min(1),
-        projectId: z.string().min(1),
-      }),
-    )
-    .mutation(async ({ input }): Promise<Task | null> => {
-      const { task, reason } = await reassignTaskDetailed(
-        getDatabase(),
-        input.taskId,
-        input.projectId,
-      );
-      if (!task) {
-        throwTaskMutationReason(reason, {
-          notFound: 'Task or target project not found',
-          invalidState: 'Only pending tasks can be reassigned',
-          flowShellNotReassignable:
-            'This task is a flow-linked shell task and cannot be reassigned',
-          fallback: 'Could not reassign task',
-        });
-      }
-      return task;
-    }),
-
   // === Poller Control (unchanged: poller singleton owns its lifecycle) ===
-
-  pollerStatus: publicProcedure.query(async () => {
-    const poller = getTaskPoller();
-    return { isRunning: poller.isRunning() };
-  }),
-
-  startPoller: publicProcedure.mutation(async () => {
-    const poller = getTaskPoller();
-    await poller.start();
-    return { success: true, isRunning: poller.isRunning() };
-  }),
-
-  stopPoller: publicProcedure.mutation(async () => {
-    const poller = getTaskPoller();
-    poller.stop();
-    return { success: true, isRunning: poller.isRunning() };
-  }),
 
   pausePoller: publicProcedure.mutation(async () => {
     const poller = getTaskPoller();

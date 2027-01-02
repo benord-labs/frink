@@ -92,11 +92,6 @@ export async function getFlowDriveInfoForSubChat(
   };
 }
 
-/** Boolean view — true when a flow task drives the sub-chat (stamps the plan card's `flowDriven`). */
-export async function isSubChatDrivenByActiveFlowTask(db: Db, subChatId: string): Promise<boolean> {
-  return (await getFlowDriveInfoForSubChat(db, subChatId)).active;
-}
-
 /**
  * The newest flow task on a sub-chat REGARDLESS of status — including terminal ones. Unlike
  * `getFlowDriveInfoForSubChat` (active statuses only), this surfaces a `cancelled` driving task so
@@ -537,11 +532,7 @@ export async function listTasksWithProjectPaginated(
   return { items, hasMore, nextCursor };
 }
 
-export type TaskMutationFailureReason =
-  | 'not_found'
-  | 'invalid_state'
-  | 'flow_shell_not_reassignable'
-  | 'flow_admission_lost';
+export type TaskMutationFailureReason = 'not_found' | 'invalid_state' | 'flow_admission_lost';
 
 export type TaskMutationResult = {
   task: Task | null;
@@ -579,15 +570,6 @@ export function cancelTaskDetailed(
   });
 }
 
-export async function cancelAllPendingTasks(db: Db): Promise<{ cancelledCount: number }> {
-  const rows = await db
-    .update(tasks)
-    .set({ status: 'cancelled', completedAt: new Date(), result: { cancelled: true } })
-    .where(eq(tasks.status, 'pending'))
-    .returning({ id: tasks.id });
-  return { cancelledCount: rows.length };
-}
-
 /**
  * Accept a finished flow: flip the run's `done` rows to `completed`. Accepting only the queue's
  * representative row would leave a `done` sibling as the new representative (flowTaskRank ranks
@@ -600,27 +582,6 @@ export async function completeDoneTasksForFlowRun(db: Db, flowRunId: string): Pr
     .where(and(eq(tasks.flowRunId, flowRunId), eq(tasks.status, 'done')))
     .returning({ id: tasks.id });
   return rows.length;
-}
-
-export async function completeAllDoneTasks(db: Db): Promise<{ completedCount: number }> {
-  // Manual done tasks, plus done rows of run-COMPLETED flows (they surface as effective `done` /
-  // Ready for review — see effectiveStatusExpr). Done rows under active/failed/cancelled runs stay
-  // untouched: those flows don't surface as reviewable, so "Accept all" must not finalize them.
-  const completedRunIds = db
-    .select({ id: flowRuns.id })
-    .from(flowRuns)
-    .where(eq(flowRuns.status, 'completed'));
-  const rows = await db
-    .update(tasks)
-    .set({ status: 'completed', completedAt: new Date() })
-    .where(
-      and(
-        eq(tasks.status, 'done'),
-        or(isNull(tasks.flowRunId), inArray(tasks.flowRunId, completedRunIds)),
-      ),
-    )
-    .returning({ id: tasks.id });
-  return { completedCount: rows.length };
 }
 
 type DeleteTaskFailureReason = 'not_found' | 'invalid_state';
@@ -638,40 +599,6 @@ export async function deleteTaskDetailed(db: Db, taskId: string): Promise<Delete
   const existing = await getTaskById(db, taskId);
   if (!existing) return { success: false, reason: 'not_found' };
   return { success: false, reason: 'invalid_state' };
-}
-
-/**
- * Reassign a pending task to a different project. Flow-shell tasks (those
- * created by start_task / fan_out body chain dispatch — `triggerContext._config.executionMode === 'shell'` with `flow_run_id` set) cannot
- * be reassigned: the worktree provisioning is project-bound. Mirrors the
- * cloud guardrail.
- */
-export async function reassignTaskDetailed(
-  db: Db,
-  taskId: string,
-  targetProjectId: string,
-): Promise<TaskMutationResult> {
-  const existing = await getTaskById(db, taskId);
-  if (!existing) return { task: null, reason: 'not_found' };
-  if (existing.status !== 'pending') return { task: null, reason: 'invalid_state' };
-
-  const tc = (existing.triggerContext as Record<string, unknown> | null) ?? null;
-  const config =
-    tc && typeof tc._config === 'object' && tc._config !== null
-      ? (tc._config as Record<string, unknown>)
-      : null;
-  const isFlowShell = existing.flowRunId !== null && config?.executionMode === 'shell';
-  if (isFlowShell) return { task: null, reason: 'flow_shell_not_reassignable' };
-
-  // Atomic guard: WHERE pins status='pending' so the poller can't claim
-  // the task between our read and the projectId UPDATE.
-  const [updated] = await db
-    .update(tasks)
-    .set({ projectId: targetProjectId })
-    .where(and(eq(tasks.id, taskId), eq(tasks.status, 'pending')))
-    .returning();
-  if (!updated) return { task: null, reason: 'invalid_state' };
-  return { task: updated };
 }
 
 export {

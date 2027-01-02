@@ -20,17 +20,11 @@ export function throwTaskMutationReason(
     notFound: string;
     invalidState: string;
     fallback: string;
-    flowShellNotReassignable?: string;
   },
 ): never {
   const refusals = {
     not_found: ['NOT_FOUND', messages.notFound],
     invalid_state: ['CONFLICT', messages.invalidState],
-    flow_shell_not_reassignable: [
-      'PRECONDITION_FAILED',
-      messages.flowShellNotReassignable ??
-        'This task is a flow-linked shell task and cannot be reassigned',
-    ],
     // A refusal, not a fault: the phone answers it 409 with this message and does not report it.
     flow_admission_lost: ['PRECONDITION_FAILED', FLOW_ADMISSION_LOST_MESSAGE, true],
   } satisfies Record<TaskMutationFailureReason, Refusal>;

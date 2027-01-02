@@ -15,7 +15,6 @@ import {
   deleteProject as deleteProjectLocal,
   getProjectById as getProjectByIdLocal,
   listChatsDeletedWith,
-  listProjects as listProjectsLocal,
   listProjectsByRecentActivity,
   updateProject as updateProjectLocal,
 } from '../../db/repos/projects';
@@ -24,12 +23,7 @@ import { settleChatOwnedFlowDeletion } from '../../flows/deletion';
 import { cancelFlowRunsForChatOrThrow } from '../../flows/engine';
 import { getGitRemoteInfo } from '../../git';
 import { gitCache } from '../../git/cache';
-import {
-  createGitHubCloner,
-  createProjectAtPath,
-  openProjectAtPath,
-  spawnGit,
-} from '../../projects';
+import { createGitHubCloner, openProjectAtPath, spawnGit } from '../../projects';
 import { removeManagedBuildFolder, scaffoldBuild } from '../../project-scaffold';
 import { abortActiveExecutionsForSubChats, clearCodexSession } from '../../socket/executor';
 import { endSubAgentsOf } from '../../sub-agents/changes';
@@ -143,52 +137,6 @@ export const projectsRouter = router({
   list: publicProcedure.query(async () => listProjectsByRecentActivity(getDatabase())),
 
   /**
-   * Get a single project by ID.
-   */
-  get: publicProcedure.input(z.object({ id: z.string() })).query(async ({ input }) => {
-    const db = getDatabase();
-    const project = await getProjectByIdLocal(db, input.id);
-    return project;
-  }),
-
-  /**
-   * Permissions overhaul ticket 01 — pure plumbing.
-   * Toggles `projects.is_cross_machine`. No promotion side effects (ticket 07 owns that).
-   */
-  setCrossMachine: publicProcedure
-    .input(z.object({ projectId: z.string().min(1), isCrossMachine: z.boolean() }))
-    .mutation(async ({ input }) => {
-      const db = getDatabase();
-      const updated = await updateProjectLocal(db, input.projectId, {
-        isCrossMachine: input.isCrossMachine,
-      });
-      if (!updated) {
-        throw new TRPCError({
-          code: 'NOT_FOUND',
-          message: `Project ${input.projectId} not found`,
-        });
-      }
-      return updated;
-    }),
-
-  /**
-   * Permissions overhaul ticket 01 — read the cross-machine flag.
-   * Callers can also use `projects.get` (returns the full row including the flag).
-   *
-   * Returns `false` (not NOT_FOUND) for missing projects: this is a display-path
-   * query, and treating "project gone" as "local-only" matches the safe-default
-   * the storage layer falls back to anyway (ticket 06). Setter is asymmetric and
-   * throws NOT_FOUND because mutating a missing row is a programmer bug.
-   */
-  getCrossMachine: publicProcedure
-    .input(z.object({ projectId: z.string().min(1) }))
-    .query(async ({ input }) => {
-      const db = getDatabase();
-      const project = await getProjectByIdLocal(db, input.projectId);
-      return project?.isCrossMachine ?? false;
-    }),
-
-  /**
    * Open folder picker and create (or refresh) a local project.
    */
   openFolder: publicProcedure.mutation(async ({ ctx }) => {
@@ -215,13 +163,6 @@ export const projectsRouter = router({
         throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message });
       }
     }),
-
-  /**
-   * Create a project from a known path.
-   */
-  create: publicProcedure
-    .input(z.object({ path: z.string(), name: z.string().optional() }))
-    .mutation(({ input }) => createProjectAtPath(liveProjectDeps, input.path, input.name)),
 
   /**
    * Rename a project.
@@ -266,25 +207,6 @@ export const projectsRouter = router({
       release();
     }
   }),
-
-  /**
-   * Refresh git info for a project (e.g. after the user changed origin remote).
-   */
-  refreshGitInfo: publicProcedure
-    .input(z.object({ id: z.string() }))
-    .mutation(async ({ input }) => {
-      const db = getDatabase();
-      const project = await getProjectByIdLocal(db, input.id);
-      if (!project) return null;
-
-      const gitInfo = await getGitRemoteInfo(project.path);
-      return updateProjectLocal(db, input.id, {
-        gitRemoteUrl: gitInfo.normalizedUrl,
-        gitProvider: gitInfo.provider,
-        gitOwner: gitInfo.owner,
-        gitRepo: gitInfo.repo,
-      });
-    }),
 
   /**
    * Clone a GitHub repo and create a local project.

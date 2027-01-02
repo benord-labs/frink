@@ -15,7 +15,6 @@ import { parkFlowTaskForSubChat } from './task-parking';
 import {
   cancelFlowTaskForSubChat,
   claimTask,
-  completeAllDoneTasks,
   completeDoneTasksForFlowRun,
   createTask,
   type CreateTaskInput,
@@ -383,47 +382,6 @@ describe('work queue — per-flow collapse (listTasksWithProjectPaginated + getT
     expect(active.items[0].id).toBe(running.id);
     expect(await list(HISTORY).then((r) => r.items)).toHaveLength(0);
     expect((await getTaskCounts(db, { collapseByFlow: true })).running).toBe(1);
-  });
-
-  it('completeAllDoneTasks accepts manual + run-completed flow done tasks; never active/cancelled-run ones', async () => {
-    const { flowRunId: activeRun, versionId } = await seedFlowRun(db, GRAPH, {
-      idempotencyKey: 'a',
-    });
-    const midFlowDone = await addFlowTask(db, activeRun, 'done'); // hidden mid-flow agent
-
-    const { run: completedRun } = await getOrCreateFlowRunByIdempotencyKey(db, {
-      flowVersionId: versionId,
-      status: 'running',
-      triggerContext: null,
-      idempotencyKey: 'b',
-      startedAt: new Date(),
-    });
-    const reviewableDone = await addFlowTask(db, completedRun.id, 'done'); // surfaces as Ready for review
-    await setFlowRunStatus(db, completedRun.id, 'completed', { completedAt: new Date() });
-
-    const { run: cancelledRun } = await getOrCreateFlowRunByIdempotencyKey(db, {
-      flowVersionId: versionId,
-      status: 'running',
-      triggerContext: null,
-      idempotencyKey: 'c',
-      startedAt: new Date(),
-    });
-    const cancelledRunDone = await addFlowTask(db, cancelledRun.id, 'done'); // surfaces as cancelled
-    await setFlowRunStatus(db, cancelledRun.id, 'cancelled', { completedAt: new Date() });
-
-    const manual = await createTask(db, { description: 'm', source: 'manual' });
-    await updateTaskStatus(db, manual.id, 'done');
-
-    const { completedCount } = await completeAllDoneTasks(db);
-
-    expect(completedCount).toBe(2); // manual + the run-completed flow's done row
-    const ids = await listTasksWithProjectPaginated(db, {}).then(
-      (r) => new Map(r.items.map((t) => [t.id, t.status])),
-    );
-    expect(ids.get(manual.id)).toBe('completed');
-    expect(ids.get(reviewableDone.id)).toBe('completed');
-    expect(ids.get(midFlowDone.id)).toBe('done'); // left for the flow to manage
-    expect(ids.get(cancelledRunDone.id)).toBe('done'); // cancelled flow: never silently accepted
   });
 });
 

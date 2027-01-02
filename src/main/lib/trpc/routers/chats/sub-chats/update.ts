@@ -4,7 +4,6 @@ import { withSubChatLock } from '../../../../db/repos/sub-chat-mutex';
 import {
   getSubChatById as getSubChatByIdLocal,
   updateSubChatMode as updateSubChatModeLocal,
-  updateSubChatSession as updateSubChatSessionLocal,
 } from '../../../../db/repos/sub-chats';
 import { sendSubChatModeChange } from '../../../../socket/client';
 import { publicProcedure, router } from '../../../index';
@@ -17,21 +16,6 @@ import { mapSubChatResponse } from './map-sub-chat-response';
  * stale read by the time it lands and would overwrite concurrent stream chunks (sc-3290).
  */
 export const subChatUpdateRouter = router({
-  updateSubChatSession: publicProcedure
-    .input(z.object({ id: z.string(), sessionId: z.string().nullable() }))
-    .mutation(async ({ input }) => {
-      const db = getDatabase();
-      // sessionId nullable: treat empty string as null too, matching cloud semantics.
-      await updateSubChatSessionLocal(
-        db,
-        input.id,
-        input.sessionId ?? '',
-        'updateSubChatSession mutation',
-      );
-      const fresh = await getSubChatByIdLocal(db, input.id);
-      return fresh ? mapSubChatResponse(fresh) : null;
-    }),
-
   updateSubChatMode: publicProcedure
     .input(z.object({ id: z.string(), mode: z.enum(['plan', 'agent', 'debug']) }))
     .mutation(async ({ input }) => {

@@ -1,26 +1,6 @@
-/**
- * Parsing and pagination for sub-chat messages (array or JSON string from DB),
- * used by getSubChatMessages.
- */
+/** Pagination for sub-chat messages, used by getSubChatMessages. */
 
-export type MessageWithId = { id?: string };
-
-/**
- * Parse messages from DB (array, JSON string, or other).
- * Returns a safe array of objects with optional id.
- */
-export function parseMessages(raw: unknown): MessageWithId[] {
-  if (Array.isArray(raw)) return raw as MessageWithId[];
-  if (typeof raw === 'string') {
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      return Array.isArray(parsed) ? (parsed as MessageWithId[]) : [];
-    } catch {
-      return [];
-    }
-  }
-  return [];
-}
+type MessageWithId = { id?: string };
 
 /**
  * Paginate messages: last N when beforeMessageId is undefined, else page before that id.
