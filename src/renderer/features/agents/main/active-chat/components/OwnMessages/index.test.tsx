@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { TRPCClientError } from '@trpc/client';
 import { observable } from '@trpc/server/observable';
 import type { UIMessage } from 'ai';
 import { Provider } from 'jotai';
@@ -22,6 +23,7 @@ vi.hoisted(() => {
 
 /** Your messages in the whole chat, as the database would answer. */
 let stored: OwnMessageLine[];
+let isDatabaseDown: boolean;
 const askedFor = vi.fn<(path: string) => void>();
 
 /** A real trpc client, answered in this process. */
@@ -32,6 +34,7 @@ const createTestClient = () =>
         ({ op }) =>
           observable((observer) => {
             askedFor(op.path);
+            if (isDatabaseDown) return observer.error(new TRPCClientError('down'));
             observer.next({ result: { data: stored } });
             observer.complete();
           }),
@@ -66,7 +69,7 @@ function draw({ hasOlder = false, hasKeyboard = true } = {}) {
     view.append(turn);
   }
   document.body.append(view);
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <trpc.Provider client={createTestClient()} queryClient={queryClient}>
       <QueryClientProvider client={queryClient}>
@@ -101,6 +104,7 @@ beforeEach(() => {
     ['q3', 500],
   ]);
   stored = [];
+  isDatabaseDown = false;
   appStore.set(revealedCardAtom, null);
   load(
     message('q1', 'user', 'Fix the total'),
@@ -133,6 +137,37 @@ describe('OwnMessages', () => {
     fireEvent.click(list.getByRole('button', { name: 'Fix the total' }));
     expect(asked()).toBe('q1');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('leaves the keyboard in the message box when the mouse only passes by', async () => {
+    const box = document.body.appendChild(document.createElement('textarea'));
+    draw();
+    await settle();
+    box.focus();
+    fireEvent.pointerEnter(marks()!, { pointerType: 'mouse' });
+    await screen.findByRole('dialog');
+    expect(box).toHaveFocus();
+    fireEvent.pointerLeave(marks()!, { pointerType: 'mouse' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await settle();
+    expect(box).toHaveFocus();
+  });
+
+  it('asks for the older messages again after a failed read', async () => {
+    stored = [
+      { id: 'q0', line: 'The first question' },
+      { id: 'q1', line: 'Fix the total' },
+    ];
+    isDatabaseDown = true;
+    draw({ hasOlder: true });
+    await settle();
+    fireEvent.click(marks()!);
+    await waitFor(() => expect(screen.queryByText('Loading older messages…')).toBeNull());
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    isDatabaseDown = false;
+    fireEvent.click(marks()!);
+    expect(await screen.findByText('The first question')).toBeInTheDocument();
   });
 
   it('reads the older messages only once the list is wanted', async () => {

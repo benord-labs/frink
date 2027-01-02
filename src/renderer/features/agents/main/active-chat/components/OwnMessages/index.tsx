@@ -57,17 +57,19 @@ export function OwnMessages({
   const [isOpen, setIsOpen] = useState(false);
   const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
   const currentRow = useRef<HTMLButtonElement>(null);
+  const isHovered = useRef(false);
   useEffect(() => () => clearTimeout(closing.current), []);
 
   if (own.lines.length < FEWEST && !hasOlder) return null;
 
-  const setOpen = (open: boolean) => {
+  const setOpen = (open: boolean, byHover = false) => {
     clearTimeout(closing.current);
+    isHovered.current = byHover;
     if (open) own.wantOlder();
     setIsOpen(open);
   };
   const hover = {
-    onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setOpen(true),
+    onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setOpen(true, true),
     onPointerLeave: (e: React.PointerEvent) => {
       if (e.pointerType === 'mouse')
         closing.current = setTimeout(() => setIsOpen(false), CLOSE_DELAY_MS);
@@ -76,7 +78,7 @@ export function OwnMessages({
   return (
     // Its own width decides which of the two shows: a chat outside split view has no pane to ask.
     <div className="@container/transcript pointer-events-none absolute inset-0 z-10">
-      <Popover open={isOpen} onOpenChange={setOpen}>
+      <Popover open={isOpen} onOpenChange={(open) => setOpen(open)}>
         <PopoverTrigger asChild>
           <button
             type="button"
@@ -122,7 +124,11 @@ export function OwnMessages({
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             currentRow.current?.scrollIntoView({ block: 'center' });
-            currentRow.current?.focus({ preventScroll: true });
+            // The mouse only passing by must not take the person out of what they are typing.
+            if (!isHovered.current) currentRow.current?.focus({ preventScroll: true });
+          }}
+          onCloseAutoFocus={(e) => {
+            if (document.activeElement !== document.body) e.preventDefault();
           }}
         >
           <div className="max-h-[min(26rem,60vh)] overflow-y-auto overscroll-contain">

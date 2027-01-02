@@ -163,6 +163,9 @@ export function useOwnMessages({
     isLoadingOlder: hasOlder && !stored.data && !stored.isError,
     reading: loaded.length === 0 ? (lines.at(-1)?.id ?? null) : reading,
     goTo,
-    wantOlder: () => setWantsOlder(true),
+    wantOlder: () => {
+      setWantsOlder(true);
+      if (stored.isError) void stored.refetch();
+    },
   };
 }
