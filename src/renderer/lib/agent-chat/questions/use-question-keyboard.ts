@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { type RefObject, useEffect, useRef } from 'react';
 import type { AgentUserQuestion } from '../../../../shared/types/task-signal';
+import { chatOwnsKeyboardShortcuts } from '../../work-queue/chat-owns-keyboard-shortcuts';
 import { hasOwnOtherOption } from './answer-utils';
 
 type QuestionKeyboardParams = {
@@ -10,14 +11,24 @@ type QuestionKeyboardParams = {
   focusedOptionIndex: number;
   currentQuestionHasAnswer: boolean;
   isSubmitting: boolean;
-  /** True while the chat — not the work queue or another surface — owns the shortcuts. */
-  ownsShortcuts: () => boolean;
+  /** An element inside the card: it takes keys only while its chat is the one in use. */
+  card: RefObject<Element | null>;
   setCurrentQuestionIndex: (index: number) => void;
   setFocusedOptionIndex: (index: number) => void;
   onPickOption: (questionText: string, optionLabel: string, questionIndex: number) => void;
   onPickOther: (questionText: string, questionIndex: number) => void;
   onContinue: () => void;
 };
+
+/** Every chat of a split view hears each key, so only the one in use may take it: the one Tab went
+ *  into, else the active one. */
+function takesKeys(card: Element | null): boolean {
+  const pane = card?.closest('[data-pane-index]');
+  const inUse =
+    document.activeElement?.closest('[data-pane-index]') ??
+    document.querySelector('[data-pane-index][aria-current]');
+  return (!pane || pane === inUse) && chatOwnsKeyboardShortcuts(card);
+}
 
 /** Typing anywhere with a text caret belongs to that field, never to the option list. */
 function isTextEntryFocused(): boolean {
@@ -149,7 +160,7 @@ export function useQuestionKeyboard(params: QuestionKeyboardParams): void {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const p = latest.current;
-      if (!p.ownsShortcuts() || p.isSubmitting || isTextEntryFocused()) return;
+      if (!takesKeys(p.card.current) || p.isSubmitting || isTextEntryFocused()) return;
 
       const action = KEY_ACTIONS.get(e.key);
       const handled = action ? action(p, e) : pickByNumber(p, e.key);

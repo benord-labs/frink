@@ -14,7 +14,6 @@ import { ChatMarkdownRenderer } from '../../../components/chat-markdown-renderer
 import { combineAnswer, hasOwnOtherOption } from '../../../lib/agent-chat/questions/answer-utils';
 import { useQuestionKeyboard } from '../../../lib/agent-chat/questions/use-question-keyboard';
 import { cn } from '../../../lib/utils';
-import { chatOwnsKeyboardShortcuts } from '../../../lib/work-queue/chat-owns-keyboard-shortcuts';
 import type { PendingUserQuestions } from '../atoms';
 import { agentsChatComposerShellClass } from '../main/chat-composer-shell-classes';
 import { OptionRow } from './OptionRow';
@@ -32,12 +31,6 @@ type AgentUserQuestionProps = {
    */
   allowSkip?: boolean;
 };
-
-/** Every chat of a split view hears each key, so only the one in use may take it. */
-function takesKeys(card: Element | null): boolean {
-  const isInOtherPane = !!card?.closest('[data-pane-index]:not([aria-current])');
-  return !isInOtherPane && chatOwnsKeyboardShortcuts(card);
-}
 
 export type AgentUserQuestionHandle = {
   /** Re-enable the card after a submit that did not actually send (e.g. socket offline). */
@@ -270,7 +263,7 @@ export const AgentUserQuestion = memo(
       focusedOptionIndex,
       currentQuestionHasAnswer,
       isSubmitting,
-      ownsShortcuts: () => takesKeys(questionScrollRef.current),
+      card: questionScrollRef,
       setCurrentQuestionIndex,
       setFocusedOptionIndex,
       onPickOption: handleOptionClick,

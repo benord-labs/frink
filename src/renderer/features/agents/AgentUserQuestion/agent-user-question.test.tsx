@@ -211,14 +211,15 @@ describe('AgentUserQuestion — keyboard & navigation', () => {
     workQueue.remove();
   });
 
-  it('answers only in the chat in use when two chats beside each other both ask', () => {
+  /** Two chats side by side that both ask; the right one is active. */
+  const renderTwoChats = () => {
     const answers = [vi.fn(), vi.fn()];
     render(
       <>
         {answers.map((onAnswer, index) => (
           <div key={index} data-pane-index={index} aria-current={index === 1 || undefined}>
             <AgentUserQuestion
-              pendingQuestions={makePending([makeQuestion('Q1', 'A')])}
+              pendingQuestions={makePending([makeMultiQ('Q1', ['A', 'B'])])}
               onAnswer={onAnswer}
               onSkip={vi.fn()}
             />
@@ -226,11 +227,28 @@ describe('AgentUserQuestion — keyboard & navigation', () => {
         ))}
       </>,
     );
+    return answers;
+  };
+
+  it('answers only in the active chat when two chats beside each other both ask', () => {
+    const [left, right] = renderTwoChats();
 
     fireEvent.keyDown(document.body, { key: '1' });
     fireEvent.keyDown(document.body, { key: 'Enter' });
-    expect(answers[0]).not.toHaveBeenCalled();
-    expect(answers[1]).toHaveBeenCalledWith({ Q1: 'A' });
+    expect(left).not.toHaveBeenCalled();
+    expect(right).toHaveBeenCalledWith({ Q1: 'A' });
+  });
+
+  it('gives the arrows to the chat Tab went into, though the other one is active', () => {
+    renderTwoChats();
+    const [left, right] = screen
+      .getAllByRole('listbox')
+      .map((list) => within(list).getAllByRole('option'));
+
+    left[0].focus();
+    fireEvent.keyDown(left[0], { key: 'ArrowDown' });
+    expect(left[1]).toHaveFocus();
+    expect(right[0]).toHaveAttribute('tabindex', '0');
   });
 
   it('moves focus with ArrowDown and selects the focused option on Enter', () => {
