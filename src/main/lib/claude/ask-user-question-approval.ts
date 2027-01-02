@@ -300,6 +300,7 @@ function normalizeQuestion(value: unknown): Record<string, unknown> | null {
       ...(typeof option.description === 'string'
         ? { description: clipText(option.description, 500) }
         : {}),
+      preview: option.preview,
     }))
     .slice(0, 20);
   if (options.length === 0) return null;

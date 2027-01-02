@@ -74,6 +74,23 @@ describe('buildAskUserQuestionParkSignal', () => {
     expect(signal.questions?.[0].options[0]).toEqual({ label: 'Yes', description: 'do it' });
   });
 
+  it('keeps a drawing of a choice, and loses only the drawing when it could load something', () => {
+    const signal = buildAskUserQuestionParkSignal({
+      questions: [
+        sdkQuestion({
+          options: [
+            { label: 'Card', description: 'One', preview: '<div>Card</div>' },
+            { label: 'List', description: 'Two', preview: '<img src="https://example.com/x">' },
+          ],
+        }),
+      ],
+    });
+    expect(signal.questions?.[0].options).toEqual([
+      { label: 'Card', description: 'One', preview: '<div>Card</div>' },
+      { label: 'List', description: 'Two' },
+    ]);
+  });
+
   it('clips over-long text rather than costing the user the whole clickable card', () => {
     const signal = buildAskUserQuestionParkSignal({
       questions: [sdkQuestion({ question: 'q'.repeat(QUESTION_TEXT_MAX + 400) })],

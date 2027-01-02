@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PICTURE_MAX, safePicture } from '../../../../shared/lib/agent-questions/picture';
 import type { AgentUserQuestion, TaskSignalPayload } from '../../../../shared/types/task-signal';
 
 /**
@@ -46,7 +47,12 @@ const agentUserQuestionSchema = z.object({
   header: z.string().min(1).max(120),
   options: z
     .array(
-      z.object({ label: z.string().min(1).max(200), description: z.string().max(500).default('') }),
+      z.object({
+        label: z.string().min(1).max(200),
+        description: z.string().max(500).default(''),
+        // Checked on every read, so nothing stored or sent can skip it.
+        preview: safePicture,
+      }),
     )
     .min(1)
     .max(20),
@@ -56,7 +62,7 @@ const agentUserQuestionSchema = z.object({
 /**
  * The caps live here alone so the two producers of `questions` — the `frink_task_signal` tool and
  * the SDK `AskUserQuestion` translate (`buildAskUserQuestionParkSignal`) — cannot drift apart.
- * Parsing also STRIPS unknown keys, which is what keeps the SDK tool's extra per-option fields out
+ * Parsing also STRIPS unknown keys, which is what keeps the SDK tool's other per-option fields out
  * of the persisted signal.
  */
 export const agentUserQuestionsSchema = z.array(agentUserQuestionSchema).max(10);
@@ -129,6 +135,12 @@ export const TASK_SIGNAL_TOOL = {
                 properties: {
                   label: { type: 'string', minLength: 1, maxLength: 200 },
                   description: { type: 'string', maxLength: 500 },
+                  preview: {
+                    type: 'string',
+                    maxLength: PICTURE_MAX,
+                    description:
+                      'Only when the choices differ in how something LOOKS (a layout, a card, a screen): a small mock-up of this choice, drawn above its label. One HTML fragment of plain layout, text and svg-shape tags with inline styles. No images, links, scripts, classes or <style>.',
+                  },
                 },
                 required: ['label'],
               },

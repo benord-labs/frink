@@ -131,6 +131,62 @@ test.describe('questions and permissions', () => {
       .toEqual({ 'Which **cache** key?': 'The commit' });
   });
 
+  for (const scheme of ['dark', 'light'] as const)
+    test(`a choice the agent drew shows its drawing (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      const lamp = (direction: string, width: number) =>
+        `<div style="width:${width}px;display:flex;flex-direction:${direction};gap:12px;padding:16px;border-radius:12px;background:#fff;border:1px solid #ddd"><div style="width:72px;height:72px;border-radius:8px;background:#f2c14e"></div><div><b>Brass lamp</b><div>£25</div></div></div>`;
+      const drawn: MobileQuestion = {
+        ...question,
+        questions: [
+          {
+            question: 'Which layout do you want for a lamp in the shop?',
+            header: 'Lamp card',
+            multiSelect: false,
+            options: [
+              {
+                label: 'Photo beside',
+                description: 'Short, so more lamps fit on a screen.',
+                preview: lamp('row', 280),
+              },
+              {
+                label: 'Photo on top',
+                description: 'Bigger photo, fewer lamps on a screen.',
+                preview: lamp('column', 160),
+              },
+              { label: 'You choose', description: '' },
+            ],
+          },
+        ],
+      };
+      const state = await openApp(page, {
+        data: { chat: conversation({ questions: [drawn] }) },
+      });
+      await openQuestion(page, state, drawn);
+      const card = page.getByTestId('decision-question-q1');
+      await expect(card.locator('iframe')).toHaveCount(2);
+      const beside = card.locator('iframe').first();
+      await expect(beside.contentFrame().getByText('Brass lamp')).toBeVisible();
+      await card.getByRole('button', { name: 'Send answer', exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `test-results/chat-question-drawn-${scheme}.png` });
+      // All of the drawing is inside its frame.
+      const inside = await beside
+        .contentFrame()
+        .locator('#picture')
+        .evaluate((picture) => {
+          const { left, right } = picture.getBoundingClientRect();
+          const { clientWidth } = document.documentElement;
+          return { left, right: clientWidth - right, clientWidth };
+        });
+      expect(inside.clientWidth).toBeGreaterThan(100);
+      expect(inside.left).toBeGreaterThanOrEqual(0);
+      expect(inside.right).toBeGreaterThanOrEqual(0);
+      // A tap on the drawing picks the choice.
+      const { x, y, width, height } = (await beside.boundingBox())!;
+      await page.mouse.click(x + width / 2, y + height / 2);
+      await expect(card.getByRole('radio', { name: 'Photo beside' })).toBeChecked();
+    });
+
   test('a long command folds, and opens in full', async ({ page }) => {
     const command = `${'bun run list --shop stockroom && '.repeat(16)}rm drafts.json`;
     const permissions = [
