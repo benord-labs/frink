@@ -53,7 +53,7 @@ describe('the live line of a reply', () => {
   });
 
   it('names the server and tool in any other chat', () => {
-    show(step('tool-mcp__stock__get_phone'), null);
-    expect(screen.getByText(/stock · Get Phone/)).toBeInTheDocument();
+    show(step('tool-mcp__plugin_stock_stock__get_phone'), null);
+    expect(screen.getByText('Stock · Get Phone')).toBeInTheDocument();
   });
 });

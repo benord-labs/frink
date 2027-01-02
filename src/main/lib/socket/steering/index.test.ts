@@ -16,6 +16,7 @@ import { __resetSessionsForTest, createSession, getSession } from '../claude-ses
 import { createClaudeTurnContext } from '../claude-turn-context';
 import { runTurn } from '../execution/claude-session-loop';
 import { onLiveChatEvent, OWNER_WROTE, TURN_STEERED } from '../streaming/live-stream/events';
+import * as imageParts from '../streaming/image-parts';
 import { steerActiveTurn } from './index';
 
 /** The part of a Codex `turn/steer` request these tests read. */
@@ -25,8 +26,17 @@ type SteerRequest = {
 };
 
 const emitted: Array<{ msgId: string }> = [];
+const markers: UIMessageChunk[] = [];
 vi.mock('./emitter', () => ({
-  emitSteerMarker: (turn: { msgId: string }) => emitted.push({ msgId: turn.msgId }),
+  emitSteerMarker: (
+    turn: { msgId: string },
+    _chatId: string,
+    _subChatId: string,
+    chunk: UIMessageChunk,
+  ) => {
+    emitted.push({ msgId: turn.msgId });
+    markers.push(chunk);
+  },
 }));
 vi.mock('../../db', () => ({ getDatabase: () => ({}) }));
 vi.mock('../../db/repos/sub-chats', () => ({
@@ -293,6 +303,26 @@ describe('steerActiveTurn', () => {
     await expect(steerActiveTurn('c6', { text: 'hi' })).resolves.toBe('delivered');
 
     expect(emitted).toEqual([{ msgId: 'turn-A' }]);
+    finish();
+    await done;
+  });
+
+  it('keeps the pictures of a steer in the transcript by where they are saved', async () => {
+    const saved = vi.spyOn(imageParts, 'savePictures').mockReturnValue(['/chat/one.png']);
+    const { finish, done } = await startBusyTurn('c9');
+    const session = getSession('c9');
+    if (!session) throw new Error('expected a live session');
+    session.currentTurn = createClaudeTurnContext();
+
+    const pictures = [{ mediaType: 'image/png', base64Data: 'AAAA' }];
+    await steerActiveTurn('c9', { text: 'see here', imageParts: pictures });
+
+    expect(markers.at(-1)).toMatchObject({
+      input: { text: 'see here', pictures: ['/chat/one.png'] },
+    });
+    // Named as the chat's only copy, which the disk sweep does not delete first.
+    expect(saved).toHaveBeenCalledWith('c9', pictures, 'steered');
+    saved.mockRestore();
     finish();
     await done;
   });

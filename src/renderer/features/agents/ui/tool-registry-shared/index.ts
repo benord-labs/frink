@@ -1,4 +1,6 @@
 import type React from 'react';
+import { connectedName } from '../../../../../shared/lib/frink-tool-words';
+import { parseMcpToolFullName } from '../../../../../shared/lib/mcp-tool-name';
 import { TERMINAL_TOOL_PART_STATES } from '../../../../../shared/types/assistant-message';
 import type { MessagePart } from '../../stores/message-store';
 
@@ -63,6 +65,22 @@ export function bashCommandLabel(input: Parameters<typeof getStringValue>[0], ma
   const firstLine = command.split('\n')[0] ?? '';
   const line = firstLine === command ? command : `${firstLine} …`;
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+const PICKS_BY_NAME = 'select:';
+
+/** What a tool search looks for. Tools picked by full name go by their app, each app once. */
+export function toolSearchLabel(input: Parameters<typeof getStringValue>[0]): string {
+  const query = getStringValue(input, 'query');
+  if (!query.startsWith(PICKS_BY_NAME)) return query;
+  const labels = query
+    .slice(PICKS_BY_NAME.length)
+    .split(',')
+    .map((name) => {
+      const tool = parseMcpToolFullName(name.trim());
+      return tool ? connectedName(tool.serverName) : name.trim();
+    });
+  return [...new Set(labels)].filter(Boolean).join(', ');
 }
 
 const FLOW_ID_SUBTITLE_MAX = 8;

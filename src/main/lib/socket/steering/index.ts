@@ -23,11 +23,11 @@ import {
 } from '../execution/message-provenance/claude';
 import { createMessageProvenance } from '../execution/message-provenance';
 import { codexComposerContext, projectComposerContext } from '../execution/prompt-prefix';
-import { withSavedPictures } from '../streaming/image-parts';
+import { savePictures, withSavedPictures } from '../streaming/image-parts';
 import { emitLiveChatEvent, ownerWrote, TURN_STEERED } from '../streaming/live-stream/events';
 
 /**
- * The steer's own trace in the transcript, rendered as a card INSIDE the running assistant message.
+ * The steer's own trace in the transcript: the user's message, INSIDE the running assistant message.
  *
  * Reuses the `tool-input-available` shape that already carries non-tool content inline (the
  * Thinking card does the same), so the marker rides the existing parts/persist/render pipeline with
@@ -38,12 +38,12 @@ import { emitLiveChatEvent, ownerWrote, TURN_STEERED } from '../streaming/live-s
  * Emitted when the steer is ACCEPTED, not when the model reads it — the CLI never announces the
  * dequeue, so the marker honestly records when the user said it.
  */
-function steerMarkerChunk(text: string): UIMessageChunk {
+function steerMarkerChunk(text: string, pictures: string[] = []): UIMessageChunk {
   return {
     type: 'tool-input-available',
     toolCallId: `steer-${randomUUID()}`,
     toolName: 'Steer',
-    input: { text },
+    input: pictures.length ? { text, pictures } : { text },
     providerExecuted: true,
   } as UIMessageChunk;
 }
@@ -93,7 +93,7 @@ function steerClaudeTurn(subChatId: string, message: SteerMessage, notes: string
   // A steer is a bare push onto the queue the SDK is already draining. The CLI splices it into the
   // running turn at its next model invocation and still emits exactly ONE `result` for the whole
   // turn (verified against the CLI), so the turn loop needs no knowledge of this.
-  const text = withSavedPictures(subChatId, message.text, message.imageParts);
+  const text = withSavedPictures(subChatId, message.text, message.imageParts, 'steered');
   const input = buildClaudeUserMessage(text, message.imageParts ?? [], 'agent', {
     uuid: randomUUID() as SDKUserMessage['uuid'],
     priority: 'next',
@@ -129,7 +129,7 @@ function steerClaudeTurn(subChatId: string, message: SteerMessage, notes: string
  */
 async function markSteerInTranscript(
   subChatId: string,
-  text: string,
+  message: SteerMessage,
   /** The turn that was live when the steer was PUSHED, captured before any await. */
   steeredTurn: ClaudeTurnContext,
 ): Promise<void> {
@@ -141,12 +141,14 @@ async function markSteerInTranscript(
     // Guarded on BOTH liveness and identity across the DB await. Identity alone is not enough:
     // a turn's end clears `busy` but deliberately leaves `currentTurn` pointing at the turn
     // that just ended, so an identity-only check still matches a FINALIZED message and would append
-    // "You steered" to it. Requiring `busy` too means the marker lands only while the turn it joined
+    // the steer to it. Requiring `busy` too means the marker lands only while the turn it joined
     // is genuinely still streaming. A dropped marker is cosmetic; one on the wrong (or a closed)
     // message misreports what the agent was told.
     const live = getSession(subChatId);
     if (!live?.busy || live.currentTurn !== steeredTurn) return;
-    emitSteerMarker(steeredTurn, subChat.chatId, subChatId, steerMarkerChunk(text));
+    const pictures = savePictures(subChatId, message.imageParts, 'steered');
+    const marker = steerMarkerChunk(message.text, pictures);
+    emitSteerMarker(steeredTurn, subChat.chatId, subChatId, marker);
   } catch (err) {
     // Swallowed on purpose — a missing marker must never fail an accepted steer — but swallowed
     // silently it would hide a broken transcript path indefinitely, so it is captured.
@@ -177,7 +179,7 @@ export async function steerActiveTurn(
     const parts = [{ type: 'text', text: message.text }];
     tellBot(subChatId, { id: 'steer', role: 'user', parts });
     log.info(`[Steer] delivered into the running Claude turn for ${subChatId}`);
-    if (steeredTurn) await markSteerInTranscript(subChatId, message.text, steeredTurn);
+    if (steeredTurn) await markSteerInTranscript(subChatId, message, steeredTurn);
     return claude;
   }
 

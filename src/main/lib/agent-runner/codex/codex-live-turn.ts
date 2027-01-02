@@ -149,7 +149,7 @@ export function emitCodexSteerMarker(
   const live = liveTurns.get(subChatId);
   // Identity-guarded for the same reason the Claude path re-checks `currentTurn`: the steer RPC is a
   // round trip, so the accepting turn can finish and a successor register under this sub-chat before
-  // we get here. Pushing then would credit "You steered" to a turn the user never steered.
+  // we get here. Pushing then would credit the steer to a turn the user never steered.
   if (live?.turnId !== turnId) return;
   live.pushChunk(chunk);
 }

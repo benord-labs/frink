@@ -11,3 +11,16 @@ it('finds nothing in the message a sub-agent’s end woke the chat with, as it i
   ]);
   expect(found.map(({ messageId }) => messageId)).toEqual(['asked']);
 });
+
+it('finds a steered message as the bubble of its own that it is', () => {
+  const steer = {
+    type: 'tool-Steer',
+    toolCallId: 'steer-1',
+    input: { text: 'Use the staging DB', pictures: ['/chat/one.png'] },
+  };
+  const parts = [steer, { type: 'text' as const, text: 'Switched.' }];
+  expect(extractSearchableText([{ id: 'reply', role: 'assistant', parts }])).toEqual([
+    { messageId: 'steer-1', partIndex: 0, partType: 'text', text: 'Use the staging DB' },
+    { messageId: 'reply', partIndex: 1, partType: 'text', text: 'Switched.' },
+  ]);
+});

@@ -1,6 +1,7 @@
 import type { UIMessage } from 'ai';
 import { stripMessageMarkers } from '../../../../shared/lib/message-markers/strip-message-markers';
 import { subAgentWakeSchema } from '../../../../shared/types/sub-agents';
+import { steerInputSchema } from '../../../lib/agent-chat/steer/steer-input';
 import type { Message, MessagePart } from '../stores/message-store';
 import type { SearchMatch } from './chat-search-atoms';
 
@@ -21,6 +22,8 @@ type ExtractedText = {
 type SearchablePart = {
   type: string;
   text?: string;
+  toolCallId?: string;
+  input?: unknown;
 };
 
 /**
@@ -38,6 +41,11 @@ function extractTextFromPart(
   // Only search text parts - tool content search is disabled for now
   if (part.type === 'text' && part.text && typeof part.text === 'string' && part.text.trim()) {
     results.push({ messageId, partIndex, partType: 'text', text: part.text });
+  }
+  // A steered message is a bubble of its own inside the reply, with its own id.
+  if (part.type === 'tool-Steer' && part.toolCallId) {
+    const text = steerInputSchema.safeParse(part.input).data?.text;
+    if (text) results.push({ messageId: part.toolCallId, partIndex: 0, partType: 'text', text });
   }
 
   return results;

@@ -12,7 +12,7 @@ const picture = (words: string, mediaType = 'image/jpeg') => ({
   base64Data: Buffer.from(words).toString('base64'),
 });
 const say = (words: string, pictures?: ReturnType<typeof picture>[]) =>
-  withSavedPictures(CHAT, words, pictures, (chat) => path.join(root, chat));
+  withSavedPictures(CHAT, words, pictures, 'attached', (chat) => path.join(root, chat));
 
 beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), 'image-parts-'));

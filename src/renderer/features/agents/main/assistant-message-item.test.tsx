@@ -1258,7 +1258,8 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
     );
 
     expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
-    expect(screen.getByText('You steered')).toBeInTheDocument();
+    expect(screen.getByText('Steered')).toBeInTheDocument();
+    expect(screen.getByText('Use the staging DB')).toBeInTheDocument();
   });
 
   it('keeps an HTML preview visible above the collapsed steps', () => {

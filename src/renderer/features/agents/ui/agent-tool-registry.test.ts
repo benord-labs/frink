@@ -17,6 +17,17 @@ import {
   resolveRegistryKey,
 } from './agent-tool-registry';
 
+describe('a tool search', () => {
+  it.each([
+    ['select:mcp__frink__searchProjects,mcp__frink__list_agents', 'Frink'],
+    ['select:mcp__plugin_shortcut_shortcut__get_story, Monitor', 'Shortcut, Monitor'],
+    ['notebook jupyter', 'notebook jupyter'],
+  ])('reads %s as %s', (query, label) => {
+    const part = { type: 'tool-ToolSearch', state: 'output-available', input: { query } } as const;
+    expect(AgentToolRegistry['tool-ToolSearch']?.subtitle?.(part)).toBe(label);
+  });
+});
+
 describe('parseMcpToolType', () => {
   it('parses a well-formed tool-mcp__server__tool', () => {
     const info = parseMcpToolType('tool-mcp__codebase__searchCode');

@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
+import { connectedName } from '../../../../shared/lib/frink-tool-words';
 import { unwrapMcpOutput } from '../../../../shared/lib/mcp-output';
 import { TextShimmer } from '../../../components/ui/text-shimmer';
 import { cn } from '../../../lib/utils';
@@ -171,7 +172,10 @@ export const AgentMcpToolCall = memo(function AgentMcpToolCall({
 
   if (isInterrupted && !part.output) {
     return (
-      <AgentToolInterrupted toolName={mcpInfo.displayName} subtitle={`via ${mcpInfo.serverName}`} />
+      <AgentToolInterrupted
+        toolName={mcpInfo.displayName}
+        subtitle={`via ${connectedName(mcpInfo.serverName)}`}
+      />
     );
   }
 

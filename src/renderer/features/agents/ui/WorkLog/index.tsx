@@ -1,7 +1,7 @@
 import { atom, useAtomValue } from 'jotai';
 import { Fragment, type ReactNode, useMemo } from 'react';
 import { z } from 'zod';
-import { connectedToolWords } from '../../../../../shared/lib/frink-tool-words';
+import { connectedName, connectedToolWords } from '../../../../../shared/lib/frink-tool-words';
 import { COMMAND_KINDS } from '../../../../lib/agent-chat/agents/now-line';
 import {
   type IndexedPart,
@@ -86,7 +86,7 @@ function liveStepLabel(part: MessagePart): string {
   const meta = registryEntry(part);
   if (meta) return [meta.title(part), meta.subtitle?.(part)].filter(Boolean).join(' ');
   const mcp = parseMcpToolType(part.type);
-  if (mcp) return `${mcp.serverName} · ${mcp.displayName}`;
+  if (mcp) return `${connectedName(mcp.serverName)} · ${mcp.displayName}`;
   return humanizeToolName(part.toolName ?? part.type.replace('tool-', ''));
 }
 

@@ -84,15 +84,41 @@ const SAVED_TYPES = new Map([
   ['image/gif', 'gif'],
 ]);
 
+/** `attached`: a spare copy, as the message holds the picture too, so the disk sweep deletes it first.
+ * `steered`: the only copy, as the steer's part holds just its path. */
+type SavedAs = 'attached' | 'steered';
+
 /** Named by its bytes, so a turn that is tried again finds the copy it already made. */
-function savePicture(dir: string, { mediaType, base64Data }: ExtractedImagePart): string | null {
+function savePicture(
+  dir: string,
+  { mediaType, base64Data }: ExtractedImagePart,
+  savedAs: SavedAs,
+): string | null {
   const extension = SAVED_TYPES.get(mediaType);
   if (!extension) return null;
   const bytes = Buffer.from(base64Data, 'base64');
   const id = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 32);
-  const file = path.join(dir, `${id}.attached.${extension}`);
+  const file = path.join(dir, `${id}.${savedAs}.${extension}`);
   if (!fs.existsSync(file)) fs.writeFileSync(file, bytes);
   return file;
+}
+
+/** Saves a message's pictures in its chat's folder; the files it could save. */
+export function savePictures(
+  subChatId: string,
+  imageParts: ExtractedImagePart[] = [],
+  savedAs: SavedAs = 'attached',
+  folderOf: (subChatId: string) => string = subChatArtifactsDir,
+): string[] {
+  if (imageParts.length === 0) return [];
+  try {
+    const dir = folderOf(subChatId);
+    fs.mkdirSync(dir, { recursive: true });
+    return imageParts.flatMap((part) => savePicture(dir, part, savedAs) ?? []);
+  } catch (error) {
+    log.warn('[Socket] could not save the pictures of a message', error);
+    return [];
+  }
 }
 
 /** `prompt`, and where this message's pictures are saved: Claude sees a picture sent inline, but
@@ -100,19 +126,12 @@ function savePicture(dir: string, { mediaType, base64Data }: ExtractedImagePart)
 export function withSavedPictures(
   subChatId: string,
   prompt: string,
-  imageParts: ExtractedImagePart[] = [],
-  folderOf: (subChatId: string) => string = subChatArtifactsDir,
+  imageParts?: ExtractedImagePart[],
+  savedAs?: SavedAs,
+  folderOf?: (subChatId: string) => string,
 ): string {
-  if (imageParts.length === 0) return prompt;
-  try {
-    const dir = folderOf(subChatId);
-    fs.mkdirSync(dir, { recursive: true });
-    const files = imageParts.flatMap((part) => savePicture(dir, part) ?? []);
-    if (files.length === 0) return prompt;
-    const note = `The pictures in this message are also saved here, for tools that need a path:\n${files.join('\n')}`;
-    return [prompt, note].filter((part) => part.trim()).join('\n\n');
-  } catch (error) {
-    log.warn('[Socket] could not save the pictures of a message', error);
-    return prompt;
-  }
+  const files = savePictures(subChatId, imageParts, savedAs, folderOf);
+  if (files.length === 0) return prompt;
+  const note = `The pictures in this message are also saved here, for tools that need a path:\n${files.join('\n')}`;
+  return [prompt, note].filter((part) => part.trim()).join('\n\n');
 }
