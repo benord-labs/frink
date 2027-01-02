@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { MobileChatChanges } from '../../../../../shared/types/remote/mobile';
+import type { MobileChatChanges } from '../../../../../shared/types/remote/mobile-changes';
 import { MobileApiError } from '../errors';
 import {
   MAX_ANSWER_BYTES,

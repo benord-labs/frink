@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoizedTextPart, splitReproduceBlocks } from './memoized-text-part';
@@ -229,7 +229,6 @@ describe('splitReproduceBlocks', () => {
         messageId: 'r1',
         partIndex: 0,
         isFinalText: false,
-        visibleStepsCount: 0,
         renderMarkdown: false,
       }),
     );
@@ -247,7 +246,6 @@ describe('splitReproduceBlocks', () => {
         messageId: 'r2',
         partIndex: 0,
         isFinalText: false,
-        visibleStepsCount: 0,
         renderMarkdown: false,
       }),
     );
@@ -264,7 +262,6 @@ describe('splitReproduceBlocks', () => {
         messageId: 'r3',
         partIndex: 0,
         isFinalText: false,
-        visibleStepsCount: 0,
         renderMarkdown: false,
       }),
     );
@@ -279,7 +276,6 @@ describe('splitReproduceBlocks', () => {
       messageId: 's1',
       partIndex: 0,
       isFinalText: false,
-      visibleStepsCount: 0,
       renderMarkdown: false,
     };
     const closed = 'Intro.\n<reproduce>\n1. Open app\n</reproduce>';
@@ -297,7 +293,6 @@ describe('splitReproduceBlocks', () => {
       messageId: 's2',
       partIndex: 0,
       isFinalText: false,
-      visibleStepsCount: 0,
       renderMarkdown: false,
     };
     const only = '<reproduce>\n1. Open app\n</reproduce>';
@@ -319,7 +314,6 @@ describe('MemoizedTextPart search highlighting', () => {
     messageId: 'h1',
     partIndex: 0,
     isFinalText: false,
-    visibleStepsCount: 0,
     renderMarkdown: false,
   };
   const text = 'Open the app, then open the panel, then open the log.';
@@ -375,5 +369,35 @@ describe('MemoizedTextPart search highlighting', () => {
 
     expect(marks(container)).toHaveLength(0);
     expect(container.textContent).toBe(text);
+  });
+});
+
+describe('the question a reply ends on', () => {
+  const draw = (text: string, isFinalText = true) => {
+    cleanup();
+    const { container } = render(
+      createElement(MemoizedTextPart, {
+        text,
+        messageId: 'q',
+        partIndex: 0,
+        isFinalText,
+        renderMarkdown: true,
+      }),
+    );
+    return container.querySelector('[data-message-id="q"]')?.className ?? '';
+  };
+
+  it('stands out, in any script and inside markup', () => {
+    for (const text of [
+      'Done.\n\nShall I ship it?',
+      'Done.\n\n**Ship it?**',
+      '完成。\n\n要发布吗？',
+    ])
+      expect(draw(text)).toContain('font-medium');
+  });
+
+  it('is not claimed for a statement, or for words written along the way', () => {
+    expect(draw('Shall I? No.\n\nDone.')).not.toContain('font-medium');
+    expect(draw('Is it the cache?', false)).not.toContain('font-medium');
   });
 });

@@ -5,7 +5,7 @@ import { extractWorktreeRelativePath } from '@/lib/worktree/worktree-path';
 import { REPO_ROOT_PATH } from '../../../lib/codesandbox-constants';
 import { trpc } from '../../../lib/trpc';
 import { type SubChatFileChange, subChatFilesAtom, subChatToChatMapAtom } from '../atoms';
-import { shouldSkipChangedFilePart } from './changed-file-filter';
+import { isAgentOwnFile, shouldSkipChangedFilePart } from './changed-file-filter';
 
 type MessagePart = {
   type: string;
@@ -111,15 +111,6 @@ export function useChangedFilesTracking(
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
 
-  // Check if a file path is a session/plan file that should be excluded
-  const isSessionFile = useCallback((filePath: string): boolean => {
-    // Exclude files in claude-sessions (plan files stored in app's local storage)
-    if (filePath.includes('claude-sessions')) return true;
-    // Exclude files in Application Support directory
-    if (filePath.includes('Application Support')) return true;
-    return false;
-  }, []);
-
   // Calculate changed files from messages
   const isDeniedOrFailedWrite = useCallback((part: MessagePart): boolean => {
     return shouldSkipChangedFilePart(part);
@@ -149,7 +140,7 @@ export function useChangedFilesTracking(
             if (!filePath) continue;
 
             // Skip session/plan files stored in local app storage
-            if (isSessionFile(filePath)) continue;
+            if (isAgentOwnFile(filePath)) continue;
 
             const oldString = part.input?.old_string || '';
             const newString = part.input?.new_string || part.input?.content || '';
@@ -192,7 +183,7 @@ export function useChangedFilesTracking(
 
       return result;
     },
-    [getDisplayPath, calculateDiffStats, isSessionFile, isDeniedOrFailedWrite],
+    [getDisplayPath, calculateDiffStats, isDeniedOrFailedWrite],
   );
 
   const recomputeChangedFiles = useCallback(

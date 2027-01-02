@@ -6,6 +6,7 @@ import type { AgentUserQuestion } from '../task-signal';
 import type { MobileAnswered, MobileAttachmentPart, MobileToolPart } from './mobile-agent';
 import type { MobileApp } from './mobile-app';
 import { type MobileBot, mobileBotRequests, type MobileBotResponses } from './mobile-bot';
+import type { MobileChatChanges } from './mobile-changes';
 import { mobilePeekRequests, type MobilePeekResponses } from './mobile-peeks';
 import type { MobilePickerModel } from './mobile-picker';
 
@@ -387,31 +388,6 @@ export type MobileChatOp =
 /** The JSON body of an `evt` frame; frames for one watch carry seq 1, 2, 3, ... with no gaps, but a
  * resync may repeat the seq of a frame that failed to send, so obey a resync at any seq. */
 export type MobileChatEvent = { ops: MobileChatOp[] };
-export type MobileDiffLine = {
-  kind: 'add' | 'del' | 'ctx';
-  text: string;
-  oldNo?: number;
-  newNo?: number;
-};
-export type MobileChangedFile = {
-  /** Relative to the chat's worktree. */
-  path: string;
-  status: 'added' | 'deleted' | 'modified' | 'renamed';
-  additions: number;
-  deletions: number;
-  hunks: { header: string; lines: MobileDiffLine[] }[];
-  /** Why `hunks` is empty: a binary file, a file that may hold secrets, or no room left. */
-  omitted?: 'binary' | 'secret' | 'size';
-};
-/** `truncated` is true when some content was left out to keep the answer small. */
-export type MobileChatChanges = {
-  additions: number;
-  deletions: number;
-  /** Every changed file, including any `files` leaves out; a binary-only change counts no lines. */
-  fileCount: number;
-  files: MobileChangedFile[];
-  truncated: boolean;
-};
 type BotAndPeekResponses = MobileBotResponses & MobilePeekResponses;
 export type MobileResponses = BotAndPeekResponses & {
   overview: MobileOverview;

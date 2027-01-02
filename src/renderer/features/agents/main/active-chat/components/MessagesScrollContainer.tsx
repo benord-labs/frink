@@ -138,7 +138,7 @@ export const MessagesScrollContainer = memo(function MessagesScrollContainer({
       //
       // `z-0` keeps transcript z-indices (sticky headers) under ChatDock's stack. The scroll
       // padding keeps search jumps and keyboard focus clear of that stack.
-      className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain w-full relative z-0 scroll-pb-(--chat-dock-height) allow-text-selection outline-hidden"
+      className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain w-full relative z-0 scroll-pb-(--chat-dock-height) allow-text-selection outline-hidden [container:transcript/scroll-state]"
       tabIndex={-1}
       data-chat-container
     >

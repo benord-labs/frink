@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MobileChatChanges } from '@frink/shared/types/remote/mobile';
+import type { MobileChatChanges } from '@frink/shared/types/remote/mobile-changes';
 import { askChanges, nextAnswer, ownAnswer, type ChangesAnswer } from './ask';
 
 const changes: MobileChatChanges = {

@@ -462,10 +462,13 @@ describe('AssistantMessageItem rendering', () => {
       expect(screen.getByRole('button', { name: /Used 1 tool/ })).toBeInTheDocument();
 
       rerender(<AssistantMessageItem {...baseProps} isStreaming={false} message={message} />);
+      // The "Working for" line is still there for a moment: both at once would push the chat up.
+      expect(screen.queryByRole('button', { name: /copy/i })).toBeNull();
       act(() => {
         vi.advanceTimersByTime(650);
       });
 
+      expect(screen.getByRole('button', { name: /copy/i })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
       expect(screen.getByText('Final answer')).toBeInTheDocument();
     } finally {
@@ -1203,8 +1206,7 @@ describe('AssistantMessageItem subagent card liveness', () => {
 });
 
 /**
- * Collapsing steps behind a summary bar and labelling the trailing text "Response" is the
- * end-of-turn treatment. Wake bursts append to ONE assistant message, so a settled wait renders
+ * Collapsing steps behind a summary bar is the end-of-turn treatment. Wake bursts append to ONE assistant message, so a settled wait renders
  * as one collapsed message-so-far — and the collapse point must only ever advance, because the
  * next burst's first tool part flips the text-after-tools anchor false and would otherwise
  * re-expand the whole accumulated wait once per wake.
@@ -1217,7 +1219,7 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
     cleanup();
   });
 
-  it('collapses a settled message: steps bar and Response render', () => {
+  it('collapses a settled message: steps bar and answer render', () => {
     render(
       <AssistantMessageItem
         {...baseProps}
@@ -1226,7 +1228,7 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
     );
 
     expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
-    expect(screen.getByText('Response')).toBeInTheDocument();
+    expect(screen.getByText('The ship is running.')).toBeInTheDocument();
   });
 
   it('heads the collapsed steps with how long the turn worked', () => {
@@ -1520,23 +1522,66 @@ describe('AssistantMessageItem — end-of-turn treatment', () => {
     expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
   });
 
-  it('labels only the last assistant message, so a turn has one Response, not one per message', () => {
-    render(
-      <AssistantMessageItem
-        {...baseProps}
-        isLastMessage={false}
-        isLastAssistantMessage={false}
-        message={buildAssistantMessage('msg-earlier-1', workThenText)}
-      />,
-    );
+  // A turn can span several assistant messages, and one copy/format/usage row per message reads as duplicated controls.
+  it('says which file a turn changed, or how many, beside how long it worked', () => {
+    const edit = (
+      path: string,
+      output: MessagePart['output'] = { success: true },
+    ): MessagePart => ({
+      type: 'tool-Edit',
+      toolCallId: `edit-${path}`,
+      state: 'output-available',
+      input: { file_path: path, old_string: 'a', new_string: 'b' },
+      output,
+    });
+    const bar = (id: string, parts: MessagePart[]) => {
+      cleanup();
+      render(
+        <AssistantMessageItem
+          {...baseProps}
+          message={{
+            ...buildAssistantMessage(id, [...parts, textPart('Done.')]),
+            metadata: { durationMs: 80_000 },
+          }}
+        />,
+      );
+      return screen.getByRole('button', { name: /^Worked/ }).textContent;
+    };
 
-    // The earlier message still collapses — it just doesn't claim to be the answer.
-    expect(screen.getByRole('button', { name: WORKED_BAR })).toBeInTheDocument();
-    expect(screen.queryByText('Response')).toBeNull();
+    expect(bar('one', [edit('/w/src/total.ts'), edit('/w/src/total.ts')])).toBe(
+      'Worked for 1m 20s · changed total.ts',
+    );
+    expect(bar('two', [edit('/w/src/total.ts'), edit('/w/src/basket.ts')])).toBe(
+      'Worked for 1m 20s · changed 2 files',
+    );
+    const removed = { ...edit('/w/src/old.ts'), type: 'tool-Delete' };
+    expect(bar('removed', [edit('/w/src/total.ts'), removed])).toBe(
+      'Worked for 1m 20s · changed 2 files',
+    );
+    const patch = {
+      ...edit('codex'),
+      input: { changes: [{ path: '/w/a.ts' }, { path: '/w/b.ts' }, { path: '/w/c.ts' }] },
+    };
+    expect(bar('patch', [patch])).toBe('Worked for 1m 20s · changed 3 files');
+    expect(bar('failed', [edit('/w/src/total.ts', { success: false })])).toBe('Worked for 1m 20s');
   });
 
-  // Same scoping as the Response label, for the same reason: a turn can span several assistant
-  // messages, and one copy/format/usage row per message reads as duplicated controls.
+  it('keeps the action row in sight on the newest reply only', () => {
+    const row = (isLastMessage: boolean) => {
+      cleanup();
+      render(
+        <AssistantMessageItem
+          {...baseProps}
+          isLastMessage={isLastMessage}
+          message={buildAssistantMessage('msg-row', workThenText)}
+        />,
+      );
+      return screen.getByRole('button', { name: /copy/i }).parentElement?.parentElement;
+    };
+    expect(row(true)).not.toHaveClass('opacity-0');
+    expect(row(false)).toHaveClass('opacity-0', 'group-hover/message:opacity-100');
+  });
+
   it('gives the turn one action row, on its last message only', () => {
     const { unmount } = render(
       <AssistantMessageItem

@@ -149,12 +149,13 @@ function LandSwitchOnCommit() {
 
 const UserBubbleComponent = ({
   textContent,
-  endGutter,
+  action,
 }: {
   textContent: string;
-  endGutter?: boolean;
+  action?: ReactNode;
 }) => (
-  <div data-testid="user-bubble" data-end-gutter={endGutter || undefined}>
+  <div data-testid="user-bubble">
+    {action}
     {textContent}
   </div>
 );
@@ -690,18 +691,12 @@ describe('IsolatedMessageGroup rollback affordance', () => {
   it('hides the revert affordance on a trigger-origin message (immutable)', () => {
     renderForRollback(`${TRIGGER_BUBBLE_MARKER}{"uiData":{}}-->\n\nDo the thing`);
     expect(screen.queryByLabelText('Revert to this message')).not.toBeInTheDocument();
-    expect(screen.getByTestId('user-bubble')).not.toHaveAttribute('data-end-gutter');
   });
 
-  it('reserves the bubble gutter the revert icon sits in, so text never runs under it', () => {
-    renderForRollback('Please continue implementation');
-    expect(screen.getByTestId('user-bubble')).toHaveAttribute('data-end-gutter');
-  });
-
-  it('reserves the gutter on the Plan accepted card when it carries the revert icon', () => {
+  it('shows the revert affordance beside the Plan accepted card', () => {
     renderForRollback(PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT);
     expect(screen.getByLabelText('Revert to this message')).toBeInTheDocument();
-    expect(screen.getByText('Plan accepted')).toHaveClass('pr-10');
+    expect(screen.getByText('Plan accepted')).toBeInTheDocument();
   });
 
   it('keeps the revert affordance on a task-bubble message (user-authored, revertible)', () => {

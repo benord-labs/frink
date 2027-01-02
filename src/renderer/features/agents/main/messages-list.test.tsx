@@ -63,7 +63,7 @@ describe('MemoizedAssistantMessages', () => {
     );
   });
 
-  // `isLastAssistantMessage` gates the turn's single Response label and its single action row, so
+  // `isLastAssistantMessage` gates the turn's single action row, so
   // its scope decides whether chat HISTORY keeps those controls. It is per-TURN, not per-chat: each
   // turn renders its own MemoizedAssistantMessages over that turn's ids alone
   // (assistantIdsForSubChatMsgAtomFamily, keyed by the turn's user message). Both turns are mounted

@@ -90,9 +90,7 @@ export const MarkdownToggleButton = memo(function MarkdownToggleButton({
       onClick={onToggle}
       aria-label={label}
       title={label}
-      // Opaque resting bg so the control never bleeds into message text behind it; keep the
-      // hover opaque too (the ghost hover overlay is translucent and would re-expose text).
-      className="bg-muted hover:bg-accent rounded-md transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2"
+      className="rounded-md transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2"
     >
       {rendered ? (
         <Code className="w-3.5 h-3.5 text-muted-foreground" />

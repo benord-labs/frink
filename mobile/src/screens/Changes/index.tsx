@@ -6,7 +6,7 @@ import type {
   MobileChangedFile,
   MobileChatChanges,
   MobileDiffLine,
-} from '@frink/shared/types/remote/mobile';
+} from '@frink/shared/types/remote/mobile-changes';
 import { useChatChanges } from '../../lib/changes/use-chat-changes';
 import {
   changeSummary,

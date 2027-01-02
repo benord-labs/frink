@@ -1,6 +1,6 @@
 import { cn } from '../../../lib/utils';
 
-/** Elevated glass (`glass-float`, blurred) for user bubbles and inline agent cards (trigger/task).
+/** Elevated glass (`glass-float`, blurred) for inline agent cards (trigger/task/answers).
  *  Outer shadows only: the glass rim replaces the top line. */
 export function agentsChatBubbleSurfaceClass(): string {
   return cn(
@@ -21,13 +21,9 @@ function agentsChatComposerSurfaceClass(): string {
   );
 }
 
-/** User message text/summary, readable over scrolling assistant content. */
-export function agentsChatUserBubbleShellClass(): string {
-  return cn(
-    agentsChatBubbleSurfaceClass(),
-    'p-3 text-sm whitespace-pre-wrap transition-all duration-200',
-  );
-}
+/** What you wrote: a quiet block as wide as its words. Glass would read as a second message box. */
+export const USER_BUBBLE_CLASS =
+  'relative w-fit min-w-0 max-w-[85%] rounded-2xl bg-foreground/7 px-3.5 py-2 text-sm text-foreground whitespace-pre-wrap wrap-anywhere dark:bg-foreground/10 contrast-more:border contrast-more:border-border';
 
 /** `pl-1.5` matches the icon's inset in the 28px icon-only square ((28 - 16) / 2), so the icon
  *  stays put when a label appears or goes. */

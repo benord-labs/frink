@@ -71,7 +71,7 @@ vi.mock('../../../components/chat-markdown-renderer', () => ({
 }));
 
 vi.mock('./agent-image-item', () => ({
-  AgentImageItem: () => null,
+  AgentImageItem: ({ filename }: { filename: string }) => <img alt={filename} />,
 }));
 
 vi.mock('./trigger-bubble', () => ({
@@ -130,10 +130,12 @@ describe('AgentUserMessageBubble', () => {
         messageId="m-answer"
         textContent="Coverage gate: Opt coverage out for this ship\nClone gate: Allowlist as pre-existing"
         answeredQuestions={answered}
+        action={<button>Revert</button>}
       />,
     );
 
     expect(screen.getByText('Answered · 2 questions')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revert' })).toBeInTheDocument();
     expect(screen.getByText('Coverage gate')).toBeInTheDocument();
     expect(screen.getByText('Opt coverage out for this ship')).toBeInTheDocument();
     // The card replaces the body — the raw text must not render alongside it.
@@ -316,15 +318,40 @@ describe('AgentUserMessageBubble', () => {
     expect(screen.getByRole('button', { name: 'Show less' })).toBeInTheDocument();
   });
 
-  it('reserves a right gutter on the shell only when endGutter is set', () => {
-    const { container, rerender } = render(
-      <AgentUserMessageBubble messageId="g1" textContent="text" endGutter />,
+  it('draws its action beside the bubble, never over the text', () => {
+    const { container } = render(
+      <AgentUserMessageBubble messageId="g1" textContent="text" action={<button>Revert</button>} />,
     );
-    const card = () =>
-      container.querySelector('[data-message-id="g1"]')?.parentElement?.parentElement;
-    expect(card()).toHaveClass('pr-10');
+    const bubble = container.querySelector('[data-message-id="g1"]')?.parentElement?.parentElement;
+    expect(bubble).toHaveClass('w-fit');
+    expect(bubble?.previousElementSibling).toBe(screen.getByRole('button', { name: 'Revert' }));
+  });
 
-    rerender(<AgentUserMessageBubble messageId="g1" textContent="text" />);
-    expect(card()).not.toHaveClass('pr-10');
+  it('keeps its action on a task sent without any words', () => {
+    extractTaskBubbleDataMock.mockReturnValue({
+      taskData: { taskTitle: 'Task A' },
+      fullPrompt: '',
+    });
+    render(
+      <AgentUserMessageBubble messageId="g2" textContent="task" action={<button>Revert</button>} />,
+    );
+    expect(screen.getByTestId('task-bubble')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Revert' })).toHaveLength(1);
+  });
+
+  it('shows a picture sent on its own as the message, with its action and no label', () => {
+    render(
+      <AgentUserMessageBubble
+        messageId="p1"
+        textContent=""
+        imageParts={[
+          { data: { filename: 'lamp.png', base64Data: 'AAAA', mediaType: 'image/png' } },
+        ]}
+        action={<button>Revert</button>}
+      />,
+    );
+    expect(screen.getByRole('img', { name: 'lamp.png' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revert' })).toBeInTheDocument();
+    expect(screen.queryByText(/using/i)).not.toBeInTheDocument();
   });
 });
