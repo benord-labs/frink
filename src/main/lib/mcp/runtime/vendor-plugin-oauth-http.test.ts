@@ -21,27 +21,18 @@ describe('waitForCallback', () => {
     await probeFree(await listener.port);
   });
 
-  it('302s a granted callback into the next hop before settling the code, so the account leg follows in the same tab', async () => {
-    const listener = waitForCallback(0, 'st', { ...opts, nextHop: 'https://vendor.test/oauth/connect/linear?session=t' });
-    const port = await listener.port;
-    const response = await fetch(`http://127.0.0.1:${port}/callback?code=c1&state=st`, browser);
-    expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe('https://vendor.test/oauth/connect/linear?session=t');
-    await expect(listener.code).resolves.toBe('c1');
-    await probeFree(port);
-  });
-
-  it('ends on the connected page when there is no next hop', async () => {
+  it('ends on the connected page and releases the port', async () => {
     const listener = waitForCallback(0, 'st', opts);
     const port = await listener.port;
     const response = await fetch(`http://127.0.0.1:${port}/callback?code=c1&state=st`, browser);
     expect(response.status).toBe(200);
     expect(await response.text()).toContain('Connected. You can close this tab and go back to Frink.');
     await expect(listener.code).resolves.toBe('c1');
+    await probeFree(port);
   });
 
-  it('a denial with our state ends on the cancelled page, never the next hop, and rejects the code', async () => {
-    const listener = waitForCallback(0, 'st', { ...opts, nextHop: 'https://vendor.test/next' });
+  it('a denial with our state ends on the cancelled page and rejects the code', async () => {
+    const listener = waitForCallback(0, 'st', opts);
     const port = await listener.port;
     const response = await fetch(`http://127.0.0.1:${port}/callback?error=access_denied&state=st`, browser);
     expect(response.status).toBe(200);
@@ -57,13 +48,13 @@ describe('waitForCallback', () => {
   });
 
   it("a foreign state gets the stale page and settles nothing — the live consent keeps waiting", async () => {
-    const listener = waitForCallback(0, 'st', { ...opts, nextHop: 'https://vendor.test/next' });
+    const listener = waitForCallback(0, 'st', opts);
     const port = await listener.port;
     const stale = await fetch(`http://127.0.0.1:${port}/callback?code=old&state=other`, browser);
     expect(stale.status).toBe(200);
     expect(await stale.text()).toContain('This sign-in link is out of date.');
     const live = await fetch(`http://127.0.0.1:${port}/callback?code=fresh&state=st`, browser);
-    expect(live.status).toBe(302);
+    expect(live.status).toBe(200);
     await expect(listener.code).resolves.toBe('fresh');
   });
 

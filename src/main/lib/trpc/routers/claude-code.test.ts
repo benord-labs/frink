@@ -12,7 +12,6 @@ const getChatByIdMock = vi.fn();
 const setProjectAiAccountMock = vi.fn();
 const getExistingClaudeCredentialsMock = vi.fn();
 const invalidateClaudeCredentialCacheMock = vi.fn();
-const runClaudeOAuthBrowserMock = vi.fn();
 const selectGetMock = vi.fn();
 const selectAllMock = vi.fn();
 const insertValuesRunMock = vi.fn();
@@ -21,7 +20,6 @@ const updateRunMock = vi.fn();
 const deleteRunMock = vi.fn();
 const renameProjectAiAccountsByLabelMock = vi.fn().mockResolvedValue(undefined);
 const deleteProjectAiAccountsByLabelMock = vi.fn().mockResolvedValue(undefined);
-const openExternalMock = vi.hoisted(() => vi.fn());
 // Mutable so a per-test toggle of codexAccounts works: the Codex connect guards read it at
 // call time. Flags missing here read as off.
 const launchFlagsMock = { codexAccounts: false };
@@ -39,12 +37,8 @@ vi.mock('electron', () => ({
     getPath: (name: string) => (name === 'home' ? '/mock/home' : '/mock'),
   },
   shell: {
-    openExternal: openExternalMock,
+    openExternal: vi.fn(),
   },
-}));
-
-vi.mock('../../claude-oauth-browser', () => ({
-  runClaudeOAuthBrowser: runClaudeOAuthBrowserMock,
 }));
 
 // `claude-token.ts` was removed in the passthrough rewrite. The remaining test
@@ -173,38 +167,6 @@ vi.mock('../../../../shared/launch-flags', () => ({ LAUNCH_FLAGS: launchFlagsMoc
 
 beforeEach(() => {});
 
-describe('claudeCodeRouter.hasExistingCliConfig', () => {
-  it('reads the API proxy from the login shell once it has answered, not the launch env', async () => {
-    // Called by onboarding right after launch, while the shell is usually still resolving.
-    const { LoginShellEnvResolver, setLoginShellEnvResolver } =
-      await import('../../platform/login-shell-env');
-    let answer: () => void = () => {};
-    const answered = new Promise<void>((resolve) => (answer = resolve));
-    setLoginShellEnvResolver(
-      new LoginShellEnvResolver({
-        spawnShell: async () => {
-          await answered;
-          return {
-            ok: true,
-            env: { PATH: process.env.PATH ?? '', ANTHROPIC_BASE_URL: 'https://proxy.example' },
-          };
-        },
-        extendPath: (p) => p ?? '',
-      }),
-    );
-    const { claudeCodeRouter } = await import('./claude-code');
-    const caller = claudeCodeRouter.createCaller({ getWindow: () => null });
-
-    const pending = caller.hasExistingCliConfig();
-    answer();
-
-    await expect(pending).resolves.toMatchObject({
-      hasConfig: true,
-      baseUrl: 'https://proxy.example',
-    });
-  });
-});
-
 describe('claudeCodeRouter project account ownership', () => {
   beforeEach(() => {
     getProjectAiAccountMock.mockReset();
@@ -217,8 +179,6 @@ describe('claudeCodeRouter project account ownership', () => {
     selectAllMock.mockReturnValue([]);
     insertValuesMock.mockClear();
     insertValuesRunMock.mockClear();
-    runClaudeOAuthBrowserMock.mockReset();
-    openExternalMock.mockReset();
   });
 
   it('returns null when no project ai-account mapping exists', async () => {
@@ -629,14 +589,6 @@ describe('claudeCodeRouter retires idle Claude sessions when a credential goes a
     selectGetMock.mockReturnValueOnce({ id: 'acc-2', accountLabel: 'Claude Code', sourcePath });
     const router = await caller();
     await router.connectClaudePassthrough({ accountLabel: 'Work', sourcePath, reauth: true });
-    expect(close).toHaveBeenCalledOnce();
-  });
-
-  it('on a token import over an existing label', async () => {
-    const close = idleSession();
-    mockAnthropicOAuthValidation401();
-    selectGetMock.mockReturnValueOnce({ id: 'acc-1', accountLabel: 'Work' });
-    await (await caller()).importToken({ token: 'oauth-token', accountLabel: 'Work' });
     expect(close).toHaveBeenCalledOnce();
   });
 });
@@ -1067,48 +1019,6 @@ describe('claudeCodeRouter — codex account-type recognition in the selection r
       const caller = claudeCodeRouter.createCaller({ getWindow: () => null });
 
       await expect(caller.getResolvedAccount({ chatId: 'chat-oc' })).resolves.toBeNull();
-    });
-  });
-
-  describe('getIntegration — passthrough-aware isConnected (fixes a pre-existing bug)', () => {
-    it('reports a token-null claude-passthrough account as connected', async () => {
-      // Pre-fix: `!!oauthToken` read this (NULL by design) as disconnected.
-      selectGetMock.mockReturnValueOnce({
-        source: 'claude-passthrough',
-        oauthToken: null,
-        needsReauthAt: null,
-        connectedAt: null,
-      });
-      const { claudeCodeRouter } = await import('./claude-code');
-      const caller = claudeCodeRouter.createCaller({ getWindow: () => null });
-
-      await expect(caller.getIntegration()).resolves.toMatchObject({ isConnected: true });
-    });
-
-    it('reports a token-null codex-passthrough account as connected', async () => {
-      selectGetMock.mockReturnValueOnce({
-        source: 'codex-passthrough',
-        oauthToken: null,
-        needsReauthAt: null,
-        connectedAt: null,
-      });
-      const { claudeCodeRouter } = await import('./claude-code');
-      const caller = claudeCodeRouter.createCaller({ getWindow: () => null });
-
-      await expect(caller.getIntegration()).resolves.toMatchObject({ isConnected: true });
-    });
-
-    it('reports a needs-reauth passthrough account as disconnected', async () => {
-      selectGetMock.mockReturnValueOnce({
-        source: 'codex-passthrough',
-        oauthToken: null,
-        needsReauthAt: new Date(),
-        connectedAt: null,
-      });
-      const { claudeCodeRouter } = await import('./claude-code');
-      const caller = claudeCodeRouter.createCaller({ getWindow: () => null });
-
-      await expect(caller.getIntegration()).resolves.toMatchObject({ isConnected: false });
     });
   });
 });

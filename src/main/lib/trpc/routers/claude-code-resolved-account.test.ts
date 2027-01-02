@@ -13,7 +13,6 @@ vi.mock('electron', () => ({
   app: { getPath: () => '/tmp' },
   shell: { openExternal: vi.fn() },
 }));
-vi.mock('../../claude-oauth-browser', () => ({ runClaudeOAuthBrowser: vi.fn() }));
 
 import { claudeCodeRouter } from './claude-code';
 

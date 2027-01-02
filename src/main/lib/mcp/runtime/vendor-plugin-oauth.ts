@@ -14,7 +14,7 @@ import {
 import { CONSENT_TIMEOUT_MS } from '../../../../shared/integrations/consent-timeouts';
 import { captureMainMessage } from '../../sentry/init';
 import { retireRetainedSessions } from '../../socket/claude-session-registry';
-import { type FrinkMcpCredentials, vendorPluginServerConfig } from '../types';
+import { vendorPluginServerConfig } from '../types';
 import { hasOAuthScopes } from './mcp-auth-provider';
 import { hasUsableOAuth } from './resolve-frink-servers';
 import { DISCONNECTED, driveSdkConsent, type PreparedConsent } from './vendor-plugin-consent';
@@ -63,7 +63,7 @@ function withServerLock<T>(serverName: string, work: () => Promise<T>): Promise<
 }
 /** Last consent result per server, read back by the plugin page (main is the only channel that survives the browser round-trip). */
 const outcomes = new Map<string, VendorPluginConsentOutcome>();
-/** The vendor sign-in page of each in-flight consent (armed or opened), for the plugin page. */
+/** The vendor sign-in page of each in-flight consent, for the plugin page. */
 const presenting = new Map<string, string>();
 
 /** Register the plugin server canonically so delivery reaches every provider (idempotent). */
@@ -159,33 +159,6 @@ export async function startVendorPluginMcpConsent(
   return result;
 }
 
-/** Arms the tools consent for a Connect chain; `null` when nothing needs consenting. `completed` settles on
- * every terminal outcome and never rejects, and a repeat Connect supersedes the consent still on the port. */
-export async function armVendorPluginMcpConsent(
-  pluginName: string,
-  opts: { nextHop?: string } = {},
-): Promise<{ authUrl: string; completed: Promise<void> } | null> {
-  const target = (await listConnectableVendorPluginMcp()).find(
-    (t): t is VendorOAuthTarget => t.pluginName === pluginName && isConsentTarget(t),
-  );
-  if (!target) return null;
-  const { serverName } = target;
-  // Several repeats can wait on one attempt; each re-checks, so only the last is left running.
-  while (inFlight.has(serverName)) {
-    cancels.get(serverName)?.();
-    await inFlight.get(serverName)?.catch(() => undefined);
-  }
-  const armed = deferred<string | null>();
-  // A consent that ends without ever arming (already usable, silent refresh, or a failure) settles the arm itself.
-  const completed = reserve(
-    serverName,
-    (signal) => runConsent(target, { onArmed: armed.resolve, openNow: false, nextHop: opts.nextHop }, signal),
-    Boolean(opts.nextHop),
-  ).then(() => armed.resolve(null), armed.reject);
-  const authUrl = await armed.promise;
-  return authUrl === null ? null : { authUrl, completed };
-}
-
 /** Run the browser consent flow and persist the credential under `serverName`. Single-flight per server. */
 export function connectVendorPluginMcp(serverName: string, options: VendorPluginConsentOptions = {}): Promise<VendorPluginConnectResult> {
   const existing = inFlight.get(serverName);
@@ -196,7 +169,7 @@ export function connectVendorPluginMcp(serverName: string, options: VendorPlugin
     if (!target || !isConsentTarget(target)) {
       throw new Error(`No connectable vendor plugin MCP server named "${serverName}" is staged.`);
     }
-    return runConsent(target, { openNow: true, ...options }, signal);
+    return runConsent(target, options, signal);
   });
 }
 
@@ -204,7 +177,6 @@ export function connectVendorPluginMcp(serverName: string, options: VendorPlugin
 async function recordOutcome(
   serverName: string,
   pending: Promise<VendorPluginConnectResult>,
-  redirected = false,
 ): Promise<VendorPluginConnectResult> {
   try {
     const result = await pending;
@@ -225,7 +197,6 @@ async function recordOutcome(
         captureMainMessage(`Vendor plugin MCP consent failed: ${message}`, 'error', {
           surface: 'vendor-plugin-mcp-consent',
           serverName,
-          redirected: String(redirected),
         });
       }
     }
@@ -238,11 +209,10 @@ async function recordOutcome(
 function reserve(
   serverName: string,
   work: (signal: AbortSignal) => Promise<VendorPluginConnectResult>,
-  redirected = false,
 ): Promise<VendorPluginConnectResult> {
   const controller = new AbortController();
   cancels.set(serverName, () => controller.abort());
-  const tracked = recordOutcome(serverName, work(controller.signal), redirected).finally(() => {
+  const tracked = recordOutcome(serverName, work(controller.signal)).finally(() => {
     if (inFlight.get(serverName) === tracked) inFlight.delete(serverName);
     cancels.delete(serverName);
     presenting.delete(serverName);
@@ -252,40 +222,32 @@ function reserve(
   return tracked;
 }
 
-type ConsentPresentation = VendorPluginConsentOptions & { onArmed?: (authUrl: string) => void; openNow: boolean; nextHop?: string };
-
-/** The whole consent for one server: bind the loopback, let the SDK drive, open (or arm) the page, complete. */
+/** The whole consent for one server: bind the loopback, let the SDK drive, open the page, complete. */
 async function runConsent(
   target: VendorOAuthTarget,
-  opts: ConsentPresentation,
+  opts: VendorPluginConsentOptions,
   signal: AbortSignal,
 ): Promise<VendorPluginConnectResult> {
   const { serverName } = target;
   // Recover a persisted-but-unregistered credential — re-read + register under the lock.
   const alreadyUsable = !opts.reconnect && await reuseUsableConsent(target);
   if (alreadyUsable) return { serverName };
-  const prepared = await prepareVendorPluginMcpConsent(target, signal, opts.nextHop);
-  // A refreshable credential renewed silently: no browser, nothing to arm.
+  const prepared = await prepareVendorPluginMcpConsent(target, signal);
+  // A refreshable credential renewed silently: no browser, nothing to open.
   if (prepared.kind === 'authorized') return prepared.result;
-  await presentConsent(target, prepared, opts, signal);
+  await presentConsent(target, prepared, signal);
   return prepared.complete();
 }
 
-/** Open the vendor consent now (Enable MCP) or hand its url to the Connect chain, which opens it. */
+/** Open the vendor consent in the browser and keep its url for the plugin page. */
 async function presentConsent(
   target: VendorOAuthTarget,
   prepared: Extract<PreparedConsent, { kind: 'redirect' }>,
-  opts: ConsentPresentation,
   signal: AbortSignal,
 ): Promise<void> {
-  // A Disconnect that landed after discovery must not arm a dead link or open the vendor page.
+  // A Disconnect that landed after discovery must not offer a dead link or open the vendor page.
   if (signal.aborted) throw new Error(DISCONNECTED);
   presenting.set(target.serverName, prepared.authUrl);
-  if (!opts.openNow) {
-    log.info(`[VendorPluginOAuth] armed consent for "${target.serverName}"`);
-    opts.onArmed?.(prepared.authUrl);
-    return;
-  }
   try {
     await shell.openExternal(prepared.authUrl);
   } catch (error) {
@@ -305,7 +267,6 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
 async function prepareVendorPluginMcpConsent(
   target: VendorOAuthTarget,
   signal: AbortSignal,
-  nextHop?: string,
 ): Promise<PreparedConsent> {
   // Snapshot before any await: a later Disconnect bumps the generation and fences this consent out.
   const generation = generations.get(target.serverName) ?? 0;
@@ -318,7 +279,6 @@ async function prepareVendorPluginMcpConsent(
     timeoutMs: CONSENT_TIMEOUT_MS,
     callbackPath: CALLBACK_PATH,
     cancelledMessage: CANCELLED,
-    nextHop,
   });
   signal.addEventListener('abort', callback.cancel, { once: true });
   if (signal.aborted) callback.cancel();
@@ -384,34 +344,16 @@ async function persistConsent(
   return { serverName, expiresAt };
 }
 
-/** Store a credential for a plugin server and register it, under the server lock so a Disconnect sweep never interleaves. */
-async function persistCredential(target: VendorPluginTarget, credential: FrinkMcpCredentials): Promise<void> {
+/** Store a user-pasted bearer for a token server and register it, under the server lock so a Disconnect sweep
+ * never interleaves; the caller has validated the token. */
+export async function persistUserToken(target: VendorTokenTarget, token: string): Promise<void> {
   await withServerLock(target.serverName, async () => {
     await updateMcpCredentialsAtomic((file) => {
-      file.servers[target.serverName] = credential;
+      file.servers[target.serverName] = { headers: { Authorization: `Bearer ${token}` } };
       return file;
     });
     await registerVendorPluginServer(target);
   });
-}
-
-/** Store a user-pasted bearer for a token server and register it; the caller has validated the token. */
-export function persistUserToken(target: VendorTokenTarget, token: string): Promise<void> {
-  return persistCredential(target, { headers: { Authorization: `Bearer ${token}` } });
-}
-
-/** Registers the account token as the plugin's OAuth-declared MCP credential, stored as a never-expiring
- * grant so the status and delivery classifiers read it like a consent Frink ran itself. */
-export async function persistAccountCredential(pluginName: string, accessToken: string): Promise<void> {
-  const target = (await listConnectableVendorPluginMcp()).find(
-    (t): t is VendorOAuthTarget => t.pluginName === pluginName && isConsentTarget(t),
-  );
-  if (!target) throw new Error(`No OAuth plugin MCP server is declared for "${pluginName}".`);
-  await persistCredential(target, {
-    oauth: { accessToken },
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  log.info(`[VendorPluginOAuth] registered "${target.serverName}" from the account grant`);
 }
 
 /** Mirrors the plugin's on/off state onto its registered chat-MCP delivery — the credential stays, so re-enable needs no consent. */

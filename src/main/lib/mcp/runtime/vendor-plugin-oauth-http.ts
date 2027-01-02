@@ -8,7 +8,7 @@ const TERMINAL_HEADINGS = {
   stale: 'This sign-in link is out of date. Go back to Frink and press Connect again.',
 } as const;
 
-/** Where the browser lands when the chain ends on Frink's loopback; a tools leg with a next hop never shows one. */
+/** Where the browser lands when the sign-in ends on Frink's loopback. */
 function terminalPage(kind: keyof typeof TERMINAL_HEADINGS): string {
   return `<!doctype html><meta charset="utf-8"><title>Frink</title>
 <body style="font-family:system-ui;background:#0a0a0a;color:#e8e8e8;display:grid;place-items:center;height:100vh;margin:0">
@@ -23,13 +23,13 @@ export type LoopbackCallback = {
   cancel: () => void;
 };
 
-/** Bind the loopback listener. With `nextHop`, a granted callback 302s there before its exchange runs (the account leg follows in the same tab). */
+/** Bind the loopback listener. */
 export function waitForCallback(
   port: number,
   expectedState: string,
-  opts: { timeoutMs: number; callbackPath: string; cancelledMessage: string; nextHop?: string },
+  opts: { timeoutMs: number; callbackPath: string; cancelledMessage: string },
 ): LoopbackCallback {
-  const { timeoutMs, callbackPath: CALLBACK_PATH, cancelledMessage: CANCELLED, nextHop } = opts;
+  const { timeoutMs, callbackPath: CALLBACK_PATH, cancelledMessage: CANCELLED } = opts;
   let cancel = () => {};
   let resolvePort!: (port: number) => void;
   let rejectPort!: (error: Error) => void;
@@ -91,10 +91,6 @@ export function waitForCallback(
         return page(res, 'cancelled', () =>
           finish({ error: url.searchParams.get('error') || 'access_denied' }),
         );
-      }
-      if (nextHop) {
-        res.writeHead(302, { Location: nextHop }).end(() => finish({ code }));
-        return;
       }
       page(res, 'ok', () => finish({ code }));
     });

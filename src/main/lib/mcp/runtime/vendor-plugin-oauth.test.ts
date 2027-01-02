@@ -130,13 +130,11 @@ vi.mock('../config', async (importOriginal) => ({
 }));
 
 import {
-  armVendorPluginMcpConsent,
   connectVendorPluginMcp,
   cancelVendorPluginMcpConsent,
   getVendorPluginMcpConsentOutcome,
   getVendorPluginMcpConsentUrl,
   listConnectableVendorPluginMcp,
-  persistAccountCredential,
   removeVendorPluginMcpCredentials,
   resetVendorPluginMcpConsentForTests,
   setVendorPluginMcpDeliveryEnabled,
@@ -231,27 +229,15 @@ function mockAuthServer(fixture: AuthServerFixture) {
 }
 
 const browser = { headers: { connection: 'close' }, redirect: 'manual' as const };
-const NEXT_HOP = 'https://auth.frink.test/oauth/connect/clickup?connect_session_token=cst';
 
-/** Arms the ClickUp consent the way a Connect chain does and reads back the state Frink minted for it. */
-async function armClickup(nextHop?: string): Promise<{ authUrl: string; completed: Promise<void>; state: string }> {
-  const armed = await armVendorPluginMcpConsent('clickup', { nextHop });
-  if (!armed) throw new Error('expected a consent to arm');
-  return { ...armed, state: new URL(armed.authUrl).searchParams.get('state') ?? '' };
-}
-
-/** Drives the loopback callback under an armed consent's state. */
-function callbackFor(state: string, query = 'code=code-armed'): Promise<Response> {
-  return fetch(`http://127.0.0.1:3118/callback?${query}&state=${state}`, browser);
-}
-
-/** Drives the loopback callback the way the browser would, using the state Frink minted. */
-async function completeConsentInBrowser(code: string): Promise<{ authUrl: URL; callback: Response }> {
+/** Drives the loopback callback the way the browser would, using the state Frink minted; a null code declines. */
+async function completeConsentInBrowser(code: string | null): Promise<{ authUrl: URL; callback: Response }> {
   await vi.waitFor(() => expect(openExternalMock).toHaveBeenCalled());
   const authUrl = new URL(openExternalMock.mock.calls[0]![0]);
   const state = authUrl.searchParams.get('state') ?? '';
   const redirect = new URL(authUrl.searchParams.get('redirect_uri') ?? '');
-  const callback = await fetch(`http://127.0.0.1:${redirect.port}/callback?code=${code}&state=${state}`, browser);
+  const answer = code === null ? 'error=access_denied' : `code=${code}`;
+  const callback = await fetch(`http://127.0.0.1:${redirect.port}/callback?${answer}&state=${state}`, browser);
   return { authUrl, callback };
 }
 
@@ -425,31 +411,12 @@ it('retains the installation grant when a newly pinned package is not staged yet
   expect(await hasStoredVendorPluginMcpCredential('clickup')).toBe(false);
 });
 
-describe('persistAccountCredential', () => {
-  it("stores the account grant's token as a never-expiring consent on the plugin's OAuth-declared server and registers it", async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([]);
-    await persistAccountCredential('linear', 'lin_account_token');
-    expect(credentialsFile.servers.plugin_linear_linear).toEqual({
-      oauth: { accessToken: 'lin_account_token' },
-      headers: { Authorization: 'Bearer lin_account_token' },
-    });
-    expect(setGlobalMcpServerMock).toHaveBeenCalledExactlyOnceWith(
-      'plugin_linear_linear',
-      expect.objectContaining({ url: 'https://mcp.linear.app/mcp', managedBy: 'vendor_plugin', enabled: true }),
-    );
-  });
-
-  it('refuses a plugin with no OAuth-declared server, storing nothing', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([]);
-    await expect(persistAccountCredential('clickup', 'tok')).rejects.toThrow('No OAuth plugin MCP server');
-    expect(credentialsFile.servers).toEqual({});
-    expect(setGlobalMcpServerMock).not.toHaveBeenCalled();
-  });
-});
-
 describe('an MCP change retires idle Claude CLIs spawned on the old config', () => {
   it.each([
-    ['connected', () => persistAccountCredential('linear', 'lin_account_token')],
+    ['connected', () => {
+      credentialsFile.servers = { plugin_clickup_clickup: { oauth: { accessToken: 'live' } } };
+      return connectVendorPluginMcp('plugin_clickup_clickup');
+    }],
     ['turned off', () => setVendorPluginMcpDeliveryEnabled('clickup', false)],
     ['removed', () => removeVendorPluginMcpCredentials('clickup')],
   ])('%s', async (_, change) => {
@@ -803,7 +770,7 @@ describe('connectVendorPluginMcp — static vendor client', () => {
     }
   });
 
-  it('fails cleanly, persisting nothing, when the token response omits token_type', async () => {
+  it('a failed token exchange persists nothing, is recorded and is captured', async () => {
     listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
     const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN, token: { access_token: 'no-type' } });
     try {
@@ -813,6 +780,12 @@ describe('connectVendorPluginMcp — static vendor client', () => {
       await expect(pending).rejects.toThrow();
       expect(credentialsFile.servers.plugin_clickup_clickup).toBeUndefined();
       expect(setGlobalMcpServerMock).not.toHaveBeenCalled();
+      expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toMatchObject({ ok: false });
+      expect(captureMainMessageMock).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/consent failed/),
+        'error',
+        { surface: 'vendor-plugin-mcp-consent', serverName: 'plugin_clickup_clickup' },
+      );
     } finally {
       vendor.restore();
     }
@@ -833,7 +806,7 @@ describe('connectVendorPluginMcp — static vendor client', () => {
     }
   });
 
-  it('answers a malformed request target with 404 and keeps the armed listener serving', async () => {
+  it('answers a malformed request target with 404 and keeps the listener serving', async () => {
     listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
     const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
     try {
@@ -875,103 +848,19 @@ describe('connectVendorPluginMcp — static vendor client', () => {
     }
   });
 
-  it('arms the tools consent for a Connect chain: the granted callback 302s into the next hop, the exchange finishes behind it', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
-    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN, token: { access_token: 'xoxp-armed', token_type: 'bearer', expires_in: 3600 } });
-    try {
-      const armed = await armClickup(NEXT_HOP);
-      // The renderer opens the page; main never does.
-      expect(openExternalMock).not.toHaveBeenCalled();
-      expect(new URL(armed.authUrl).origin + new URL(armed.authUrl).pathname).toBe(`${CLICKUP_ORIGIN}/authorize`);
-      expect(getVendorPluginMcpConsentUrl('plugin_clickup_clickup')).toBe(armed.authUrl);
-      const callback = await callbackFor(armed.state);
-      expect(callback.status).toBe(302);
-      expect(callback.headers.get('location')).toBe(NEXT_HOP);
-      await armed.completed;
-      expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toMatchObject({ ok: true });
-      expect(credentialsFile.servers.plugin_clickup_clickup).toMatchObject({ headers: { Authorization: 'Bearer xoxp-armed' } });
-      // Converged: the next Connect has no tools leg to run.
-      await expect(armVendorPluginMcpConsent('clickup')).resolves.toBeNull();
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('with no next hop the chain ends on the connected page', async () => {
+  it('a denial at the vendor ends on the cancelled page: recorded for the dialog, not captured', async () => {
     listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
     const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
     try {
-      const armed = await armClickup();
-      const callback = await callbackFor(armed.state);
-      expect(callback.status).toBe(200);
-      expect(await callback.text()).toContain('Connected. You can close this tab and go back to Frink.');
-      await armed.completed;
-      expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toMatchObject({ ok: true });
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('a denial at the vendor ends on the cancelled page, never the next hop: recorded for the dialog, not captured', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
-    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
-    try {
-      const armed = await armClickup(NEXT_HOP);
-      const callback = await callbackFor(armed.state, 'error=access_denied');
-      expect(callback.status).toBe(200);
+      const pending = connectVendorPluginMcp('plugin_clickup_clickup');
+      pending.catch(() => {});
+      const { callback } = await completeConsentInBrowser(null);
       expect(await callback.text()).toContain('Sign-in cancelled. You can close this tab and go back to Frink.');
-      await armed.completed;
+      await expect(pending).rejects.toThrow('access_denied');
       expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toMatchObject({ ok: false, error: 'Sign-in cancelled.' });
       expect(captureMainMessageMock).not.toHaveBeenCalled();
       expect(credentialsFile.servers.plugin_clickup_clickup).toBeUndefined();
       expect(vendor.tokenCalls()).toEqual([]);
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('a callback carrying another consent\'s state gets the stale page and leaves the live consent waiting', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
-    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
-    try {
-      const armed = await armClickup(NEXT_HOP);
-      const stale = await callbackFor('not-ours', 'code=code-stale');
-      expect(stale.status).toBe(200);
-      expect(await stale.text()).toContain('This sign-in link is out of date.');
-      expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toBeUndefined();
-      expect((await callbackFor(armed.state)).status).toBe(302);
-      await armed.completed;
-      expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toMatchObject({ ok: true });
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('serves no /start any more', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
-    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
-    try {
-      await armClickup(NEXT_HOP);
-      expect((await fetch('http://127.0.0.1:3118/start', browser)).status).toBe(404);
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('a token exchange that fails behind the redirect is recorded and captured as redirected', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
-    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN, token: { access_token: 'no-type' } });
-    try {
-      const armed = await armClickup(NEXT_HOP);
-      expect((await callbackFor(armed.state)).status).toBe(302);
-      await armed.completed;
-      expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toMatchObject({ ok: false });
-      expect(captureMainMessageMock).toHaveBeenCalledWith(
-        expect.stringMatching(/consent failed/),
-        'error',
-        { surface: 'vendor-plugin-mcp-consent', serverName: 'plugin_clickup_clickup', redirected: 'true' },
-      );
-      expect(credentialsFile.servers.plugin_clickup_clickup).toBeUndefined();
     } finally {
       vendor.restore();
     }
@@ -1025,18 +914,23 @@ describe('connectVendorPluginMcp — static vendor client', () => {
     }
   });
 
-  it('a Disconnect during an in-flight consent cancels it silently, and a fresh arm works again', async () => {
+  it('a Disconnect during an in-flight consent cancels it silently, and a fresh Connect works again', async () => {
     listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
     const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
     try {
-      const armed = await armClickup();
+      const pending = connectVendorPluginMcp('plugin_clickup_clickup');
+      pending.catch(() => {});
+      await vi.waitFor(() => expect(openExternalMock).toHaveBeenCalled());
       await expect(removeVendorPluginMcpCredentials('clickup')).resolves.toEqual([]);
-      await armed.completed;
-      await expect(callbackFor(armed.state)).rejects.toThrow();
+      await expect(pending).rejects.toThrow('Authorization cancelled.');
+      await expect(fetch('http://127.0.0.1:3118/callback', browser)).rejects.toThrow();
       expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toBeUndefined();
       expect(credentialsFile.servers.plugin_clickup_clickup).toBeUndefined();
       expect(setGlobalMcpServerMock).not.toHaveBeenCalled();
-      await expect(armVendorPluginMcpConsent('clickup')).resolves.not.toBeNull();
+      openExternalMock.mockClear();
+      const again = connectVendorPluginMcp('plugin_clickup_clickup');
+      await completeConsentInBrowser('code-again');
+      await expect(again).resolves.toMatchObject({ serverName: 'plugin_clickup_clickup' });
     } finally {
       vendor.restore();
     }
@@ -1105,81 +999,6 @@ describe('connectVendorPluginMcp — static vendor client', () => {
       releaseLock();
       vendor.restore();
     }
-  });
-
-  it('a repeat Connect supersedes the waiting consent and rebinds the pinned port: the old tab goes stale, the new one completes', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
-    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
-    try {
-      const superseded = await armClickup(NEXT_HOP);
-      const current = await armClickup(NEXT_HOP);
-      expect(current.authUrl).not.toBe(superseded.authUrl);
-      // The superseded consent settled as a cancel: no failure recorded, one listener bound.
-      await superseded.completed;
-      expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toBeUndefined();
-      expect(await (await callbackFor(superseded.state)).text()).toContain('out of date');
-      expect((await callbackFor(current.state)).status).toBe(302);
-      await current.completed;
-      expect(getVendorPluginMcpConsentOutcome('plugin_clickup_clickup')).toMatchObject({ ok: true });
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('two quick repeats of a waiting Connect leave one consent, and a Disconnect still ends it', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
-    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
-    try {
-      await armClickup(NEXT_HOP);
-      const [replaced, current] = await Promise.allSettled([armClickup(NEXT_HOP), armClickup(NEXT_HOP)]);
-      expect(replaced.status).toBe('rejected');
-      if (current.status !== 'fulfilled') throw current.reason;
-      await removeVendorPluginMcpCredentials('clickup');
-      await current.value.completed;
-      await expect(callbackFor(current.value.state)).rejects.toThrow();
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('Enable MCP during an armed consent joins it instead of binding a second listener', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
-    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
-    try {
-      const armed = await armClickup();
-      const joined = connectVendorPluginMcp('plugin_clickup_clickup');
-      expect((await callbackFor(armed.state)).status).toBe(200);
-      await expect(joined).resolves.toMatchObject({ serverName: 'plugin_clickup_clickup' });
-      expect(openExternalMock).not.toHaveBeenCalled();
-    } finally {
-      vendor.restore();
-    }
-  });
-
-  it('the arm rejects when the flow throws before arming, so the caller never hangs and sees the cause', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
-    getMcpCredentialsMock.mockRejectedValueOnce(new Error('keychain locked'));
-    await expect(armVendorPluginMcpConsent('clickup')).rejects.toThrow('keychain locked');
-  });
-
-  it('a busy pinned port rejects the arm before any discovery', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
-    const vendor = mockAuthServer({ origin: CLICKUP_ORIGIN });
-    const occupant = createServer();
-    await new Promise<void>((resolve) => occupant.listen(3118, '127.0.0.1', resolve));
-    try {
-      await expect(armVendorPluginMcpConsent('clickup', { nextHop: NEXT_HOP })).rejects.toThrow(/Port 3118 is in use/);
-      expect(vendor.calls).toEqual([]);
-    } finally {
-      vendor.restore();
-      await new Promise<void>((resolve) => occupant.close(() => resolve()));
-    }
-  });
-
-  it('arms nothing when the plugin already holds a usable credential — the converged leg is skipped', async () => {
-    listStagedVendorPluginMcpServersMock.mockReturnValue([clickupStaged]);
-    credentialsFile.servers = { plugin_clickup_clickup: { oauth: { accessToken: 'fresh' } } };
-    await expect(armVendorPluginMcpConsent('clickup')).resolves.toBeNull();
   });
 
   it('a retry re-registers when a prior completion persisted the credential but failed to register', async () => {

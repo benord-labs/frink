@@ -12,9 +12,6 @@ import {
 } from '../../../../shared/lib/ai-providers';
 import { isAnthropicApiKey } from '../../../../shared/lib/anthropic-token';
 import { trackAccountConnect, trackDetectionFailure } from '../../analytics';
-import { getClaudeShellEnvironment } from '../../claude';
-import { ensureLoginShellEnv } from '../../platform/login-shell-env';
-import { runClaudeOAuthBrowser } from '../../claude-oauth-browser';
 import {
   decryptToken,
   encryptToken,
@@ -51,7 +48,7 @@ const getProjectAiAccount = (projectId: string) =>
 const setProjectAiAccount = (projectId: string, accountId: string | null) =>
   setProjectAiAccountLocal(getDatabase(), projectId, accountId);
 
-// Claude account operations: cloud-sync reconciliation, token upsert, and manual-add
+// Claude account operations: cloud-sync reconciliation and manual-add
 // label-collision guards. EXCLUDES codex by design — a codex passthrough row is machine-local
 // (never synced to Neon) and must never be token-clobbered by a same-label manual add.
 const CLAUDE_ACCOUNT_SCOPE = sql`(${claudeCodeCredentials.type} = 'claude-code' OR ${claudeCodeCredentials.type} IS NULL)`;
@@ -175,34 +172,6 @@ function promoteNextDefaultAccount(wasDefault: boolean | null | undefined): void
   }
 }
 
-/**
- * Upsert an account by label: update token if exists, create new otherwise.
- * Returns the account ID (existing or new) and whether it was newly created.
- */
-function upsertAccountByLabel(label: string, token: string): { id: string; isNew: boolean } {
-  const db = getDatabase();
-  const existing = db
-    .select()
-    .from(claudeCodeCredentials)
-    .where(and(eq(claudeCodeCredentials.accountLabel, label), CLAUDE_ACCOUNT_SCOPE))
-    .get();
-
-  if (existing) {
-    persistLocalAccountToken(existing.id, token);
-    return { id: existing.id, isNew: false };
-  }
-
-  const firstAccount = db
-    .select()
-    .from(claudeCodeCredentials)
-    .where(LOCAL_DEFAULT_ACCOUNT_SCOPE)
-    .limit(1)
-    .get();
-  const isFirstAccount = !firstAccount;
-  const newId = storeAccountToken(label, token, isFirstAccount);
-  return { id: newId, isNew: true };
-}
-
 type TokenValidationResult = { valid: boolean; error?: string };
 
 /** Validate and throw if invalid — shared guard for mutations. */
@@ -286,99 +255,6 @@ function storeAccountToken(
  * Uses server only for sandbox creation, stores token locally
  */
 export const claudeCodeRouter = router({
-  /**
-   * Check if user has existing CLI config (API key or proxy)
-   * If true, user can skip OAuth onboarding
-   * Based on PR #29 by @sa4hnd
-   */
-  hasExistingCliConfig: publicProcedure.query(async () => {
-    const shellEnv = await ensureLoginShellEnv().then(getClaudeShellEnvironment); // profile keys
-    return {
-      hasConfig: !!(shellEnv.ANTHROPIC_API_KEY || shellEnv.ANTHROPIC_BASE_URL),
-      hasApiKey: !!shellEnv.ANTHROPIC_API_KEY,
-      baseUrl: shellEnv.ANTHROPIC_BASE_URL || null,
-    };
-  }),
-
-  /**
-   * Check if user has any Claude Code account connected (local check)
-   */
-  getIntegration: publicProcedure.query(() => {
-    const db = getDatabase();
-    // Check for any authenticated account (prefer default)
-    const defaultAccount = db
-      .select()
-      .from(claudeCodeCredentials)
-      .where(sql`${claudeCodeCredentials.isDefault} = 1 AND ${SELECTABLE_ACCOUNT_TYPE_SCOPE}`)
-      .get();
-
-    const anyAccount =
-      defaultAccount ??
-      db
-        .select()
-        .from(claudeCodeCredentials)
-        .where(sql`${SELECTABLE_ACCOUNT_TYPE_SCOPE}`)
-        .limit(1)
-        .get();
-
-    return {
-      // Passthrough rows (claude + codex) carry oauth_token = NULL by design — gate on the
-      // shared auth helper, not token presence, else a connected passthrough user reads disconnected.
-      isConnected: isAccountAuthenticated(anyAccount),
-      connectedAt: anyAccount?.connectedAt?.toISOString() ?? null,
-    };
-  }),
-
-  /**
-   * Start browser-based OAuth flow for Claude/Anthropic
-   * Opens the browser to authenticate and handles the callback
-   */
-  startLocalAuth: publicProcedure
-    .input(z.object({ accountLabel: z.string().min(1) }))
-    .mutation(async ({ input }) => {
-      let capturedAuthUrl: string | undefined;
-
-      const result = await runClaudeOAuthBrowser((_status, authUrl) => {
-        // Capture the auth URL when it becomes available
-        if (authUrl) {
-          capturedAuthUrl = authUrl;
-        }
-      });
-
-      if (!result.success || !result.token) {
-        // Include the auth URL in the error so frontend can display it as fallback
-        const errorMessage = result.error || 'Authentication failed';
-        const authUrl = result.authUrl || capturedAuthUrl;
-        throw new Error(authUrl ? `${errorMessage}|AUTH_URL:${authUrl}` : errorMessage);
-      }
-
-      // Store the token with the provided label
-      storeAccountToken(input.accountLabel, result.token);
-
-      return { success: true };
-    }),
-
-  /**
-   * Import an OAuth token with a label (upserts - updates if exists, creates if not)
-   */
-  importToken: publicProcedure
-    .input(
-      z.object({
-        token: z.string().min(1),
-        accountLabel: z.string().min(1),
-      }),
-    )
-    .mutation(async ({ input }) => {
-      const trimmedToken = input.token.trim();
-
-      // Validate token before storing
-      await assertValidAccountToken(trimmedToken);
-
-      upsertAccountByLabel(input.accountLabel, trimmedToken);
-
-      return { success: true };
-    }),
-
   /**
    * Detect a usable Claude Code login on this machine without retaining the token.
    * Triggers the macOS TCC keychain prompt the first time it runs — deliberately, so the
@@ -904,8 +780,8 @@ export const claudeCodeRouter = router({
     .query(async ({ input }) => {
       const db = getDatabase();
 
-      // Type + auth state use the module-scope helpers (shared with listAccounts/getIntegration
-      // so the three selection reads can't drift). `type` resolves to 'codex' when a codex row
+      // Type + auth state use the module-scope helpers (shared with listAccounts
+      // so the two selection reads can't drift). `type` resolves to 'codex' when a codex row
       // surfaces (flag on); codex passthrough is authenticated by needsReauthAt, not a token.
       const chat = input.chatId ? await getChatById(db, input.chatId) : null;
       // A chat on a provider that is switched off here shows no login at all.
