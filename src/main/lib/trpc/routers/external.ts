@@ -4,7 +4,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { shell } from 'electron';
 import { z } from 'zod';
+import { isImagePath } from '../../../../shared/image-extensions';
 import { expandHomePath as expandTilde } from '../../../../shared/lib/expand-home';
+import { isPdfPath } from '../../../../shared/pdf-extensions';
+import { envWithoutFolderGuard } from '../../platform/current-folder-guard';
 import { publicProcedure, router } from '../index';
 
 /**
@@ -15,6 +18,12 @@ import { publicProcedure, router } from '../index';
  */
 const MAC_EDITOR_APPS = ['Cursor', 'Visual Studio Code', 'Visual Studio Code - Insiders'] as const;
 
+/** Same order as macOS, as paths under an install folder. */
+const WINDOWS_EDITORS = [
+  { name: 'Cursor', exe: 'cursor\\Cursor.exe' },
+  { name: 'Visual Studio Code', exe: 'Microsoft VS Code\\Code.exe' },
+] as const;
+
 export type TerminalOpenResult = { success: true } | { success: false; error: string };
 
 export type EditorOpenResult =
@@ -23,6 +32,7 @@ export type EditorOpenResult =
 
 type DetachedSpawnOptions = {
   cwd?: string;
+  env?: NodeJS.ProcessEnv;
 };
 
 function spawnDetached(
@@ -43,6 +53,7 @@ function spawnDetached(
         detached: true,
         stdio: 'ignore',
         cwd: options.cwd,
+        env: options.env,
       });
       child.once('error', onError);
       child.once('spawn', () => {
@@ -112,11 +123,46 @@ async function openWithMacEditor(absPath: string): Promise<string | null> {
   return (await openExitedClean(['-t', absPath])) ? 'default-text' : null;
 }
 
+/** An editor's full path on Windows: installed for this user, else for everyone, else Notepad. */
+async function findWindowsEditor(): Promise<{ name: string; exe: string }> {
+  const { LOCALAPPDATA, ProgramFiles, SystemRoot = 'C:\\Windows' } = process.env;
+  const installRoots = [LOCALAPPDATA && path.win32.join(LOCALAPPDATA, 'Programs'), ProgramFiles];
+  for (const { name, exe } of WINDOWS_EDITORS) {
+    for (const root of installRoots) {
+      if (!root) continue;
+      const candidate = path.win32.join(root, exe);
+      const installed = await fs.access(candidate).then(
+        () => true,
+        () => false,
+      );
+      if (installed) return { name, exe: candidate };
+    }
+  }
+  return { name: 'Notepad', exe: path.win32.join(SystemRoot, 'System32', 'notepad.exe') };
+}
+
+/** Opens the file as text. Never Windows' own "open", which runs a script instead of showing it. */
+async function openWithWindowsEditor(absPath: string): Promise<EditorOpenResult> {
+  const { name, exe } = await findWindowsEditor();
+  // With ELECTRON_RUN_AS_NODE set, VS Code and Cursor would run the file as a Node script.
+  const env = { ...envWithoutFolderGuard(), ELECTRON_RUN_AS_NODE: undefined };
+  try {
+    await spawnDetached(exe, [absPath], { env });
+    return { success: true, editor: name };
+  } catch {
+    return {
+      success: false,
+      error: `Windows couldn't start ${name}. Open the file from your editor instead.`,
+    };
+  }
+}
+
 /**
  * Open a file in the user's external editor. Resolves relative paths against
  * `cwd` first (an absolute path is required so `open` targets the right file).
  * macOS probes editors by exit code, then falls back to the default text
- * editor and finally the system handler; other platforms use the handler.
+ * editor and finally the system handler. Windows uses the handler for pictures
+ * and PDFs only, and an editor for the rest; Linux always uses the handler.
  */
 export async function openFileInEditor(
   filePath: string,
@@ -130,6 +176,9 @@ export async function openFileInEditor(
   if (platform === 'darwin') {
     const editor = await openWithMacEditor(absPath);
     if (editor) return { success: true, editor };
+  }
+  if (platform === 'win32' && !isImagePath(absPath) && !isPdfPath(absPath)) {
+    return openWithWindowsEditor(absPath);
   }
 
   const openError = await shell.openPath(absPath);

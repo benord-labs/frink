@@ -1,4 +1,4 @@
-import { exec } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
   normalizeGitRemoteUrl as _normalizeUrl,
@@ -13,7 +13,7 @@ import { createGitOperationsRouter } from './git-operations';
 import { createRecentCommitStatsRouter } from './recent-commit-stats';
 import { createStatusRouter } from './status';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 // Re-export GitHub utilities
 export * from './github';
@@ -48,7 +48,7 @@ export type GitRemoteInfo = {
  */
 async function isGitRepo(path: string): Promise<boolean> {
   try {
-    await execAsync('git rev-parse --git-dir', { cwd: path });
+    await execFileAsync('git', ['rev-parse', '--git-dir'], { cwd: path });
     return true;
   } catch {
     return false;
@@ -119,7 +119,7 @@ export async function getGitRemoteInfo(projectPath: string): Promise<GitRemoteIn
 
   try {
     // Get the remote URL for origin
-    const { stdout } = await execAsync('git remote get-url origin', {
+    const { stdout } = await execFileAsync('git', ['remote', 'get-url', 'origin'], {
       cwd: projectPath,
     });
 

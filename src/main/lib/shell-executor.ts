@@ -16,6 +16,7 @@ import { parseResultRecord, updateTaskStatus as updateTaskStatusLocal } from './
 import type { Task as DbTask } from './db/schema';
 import { validateWorktreeForReuse } from './git/worktree-validation';
 import { resolveCommandShell } from './platform/command-shell';
+import { envWithoutFolderGuard } from './platform/current-folder-guard';
 import { lowerChildPriority } from './platform/lower-child-priority';
 import { buildSafeEnv } from './terminal/env';
 
@@ -101,7 +102,7 @@ export async function runShellCommand(
         cwd,
         timeout: options.timeoutMs,
         maxBuffer: options.maxBuffer,
-        ...(options.env !== undefined ? { env: options.env } : {}),
+        env: options.env ?? envWithoutFolderGuard(),
         ...(shell ? { shell } : {}),
       },
       (error, stdout, stderr) => {

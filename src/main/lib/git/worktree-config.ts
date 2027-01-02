@@ -5,6 +5,7 @@ import { promisify, stripVTControlCharacters } from 'node:util';
 import log from 'electron-log';
 import { z } from 'zod';
 import { resolveCommandShell } from '../platform/command-shell';
+import { envWithoutFolderGuard } from '../platform/current-folder-guard';
 import { ensureLoginShellEnv, refreshLoginShellEnv } from '../platform/login-shell-env';
 
 const execAsync = promisify(exec);
@@ -228,7 +229,7 @@ async function runSetupCommand(
     const { stdout, stderr } = await execAsync(cmd, {
       cwd: ctx.worktreePath,
       env: {
-        ...process.env,
+        ...envWithoutFolderGuard(),
         ROOT_WORKTREE_PATH: ctx.mainRepoPath,
       },
       timeout: Math.min(SETUP_COMMAND_TIMEOUT_MS, remainingMs),
