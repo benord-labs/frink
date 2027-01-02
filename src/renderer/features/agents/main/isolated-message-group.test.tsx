@@ -7,12 +7,13 @@ import { TRIGGER_BUBBLE_MARKER } from '../../../../shared/lib/trigger-bubble-mar
 import { PLAN_APPROVAL_EXECUTION_TRIGGER_TEXT } from '../../../../shared/types/plan';
 import { TooltipProvider } from '../../../components/ui/tooltip';
 import * as limitWaitHook from '@/lib/agent-chat/limit-wait/use-limit-wait';
+import { permissionSubChatIdsAtom } from '@/lib/atoms/permission-sub-chats';
 import type { LimitWait } from '../../../../shared/types/limit-wait';
 import * as limitWaitLine from '../ui/LimitWaitLine';
 import { type IsolatedChatToolRegistry, IsolatedMessageGroup } from './isolated-message-group';
 
-/** Stubbed atoms are keys: strings for the mocked families, symbols for derived atoms. */
-type AtomKey = string | symbol;
+/** Stubbed atoms are keys: strings for the mocked families, symbols for the ones made by `atom`. */
+type AtomKey = string | symbol | typeof permissionSubChatIdsAtom;
 /** What the stubbed atoms hold: flags, id lists, messages, retry state and handlers. */
 type AtomValue = boolean | string[] | object | undefined;
 type DerivedRead = (get: (key: AtomKey) => AtomValue) => AtomValue;
@@ -25,7 +26,8 @@ vi.hoisted(() => {
 });
 
 // Hoisted: imported modules create derived atoms while the jotai stub is being loaded.
-const { atomValues, derivedReads, deferredLogin } = vi.hoisted(() => ({
+const { atomValues, derivedReads, deferredLogin, login } = vi.hoisted(() => ({
+  login: { isRemoved: false },
   atomValues: new Map<AtomKey, AtomValue>(),
   derivedReads: new Map<AtomKey, DerivedRead>(),
   // The recovery a login-switch click hands its mutation, which runs it once the switch lands.
@@ -37,9 +39,9 @@ vi.mock('jotai', () => ({
     const read = derivedReads.get(atom);
     return read ? read((key) => atomValues.get(key)) : atomValues.get(atom);
   },
-  atom: (read: DerivedRead) => {
-    const key = Symbol('derived atom');
-    derivedReads.set(key, read);
+  atom: (read: DerivedRead | string[]) => {
+    const key = Symbol('atom');
+    if (!Array.isArray(read)) derivedReads.set(key, read);
     return key;
   },
   createStore: () => ({ get: () => new Set<string>(), set: () => {} }),
@@ -104,6 +106,7 @@ vi.mock('./active-chat/components/RetryActionButton', () => ({
 }));
 
 vi.mock('../ui/account-indicator', () => ({
+  useIsLoginRemoved: () => login.isRemoved,
   ContinueAfterUsageLimit: ({
     chatId,
     usageLimited,
@@ -451,6 +454,21 @@ describe('IsolatedMessageGroup orphan anchor rendering', () => {
     expect(screen.queryByRole('button', { name: /continue/i })).not.toBeInTheDocument();
   });
 
+  it('keeps saying why it stopped, and offers no send on a login that is gone', () => {
+    const view = renderFailedOrphanGroup([{ type: 'text', text: 'Half done' }], () => {});
+    expect(screen.getByRole('status')).toHaveTextContent(
+      "The usage limit was reached. What's above is kept.",
+    );
+
+    view.unmount();
+    login.isRemoved = true;
+    renderFailedOrphanGroup(null, () => {});
+    login.isRemoved = false;
+    expect(screen.getByRole('status')).toHaveTextContent("This chat's login was removed.");
+    expect(screen.queryByRole('button', { name: /retry chat/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('continue-after-usage-limit')).toBeInTheDocument();
+  });
+
   it('shows retry as in-flight with Retrying label and disabled when retryInFlight is true', () => {
     const orphanId = '__orphan_anchor__sub-1';
     atomValues.set('show-message-json', false);
@@ -568,6 +586,7 @@ describe('IsolatedMessageGroup working row', () => {
     atomValues.set(`is-last-user:sub-1:${userMsgId}`, isLastGroup);
     atomValues.set('is-streaming:sub-1', true);
     if (!atomValues.has('pending-questions')) atomValues.set('pending-questions', new Map());
+    if (!atomValues.has(permissionSubChatIdsAtom)) atomValues.set(permissionSubChatIdsAtom, []);
     return render(groupElement(userMsgId, sandboxSetupStatus));
   }
 
@@ -627,6 +646,13 @@ describe('IsolatedMessageGroup working row', () => {
 
   it('says it is waiting for you while a question to you is open', () => {
     atomValues.set('pending-questions', new Map([['toolu-1', { subChatId: 'sub-1' }]]));
+    userTurn('Hello', ['asst-1']);
+    const { container } = renderStreamingGroup('user-1');
+    expect(container.querySelector('[data-working-row]')).toHaveTextContent('Waiting for you');
+  });
+
+  it('says it is waiting for you while it asks for a permission', () => {
+    atomValues.set(permissionSubChatIdsAtom, ['sub-1']);
     userTurn('Hello', ['asst-1']);
     const { container } = renderStreamingGroup('user-1');
     expect(container.querySelector('[data-working-row]')).toHaveTextContent('Waiting for you');

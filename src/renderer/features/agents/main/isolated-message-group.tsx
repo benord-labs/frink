@@ -5,6 +5,7 @@ import { atom, useAtomValue } from 'jotai';
 import { GitBranch, Play } from 'lucide-react';
 import { memo, type ReactNode, useMemo, useRef } from 'react';
 import { formatAttachmentSummaryLabel } from '@/lib/agent-chat/format-attachment-summary';
+import { chatStopReason } from '@/lib/agent-chat/errors/chat-stop-reason';
 import { useLimitWait } from '@/lib/agent-chat/limit-wait/use-limit-wait';
 import { hasTurnOutput } from '../../../../shared/lib/turn-output';
 import {
@@ -35,7 +36,7 @@ import {
   ORPHAN_ANCHOR_PREFIX,
   rollbackHandlerAtom,
 } from '../stores/message-store';
-import { ContinueAfterUsageLimit } from '../ui/account-indicator';
+import { ContinueAfterUsageLimit, useIsLoginRemoved } from '../ui/account-indicator';
 import { LimitCarryOnNote } from '../ui/LimitCarryOnNote';
 import { LimitWaitLine } from '../ui/LimitWaitLine';
 import type { IsolatedChatToolRegistry } from '../ui/agent-tool-registry';
@@ -109,7 +110,7 @@ type IsolatedMessageGroupProps = IsolatedChatSharedProps & {
 };
 
 /**
- * The one recovery button of a failed interactive turn: Continue resumes the session, keeping the
+ * Why an interactive turn failed, and its one recovery button: Continue resumes the session, keeping the
  * partial output, when one exists and the turn produced output; otherwise Retry re-runs the turn.
  */
 function ChatRetryAfterGroupRow({
@@ -141,34 +142,53 @@ function ChatRetryAfterGroupRow({
   // Set during render, so a switch landing before this render's effects still reads it.
   const recoverRef = useRef(onRetryChat);
   recoverRef.current = onContinue ?? onRetryChat;
+  const loginRemoved = useIsLoginRemoved(chatId);
   const limitWait = useLimitWait(subChatId);
   if (limitWait) return <LimitWaitLine chatId={chatId} wait={limitWait} />;
   return (
-    <div className="px-2 mt-1 flex justify-end gap-1">
-      <ContinueAfterUsageLimit
-        chatId={chatId}
-        usageLimited={pendingRetry?.errorCategory === 'RATE_LIMIT_SDK'}
-        onRetry={() => recoverRef.current()}
-      />
-      {onContinue ? (
-        <RetryActionButton
-          icon={Play}
-          onClick={onContinue}
-          disabled={retryInFlight}
-          ariaLabel="Continue from where the chat stopped"
-          label="Continue"
-          tooltipText="Picks up where the agent stopped — nothing is redone."
-        />
-      ) : (
-        <RetryActionButton
-          onClick={onRetryChat}
-          disabled={retryInFlight}
-          ariaLabel={retryInFlight ? 'Retrying chat send' : 'Retry chat send'}
-          ariaBusy={retryInFlight}
-          label={retryInFlight ? 'Retrying...' : 'Retry'}
-          tooltipText={chatRetryTooltipText ?? undefined}
-        />
+    <div className="px-2 mt-1 flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+      {pendingRetry && !retryInFlight && (
+        <p role="status" className="min-w-0 flex-[1_1_16rem] py-1 text-sm text-muted-foreground">
+          {chatStopReason({
+            category: pendingRetry.errorCategory,
+            canContinue: onContinue !== null,
+            isLoginRemoved: loginRemoved,
+          })}
+        </p>
       )}
+      <div className="ml-auto flex max-w-full flex-wrap justify-end gap-1">
+        <ContinueAfterUsageLimit
+          chatId={chatId}
+          usageLimited={pendingRetry?.errorCategory === 'RATE_LIMIT_SDK'}
+          onRetry={() => recoverRef.current()}
+        />
+        {/* Sending on the login that is gone could only fail again. */}
+        {!loginRemoved &&
+          (onContinue ? (
+            <RetryActionButton
+              icon={Play}
+              onClick={onContinue}
+              disabled={retryInFlight}
+              ariaLabel="Continue from where the chat stopped"
+              label="Continue"
+              tooltipText={[
+                'Picks up where the agent stopped. Nothing is redone.',
+                chatRetryTooltipText,
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            />
+          ) : (
+            <RetryActionButton
+              onClick={onRetryChat}
+              disabled={retryInFlight}
+              ariaLabel={retryInFlight ? 'Retrying chat send' : 'Retry chat send'}
+              ariaBusy={retryInFlight}
+              label={retryInFlight ? 'Retrying...' : 'Retry'}
+              tooltipText={chatRetryTooltipText ?? undefined}
+            />
+          ))}
+      </div>
     </div>
   );
 }

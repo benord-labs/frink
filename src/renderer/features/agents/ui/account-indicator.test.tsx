@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createStore, Provider } from 'jotai';
 import { toast } from 'sonner';
@@ -11,7 +11,7 @@ import {
   agentsSettingsDialogActiveTabAtom,
   pendingAccountAuthAtom,
 } from '../../../lib/atoms';
-import { AccountIndicator, ContinueAfterUsageLimit } from './account-indicator';
+import { AccountIndicator, ContinueAfterUsageLimit, useIsLoginRemoved } from './account-indicator';
 
 type ListAccount = {
   id: string;
@@ -710,4 +710,17 @@ describe('AccountIndicator', () => {
       });
     },
   );
+});
+
+describe('useIsLoginRemoved', () => {
+  it.each([
+    ['its login is gone', null, true],
+    ['only a stand-in is left', { isBlocked: true }, true],
+    ['its login is there', { isBlocked: false }, false],
+    ['the answer is not in yet', undefined, false],
+  ])('when %s', (_when, data, isRemoved) => {
+    getResolvedAccountMock.mockReturnValue({ data });
+    const { result } = renderHook(() => useIsLoginRemoved('chat-1'));
+    expect(result.current).toBe(isRemoved);
+  });
 });

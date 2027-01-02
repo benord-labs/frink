@@ -27,6 +27,7 @@ import type {
 } from '../../shared/types/permissions';
 import { soundNotificationsEnabledAtom } from '../lib/atoms';
 import { shouldAlertOnPermissionRequest } from '../lib/audio/permission-alert-sound';
+import { permissionSubChatIdsAtom } from '../lib/atoms/permission-sub-chats';
 import { playSound } from '../lib/audio/play-chime';
 import { botSendsAtom, isSend } from '../lib/bot/bot-sends';
 import { appStore } from '../lib/jotai-store';
@@ -321,12 +322,17 @@ export function usePermissionPrompts() {
     }
     const chatId = queue[clamped]?.chatId ?? null;
     appStore.set(permissionRequestChatIdAtom, chatId);
+    appStore.set(
+      permissionSubChatIdsAtom,
+      pendingRequests.flatMap((request) => request.subChatId ?? []),
+    );
   }, [pendingRequests, currentIndex]);
 
   // Clear atom on true unmount only (not on every dep change)
   useEffect(() => {
     return () => {
       appStore.set(permissionRequestChatIdAtom, null);
+      appStore.set(permissionSubChatIdsAtom, []);
     };
   }, []);
 
