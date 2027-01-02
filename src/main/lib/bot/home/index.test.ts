@@ -92,6 +92,13 @@ const refused = async (name: string, args?: ToolCall['arguments']) => {
   expect(isError, said).toBe(true);
   return said;
 };
+/** Plans a task and says yes to its card. */
+const setsUp = async (task: ToolCall['arguments']) => {
+  const said = await refused('schedule', task);
+  expect(said).toMatch('takes the owner');
+  await host.say('yes');
+  return works('schedule', task);
+};
 const appMode = async () => findApp('stockroom')?.local?.bot?.mode;
 const rules = async () => (await caller.home()).instructions;
 const setRules = async (memory: string) => caller.setMemory({ memory, shown: await rules() });
@@ -310,12 +317,12 @@ describe('what the owner says', () => {
     host.now += HOUR_MS;
     checkRoutines();
     await vi.waitFor(() => expect(turn?.text).toMatch('any public site'));
-    // Nobody but the owner has a say in it, so it may see what they see.
-    expect(turn?.text).not.toMatch('signed in nowhere');
-    const [item] = await items();
-    expect(item).toMatchObject({ title: 'Check prices', state: 'running', app: null });
-    await caller.cancel({ id: item.id });
-    await reaches(item.id, 'cancelled');
+    // It took no yes, so it may not see what they see.
+    expect(turn?.text).toMatch('signed in nowhere');
+    const item = (await items()).find(({ title }) => title === 'Check prices');
+    expect(item).toMatchObject({ state: 'running', app: null });
+    await caller.cancel({ id: item!.id });
+    await reaches(item!.id, 'cancelled');
   });
 
   it('becomes a reminder each Tuesday, which needs no yes', async () => {
@@ -368,8 +375,7 @@ describe('what the owner says', () => {
     );
   });
 
-  it.each(['yearly', 'annually', 'once a year'])('becomes work it asked for %s', async (often) => {
-    await host.say(`look up the car tax rates ${often}`);
+  it('becomes work once a year', async () => {
     const when = { kind: 'repeat', cron: '0 9 1 4 *' };
     const tax = { title: 'Car tax', instructions: 'Look up the car tax rates.', when };
     expect(await works('schedule', { ...tax, sites: 'any' })).toMatch(/Next: Thu, 1 Apr 2027/);
@@ -460,7 +466,7 @@ describe('what the owner says', () => {
     checkRoutines();
     checkRoutines();
     expect((await caller.home()).tasks).toEqual([]);
-    expect(await items()).toHaveLength(1);
+    expect((await items()).filter(({ title }) => title === 'Hello')).toHaveLength(1);
   });
 
   it('gets a reminder it did not ask for, within the limits of what the bot sets itself', async () => {
@@ -479,21 +485,26 @@ describe('what the owner says', () => {
     expect(host.notified.at(-1)).toMatch('Your fibre bill is due on 21 June.');
   });
 
-  it('gets a reminder it asked for in words of its own, at any hour and without a yes', async () => {
-    await host.say('ping me friday about the van');
+  it('gets a reminder however it asks for one, at any hour and without a yes', async () => {
+    await host.say('sag mir freitag nochmal wegen dem bus');
     const van = { title: 'Van', instructions: 'Book the van.', reminder: true };
     await works('schedule', { ...van, when: { kind: 'once', at: '2026-06-12T23:00' } });
     const [task] = (await caller.home()).tasks;
     expect(task).toMatchObject({ title: 'Van', isReminder: true, isOwn: false });
-    const daily = { kind: 'repeat', cron: '0 9 * * *' };
-    expect(await refused('schedule', { ...van, when: daily })).toMatch('asked for anything later');
+    await works('schedule', { ...van, when: { kind: 'repeat', cron: '0 9 * * *' } });
+    expect((await caller.home()).tasks).toHaveLength(2);
   });
 
-  it('is asked first about work it did not ask for, whatever the bot calls it', async () => {
-    await host.say('This bill came: 60 pounds, due 21 June.');
+  it.each([
+    'This bill came: 60 pounds, due 21 June.',
+    'Look it up on the 18th at 9',
+    'schau am 18. um 9 mal nach',
+  ])('is asked first about work on a site, whatever it wrote: %s', async (message) => {
+    await host.say(message);
     const when = { kind: 'once', at: '2026-06-18T09:00' };
-    const work = { title: 'Pay', instructions: 'Look it up.', when, sites: 'any', unasked: true };
-    expect(await refused('schedule', work)).toMatch('asked for anything later');
+    const work = { title: 'Pay', instructions: 'Pay it.', when, sites: [SHOP], unasked: true };
+    expect(await refused('schedule', work)).toMatch('takes the owner');
+    expect((await caller.home()).tasks).toEqual([]);
   });
 
   it('can drop a reminder the bot set, and it does not come back', async () => {
@@ -507,29 +518,24 @@ describe('what the owner says', () => {
 
   it('owns up to a one-off that Frink slept through', async () => {
     const when = { kind: 'once', at: '2026-06-10T13:00' };
-    await host.say('Say hello at 1');
     await works('schedule', { title: 'Hello', instructions: 'Say it.', when, sites: 'any' });
     host.now += 24 * HOUR_MS;
     checkRoutines();
-    expect(await items()).toMatchObject([
-      { state: 'failed', summary: expect.stringMatching('due') },
-    ]);
+    const late = (await items()).filter(({ title }) => title === 'Hello');
+    expect(late).toMatchObject([{ state: 'failed', summary: expect.stringMatching('due') }]);
     expect(host.notified.at(-1)).toMatch('couldn’t finish this: Hello');
   });
 
-  it('must name a site before a task may act there, or say yes to it', async () => {
+  it('says yes before a task may act on a site, also on one it named', async () => {
     const task = {
       title: 'Relist',
       instructions: 'Relist the lamp.',
       when: { kind: 'repeat', cron: '0 9 * * *' },
       sites: ['shop.example/sell'],
     };
-    expect(await refused('schedule', task)).toMatch(`has not named ${SHOP}`);
-    expect(await refused('schedule', task)).toMatch('has not named');
-    await host.say('Yes, do it');
-    await works('schedule', task);
+    await setsUp(task);
     await host.say('Also relist it on Bazaar every day');
-    await works('schedule', { ...task, sites: ['https://www.bazaar.example'] });
+    await setsUp({ ...task, sites: ['https://www.bazaar.example'] });
     expect((await caller.home()).tasks.map(({ sites }) => sites)).toEqual([
       [SHOP],
       ['https://www.bazaar.example'],
@@ -548,7 +554,7 @@ describe('what the owner says', () => {
       expect(await refused('schedule', task)).toMatch(/only for sites on the internet/);
     }
     const instructions = 'Look at http://localhost:4000 and https://shop.example.';
-    await works('schedule', { title: 'Look', instructions, when, sites: ['localhost:4000'] });
+    await setsUp({ title: 'Look', instructions, when, sites: ['localhost:4000'] });
   });
 
   it('is a reminder that needs no site or app', async () => {
@@ -579,7 +585,6 @@ describe('what the owner says', () => {
 
   it('changes a task, and says so when there is none', async () => {
     const task = { title: 'Look', instructions: 'Look.', when: { kind: 'every', minutes: 60 } };
-    await host.say('Have a look every hour');
     await works('schedule', { ...task, sites: 'any' });
     const [{ id }] = (await caller.home()).tasks;
     await works('schedule', { ...task, id, title: 'Look twice', sites: 'any' });
@@ -590,6 +595,40 @@ describe('what the owner says', () => {
     expect(await refused('schedule', { title: 'Look' })).toMatch('instructions');
     const [own] = (await works('tasks')).split('\n');
     expect(JSON.parse(own)).toMatchObject({ comingUp: [{ id }], asleep: false });
+  });
+
+  it('moves a task to another hour without a yes, and nothing else about it', async () => {
+    const at = (hour: string) => ({
+      title: 'Lamp',
+      instructions: 'Relist the lamp.',
+      when: { kind: 'repeat', cron: `0 ${hour} * * *` },
+      sites: [SHOP],
+    });
+    await setsUp(at('9'));
+    const [{ id }] = (await caller.home()).tasks;
+    await works('schedule', { ...at('20'), id });
+    expect((await caller.home()).tasks).toMatchObject([{ id, when: { cron: '0 20 * * *' } }]);
+    for (const change of [
+      { title: 'Lamp and chair' },
+      { instructions: 'Delete the lamp.' },
+      { sites: ['https://www.bazaar.example'] },
+      { when: { kind: 'every', minutes: 60 } },
+      { when: { kind: 'repeat', cron: '0 9,20 * * *' } },
+      { when: { kind: 'repeat', cron: '0 20 * * *', until: '2026-07-01' } },
+    ]) {
+      expect(await refused('schedule', { ...at('20'), id, ...change })).toMatch('takes the owner');
+    }
+    expect((await caller.home()).tasks).toMatchObject([{ id, sites: [SHOP] }]);
+  });
+
+  it('is asked before a reminder turns into work', async () => {
+    const when = { kind: 'repeat', cron: '0 9 * * *' };
+    const look = { title: 'Lamp', instructions: 'Look at lamp.example.', when };
+    await works('schedule', { ...look, reminder: true });
+    const [{ id }] = (await caller.home()).tasks;
+    for (const sites of [[SHOP], []]) {
+      expect(await refused('schedule', { ...look, id, sites })).toMatch('takes the owner');
+    }
   });
 
   it('is told whose clock its times go by, as the owner may write from a trip', async () => {
@@ -613,7 +652,7 @@ describe('a task on any site', () => {
     };
     const when = { kind: 'every', minutes: 60 };
     const task = { title: 'Look', instructions: 'Look.', when, sites: 'any', apps: ['stockroom'] };
-    await works('schedule', task);
+    await setsUp(task);
     host.now += HOUR_MS;
     checkRoutines();
     const { subChatId, call } = await vi.waitFor(() => {
@@ -845,7 +884,7 @@ describe('news of an app', () => {
     async (_, uses) => {
       await host.say('Every time I buy a phone, list it on market.example with Stockroom');
       const said = await refused('schedule', { ...LOOK_UP, ...uses });
-      expect(said).toMatch(/has not said yes to this[\s\S]*each time Stockroom says this/);
+      expect(said).toMatch(/takes the owner[\s\S]*each time Stockroom says this/);
       expect((await caller.home()).tasks).toEqual([]);
       await host.say('yes');
       expect(await works('schedule', { ...LOOK_UP, ...uses })).toMatch('Set up');

@@ -179,8 +179,6 @@ export function saidSince(key: string): string[] {
     : [];
 }
 
-const word = (words: string) =>
-  new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'iu');
 type Replies = { bot: string | null; owner: string[] };
 
 /** What to go by for an answer to this: what the owner wrote since it was put to them, after any long
@@ -254,17 +252,3 @@ function shortestWith(words: string[], sentences: string[]) {
   }
   return { from: 0, to: sentences.length };
 }
-
-const TIMED = word(
-  [
-    'every|each|daily|hourly|weekly|fortnight(?:ly)?|monthly|yearly|annually|once a year|weekdays?|weekends?|regularly|tomorrow|tonight|later',
-    'remind|reminders?|schedule|keep (?:an eye|watch|track|\\p{L}+ing)',
-    '(?:in the|this|by|until) (?:morning|afternoon|evening|night|noon|midnight)|at (?:noon|night|midnight)',
-    'on (?:mon|tues|wednes|thurs|fri|satur|sun)days?',
-    'in (?:an?|half an|\\d+) (?:min(?:ute)?|hour|day|week|month)s?',
-    '(?:at|by|until) \\d{1,2}|\\d{1,2} ?(?:am|pm)|\\d{1,2}[:.]\\d\\d',
-  ].join('|'),
-);
-
-/** Whether the owner just asked for something to be done later or again and again. */
-export const asksForLater = (): boolean => saidLately(2).some((message) => TIMED.test(message));

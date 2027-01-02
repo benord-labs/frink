@@ -120,7 +120,7 @@ export const isToldByFrink = ({ sourceId }: Pick<BotJobRow, 'sourceId'>): boolea
 
 /** Shows the owner what was done without a question. The bot could leave it out of its own words, as
  * when a page told it to. */
-function tellDone(card: Card): void {
+export function tellDone(card: Card): void {
   const row = rowFor(TOLD, TOLD, card);
   const end = { state: 'done', summary: card.done, endedAt: row.createdAt } as const;
   insertJob(botHost.getDatabase(), { ...row, ...end });

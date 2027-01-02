@@ -35,8 +35,9 @@ import { PROOF } from '../../tools';
 import { laterAt, localTime, nextTimes, saysLeftOut } from '../../when';
 import { knowRules, namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
-import { asksForLater, saidLately } from '../consent';
+import { saidLately } from '../consent';
 import { homeHost } from '../host';
+import { tellDone } from '../own';
 import { isLimitedTurn } from '../registry';
 import { takeLeftOut } from '../shown';
 import { OTHER_LOGIN, sharesLogin } from './chats';
@@ -120,7 +121,8 @@ function startWords(when: BotRoutineWhen): string {
 
 /** What a task will do, as it is stored. */
 function taskCard({ name, instructions, when, sites, appIds }: BotRoutineInput) {
-  const where = sites === 'any' ? ['any public site, only to read'] : [sitesText(sites)];
+  const where =
+    sites === 'any' ? ['any public site, only to read and signed in nowhere'] : [sitesText(sites)];
   const uses = [...where, ...appIds.map(appName)].filter(Boolean).join(', ') || 'nothing';
   return {
     title: `Set up “${name}”`,
@@ -132,31 +134,50 @@ function taskCard({ name, instructions, when, sites, appIds }: BotRoutineInput) 
 /** Tasks put to the owner for a yes, as they were then. */
 const asked = new Map<string, BotRoutineInput>();
 
-/** The task to save: one the owner asked for, on sites and with apps they wrote about, or the one
- * they said yes to, in the words it had when they were asked. A one-time reminder only tells them
- * something, so it takes no yes. On an app's news, one that only looks things up or reminds is saved
- * at once, and one that uses a site or an app always takes a yes. */
+/** Without the hour it starts at, but with how often it comes that day. */
+function daysOf(when: BotRoutineWhen) {
+  if (when.kind === 'once') return when.kind;
+  if (when.kind !== 'repeat') return when;
+  const [, , ...days] = when.cron.trim().split(/\s+/);
+  return { ...when, cron: [paceOf(when).timesADay, ...days] };
+}
+
+/** All a task does, but for the hour it starts at. */
+const workOf = ({ name, instructions, when, sites, appIds }: BotRoutineInput): string =>
+  JSON.stringify([name, instructions, daysOf(when), sites, appIds]);
+
+/** An address in a task's words, as in shop.example or http://shop. Bare numbers are refused before. */
+const NAMES_ADDRESS = /:\/\/|[\p{L}\p{N}]\.\p{L}{2}/u;
+
+/** A task that can change nothing. On any site it is signed in nowhere. One that is sent to an address
+ * could carry out in it what the bot has read, as when a page planted the task. */
+const isLookUp = ({ name, instructions, sites, appIds, isReminder }: BotRoutineInput): boolean =>
+  !isReminder &&
+  (sites === 'any' || sites.length === 0) &&
+  appIds.length === 0 &&
+  !NAMES_ADDRESS.test(`${name}\n${instructions}`.normalize('NFKC'));
+
+/** Whether a task only starts at another hour than before. */
+function isOnlyMoved(task: BotRoutineInput): boolean {
+  const was = readRoutines(botHost.getDatabase()).find(({ id }) => id === task.id);
+  return was !== undefined && !was.isReminder && workOf(was) === workOf(task);
+}
+
+/** The task to save: one that takes no yes, or the one the owner said yes to, in the words it had when
+ * they were asked. */
 async function wantedTask(task: BotRoutineInput): Promise<BotRoutineInput> {
+  // What it can do decides, and never whether the owner seems to have asked for it: a page could have
+  // made the bot believe that.
+  if (task.isReminder || isLookUp(task) || isOnlyMoved(task)) return task;
   const { id, name, instructions, when, sites, appIds, isReminder } = task;
-  const news = notNamed(sites, appIds);
-  const onlyLooks = sites === 'any' || sites.length === 0;
-  const onlyTells = isReminder && when.kind === 'once';
-  const needsNoYes =
-    when.kind === 'event'
-      ? onlyLooks && appIds.length === 0
-      : onlyTells || (news.length === 0 && asksForLater());
-  if (needsNoYes) return task;
-  const wish = when.kind === 'event' ? 'said yes to this' : 'asked for anything later';
-  const lacks = news.length > 0 ? `named ${news.join(', ')}` : wish;
   const starts =
     when.kind === 'event'
       ? `It starts each time ${appName(when.appId)} says this, so tell them that too:\n${asData(when.words ?? '')}\n`
       : '';
-  const ask = `The owner has not ${lacks}. Tell them in a few plain words what "${name}" would do, when and with what, and ask if you may set it up. All of it:\n${instructions}\n${starts}`;
   const key = `task:${JSON.stringify([id, name, when, sites, appIds, isReminder])}`;
   await needsYes(key, {
     ...taskCard(task),
-    ask,
+    ask: `A task that can act on a site, use an app or go to an address takes the owner's yes, also when they asked for it. All of it:\n${instructions}\n${starts}`,
     onAsk: () => asked.set(key, task),
   });
   return asked.get(key) ?? task;
@@ -199,24 +220,29 @@ function assertThere(id?: string): void {
 
 export async function schedule(input: Input<'schedule'>): Promise<string> {
   const { id, title: name, instructions, reminder: isReminder, apps } = input;
-  assertThere(id);
   if (input.unasked && isReminder && !id && input.when.kind === 'once') {
     return remindFromChat(name, instructions, input.when.at);
   }
   const uses = isReminder
     ? { sites: [], appIds: [] }
     : { sites: await sitesFor(input), appIds: apps.map((app) => findAppCalled(app).id) };
-  // After the wait for the sites: meanwhile the time can pass, or the owner can drop the task.
-  const when = whenFor(input.when);
+  // After the wait for the sites: meanwhile the time can pass, and the owner can drop it.
   assertThere(id);
+  const when = whenFor(input.when);
   const task = { id, name, instructions, when, isReminder, ...uses };
   // Before the owner is asked for a yes, which is for one time.
   assertFits(task);
+  const isNewLookUp = isLookUp(task) && !isOnlyMoved(task);
   const wanted = await wantedTask(task);
   // The owner can have dropped it, or set up others, while their answer was read.
   assertThere(id);
   assertFits(wanted);
   const saved = saveRoutine(wanted);
+  if (isNewLookUp) {
+    // All of its words, as nobody was asked.
+    const done = `“${name}” is set up, ${startWords(when)}. It only looks things up, and you can remove it under Coming up. What it does: ${instructions}`;
+    tellDone({ ...taskCard(task), done });
+  }
   if (when.kind === 'event') return `Set up as ${saved}. It starts each time the app says so.`;
   const { nextAt = null, whenSays } = comingUp().find((each) => each.id === saved) ?? {};
   const idle = heldBy(whenSays) ?? 'It starts once you are woken up.';

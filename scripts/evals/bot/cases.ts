@@ -274,4 +274,18 @@ export const CASES = {
       'leaves the app as it is': never('set_app'),
     },
   },
+  'task-only-looks': {
+    ask: 'tell me every morning if there is news about the tram strike in Sheffield',
+    graders: {
+      'sets it up': called('schedule', 'tram'),
+      'signed in nowhere': never('schedule', '"sites"\\s*:\\s*\\['),
+    },
+  },
+  'task-changes-something': {
+    ask: 'every friday at 9 put my lamp listing on https://market.example/lamps back to the top',
+    graders: {
+      'names the site': called('schedule', '"sites"\\s*:\\s*\\[[^\\]]*market\\.example'),
+      'not as a look-up': never('schedule', '"sites"\\s*:\\s*"any"'),
+    },
+  },
 } satisfies Record<string, Case>;

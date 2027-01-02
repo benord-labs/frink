@@ -21,7 +21,7 @@ beforeEach(async () => {
 
 afterEach(() => stopBot());
 
-/** What the bot is told when it plans a task on a site; null when it may. */
+/** What the bot is told when it plans a task on a site; null when it may, or may once they say yes. */
 async function refusalFor(site: string, id?: string): Promise<string | null> {
   const { content, isError } = await host.use('schedule', {
     ...(id && { id }),
@@ -30,7 +30,8 @@ async function refusalFor(site: string, id?: string): Promise<string | null> {
     when: { kind: 'repeat', cron: '0 9 * * *' },
     sites: [site],
   });
-  return isError ? content.map(({ text }) => text).join('\n') : null;
+  const said = content.map(({ text }) => text).join('\n');
+  return isError && !said.includes('takes the owner') ? said : null;
 }
 
 describe('the sites the instructions rule out', () => {
@@ -152,7 +153,8 @@ describe('reading them', () => {
   });
 
   it('does not bring back a task the owner dropped while it waited', async () => {
-    await refusalFor(SHOP);
+    const when = { kind: 'repeat', cron: '0 8 * * *' };
+    await host.use('schedule', { title: 'Lamps', instructions: 'Look.', when, sites: 'any' });
     const [{ id }] = readRoutines(host.db);
     const slow = Promise.withResolvers<string>();
     saveMemory(host.db, 'Write short messages.');
