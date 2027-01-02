@@ -49,7 +49,7 @@ const workingMcpServers = new Map<string, boolean>();
  * - HTTP server without authType -> "connected" (assume public)
  * - Local stdio server -> "connected"
  */
-export function getServerStatusFromConfig(serverConfig: McpServerConfig): string {
+function getServerStatusFromConfig(serverConfig: McpServerConfig): string {
   const headers = serverConfig.headers as Record<string, string> | undefined;
   const { _oauth: oauth, authType } = serverConfig;
 

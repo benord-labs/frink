@@ -73,33 +73,18 @@ describe('task-retry-policy', () => {
     });
   });
 
-  it('blocks retry for credential dispatch failures', () => {
+  it('blocks retry for a worktree dispatch failure', () => {
     expect(
       assessTaskRetry({
         status: 'failed',
         result: {
-          dispatchErrorCode: 'MISSING_PAT',
-          dispatchErrorRemediation: 'Add a PAT in settings.',
+          dispatchErrorCode: 'WORKTREE_UNAVAILABLE',
+          dispatchErrorRemediation: 'Restore the worktree.',
         },
       }),
     ).toEqual({
       canRetry: false,
-      remediation: 'Add a PAT in settings.',
-    });
-  });
-
-  it('blocks retry for credential alias dispatch failures', () => {
-    expect(
-      assessTaskRetry({
-        status: 'failed',
-        result: {
-          dispatchErrorCode: 'INVALID_GITHUB_CREDENTIAL',
-          dispatchErrorRemediation: 'Reconnect GitHub in Settings > AI providers.',
-        },
-      }),
-    ).toEqual({
-      canRetry: false,
-      remediation: 'Reconnect GitHub in Settings > AI providers.',
+      remediation: 'Restore the worktree.',
     });
   });
 
@@ -108,7 +93,7 @@ describe('task-retry-policy', () => {
       assessTaskRetry({
         status: 'failed',
         result: {
-          dispatchErrorCode: 'MISSING_PAT',
+          dispatchErrorCode: 'WORKTREE_UNAVAILABLE',
         },
       }),
     ).toEqual({
@@ -163,36 +148,6 @@ describe('task-retry-policy', () => {
     ).toBeNull();
   });
 
-  it('blocks retry for invalid model dispatch failures', () => {
-    expect(
-      assessTaskRetry({
-        status: 'failed',
-        result: {
-          dispatchErrorCode: 'INVALID_MODEL',
-          dispatchErrorRemediation: 'Select a valid model (haiku, sonnet, or opus).',
-        },
-      }),
-    ).toEqual({
-      canRetry: false,
-      remediation: 'Select a valid model (haiku, sonnet, or opus).',
-    });
-  });
-
-  it('blocks retry for missing Claude credential dispatch failures', () => {
-    expect(
-      assessTaskRetry({
-        status: 'failed',
-        result: {
-          dispatchErrorCode: 'NO_CLAUDE_CREDENTIAL',
-          dispatchErrorRemediation: 'Connect Claude in Settings > AI providers.',
-        },
-      }),
-    ).toEqual({
-      canRetry: false,
-      remediation: 'Connect Claude in Settings > AI providers.',
-    });
-  });
-
   it('keeps provider transport failures retryable when no dispatch code is present', () => {
     expect(
       assessTaskRetry({
@@ -215,21 +170,6 @@ describe('task-retry-policy', () => {
         result: {
           dispatchErrorCode: 'AUTH_FAILED_SDK',
           dispatchError: 'Provider auth failed',
-        },
-      }),
-    ).toEqual({
-      canRetry: true,
-      remediation: null,
-    });
-  });
-
-  it('keeps execution lease expiry failures retryable', () => {
-    expect(
-      assessTaskRetry({
-        status: 'failed',
-        result: {
-          failureCode: 'EXECUTION_LEASE_EXPIRED',
-          error: 'Execution lease expired (no heartbeat)',
         },
       }),
     ).toEqual({

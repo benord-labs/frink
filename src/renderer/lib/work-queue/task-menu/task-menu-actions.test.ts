@@ -26,7 +26,7 @@ describe('taskMenuRecovery', () => {
   it('offers nothing for a failure the retry policy refuses', () => {
     const task = {
       status: 'failed',
-      result: { dispatchErrorCode: 'INVALID_MODEL' },
+      result: { dispatchErrorCode: 'WORKTREE_UNAVAILABLE' },
       recoveryKind: 'retry' as const,
     };
     expect(taskMenuRecovery(task, 'failed')).toBeUndefined();

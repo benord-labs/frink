@@ -509,92 +509,38 @@ describe('buildManualConfirmationResult', () => {
 
 describe('canApplyTaskSignalForStatus', () => {
   it('allows running tasks', () => {
-    expect(canApplyTaskSignalForStatus({ status: 'running', result: {} })).toBe(true);
+    expect(canApplyTaskSignalForStatus({ status: 'running' })).toBe(true);
   });
 
-  it('allows lease-expired stale failures', () => {
-    expect(
-      canApplyTaskSignalForStatus({
-        status: 'failed',
-        result: {
-          failureCode: 'EXECUTION_LEASE_EXPIRED',
-          staleExecution: true,
-          error: 'Execution lease expired (no heartbeat)',
-        },
-      }),
-    ).toBe(true);
-  });
-
-  it('rejects unrelated failed tasks', () => {
-    expect(
-      canApplyTaskSignalForStatus({
-        status: 'failed',
-        result: { failureCode: 'OTHER_FAILURE', error: 'Some other failure' },
-      }),
-    ).toBe(false);
-  });
-
-  it('allows lease-expired failure detected by staleExecution+error string fallback', () => {
-    expect(
-      canApplyTaskSignalForStatus({
-        status: 'failed',
-        result: {
-          staleExecution: true,
-          error: 'Execution lease expired (no heartbeat)',
-        },
-      }),
-    ).toBe(true);
-  });
-
-  it('rejects failed task with staleExecution=true but unrelated error string', () => {
-    expect(
-      canApplyTaskSignalForStatus({
-        status: 'failed',
-        result: { staleExecution: true, error: 'Something unrelated' },
-      }),
-    ).toBe(false);
-  });
-
-  it('rejects malformed stringified JSON result', () => {
-    expect(
-      canApplyTaskSignalForStatus({
-        status: 'failed',
-        result: '{"failureCode":"EXECUTION_LEASE_EXPIRED"',
-      }),
-    ).toBe(false);
-  });
-
-  it('rejects failed task when result is non-object (e.g. number)', () => {
-    expect(canApplyTaskSignalForStatus({ status: 'failed', result: 123 })).toBe(false);
+  it('rejects failed tasks', () => {
+    expect(canApplyTaskSignalForStatus({ status: 'failed' })).toBe(false);
   });
 
   it('rejects completed tasks', () => {
-    expect(canApplyTaskSignalForStatus({ status: 'completed', result: {} })).toBe(false);
+    expect(canApplyTaskSignalForStatus({ status: 'completed' })).toBe(false);
   });
 
   it('rejects done tasks', () => {
-    expect(canApplyTaskSignalForStatus({ status: 'done', result: {} })).toBe(false);
+    expect(canApplyTaskSignalForStatus({ status: 'done' })).toBe(false);
   });
 
   it('rejects needs_attention tasks', () => {
-    expect(canApplyTaskSignalForStatus({ status: 'needs_attention', result: {} })).toBe(false);
+    expect(canApplyTaskSignalForStatus({ status: 'needs_attention' })).toBe(false);
   });
 
   it('rejects pending tasks', () => {
-    expect(canApplyTaskSignalForStatus({ status: 'pending', result: {} })).toBe(false);
+    expect(canApplyTaskSignalForStatus({ status: 'pending' })).toBe(false);
   });
 });
 
-describe('resolveTaskSignalTransition clears stale lease-expired error on override', () => {
-  it('clears EXECUTION_LEASE_EXPIRED error when agent signals done', () => {
+describe('resolveTaskSignalTransition replaces a stale error', () => {
+  it('clears the error and keeps other fields when agent signals done', () => {
     const transition = resolveTaskSignalTransition(
       {
         result: {
           startMode: 'execute',
           executionLeaseId: 'lease-123',
-          error: 'Execution lease expired (no heartbeat)',
-          failureCode: 'EXECUTION_LEASE_EXPIRED',
-          staleExecution: true,
+          error: 'Earlier failure',
         },
       },
       { state: 'done', summary: 'Task completed successfully', at: '2026-01-01T00:00:00.000Z' },
@@ -602,10 +548,6 @@ describe('resolveTaskSignalTransition clears stale lease-expired error on overri
 
     expect(transition.status).toBe('done');
     expect(transition.result.error).toBeUndefined();
-    expect(transition.result.failureCode).toBeUndefined();
-    expect(transition.result.staleExecution).toBeUndefined();
-    expect(transition.result.staleDetectedAt).toBeUndefined();
-    expect(transition.result.lastHeartbeatAt).toBeUndefined();
     expect(transition.result.agentSignal).toEqual(
       expect.objectContaining({ state: 'done', summary: 'Task completed successfully' }),
     );
@@ -617,9 +559,7 @@ describe('resolveTaskSignalTransition clears stale lease-expired error on overri
       {
         result: {
           startMode: 'execute',
-          error: 'Execution lease expired (no heartbeat)',
-          failureCode: 'EXECUTION_LEASE_EXPIRED',
-          staleExecution: true,
+          error: 'Earlier failure',
         },
       },
       {
@@ -631,18 +571,14 @@ describe('resolveTaskSignalTransition clears stale lease-expired error on overri
 
     expect(transition.status).toBe('done');
     expect(transition.result.error).toBeUndefined();
-    expect(transition.result.failureCode).toBeUndefined();
-    expect(transition.result.staleExecution).toBeUndefined();
   });
 
-  it('sets new error when agent signals failed after lease expiry', () => {
+  it('sets the signal details as the error when agent signals failed', () => {
     const transition = resolveTaskSignalTransition(
       {
         result: {
           startMode: 'execute',
-          error: 'Execution lease expired (no heartbeat)',
-          failureCode: 'EXECUTION_LEASE_EXPIRED',
-          staleExecution: true,
+          error: 'Earlier failure',
         },
       },
       {

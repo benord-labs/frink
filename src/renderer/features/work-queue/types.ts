@@ -14,14 +14,7 @@ type TaskResult = {
   summary?: string;
   error?: string;
   dispatchError?: string;
-  dispatchErrorCode?:
-    | 'MISSING_PAT'
-    | 'INVALID_PAT'
-    | 'INVALID_MODEL'
-    | 'INSUFFICIENT_SCOPE'
-    | 'PROJECT_OVERRIDE_NOT_FOUND'
-    | 'NO_EFFECTIVE_GITHUB_CREDENTIAL'
-    | 'NO_CLAUDE_CREDENTIAL';
+  dispatchErrorCode?: 'WORKTREE_UNAVAILABLE';
   dispatchErrorRemediation?: string;
   /**
    * Optional action hint set by the main-process task-executor when the failure

@@ -249,7 +249,7 @@ describe('TaskControls', () => {
       id: 'task-5',
       status: 'failed',
       result: {
-        dispatchErrorCode: 'MISSING_PAT',
+        dispatchErrorCode: 'WORKTREE_UNAVAILABLE',
         dispatchErrorRemediation: 'Add PAT',
       },
       recoveryKind: 'continue',

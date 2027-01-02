@@ -27,9 +27,8 @@ export async function persistLinkedTaskSignal(params: {
   const latestTask = await getTaskById(db, taskIdForExecution);
   if (!latestTask) return false;
   const transition = resolveTaskSignalTransition(latestTask, signal);
-  // CAS on the statuses canApplyTaskSignalForStatus admits (running, or a lease-expired failed):
-  // if a concurrent park landed between the read above and this write, the write must no-op
-  // instead of clobbering the fresh needs_attention park with a stale pre-park snapshot.
+  // CAS on running and failed: if a concurrent park landed between the read above and this write,
+  // the write must no-op instead of clobbering the fresh needs_attention park with a stale snapshot.
   let updated = canApplyTaskSignalForStatus(latestTask)
     ? await updateTaskStatus(db, taskIdForExecution, transition.status, {
         result: transition.result,

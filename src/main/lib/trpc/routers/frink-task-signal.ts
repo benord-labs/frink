@@ -283,27 +283,8 @@ function normalizeTaskResult(result: unknown): Record<string, unknown> {
   return typeof result === 'object' && result != null ? (result as Record<string, unknown>) : {};
 }
 
-function isLeaseExpiredFailureResultParsed(parsedResult: unknown): boolean {
-  const record = normalizeTaskResult(parsedResult);
-  if (record.failureCode === 'EXECUTION_LEASE_EXPIRED') {
-    return true;
-  }
-  const staleExecution = record.staleExecution;
-  if (staleExecution !== true) {
-    return false;
-  }
-  const error = record.error;
-  return typeof error === 'string' && error.includes('Execution lease expired');
-}
-
-export function canApplyTaskSignalForStatus(task: { status: string; result: unknown }): boolean {
-  if (task.status === 'running') {
-    return true;
-  }
-  if (task.status !== 'failed') {
-    return false;
-  }
-  return isLeaseExpiredFailureResultParsed(task.result);
+export function canApplyTaskSignalForStatus(task: { status: string }): boolean {
+  return task.status === 'running';
 }
 
 function resolveTaskDoneStatus(task: { result: unknown }): 'done' | 'plan_ready' {
@@ -330,10 +311,6 @@ export function resolveTaskSignalTransition(
   const currentResult = normalizeTaskResult(task.result);
   const {
     error: _ignoredError,
-    failureCode: _ignoredFailureCode,
-    staleExecution: _ignoredStaleExecution,
-    staleDetectedAt: _ignoredStaleDetectedAt,
-    lastHeartbeatAt: _ignoredLastHeartbeatAt,
     usageLimit: _ignoredUsageLimit,
     apiError: _ignoredApiError,
     // A genuine agent signal supersedes a user pause — a stale userPause marker would make the

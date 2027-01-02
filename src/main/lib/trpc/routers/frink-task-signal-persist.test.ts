@@ -635,10 +635,8 @@ describe('recordLinkedTaskSignal', () => {
         startMode: 'plan',
         structuredOutputs: { reviewScore: 8 },
         verification: { shouldProceed: true },
-        // Stale failure metadata from a prior lease blip — must NOT survive onto the live run.
+        // A stale error must NOT survive onto the live run.
         error: 'stale',
-        failureCode: 'EXECUTION_LEASE_EXPIRED',
-        staleExecution: true,
       },
       flowRunId: 'flow-run-1',
     });
@@ -656,8 +654,6 @@ describe('recordLinkedTaskSignal', () => {
       agentSignal: signal,
     });
     expect(writtenResult.error).toBeUndefined();
-    expect(writtenResult.failureCode).toBeUndefined();
-    expect(writtenResult.staleExecution).toBeUndefined();
   });
 });
 

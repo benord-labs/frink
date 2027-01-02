@@ -433,23 +433,3 @@ export function cancelAllPendingOAuth(): void {
     pending.resolve({ success: false, error: CANCELLED });
   }
 }
-
-/**
- * Get auth status for MCP server
- */
-export async function getMcpAuthStatus(
-  serverName: string,
-  projectPath: string,
-): Promise<{ hasTokens: boolean; isExpired?: boolean }> {
-  try {
-    const config = await readClaudeConfig();
-    const oauth = getMcpServerConfig(config, projectPath, serverName)?._oauth;
-
-    if (!oauth?.accessToken) return { hasTokens: false };
-
-    const isExpired = oauth.expiresAt ? Date.now() > oauth.expiresAt : false;
-    return { hasTokens: true, isExpired };
-  } catch {
-    return { hasTokens: false };
-  }
-}

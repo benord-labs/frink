@@ -1,11 +1,3 @@
-import type { GithubCredentialErrorCode } from './github-credential-errors';
-
-type DispatchErrorCode =
-  | GithubCredentialErrorCode
-  | 'NO_CLAUDE_CREDENTIAL'
-  | 'INVALID_MODEL'
-  | 'WORKTREE_UNAVAILABLE';
-
 type RetryTask =
   | {
       status?: string;
@@ -19,21 +11,6 @@ type RetryAssessment = {
   remediation: string | null;
 };
 
-const RETRYABLE_FAILURE_CODES: ReadonlySet<string> = new Set(['EXECUTION_LEASE_EXPIRED']);
-
-const NON_RETRYABLE_DISPATCH_ERROR_CODES: ReadonlySet<DispatchErrorCode> = new Set([
-  'MISSING_PAT',
-  'MISSING_GITHUB_CREDENTIAL',
-  'INVALID_PAT',
-  'INVALID_GITHUB_CREDENTIAL',
-  'INSUFFICIENT_SCOPE',
-  'PROJECT_OVERRIDE_NOT_FOUND',
-  'NO_EFFECTIVE_GITHUB_CREDENTIAL',
-  'NO_CLAUDE_CREDENTIAL',
-  'INVALID_MODEL',
-  'WORKTREE_UNAVAILABLE',
-]);
-
 function getResultRecord(result: unknown): Record<string, unknown> | null {
   if (typeof result !== 'object' || result == null) {
     return null;
@@ -44,16 +21,6 @@ function getResultRecord(result: unknown): Record<string, unknown> | null {
 function getStringValue(record: Record<string, unknown> | null, key: string): string | null {
   const value = record?.[key];
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
-}
-
-function getNonRetryableDispatchErrorCode(
-  record: Record<string, unknown> | null,
-): DispatchErrorCode | null {
-  const code = getStringValue(record, 'dispatchErrorCode');
-  if (!code) return null;
-  return NON_RETRYABLE_DISPATCH_ERROR_CODES.has(code as DispatchErrorCode)
-    ? (code as DispatchErrorCode)
-    : null;
 }
 
 export function getTaskFailureContext(task: RetryTask): string | null {
@@ -89,12 +56,7 @@ export function assessTaskRetry(task: RetryTask): RetryAssessment {
   }
 
   const result = getResultRecord(task.result);
-  const failureCode = getStringValue(result, 'failureCode');
-  if (failureCode && RETRYABLE_FAILURE_CODES.has(failureCode)) {
-    return { canRetry: true, remediation: null };
-  }
-  const dispatchErrorCode = getNonRetryableDispatchErrorCode(result);
-  if (!dispatchErrorCode) {
+  if (getStringValue(result, 'dispatchErrorCode') !== 'WORKTREE_UNAVAILABLE') {
     return { canRetry: true, remediation: null };
   }
 
