@@ -4,7 +4,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdow
 import { type PaneNavDirection, paneHistoryAtom } from '@/lib/atoms/pane-history';
 import { trpc } from '@/lib/trpc';
 import { splitViewChatIdsAtom } from '../../../atoms';
-import { showChatInPaneAtom } from '../../../hooks/use-split-view-actions';
+import { showChatInPaneAtom } from '../../../../../lib/atoms/show-chat-in-pane';
 
 type PaneHistoryNavProps = { chatId: string; paneIndex: number };
 type NavChat = { id: string; name: string | null };

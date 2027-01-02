@@ -81,7 +81,8 @@ function noteEnd(origin: string, wentIn: boolean): void {
   if (last) tried.set(origin, { ...last, at: Date.now(), wentIn });
 }
 
-const ON_THE_PAGE = 'The user has to do that on the page themselves.';
+const ON_THE_PAGE =
+  'The user has to do that on the page themselves: call browser_hand_over, or bot_ask in a job.';
 const SAID: Readonly<Record<SignInEnd, string>> = {
   sent: 'Frink typed the login and sent it. Take a snapshot to see whether it worked before you go on.',
   wrong:
@@ -146,8 +147,8 @@ function distrust(origin: string): string | null {
   return null;
 }
 
-/** Why no login may go into this page, whatever its form looks like. */
-function refusal({ ctx, session, page, origin }: PageEnv): string | null {
+/** Why neither Frink nor the owner may type a secret into this page, whatever its form looks like. */
+export function refusal({ ctx, session, page, origin }: PageEnv): string | null {
   const scope = botScope(ctx.subChatId);
   // A task of the owner's that only reads may have to sign in to see what is theirs.
   const isKeptOut = scope && (scope.isSignedOut || (readsOnly(scope) && !scope.onlyReads));
@@ -164,7 +165,7 @@ function refusal({ ctx, session, page, origin }: PageEnv): string | null {
     : null;
 }
 
-function askedBy({ chatId, subChatId }: BrowserToolContext): string {
+export function askedBy({ chatId, subChatId }: BrowserToolContext): string {
   const db = getDatabase();
   const isBot = botScope(subChatId) !== undefined || isBotHome(db, chatId);
   return isBot ? readProfile(db).name : 'Your agent';
@@ -193,11 +194,10 @@ function requestFor(
   return { asker, session, page, sendsTo, request, unused: () => void stopWaiting(page) };
 }
 
-function announce({ askedBy: name, host, isNew }: Omit<LoginRequest, 'id'>, chatId: string) {
+export function announce(says: { askedBy: string; body: string }, chatId: string): void {
   const show = () =>
     void import('../../../windows/tray').then(({ showFrinkAt }) => showFrinkAt({ chatId }));
-  const body = isNew ? `Choose a password for ${host}` : `I need your login for ${host}`;
-  notify({ title: name, body }, show, { sound: 'needsYou' });
+  notify({ title: says.askedBy, body: says.body }, show, { sound: 'needsYou' });
 }
 
 /** The saved login, unless it just failed or the form asks for more or sends elsewhere than it did. */
@@ -226,7 +226,9 @@ async function findLogin(env: PageEnv, asker: Asker, seen: FormSeen): Promise<Fo
   if (!isOpen(asker)) {
     const opened = requestFor(env, asker, seen);
     openRequest(opened);
-    announce(opened.request, ctx.chatId);
+    const { askedBy: name, host, isNew } = opened.request;
+    const body = isNew ? `Choose a password for ${host}` : `I need your login for ${host}`;
+    announce({ askedBy: name, body }, ctx.chatId);
   }
   await untilAnswered(asker, LOGIN_TIMING.waitMs, ctx.abortSignal);
   if (ctx.abortSignal?.aborted) closeRequest(asker);

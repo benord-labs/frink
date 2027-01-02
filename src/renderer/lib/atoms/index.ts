@@ -32,6 +32,7 @@ export {
   filteredDiffFilesAtomFamily,
   filteredSubChatIdAtomFamily,
   focusedDiffFileAtomFamily,
+  isFillablePane,
   splitViewAtom,
   subChatFilesAtom,
 } from '../../features/agents/atoms';

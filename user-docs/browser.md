@@ -118,6 +118,18 @@ You still do it on the page yourself for a form that asks for your current passw
 
 The site itself gets your password, as it does when you type it. The agent can see your username on the page. Frink hides the password if the site repeats it, but it can't recognise one that the site has changed or put in a picture. A short one, or one of letters only, could be any word on a page, so Frink doesn't look for those.
 
+### Your turn: cards and other private details
+
+For anything else you would rather type yourself, such as a card number, an address, a passport number or a sign-in the popup can't do, the agent can give you the page. A popup says **Your turn** and which site it is. Press **Go to the page** and the browser opens on it.
+
+- **The agent is locked out of this chat's browser** while it's your turn, tabs the site opens for a payment included. It can't read, click or take pictures until you hand it back.
+- **Press I'm done** in the bar under the page when you have finished. The agent then looks at the page and goes on.
+- **Something still typed in the page?** Frink asks first: **Clear it**, or **Let them see it**. Frink hides card numbers, passwords and one-time codes from what the agent reads, but not a name or an address. A picture shows what the page shows.
+- **Not now** in the popup tells the agent you said no, and not to ask again unless you bring it up.
+- **Frink keeps nothing you type there.** The site gets it, as always. What the site shows after you press **I'm done**, such as a receipt, the agent can see.
+
+It works in chats and in Pip's own chat, on the computer only. A job Pip does in the background asks you in a message instead.
+
 ## Permissions
 
 - **Local pages are always allowed**: `localhost`, `127.0.0.1` and other addresses on this computer. No card.

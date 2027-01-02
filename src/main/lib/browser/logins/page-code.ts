@@ -5,7 +5,7 @@ import type { BrowserPage } from '../types';
 
 type Contents = BrowserPage['webContents'];
 
-/** By page: the document an agent last ran code in, and the one a login was last typed into. */
+/** By page: the document an agent last ran code in, and the one something secret was last typed into. */
 const scripted = new WeakMap<Contents, number>();
 const typedInto = new WeakMap<Contents, number>();
 let signingIn = 0;
@@ -20,7 +20,7 @@ export const hasPageCode = (page: BrowserPage): boolean => shows(scripted, page)
 export function refusePageCode(page: BrowserPage): string | null {
   if (signingIn > 0) return 'Frink is signing in to a site. Run your script once that is done.';
   if (shows(typedInto, page)) {
-    return 'Frink typed a login into this page, so no script may run on it. Reload it or go to another page first.';
+    return 'A login or private details were typed into this page, so no script may run on it. Reload it or go to another page first.';
   }
   scripted.set(page.webContents, page.cdp.navGen);
   return null;

@@ -4,6 +4,7 @@ import { getBrowserRegistry } from '../../browser';
 import { releaseAgentControl, removeOverlay } from '../../browser/control';
 import { agentLease } from '../../browser/driver';
 import { setSessionEmulation } from '../../browser/emulation';
+import { isOwnersTurn } from '../../browser/hand-over';
 import { takeAutoBaseline } from '../../browser/proof';
 import { forgetTurnGrants } from '../../browser/safety';
 import type { AgentLease, BrowserPage, BrowserRegistry, BrowserSession } from '../../browser/types';
@@ -158,13 +159,13 @@ export async function beginBrowserTurn(
   lease: AgentLease = agentLease,
 ): Promise<void> {
   // A context registered again mid-turn is the same turn: its baseline is already taken.
-  if (!LAUNCH_FLAGS.inAppBrowser || !turn.first) return;
+  if (!LAUNCH_FLAGS.inAppBrowser || !turn.first || isOwnersTurn(turn.chatId)) return;
   try {
     const session = registry().getSession(turn.chatId);
     const page = session?.pageFor(turn.subChatId);
     if (!session || !page) return;
     const { emulation } = session.state();
-    await takeAutoBaseline(page, turn.subChatId, turn.executionId, emulation, lease);
+    await takeAutoBaseline(page, turn, emulation, lease);
   } catch {
     // Best effort: the agent can still take a baseline itself.
   }

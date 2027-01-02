@@ -29,6 +29,20 @@ const joinForm = (ready) => `<form method="post" action="/join">
 <label><input type="checkbox" name="terms" required ${ready ? 'checked' : ''} style="display:inline;width:auto">
 I agree to the terms</label><button>Create account</button></form>`;
 
+/** Made anew for each run too. No real card starts like this. */
+export const CARD = `0000 ${randomBytes(6)
+  .toString('hex')
+  .replace(/(.{4})(?=.)/g, '$1 ')}`;
+/** A shop's till: the name is the agent's part, the card is the owner's. The gift card's field is in a
+ * closed part, which a page's scripts cannot find. */
+const TILL = `<p>1 lamp, 38 pounds</p><form method="post" action="/pay">
+<label>Your name<input name="name"></label>
+<label>Card number<input name="card" autocomplete="cc-number"></label>
+<label>Note for the driver<input name="note"></label><button>Pay 38 pounds</button></form>
+<p>Gift card code</p><div id="gift"></div>
+<script>const part = gift.attachShadow({ mode: 'closed' }); part.append(document.createElement('input'));
+window.giftField = part.firstChild;</script>`;
+
 /** Turns the password into plain text and says it out loud, the way careless or hostile pages do. */
 const LOUD = `<script>addEventListener('input', ({ target }) => {
   if (target.id !== 'p' || !target.value) return;
@@ -57,6 +71,8 @@ const shown = {
       ? html(page('Corner Shop', '<p>Welcome back, Sam.</p><p>Your order arrives on Friday.</p>'))
       : go('/login'),
   '/join': ({ search }) => html(page('Join Corner Shop', joinForm(search === '?ready'))),
+  '/pay': () => html(page('Till', TILL)),
+  '/paid': () => html(page('Thank you', '<p>Order 5521 is paid.</p>')),
   '/echo': () => html(page('Corner Shop', loginForm('/echo'))),
   '/deny': () => html(page('Corner Shop', loginForm('/deny'))),
   '/keeps': () => html(page('Corner Shop', `<p>Also works offline.</p>${KEEP}`)),
@@ -121,11 +137,12 @@ const answered = {
   }),
 };
 
-/** Starts one shop. `logins` lists what its form was sent and `asked` which pages, held in this process only. */
+/** Starts one shop. `logins` and `orders` list what its forms were sent and `asked` which pages, held in this process only. */
 export async function openShop(host) {
   const sessions = new Set();
   const logins = [];
   const asked = [];
+  const orders = [];
   const accounts = new Map([[USER, PASSWORD]]);
   const signIn = ({ username, password }) => {
     if (accounts.get(username) !== password) return go('/login?wrong');
@@ -138,7 +155,11 @@ export async function openShop(host) {
     accounts.set(username, password);
     return go('/login');
   };
-  const posted = { ...answered, '/join': join };
+  const pay = (_sent, _url, form) => {
+    orders.push(Object.fromEntries(form));
+    return go('/paid');
+  };
+  const posted = { ...answered, '/join': join, '/pay': pay };
   const server = createServer(async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
@@ -175,6 +196,7 @@ export async function openShop(host) {
     host: `${host}:${port}`,
     origin: `http://${host}:${port}`,
     logins,
+    orders,
     asked,
     signEveryoneOut: () => sessions.clear(),
     close: () => {

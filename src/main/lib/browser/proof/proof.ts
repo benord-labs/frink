@@ -3,6 +3,7 @@ import type { EmulationState, ViewRect } from '../../../../shared/types/browser'
 import type { ArtifactFile } from '../../../../shared/types/chat-artifacts';
 import { type EncodedImage, toLosslessFrame, writeArtifactFile } from '../../chat-artifacts';
 import { createId } from '../../db/utils';
+import { turnsSoFar } from '../hand-over';
 import type { AgentLease, BrowserPage } from '../types';
 import { type CapturedImage, captureFrame, type PageFrame } from './capture';
 import { type Bitmap, DIFF_MAX_WIDTH, diffFrames, type PixelBox } from './image-diff';
@@ -162,8 +163,7 @@ function isLiveWebPage(page: BrowserPage): boolean {
  */
 export async function takeAutoBaseline(
   page: BrowserPage,
-  subChatId: string,
-  executionId: string,
+  { chatId, subChatId, executionId }: { chatId: string; subChatId: string; executionId: string },
   emulation: EmulationState,
   lease: AgentLease,
 ): Promise<ProofBaseline | null> {
@@ -171,11 +171,14 @@ export async function takeAutoBaseline(
   const existing = baselineFor(page, subChatId);
   if (existing && (!existing.replaceable || existing.executionId === executionId)) return null;
   const url = page.state().url;
+  const turns = turnsSoFar(chatId);
   // Its own holder, so the page is throttled again soon after instead of for the whole turn.
   const holder = `proof-baseline:${executionId}`;
   lease.acquire(page.webContents, holder);
   try {
     const capture = await captureFrame(page, { mask: [], waitMs: PROOF_SETTLE_MS });
+    // The owner got the page meanwhile, so it can show what no agent may see.
+    if (turnsSoFar(chatId) !== turns) return null;
     // A baseline taken while this one was capturing, by the agent or another turn, wins.
     if (page.state().url !== url || baselineFor(page, subChatId) !== existing) return null;
     return rememberBaseline(page, subChatId, capture, {

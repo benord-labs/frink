@@ -13,5 +13,5 @@ export {
   untilAnswered,
   watchRequests,
 } from './requests';
-export { resumeAsker } from './resume';
+export { resumeAfterTurn, resumeAsker } from './resume';
 export { canSaveLogins, deleteLogin, listLogins, type Login, readLogin, saveLogin } from './store';

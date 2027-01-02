@@ -3,6 +3,7 @@ import { getVoiceService } from '../../voice';
 import { getBrowserRegistry } from '../../browser';
 import { withOverlayHidden } from '../../browser/control';
 import { BrowserCdp, snapshotPage } from '../../browser/driver';
+import { isOwnersTurn } from '../../browser/hand-over';
 import { BROWSER_PARTITION } from '../../browser/profile';
 import { isPast, pointOf, readPoints } from '../../brief/read-points';
 import type { BriefRow } from '../../../../shared/types/brief';
@@ -53,19 +54,21 @@ export const homeHost = {
   /** A small picture of the page it works on; null when there is none to see. */
   look: async ({ chatId, subChatId }: BotChat): Promise<string | null> => {
     const page = getBrowserRegistry().getSession(chatId)?.pageFor(subChatId);
-    if (!page || page.tier === 'discarded' || !page.state().url) return null;
+    if (!page || page.tier === 'discarded' || !page.state().url || isOwnersTurn(chatId))
+      return null;
     const image = await page.screenshot({ format: 'jpeg', quality: 60 }).catch(() => null);
-    if (!image || image.isEmpty()) return null;
+    if (!image || image.isEmpty() || isOwnersTurn(chatId)) return null;
     const jpeg = image.resize({ width: PICTURE_WIDTH }).toJPEG(60);
     return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
   },
   /** The page a chat works on, to be kept as proof; null when there is none to see. */
   page: ({ chatId, subChatId }: BotChat): ProofPage | null => {
     const page = getBrowserRegistry().getSession(chatId)?.pageFor(subChatId);
-    if (!page || page.tier === 'discarded') return null;
+    if (!page || page.tier === 'discarded' || isOwnersTurn(chatId)) return null;
     return {
       url: () => page.state().url,
-      asksSecret: async () => (await snapshotPage(BrowserCdp.for(page.webContents))).asksSecret,
+      asksSecret: async () =>
+        (await snapshotPage(BrowserCdp.for(page.webContents))).asksSecret || isOwnersTurn(chatId),
       capture: () =>
         withOverlayHidden(page.webContents, () =>
           page.screenshot({ format: 'png', overlay: 'hide' }),

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { BrowserToolName } from '../../../../shared/lib/browser/tool-names';
 import { BROWSER_VIEWPORT_PRESET_IDS } from '../../../../shared/lib/browser/viewport-presets';
 import type { EmulationPatch } from '../../../../shared/types/browser';
-import { browserLoginInputSchema, pageId } from './owner-schemas';
+import { browserHandOverInputSchema, browserLoginInputSchema, pageId } from './owner-schemas';
 
 const ref = z
   .string()
@@ -451,6 +451,11 @@ export const BROWSER_TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
     'browser_act',
     `Act on a page. Target with ref from the latest browser_snapshot (preferred), a CSS selector, or viewport x and y as a last resort. click/dblclick/hover. type: text into the element (clear replaces the value). press: one key with modifiers, to the target or the focused element. select: values of a native <select>; for a custom dropdown, click it open, then click the option. scroll: deltaY (positive is down) on the target or the page. drag: target onto to. upload: absolute paths into a file input. dialog: accept or dismiss the open alert/confirm/prompt. wait_for: until text appears (or is gone), urlIncludes matches, or the ref/selector shows. Returns one result line, the snapshot lines that changed, and new page errors. A timed-out action may still have happened: check with browser_snapshot before retrying, never retry blindly. Fails while the user has taken control of the page. ${UNTRUSTED}`,
     browserActFlatSchema,
+  ),
+  actTool(
+    'browser_hand_over',
+    'Give the user their turn on a page, for what only they may type or do: paying, a card or passport number, a code, a passkey. First fill in all the rest of the form yourself, with no script. Frink asks the user to go to the page, and until they press "I\'m done" you can see and use no page of this chat. They type it and send the form or pay themselves. Use it instead of asking for such details in the chat. It can take a while.',
+    browserHandOverInputSchema,
   ),
   actTool(
     'browser_login',
