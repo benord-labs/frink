@@ -10,9 +10,19 @@
 import { cleanup, render } from '@testing-library/react';
 import type { Atom } from 'jotai';
 import { expect, vi } from 'vitest';
+import type { ChatFolder } from '../../../../shared/types/sidebar/chat-folder';
 import type { AwaitingApproval } from '../../../lib/work-queue/approvals/use-work-queue-approvals';
 import type { ChatSelectionChipProps } from './components/ChatSelection';
+import {
+  chatFoldersStub,
+  chatFoldersTrpcMock,
+  chatFoldersUtilsMock,
+  MOVED_CHAT,
+  PINNED_CHAT,
+  RENAMED_CHAT,
+} from './sidebar-chats-test-harness';
 import { makeSidebarComponentsMock } from './sidebar-components-test-harness';
+import type { UseChatDndParams } from './hooks/use-chat-dnd';
 import type { ActiveFolderChat, SidebarChatListItem } from './utils';
 
 /** Type-only: erased at build, so it does not re-enter the jotai mock factory. */
@@ -60,31 +70,8 @@ const state = {
   openChatRows: new Array<{ id: string; projectId: string | null; updatedAt: Date }>(),
 };
 
-/** Chat-row shape the chat mutations resolve with; per-mutation fixtures differ only by identity. */
-const CHAT_BASE = {
-  projectId: null,
-  createdAt: new Date('2026-01-01'),
-  updatedAt: new Date('2026-01-02'),
-  archivedAt: null,
-  worktreePath: null,
-  branch: null,
-  baseBranch: null,
-  prUrl: null,
-  prNumber: null,
-  taskId: null,
-};
-const MOVED_CHAT = { ...CHAT_BASE, id: '00000000-0000-0000-0000-000000000099', name: 'Moved' };
-const RENAMED_CHAT = { ...CHAT_BASE, id: '00000000-0000-0000-0000-000000000077', name: 'Renamed' };
-const PINNED_CHAT = {
-  ...CHAT_BASE,
-  id: '00000000-0000-0000-0000-000000000001',
-  name: 'Pinned',
-  pinnedAt: new Date('2026-01-03'),
-  batchId: null,
-};
-
 /** Mutable mock state shared by the mock factories, the reset block and the test bodies. */
-type MoveChatHandler = (chatId: string, target: string | null, source: string | null) => void;
+type MoveChatHandler = UseChatDndParams['onMoveChat'];
 
 export const hoisted = {
   state,
@@ -97,6 +84,7 @@ export const hoisted = {
   groupedProjectsResult: new Array<{
     displayName: string;
     chats: Partial<SidebarChatListItem>[];
+    folders: ChatFolder[];
   }>(),
   chatsListCountsInvalidateMock: vi.fn(async () => undefined),
   chatsListCountsFetchMock: vi.fn(
@@ -245,6 +233,7 @@ export const trpcMock = {
         getSubChatMessages: { invalidate: hoisted.chatsGetSubChatMessagesInvalidateMock },
         listArchived: { invalidate: hoisted.chatsListArchivedInvalidateMock },
       },
+      chatFolders: chatFoldersUtilsMock,
       tasks: { listCounts: { invalidate: vi.fn() } },
       projects: {
         list: { invalidate: hoisted.projectsListInvalidateMock, setData: vi.fn() },
@@ -280,6 +269,7 @@ export const trpcMock = {
         useMutation: () => ({ isPending: false, mutateAsync: hoisted.togglePinMutateAsyncMock }),
       },
     },
+    chatFolders: chatFoldersTrpcMock,
     tasks: {
       listCounts: { useQuery: hoisted.listCountsUseQueryMock },
     },
@@ -336,14 +326,13 @@ export const expansionStateMock = {
   useExpansionState: () => ({
     isCodebaseExpanded: () => true,
     toggleCodebase: hoisted.toggleCodebaseMock,
+    expandCodebase: vi.fn(),
     collapseAll: vi.fn(),
   }),
 };
 
 export const chatDndMock = {
-  useChatDnd: (params: {
-    onMoveChat: (chatId: string, targetProjectId: string | null) => void;
-  }) => {
+  useChatDnd: (params: { onMoveChat: MoveChatHandler }) => {
     hoisted.capturedOnMoveChat = params.onMoveChat;
     return {
       activeChat: null,
@@ -445,6 +434,7 @@ export function resetHarness() {
   hoisted.chatsListCountsForSidebarData = [];
   hoisted.chatsListCountsForSidebarQueryMock.mockClear();
   hoisted.chatsListSetDataMock.mockClear();
+  chatFoldersStub.reset();
   hoisted.searchCorpusData = [];
   hoisted.chatsListUseQueryMock.mockClear();
   hoisted.groupedProjectsResult = [];

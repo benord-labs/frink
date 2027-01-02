@@ -76,6 +76,7 @@ function makeCodebase(overrides: Partial<CodebaseGroup> = {}): CodebaseGroup {
     gitRepo: 'repo',
     projects: [],
     chats: [makeChat()],
+    folders: [],
     ...overrides,
   };
 }
@@ -107,6 +108,12 @@ describe('areCodebaseGroupsSidebarEqual', () => {
   it('reports unequal when the project or chat list length changes', () => {
     const withProject = makeCodebase({ projects: [makeProject()] });
     expect(areCodebaseGroupsSidebarEqual(makeCodebase(), withProject)).toBe(false);
+    const folder = { id: 'f', projectId: 'p1', name: 'Working on', chatIds: [] };
+    const withFolder = (one: typeof folder) => makeCodebase({ folders: [one] });
+    expect(areCodebaseGroupsSidebarEqual(makeCodebase(), withFolder(folder))).toBe(false);
+    expect(areCodebaseGroupsSidebarEqual(withFolder(folder), withFolder(folder))).toBe(true);
+    const renamed = withFolder({ ...folder, name: 'Later' });
+    expect(areCodebaseGroupsSidebarEqual(withFolder(folder), renamed)).toBe(false);
     expect(areCodebaseGroupsSidebarEqual(makeCodebase(), makeCodebase({ chats: [] }))).toBe(false);
   });
 

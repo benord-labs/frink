@@ -44,6 +44,7 @@ import {
 import type { ChatItem } from '../types';
 import type { ChatReason } from '../utils';
 import { areChatRowMemoEqual } from '../utils/chat-equality';
+import { MoveToFolderItem } from './MoveToFolderItem';
 import { PrWatchGlyph } from './PrWatchGlyph';
 import { RecapMenuItem } from './RecapMenuItem';
 
@@ -354,6 +355,8 @@ export const ChatListItem = memo(function ChatListItem({
         <ChatRowActionsMenu
           chatId={chat.id}
           taskId={chat.taskId}
+          projectId={chat.projectId}
+          isInFlowGroup={chat.batchId !== null}
           isPinned={Boolean(isPinned)}
           isSelected={isSelected}
           splitPaneIndex={splitPaneIndex}
@@ -375,6 +378,9 @@ type ChatRowActionsMenuProps = Omit<ChatRowActions, 'reason' | 'onRename'> & {
   onRename?: () => void;
   chatId: string;
   taskId: string | null;
+  projectId: string | null;
+  /** Shown in its Flow batch's or run's own group, so it goes in no chat folder. */
+  isInFlowGroup: boolean;
   isPinned: boolean;
   isSelected: boolean;
 };
@@ -384,6 +390,8 @@ type ChatRowActionsMenuProps = Omit<ChatRowActions, 'reason' | 'onRename'> & {
 const ChatRowActionsMenu = memo(function ChatRowActionsMenu({
   chatId,
   taskId,
+  projectId,
+  isInFlowGroup,
   isPinned,
   isSelected,
   splitPaneIndex,
@@ -451,6 +459,7 @@ const ChatRowActionsMenu = memo(function ChatRowActionsMenu({
             {isPinned ? 'Unpin chat' : 'Pin chat'}
           </DropdownMenuItem>
         )}
+        {!isInFlowGroup && <MoveToFolderItem chatId={chatId} projectId={projectId} />}
         <RecapMenuItem chatId={chatId} />
         <DropdownMenuSeparator />
         {onRename && (

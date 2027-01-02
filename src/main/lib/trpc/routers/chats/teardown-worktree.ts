@@ -145,14 +145,18 @@ export async function recoverOrphanedWorktrees(
   let removed = 0;
   let skipped = 0;
 
-  for (const project of allProjects) {
-    if (!project.path) continue;
-
-    const before = await listWorktrees(project.path).catch(() => []);
+  // The app window waits for this step, so git lists and prunes every project at once.
+  const listed = await Promise.all(
+    allProjects.map(async (project) => {
+      const before = project.path ? await listWorktrees(project.path).catch(() => []) : [];
+      if (before.length > 0) await pruneWorktrees(project.path);
+      return { project, before };
+    }),
+  );
+  for (const { project, before } of listed) {
     if (before.length === 0) continue; // not a git repo / unreadable — skip
 
     pruned += before.filter((w) => w.prunable).length;
-    await pruneWorktrees(project.path);
 
     const unmanaged = await findUnmanagedWorktrees(
       before

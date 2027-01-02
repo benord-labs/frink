@@ -1049,7 +1049,7 @@ describe('UnifiedSidebar delete all chats in folder (pinned preserved)', () => {
     await onDelete(GENERAL_KEY);
 
     expect(toastInfoSpy).toHaveBeenCalledWith(
-      'No unpinned chats to delete in this folder. Pinned chats are kept.',
+      'No unpinned chats to delete. Pinned chats are kept.',
     );
     expect(hoisted.chatDeleteMutateAsyncMock).not.toHaveBeenCalled();
     toastInfoSpy.mockRestore();
@@ -1113,7 +1113,7 @@ describe('UnifiedSidebar delete all chats in folder (pinned preserved)', () => {
     const onDelete = getOnDeleteAllChatsInFolder();
     const asked = await answerConfirm(() => onDelete(GENERAL_KEY), 'cancel');
 
-    expect(asked).toContain('Delete 2 unpinned chats in this folder?');
+    expect(asked).toContain('Delete 2 unpinned chats?');
     expect(hoisted.chatDeleteMutateAsyncMock).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
@@ -1935,8 +1935,9 @@ describe('UnifiedSidebar search', () => {
       {
         displayName: 'frink',
         chats: [chatRow('fix', 'Fix sidebar search'), chatRow('bill', 'Billing')],
+        folders: [],
       },
-      { displayName: 'devkit', chats: [chatRow('ship', 'Ship gates')] },
+      { displayName: 'devkit', chats: [chatRow('ship', 'Ship gates')], folders: [] },
     ];
     render(<UnifiedSidebar />);
 

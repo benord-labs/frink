@@ -20,7 +20,7 @@ import { flushSync } from 'react-dom';
 import { focusChatInput } from '@/lib/focus-chat-input';
 import { scrollTreeItemIntoView } from '@/lib/tree-navigation';
 import type { ChatItem, CodebaseGroup } from '../types';
-import { getCodebaseKey } from '../utils';
+import { getChatFolderKey, getCodebaseKey } from '../utils';
 
 type SidebarItemInfo = {
   id: string;
@@ -28,7 +28,7 @@ type SidebarItemInfo = {
   element: HTMLElement;
 };
 
-type RevealableCodebase = Pick<CodebaseGroup, 'gitRemote' | 'displayName'> & {
+type RevealableCodebase = Pick<CodebaseGroup, 'gitRemote' | 'displayName' | 'folders'> & {
   chats: readonly Pick<ChatItem, 'id'>[];
 };
 
@@ -72,16 +72,14 @@ export function getVisibleItems(container: HTMLElement): SidebarItemInfo[] {
   return items;
 }
 
-/**
- * Find the closest parent codebase item for a given item index.
- * Walks backwards through the items array to find the nearest codebase.
- */
+/** The row an item is nested in: the nearest project or chat folder above whose subtree holds it. */
 function findParentCodebase(
   items: SidebarItemInfo[],
   currentIndex: number,
 ): SidebarItemInfo | null {
   for (let i = currentIndex - 1; i >= 0; i--) {
-    if (items[i].type === 'codebase') {
+    const { type, element } = items[i];
+    if (type === 'codebase' && element.parentElement?.contains(items[currentIndex].element)) {
       return items[i];
     }
   }
@@ -170,9 +168,11 @@ export function useSidebarNavigation(
       c.chats.some((chat) => chat.id === activeId),
     );
     const codebaseKey = codebase ? getCodebaseKey(codebase) : null;
-    if (codebaseKey && !isCodebaseExpanded(codebaseKey)) {
-      flushSync(() => onToggleCodebase(codebaseKey));
-    }
+    const folder = codebase?.folders.find((f) => f.chatIds.some((id) => id === activeId));
+    const closed = [codebaseKey, folder && getChatFolderKey(folder.id)].flatMap((key) =>
+      key && !isCodebaseExpanded(key) ? [key] : [],
+    );
+    if (closed.length > 0) flushSync(() => closed.forEach((key) => onToggleCodebase(key)));
 
     const items = getVisibleItems(container);
     if (items.length === 0) return;

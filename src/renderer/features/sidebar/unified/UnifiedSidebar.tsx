@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react';
 import { toast } from 'sonner';
+import { isSameCodebase } from '../../../../shared/lib/project-codebase';
 import type { SidebarBatchGroup } from '../../../../shared/types/flows/sidebar-batch-group';
 import { useSettingsNavigation } from '../../../hooks/useSettingsNavigation';
 import { activeOverlayAtom, hideFlowChatsAtom } from '../../../lib/atoms';
@@ -25,6 +26,7 @@ import {
 import { cleanupChatScopedState } from '../../../lib/atoms/atom-family-factory';
 import { useArchiveWindowEvents } from '../../../lib/hooks/sidebar-chat-archive/use-chat-archive-actions';
 import { useChatArchive } from '../../../lib/hooks/sidebar-chat-archive/use-chat-archive-actions';
+import { useChatFolders } from '../../../lib/hooks/sidebar-chat-folders/use-chat-folders';
 import { useOpenChatRows } from '../../../lib/hooks/sidebar-open-chats/use-open-chat-rows';
 import { usePendingPlanIds } from '../../../lib/hooks/use-sidebar-pending-plan-ids';
 import { useWindowEvent } from '../../../lib/hooks/use-window-event';
@@ -56,6 +58,7 @@ import { filesSidebarOpenAtom } from '../../files-sidebar/atoms';
 import { InsetGlassSidebarShell } from '../inset-glass-sidebar-shell';
 import {
   ArchivedChatsSection,
+  ChatFoldersProvider,
   ChatSelectionChip,
   ChatSelectionContext,
   ProjectsTree,
@@ -81,8 +84,10 @@ import {
   applyOpenChatActivityToSidebarMaps,
   applyPinToggleToSidebarMaps,
   buildChatCountByProjectMap,
+  computeChatCountByFolderKey,
   computeFolderSnapshot,
   forkMutationResultToSidebarItem,
+  insertLooseChatRows,
   invalidateBatchViews,
   refetchListCountsAndSyncFolderSnapshots,
   removeChatIdsFromSidebarMaps,
@@ -111,6 +116,7 @@ import {
   buildSidebarActivityMaps,
   buildPendingQuestionChatIds,
   bumpChatUpdatedAtInFolderMap,
+  chatSearchText,
   extractErrorMessage,
   mergeChatsById,
   normalizeCursor,
@@ -132,9 +138,6 @@ const NO_ARCHIVED_CHATS: Array<{ id: string; name: string | null }> = [];
 
 function isChatPinListLoadError(err: unknown): boolean {
   return err instanceof Error && (err as { code?: string }).code === CHAT_PIN_LIST_LOAD_ERROR;
-}
-function chatSearchText(chat: { name?: string | null; branch?: string | null }): string {
-  return `${chat.name ?? ''} ${chat.branch ?? ''}`;
 }
 const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps>(
   // Reason: pre-existing size; the audit misreads it as new whenever coverage data is supplied.
@@ -293,6 +296,31 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
     );
     const hasModified = hasModifiedFiles(gitStatus);
     const { data: rawLocalProjects } = trpc.projects.list.useQuery(undefined);
+    const transformedProjects = useMemo(
+      () => (Array.isArray(rawLocalProjects) ? rawLocalProjects : []),
+      [rawLocalProjects],
+    );
+    const isSameProject = useCallback(
+      (a: string | null, b: string | null) => isSameCodebase(transformedProjects, a, b),
+      [transformedProjects],
+    );
+    const showLooseChats = useCallback(
+      (rows: readonly SidebarChatListItem[]) =>
+        insertLooseChatRows(
+          setFolderChatsByKey,
+          setPinnedChatsByKey,
+          rows,
+          transformedProjects,
+          GENERAL_FOLDER_KEY,
+        ),
+      [transformedProjects],
+    );
+    const chatFolders = useChatFolders({
+      hideFlowChats,
+      pollMs: TIMING.CHAT_POLL_INTERVAL_MS,
+      showLoose: showLooseChats,
+    });
+    const { forget: forgetFiledChats } = chatFolders;
     const { data: rawChatCounts } = trpc.chats.listCounts.useQuery(undefined, {
       refetchInterval: TIMING.CHAT_POLL_INTERVAL_MS,
       structuralSharing: true,
@@ -308,11 +336,12 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
       () =>
         mergeChatsById([
           // First, so a loaded row (patched locally on rename, pin and activity) wins.
+          ...chatFolders.rows,
           ...openChats,
           ...Object.values(folderChatsByKey).flat(),
           ...Object.values(pinnedChatsByKey).flat(),
         ]),
-      [openChats, folderChatsByKey, pinnedChatsByKey],
+      [chatFolders.rows, openChats, folderChatsByKey, pinnedChatsByKey],
     );
     // Search covers every chat, not only each folder's loaded pages; loaded rows still win.
     const { data: searchCorpus } = trpc.chats.list.useQuery({}, { enabled: isSearchActive });
@@ -397,11 +426,6 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
     // The park reason of the task that wins each chat's pill, for its tooltip (buildChatReasonMap).
     const chatReasonByChatId = useMemo(() => buildChatReasonMap(activeTasks), [activeTasks]);
 
-    const transformedProjects = useMemo(
-      () => (Array.isArray(rawLocalProjects) ? rawLocalProjects : []),
-      [rawLocalProjects],
-    );
-
     // An open chat no loaded page holds joins its folder's list as that folder's newest chat.
     const insertBumpedOpenChat = useEffectEvent((chatId: string, updatedAt: Date) => {
       applyOpenChatActivityToSidebarMaps(
@@ -453,20 +477,15 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
     const folderDescriptorMapRef = useRef(folderDescriptorMap);
     folderDescriptorMapRef.current = folderDescriptorMap;
 
-    const chatCountByFolderKey = useMemo(() => {
-      const counts: Record<string, number> = {};
-      for (const folder of folderDescriptors) {
-        if (folder.projectIds === null) {
-          counts[folder.key] = chatCountByProject.get(SIDEBAR_GENERAL_COUNT_KEY) ?? 0;
-          continue;
-        }
-        counts[folder.key] = folder.projectIds.reduce(
-          (sum, projectId) => sum + (chatCountByProject.get(projectId) ?? 0),
-          0,
-        );
-      }
-      return counts;
-    }, [folderDescriptors, chatCountByProject]);
+    const chatCountByFolderKey = useMemo(
+      () =>
+        computeChatCountByFolderKey(
+          folderDescriptors,
+          chatCountByProject,
+          SIDEBAR_GENERAL_COUNT_KEY,
+        ),
+      [folderDescriptors, chatCountByProject],
+    );
     const chatCountByFolderKeyRef = useRef(chatCountByFolderKey);
     chatCountByFolderKeyRef.current = chatCountByFolderKey;
     folderHasMoreByKeyRef.current = folderHasMoreByKey;
@@ -492,20 +511,21 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
     const groupedCodebases = useGroupedProjects({
       projects: transformedProjects,
       chats: transformedChats,
+      folders: chatFolders.folders,
       unseenChanges,
       loadingChats: loadingChatIds,
       pendingPlans: pendingPlanIds,
       pendingQuestions: pendingQuestionIds,
     });
 
-    // Filter by search: a folder stays when it has matching chats or its own name matches.
+    // Filter by search: a project stays when it has matching chats or its own name matches.
     const filteredCodebases = useMemo(() => {
       if (!isSearchActive) return groupedCodebases;
       const namedFolders = new Set(
         fuzzyFilter(groupedCodebases, searchQuery, (codebase) => codebase.displayName),
       );
       return groupedCodebases.flatMap((codebase) => {
-        const matches = fuzzyFilter(codebase.chats, searchQuery, chatSearchText);
+        const matches = fuzzyFilter(codebase.chats, searchQuery, chatSearchText(codebase));
         return matches.length > 0 || namedFolders.has(codebase)
           ? [{ ...codebase, chats: matches }]
           : [];
@@ -513,7 +533,7 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
     }, [groupedCodebases, searchQuery, isSearchActive]);
 
     // ========== Expansion State ==========
-    const { isCodebaseExpanded, toggleCodebase, collapseAll } = useExpansionState();
+    const { isCodebaseExpanded, toggleCodebase, expandCodebase, collapseAll } = useExpansionState();
 
     // Listen for collapse-all event from hotkey action
     useWindowEvent('sidebar:collapse-all', () => collapseAll());
@@ -572,6 +592,7 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
           limit: PAGINATION.FOLDER_CHAT_PAGE_SIZE,
           cursor,
           hideFlowChats: hideFlowChatsRef.current,
+          looseOnly: true,
         });
         // The filter flipped mid-fetch: this page belongs to a list the reset already dropped.
         if (generation !== filterGenerationRef.current) return;
@@ -755,6 +776,7 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
         u.chats.listByFolder.invalidate(),
         u.chats.listPinned.invalidate(),
         u.chats.listByIds.invalidate(),
+        u.chatFolders.list.invalidate(),
         u.chats.listBatchGroups.invalidate(),
         u.chats.listByBatch.invalidate(),
         u.chats.listArchived.invalidate(),
@@ -771,7 +793,10 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
       async (warningTitle: string) => {
         try {
           void utilsRef.current.chats.listByIds.invalidate();
-          await utilsRef.current.chats.listArchived.invalidate();
+          await Promise.all([
+            utilsRef.current.chats.listArchived.invalidate(),
+            utilsRef.current.chatFolders.list.invalidate(),
+          ]);
           await refetchListCountsAndSyncFolderSnapshots(
             utilsRef.current,
             folderDescriptors,
@@ -881,6 +906,7 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
             updated.projectId,
             updated.worktreePath,
           );
+          showLooseChats([updated]);
           // Refresh consumers that the sidebar in-place patch does not cover.
           await Promise.all([
             u.chats.list.invalidate(),
@@ -898,7 +924,7 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
           throw error;
         }
       },
-      [refreshSidebarFolders, syncSidebarCountsOrFullRefresh, transformedProjects],
+      [refreshSidebarFolders, showLooseChats, syncSidebarCountsOrFullRefresh, transformedProjects],
     );
 
     // ========== Dialog State ==========
@@ -1012,6 +1038,7 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
           u.chats.list.invalidate(),
           u.chats.get.invalidate({ id: updated.id }),
           u.chats.listByIds.invalidate(),
+          u.chatFolders.list.invalidate(),
           invalidateBatchViews(u),
         ]);
         setChatToRename(null);
@@ -1118,10 +1145,11 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
       (chatIds: Iterable<string>) => {
         const ids = [...chatIds];
         removeChatIdsFromSidebarMaps(setFolderChatsByKey, setPinnedChatsByKey, ids);
+        forgetFiledChats(ids);
         utilsRef.current.chats.list.setData({}, (prev) => prev?.filter((c) => !ids.includes(c.id)));
       },
       // setState dispatchers and utilsRef are stable for the component lifetime.
-      [],
+      [forgetFiledChats],
     );
 
     const archiveSingleChat = useCallback(
@@ -1356,6 +1384,8 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
       deleteMutRef: deleteChatMutRef,
       archiveMutRef: archiveChatMutRef,
       moveOne: handleMoveChat,
+      isSameProject,
+      fileChats: chatFolders.file,
       getActiveLinkedTasks: getActiveLinkedTasksForChatIdsWithFallback,
       openTaskAwareDialog: setTaskAwareActionDialog,
     });
@@ -1502,7 +1532,7 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
         const chatsToDelete = allChats.filter((c) => !pinnedIds.has(c.id));
 
         if (chatsToDelete.length === 0) {
-          toast.info('No unpinned chats to delete in this folder. Pinned chats are kept.');
+          toast.info('No unpinned chats to delete. Pinned chats are kept.');
           return;
         }
 
@@ -1720,32 +1750,40 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
                 onChatDelete={(chatId) => deleteSingleChat(chatId, true)}
               />
             ) : (
-              <ProjectsTree
-                filteredCodebases={filteredCodebases}
-                searchQuery={searchQuery}
-                isSearchActive={isSearchActive}
-                isCodebaseExpanded={isCodebaseExpanded}
-                toggleCodebase={toggleCodebase}
-                selectedChatId={selectedChatId}
-                chatActions={chatActions}
-                onProjectDelete={handleProjectDelete}
-                onRenameProject={handleProjectRename}
-                onDeleteAllChatsInFolder={handleDeleteAllChatsInFolder}
-                onDeleteBatch={handleDeleteBatch}
-                chatPaneMap={isSplitActive ? chatPaneMap : undefined}
-                activeDropTargetId={overProjectId}
-                activeChat={activeChat}
-                dndHandlers={dndHandlers}
-                folderChatCountByKey={chatCountByFolderKey}
-                folderHasMoreByKey={folderHasMoreByKey}
-                folderLoadingByKey={folderLoadingByKey}
-                onLoadMoreChats={handleLoadMoreChats}
-                chatTaskStatusByChatId={chatTaskStatusByChatId}
-                chatReasonByChatId={chatReasonByChatId}
-                batchGroups={batchGroupsMap}
-                pendingQuestionIds={pendingQuestionIds}
-                activeChatsByFolder={activeChatsByFolder}
-              />
+              <ChatFoldersProvider
+                chatFolders={chatFolders}
+                isSameProject={isSameProject}
+                isExpanded={isCodebaseExpanded}
+                toggle={toggleCodebase}
+                expand={expandCodebase}
+              >
+                <ProjectsTree
+                  filteredCodebases={filteredCodebases}
+                  searchQuery={searchQuery}
+                  isSearchActive={isSearchActive}
+                  isCodebaseExpanded={isCodebaseExpanded}
+                  toggleCodebase={toggleCodebase}
+                  selectedChatId={selectedChatId}
+                  chatActions={chatActions}
+                  onProjectDelete={handleProjectDelete}
+                  onRenameProject={handleProjectRename}
+                  onDeleteAllChatsInFolder={handleDeleteAllChatsInFolder}
+                  onDeleteBatch={handleDeleteBatch}
+                  chatPaneMap={isSplitActive ? chatPaneMap : undefined}
+                  activeDropTargetId={overProjectId}
+                  activeChat={activeChat}
+                  dndHandlers={dndHandlers}
+                  folderChatCountByKey={chatCountByFolderKey}
+                  folderHasMoreByKey={folderHasMoreByKey}
+                  folderLoadingByKey={folderLoadingByKey}
+                  onLoadMoreChats={handleLoadMoreChats}
+                  chatTaskStatusByChatId={chatTaskStatusByChatId}
+                  chatReasonByChatId={chatReasonByChatId}
+                  batchGroups={batchGroupsMap}
+                  pendingQuestionIds={pendingQuestionIds}
+                  activeChatsByFolder={activeChatsByFolder}
+                />
+              </ChatFoldersProvider>
             )}
           </div>
 

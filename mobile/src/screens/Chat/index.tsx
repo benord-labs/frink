@@ -1,7 +1,7 @@
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useAnimatedHeaderHeight } from '@react-navigation/native-stack';
-import { useCallback, useEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -35,9 +35,10 @@ import { BotQueue, queueRoom } from './Bot/queue';
 import { useBotChat } from './Bot/use-bot-chat';
 import { chatPollInterval, decisionStillOpen, showsComposer } from './chat-state';
 import { Composer, useComposerAttachments, useComposerState, useSharedInto } from './Composer';
+import { ComposerShade } from './composer-shade';
 import { useExecutionReady, useKeyboardShown } from './environment';
 import { SubChatTabs, useChatHeader, type TitleInfo } from './header';
-import { LatestChip, Transcript } from './transcript';
+import { JumpBar, Transcript } from './transcript';
 import { useChatActions } from './use-chat-actions';
 import { useChatHistory } from './use-chat-history';
 import { useTranscriptScroll } from './use-transcript-scroll';
@@ -69,14 +70,12 @@ export function useChatResource(id: string, subChatId: string | undefined) {
 /**
  * What must stay in sight while the transcript follows the newest message: the offline banner and
  * the conversation tabs. Pinned under the navigation bar on a glass band the transcript scrolls
- * beneath; `edgeRef` marks where readable space starts, for scrolling to a question.
+ * beneath.
  */
 function PinnedStrip({
-  edgeRef,
   onHeight,
   children,
 }: {
-  edgeRef: RefObject<View | null>;
   onHeight: (height: number) => void;
   children: ReactNode;
 }) {
@@ -95,8 +94,6 @@ function PinnedStrip({
       }}
     >
       <View
-        ref={edgeRef}
-        collapsable={false}
         pointerEvents="box-none"
         onLayout={(event) => onHeight(event.nativeEvent.layout.height)}
       >
@@ -197,10 +194,10 @@ function ChatView({
     if (jump) scrolling.toTarget(jump.isAsked);
   }, [jump]);
   const tabs = !!data && data.subChats.length > 1;
-  // The strip's height is the transcript's top inset; when the banner comes or goes, keep the
-  // reader's place (or the newest message in view) rather than letting the text jump.
+  // The strip and the message box are the transcript's insets; when one of them grows or shrinks,
+  // keep the reader's place (or the newest message in view) rather than letting the text jump.
   const { restorePosition } = scrolling;
-  useEffect(() => void restorePosition(), [stripHeight]);
+  useEffect(() => void restorePosition(), [stripHeight, composerHeight]);
   useEffect(() => {
     if (!ios) return;
     const events = ['keyboardDidShow', 'keyboardDidHide'] satisfies KeyboardEventName[];
@@ -233,6 +230,8 @@ function ChatView({
     setSubChatId(next);
     scrolling.reset();
   }
+  const messages = mergeTranscript(history.messages, actions.pending);
+  const own = messages.filter(({ role }) => role === 'user').map(({ id }) => id);
   const composer = data && showsComposer(data);
   const input = useSharedInto(bot && composer ? draft : null, attachments);
   const bottom = keyboard ? space.sm : Math.max(insets.bottom, space.sm);
@@ -298,7 +297,7 @@ function ChatView({
               <Transcript
                 data={data}
                 bot={bot}
-                messages={mergeTranscript(history.messages, actions.pending)}
+                messages={messages}
                 history={history}
                 scrolling={scrolling}
                 targetResolved={!!target && !targetOpen}
@@ -312,7 +311,7 @@ function ChatView({
             )}
           </View>
         </ScrollView>
-        <PinnedStrip edgeRef={scrolling.edgeRef} onHeight={setStripHeight}>
+        <PinnedStrip onHeight={setStripHeight}>
           {(resource.error || tabs) && (
             <>
               <ResourceStatus {...resource} />
@@ -320,6 +319,15 @@ function ChatView({
             </>
           )}
         </PinnedStrip>
+        {/* Where readable space starts. The strip itself can't say: native code moves it, and it
+            measures as if it had not moved yet for a while after the chat opens. */}
+        <View
+          ref={scrolling.edgeRef}
+          collapsable={false}
+          pointerEvents="none"
+          style={{ position: 'absolute', top: (ios ? headerHeight : 0) + stripHeight }}
+        />
+        {composer && <ComposerShade height={composerHeight + bottom} />}
         <View
           pointerEvents="box-none"
           onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
@@ -335,7 +343,16 @@ function ChatView({
             gap: 10,
           }}
         >
-          {scrolling.showLatest && <LatestChip onPress={scrolling.latest} />}
+          {scrolling.showLatest && (
+            <JumpBar
+              onLatest={scrolling.latest}
+              onOwn={
+                own.length && scrolling.hasAbove
+                  ? () => void scrolling.toMessageAbove(own)
+                  : undefined
+              }
+            />
+          )}
           {composer && (
             <View
               testID="composer"

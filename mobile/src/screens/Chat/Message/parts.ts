@@ -175,3 +175,10 @@ export const STEP_ENDS: Partial<Record<Tool['state'], string>> = {
   interrupted: 'Stopped',
   unknown: 'Status unavailable',
 };
+
+/** Which group of a reply Copy sits under: its last prose or plan, not the steps after it. None (-1)
+ * while there is more to come. */
+export function copyPlace(groups: Group[], activity: MobileActivity): number {
+  if (activity === 'running') return -1;
+  return groups.findLastIndex(({ type }) => type === 'text' || type === 'plan');
+}

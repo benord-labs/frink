@@ -211,6 +211,46 @@ describe('AgentUserQuestion — keyboard & navigation', () => {
     workQueue.remove();
   });
 
+  /** Two chats side by side that both ask; the right one is active. */
+  const renderTwoChats = () => {
+    const answers = [vi.fn(), vi.fn()];
+    render(
+      <>
+        {answers.map((onAnswer, index) => (
+          <div key={index} data-pane-index={index} aria-current={index === 1 || undefined}>
+            <AgentUserQuestion
+              pendingQuestions={makePending([makeMultiQ('Q1', ['A', 'B'])])}
+              onAnswer={onAnswer}
+              onSkip={vi.fn()}
+            />
+          </div>
+        ))}
+      </>,
+    );
+    return answers;
+  };
+
+  it('answers only in the active chat when two chats beside each other both ask', () => {
+    const [left, right] = renderTwoChats();
+
+    fireEvent.keyDown(document.body, { key: '1' });
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(left).not.toHaveBeenCalled();
+    expect(right).toHaveBeenCalledWith({ Q1: 'A' });
+  });
+
+  it('gives the arrows to the chat Tab went into, though the other one is active', () => {
+    renderTwoChats();
+    const [left, right] = screen
+      .getAllByRole('listbox')
+      .map((list) => within(list).getAllByRole('option'));
+
+    left[0].focus();
+    fireEvent.keyDown(left[0], { key: 'ArrowDown' });
+    expect(left[1]).toHaveFocus();
+    expect(right[0]).toHaveAttribute('tabindex', '0');
+  });
+
   it('moves focus with ArrowDown and selects the focused option on Enter', () => {
     const { onAnswer } = renderCard([makeMultiQ('Q1', ['A', 'B'])]);
 
@@ -283,6 +323,18 @@ describe('AgentUserQuestion — keyboard & navigation', () => {
 
     expect(options[0]).toHaveAttribute('aria-selected', 'true');
     expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it('picks the highlighted row on Enter after the arrows leave a clicked one', () => {
+    renderCard([makeMultiQ('Q1', ['A', 'B'], true)]);
+
+    const options = within(screen.getByRole('listbox')).getAllByRole('option');
+    options[0].focus();
+    fireEvent.keyDown(options[0], { key: 'ArrowDown' });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter' });
+
+    expect(options[0]).toHaveAttribute('aria-selected', 'false');
+    expect(options[1]).toHaveAttribute('aria-selected', 'true');
   });
 
   it('selects a focused row on Space like the native button it replaced', () => {
@@ -505,5 +557,52 @@ describe('AgentUserQuestion — long question text', () => {
 
     await waitFor(() => expect(within(questionRegion()).getByText('Q2')).toBeInTheDocument());
     expect(questionRegion().scrollTop).toBe(0);
+  });
+});
+
+describe('AgentUserQuestion — drawn choices', () => {
+  beforeEach(() => {
+    cleanup();
+  });
+
+  it('draws a choice in a frame that runs no code, and still picks it by a click on its words', () => {
+    const { onAnswer } = renderCard([
+      {
+        ...makeQuestion('Which card?', 'Wide'),
+        options: [
+          { label: 'Wide', description: '', preview: '<div>Wide card</div>' },
+          { label: 'Tall', description: '' },
+        ],
+      },
+    ]);
+
+    const frames = screen.getAllByTitle('Drawing of this choice');
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toHaveAttribute('sandbox', 'allow-same-origin');
+    expect(frames[0].getAttribute('srcdoc')).toContain('<div>Wide card</div>');
+
+    clickText('Wide');
+    clickText('Submit');
+    expect(onAnswer).toHaveBeenCalledWith({ 'Which card?': 'Wide' });
+  });
+
+  it('moves between drawn choices with the sideways arrows, but not in a list of words', () => {
+    const drawn = {
+      ...makeMultiQ('Which card?', ['Wide', 'Tall']),
+      options: ['Wide', 'Tall'].map((label) => ({ label, description: '', preview: '<b>x</b>' })),
+    };
+    const { onAnswer } = renderCard([drawn, makeMultiQ('Which name?', ['A', 'B'])]);
+    const focused = () =>
+      screen.getAllByRole('option').findIndex((row) => row.getAttribute('tabindex') === '0');
+
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(focused()).toBe(1);
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(focused()).toBe(0);
+
+    fireEvent.click(screen.getByLabelText('Next question'));
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(focused()).toBe(0);
+    expect(onAnswer).not.toHaveBeenCalled();
   });
 });

@@ -9,15 +9,9 @@
 
 import { Button } from '@benord-labs/frink-primitives';
 import { useDroppable } from '@dnd-kit/core';
-import { Box, Folder, GitBranch, MoreHorizontal, Pencil, Pin, Trash2 } from 'lucide-react';
+import { Box, Folder, GitBranch, MoreHorizontal, Pin } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import type { SidebarBatchGroup } from '../../../../../shared/types/flows/sidebar-batch-group';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../../../../components/ui/dropdown-menu';
 import { isBuildProjectPath } from '../../../../lib/build-project';
 import { cn } from '../../../../lib/utils';
 import { SidebarSectionLabel } from '../../components/SidebarSectionLabel';
@@ -40,8 +34,10 @@ import {
   selectionTouchesCodebase,
 } from '../utils/chat-equality';
 import { BatchGroup } from './BatchGroup';
+import { ChatFolderRow } from './ChatFolderRow';
 import { DraggableChat } from './DraggableChat';
 import { FolderRowMeta } from './FolderRowMeta';
+import { ProjectRowMenu } from './ProjectRowMenu';
 import { TreeItem } from './TreeItem';
 
 type CodebaseItemProps = ProjectActionHandlers & {
@@ -182,7 +178,6 @@ export const CodebaseItem = memo(function CodebaseItem({
   pendingQuestionIds,
   activeChatsByFolder,
 }: CodebaseItemProps) {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState<number>(PAGINATION.FOLDER_CHAT_PAGE_SIZE);
   const hasGitRemote = !!codebase.gitRemote;
 
@@ -203,6 +198,19 @@ export const CodebaseItem = memo(function CodebaseItem({
       return b.updatedAt.getTime() - a.updatedAt.getTime();
     });
   }, [codebase.chats]);
+
+  /** Each chat folder with its chats, and the chats in none. Search lists every match flat, and a chat
+   * in a Flow's batch or run stays in that group. */
+  const { folders, looseChats } = useMemo(() => {
+    if (isSearchActive) return { folders: [], looseChats: allChats };
+    const filed = new Set<ChatItem>();
+    const withChats = codebase.folders.map((folder) => {
+      const chats = allChats.filter((c) => folder.chatIds.includes(c.id) && !c.batchId);
+      for (const chat of chats) filed.add(chat);
+      return { folder, chats };
+    });
+    return { folders: withChats, looseChats: allChats.filter((chat) => !filed.has(chat)) };
+  }, [allChats, codebase.folders, isSearchActive]);
 
   /** Same keying as useGroupedProjects — for BatchGroup server-fetched rows */
   const projectPathById = useMemo(() => {
@@ -236,13 +244,13 @@ export const CodebaseItem = memo(function CodebaseItem({
 
     const buildSorted = (): SidebarEntry[] => {
       if (!batchGroups || batchGroups.size === 0 || isSearchActive) {
-        return allChats.map((chat) => ({ type: 'chat', chat }));
+        return looseChats.map((chat) => ({ type: 'chat', chat }));
       }
 
       const batchedChatsByBatchId = new Map<string, ChatItem[]>();
       const flatChats: ChatItem[] = [];
 
-      for (const chat of allChats) {
+      for (const chat of looseChats) {
         if (chat.batchId && batchGroups.has(chat.batchId)) {
           const group = batchedChatsByBatchId.get(chat.batchId) ?? [];
           group.push(chat);
@@ -292,24 +300,26 @@ export const CodebaseItem = memo(function CodebaseItem({
       withHeaders.push(entry);
     }
     return withHeaders;
-  }, [allChats, batchGroups, isSearchActive]);
+  }, [looseChats, batchGroups, isSearchActive]);
 
+  const isChatOpen = useCallback(
+    (id: string) => (chatPaneMap ? chatPaneMap.has(id) : id === selectedChatId),
+    [chatPaneMap, selectedChatId],
+  );
   /** Search lists every match; otherwise a page of rows, plus any open chat past the cut. */
   const visibleEntries = useMemo(() => {
     if (isSearchActive) return sidebarEntries;
-    const isChatOpen = (id: string) => (chatPaneMap ? chatPaneMap.has(id) : id === selectedChatId);
     return cutSidebarEntries(sidebarEntries, visibleCount, (entry) =>
       entry.type === 'chat'
         ? isChatOpen(entry.chat.id)
         : entry.type === 'batchGroup' && entry.chats.some((chat) => isChatOpen(chat.id)),
     );
-  }, [sidebarEntries, isSearchActive, visibleCount, chatPaneMap, selectedChatId]);
+  }, [sidebarEntries, isSearchActive, visibleCount, isChatOpen]);
   const hasMoreVisibleChats = visibleEntries.length < sidebarEntries.length;
   const canRequestOlderChats = !isSearchActive && !hasMoreVisibleChats && hasMoreChatsFromServer;
   const canLoadMore = hasMoreVisibleChats || canRequestOlderChats;
 
   const firstProject = codebase.projects[0];
-  const isGeneralChats = !firstProject;
   const projectId = firstProject?.id ?? null;
 
   const droppableData = useMemo(() => ({ type: 'folder' as const, projectId }), [projectId]);
@@ -342,8 +352,6 @@ export const CodebaseItem = memo(function CodebaseItem({
     pendingQuestionIds,
   ]);
 
-  const canDelete = !isGeneralChats && onProjectDelete;
-
   const handleLoadMoreChats = useCallback(async () => {
     if (hasMoreVisibleChats) {
       setVisibleCount((current) => current + PAGINATION.FOLDER_CHAT_PAGE_SIZE);
@@ -355,6 +363,25 @@ export const CodebaseItem = memo(function CodebaseItem({
       setVisibleCount((current) => current + PAGINATION.FOLDER_CHAT_PAGE_SIZE);
     }
   }, [canRequestOlderChats, hasMoreVisibleChats, onLoadMoreChats, codebaseKey]);
+
+  const renderChat = (chat: ChatItem) => (
+    <DraggableChat
+      key={chat.id}
+      chat={chat}
+      taskStatus={chatTaskStatusByChatId?.get(chat.id)}
+      reason={chatReasonByChatId?.get(chat.id)}
+      isSelected={selectedChatId === chat.id}
+      onChatSelect={onChatSelect}
+      onRename={onChatRename}
+      onArchive={onChatArchive}
+      onFork={onChatFork}
+      onDelete={onChatDelete}
+      onPin={onChatPin}
+      onOpenInNewPane={onChatOpenInNewPane}
+      canOpenInNewPane={canOpenInNewPane}
+      splitPaneIndex={chatPaneMap?.get(chat.id)}
+    />
+  );
 
   return (
     <div
@@ -391,58 +418,14 @@ export const CodebaseItem = memo(function CodebaseItem({
           ) : undefined
         }
         trailingAction={
-          canDelete || (totalChats > 0 && onDeleteAllChatsInFolder) ? (
-            <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={(e) => e.stopPropagation()}
-                  className={cn(
-                    'rounded',
-                    // Hover the project header row, or keyboard-focus the button itself. NOT
-                    // group-focus-within (that kept it visible whenever any chat in the project held focus).
-                    'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100',
-                    isMenuOpen && 'opacity-100',
-                  )}
-                  aria-label="Folder actions"
-                >
-                  <MoreHorizontal className="h-3.5 w-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                {/* Rename only for auto-named build projects — a real repo's name is meaningful. */}
-                {onRenameProject && firstProject && isBuildProjectPath(firstProject.path) && (
-                  <DropdownMenuItem
-                    onClick={() => onRenameProject(firstProject.id, codebase.displayName)}
-                  >
-                    <Pencil className="h-4 w-4 mr-2" />
-                    Rename
-                  </DropdownMenuItem>
-                )}
-                {onProjectDelete && firstProject && (
-                  <DropdownMenuItem
-                    onClick={() => onProjectDelete(firstProject.id)}
-                    className="text-destructive focus:text-destructive"
-                  >
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Delete Project
-                  </DropdownMenuItem>
-                )}
-                {totalChats > 0 && onDeleteAllChatsInFolder && (
-                  <DropdownMenuItem
-                    onClick={() => {
-                      onDeleteAllChatsInFolder(codebaseKey);
-                    }}
-                    className="text-destructive focus:text-destructive"
-                  >
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    {STRINGS.DELETE_ALL_CHATS_IN_FOLDER}
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : undefined
+          <ProjectRowMenu
+            codebaseKey={codebaseKey}
+            codebase={codebase}
+            hasChats={totalChats > 0}
+            onProjectDelete={onProjectDelete}
+            onRenameProject={onRenameProject}
+            onDeleteAllChatsInFolder={onDeleteAllChatsInFolder}
+          />
         }
         isExpanded={isExpanded}
         onToggle={handleToggle}
@@ -450,8 +433,19 @@ export const CodebaseItem = memo(function CodebaseItem({
         itemId={codebaseKey}
       >
         {/* Chats and batch groups */}
-        {allChats.length > 0 ? (
+        {allChats.length > 0 || folders.length > 0 ? (
           <fieldset aria-label={`${codebase.displayName} chats`} className="contents">
+            {folders.map(({ folder, chats }) => (
+              <ChatFolderRow
+                key={folder.id}
+                folder={folder}
+                chats={chats}
+                renderChat={renderChat}
+                isChatOpen={isChatOpen}
+                chatPaneMap={chatPaneMap}
+                chatTaskStatusByChatId={chatTaskStatusByChatId}
+              />
+            ))}
             {visibleEntries.map((entry) =>
               entry.type === 'sectionHeader' ? (
                 <SidebarSectionLabel
@@ -493,22 +487,7 @@ export const CodebaseItem = memo(function CodebaseItem({
                   pendingQuestionIds={pendingQuestionIds}
                 />
               ) : (
-                <DraggableChat
-                  key={entry.chat.id}
-                  chat={entry.chat}
-                  taskStatus={chatTaskStatusByChatId?.get(entry.chat.id)}
-                  reason={chatReasonByChatId?.get(entry.chat.id)}
-                  isSelected={selectedChatId === entry.chat.id}
-                  onChatSelect={onChatSelect}
-                  onRename={onChatRename}
-                  onArchive={onChatArchive}
-                  onFork={onChatFork}
-                  onDelete={onChatDelete}
-                  onPin={onChatPin}
-                  onOpenInNewPane={onChatOpenInNewPane}
-                  canOpenInNewPane={canOpenInNewPane}
-                  splitPaneIndex={chatPaneMap?.get(entry.chat.id)}
-                />
+                renderChat(entry.chat)
               ),
             )}
             {canLoadMore && (

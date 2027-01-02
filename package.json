@@ -321,7 +321,8 @@
           "0124_bot_pages.sql",
           "0125_bot_replies.sql",
           "0126_sub_agent_sending.sql",
-          "0127_bot_seen.sql"
+          "0127_bot_seen.sql",
+          "0128_chat_folders.sql"
         ]
       },
       {

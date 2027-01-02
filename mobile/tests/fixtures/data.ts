@@ -87,6 +87,20 @@ const chatNames = [
   'Migrate settings to the new schema',
   'Tidy up unused feature flags',
 ];
+/** What each said last. */
+const chatSays = [
+  'Running the checkout tests twenty times to be sure.',
+  'The pricing page follows the system theme now. I checked both on a narrow screen.',
+  'Labelled 12 new issues. Two look like the same crash.',
+  'The plan keeps the old renderer until every invoice matches.',
+  'The cache key changes on every commit, so nothing is ever reused.',
+  'I drafted the notes from the 31 merged changes.',
+  'All 14 settings moved over. Nothing was lost in the copy I tested.',
+  'Removed 9 flags that no code reads any more.',
+];
+
+/** How the first ones differ from an idle chat. */
+const firstChats = [{ activity: 'running' }, { activity: 'background' }, { kind: 'flow' }] as const;
 
 /** A realistic chat list: one running, one parked in the background, one Flow step. */
 export function chatsPage(limit = 30): MobileResponses['chats'] {
@@ -101,8 +115,10 @@ export function chatsPage(limit = 30): MobileResponses['chats'] {
       lastActiveAt: ago(
         [1, 6, 40, 180, 60 * 20, 60 * 30, 60 * 24 * 3, 60 * 24 * 12][index % 8] + index * 3,
       ),
-      activity: index === 0 ? 'running' : index === 1 ? 'background' : 'idle',
-      kind: index === 2 ? 'flow' : 'chat',
+      activity: 'idle',
+      kind: 'chat',
+      says: chatSays[index % chatSays.length],
+      ...firstChats[index],
     } as const;
   });
   return { items: all.slice(0, limit), hasMore: limit < all.length };
@@ -211,7 +227,7 @@ export function overviewFixture(): MobileResponses['overview'] {
         requestId: 'perm-1',
         chatId: 'chat-6',
         subChatId: 'sub-6',
-        title: 'Run database migration',
+        title: 'Run this command?',
         description: 'bun run db:migrate --env staging',
         supported: true,
       },

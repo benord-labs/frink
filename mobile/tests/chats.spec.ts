@@ -59,6 +59,19 @@ test('chats group by project with compact rows and a project-specific compose ac
   await expect(page.getByRole('button', { name: 'Project: frink', exact: true })).toBeVisible();
 });
 
+test('many waiting chats leave room for the rest', async ({ page }) => {
+  const chats = chatsPage(12);
+  chats.items.forEach((chat, n) => n > 2 && (chats.items[n] = { ...chat, waits: 'Go on?' }));
+  await openChats(page, {
+    data: { overview: { ...overviewFixture(), questions: [], permissions: [], queue: [] } },
+    respond: (input) => (input.type === 'chats' ? chats : undefined),
+  });
+  const asking = page.getByText('Go on?');
+  await expect(asking).toHaveCount(5);
+  await page.getByRole('button', { name: 'Show 4 more', exact: true }).click();
+  await expect(asking).toHaveCount(9);
+});
+
 test('a row says who needs you, in the desktop’s words', async ({ page }) => {
   const [question] = overviewFixture().questions;
   // Running and waiting at once: the question is what matters.
@@ -68,24 +81,42 @@ test('a row says who needs you, in the desktop’s words', async ({ page }) => {
   };
   const chats = chatsPage();
   chats.items[7] = { ...chats.items[7], planOpen: true };
+  // This one only ended its last reply with a question.
+  const asks = 'Should I keep the old colours for print?';
+  chats.items[9] = { ...chats.items[9], activity: 'idle', waits: asks };
   await openChats(page, {
     data: { overview },
     respond: (input) => (input.type === 'chats' ? chats : undefined),
   });
   const rows = [
-    ['chat-1', 'frink ·Waiting', 'Waiting for your response'],
-    ['chat-2', 'marketing-site ·Background', 'Background'],
-    ['chat-3', 'billing-api · Flow ·Fail', 'Task failed'],
-    ['chat-4', 'design-system ·Plan', 'Plan awaiting approval'],
-    ['chat-6', 'marketing-site ·Waiting', 'Waiting for your response'],
-    ['chat-8', 'design-system ·Plan', 'Plan awaiting approval'],
+    // The heading says that these two wait, so their line ends in their age.
+    ['chat-1', '1m', 'frink · Should I switch the CI cache', 'Waiting for your response'],
+    ['chat-2', 'Background', 'marketing-site · The pricing page', 'Background'],
+    ['chat-3', 'Fail', 'billing-api · Flow · Labelled 12 new issues', 'Task failed'],
+    ['chat-4', 'Plan', 'design-system · The plan keeps', 'Plan awaiting approval'],
+    [
+      'chat-6',
+      '1d',
+      'marketing-site · Run this command? bun run db:migrate',
+      'Waiting for your response',
+    ],
+    ['chat-8', 'Plan', 'design-system · Removed 9 flags', 'Plan awaiting approval'],
   ];
-  for (const [id, words, spoken] of rows) {
+  for (const [id, word, words, spoken] of rows) {
     const row = page.getByTestId(`chat-row-${id}`);
+    await expect(row.getByText(word, { exact: true })).toBeVisible();
     await expect(row).toContainText(words);
     await expect(row).toHaveAccessibleName(new RegExp(`, ${spoken}$`));
   }
-  await expect(page.getByTestId('chat-row-chat-7')).toContainText('billing-api · 3d');
+  const quiet = page.getByTestId('chat-row-chat-7');
+  await expect(quiet.getByText('3d', { exact: true })).toBeVisible();
+  await expect(quiet).toContainText('billing-api · All 14 settings moved over');
+  // What waits for the person is above everything else, also a chat from days ago.
+  await expect(page.getByText('Waiting for you', { exact: true })).toBeVisible();
+  const top = async (id: string) => (await page.getByTestId(`chat-row-${id}`).boundingBox())!.y;
+  await expect(page.getByTestId('chat-row-chat-10')).toContainText(asks);
+  expect(await top('chat-8')).toBeLessThan(await top('chat-10'));
+  expect(await top('chat-10')).toBeLessThan(await top('chat-2'));
   await page.screenshot({ path: 'test-results/chats-states-dark.png' });
   await page.emulateMedia({ colorScheme: 'light' });
   await page.screenshot({ path: 'test-results/chats-states-light.png' });
@@ -318,6 +349,8 @@ test('offline keeps the last list and says so', async ({ page }) => {
     timeout: 10000,
   });
   await expect(page.getByTestId('chat-row-chat-1')).toBeVisible();
+  // Nobody knows whether that work still runs.
+  await expect(page.getByTestId('chat-list').getByText('Running', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/chats-offline-dark.png' });
 });
 

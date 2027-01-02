@@ -17,7 +17,7 @@ import { Attachments, type ChatPictures } from './attachments';
 import { Disclosure } from './disclosure';
 import { OwnFold } from './fold';
 import { MentionText } from './mention-text';
-import { attachmentsOf, contentGroups, copyText, type Group, type Work } from './parts';
+import { attachmentsOf, contentGroups, copyPlace, copyText, type Group, type Work } from './parts';
 import { ToolRun } from './tool-run';
 import { useAnswerStart } from './use-answer-start';
 
@@ -248,12 +248,7 @@ function OwnMessage({ message, pictures, onRetry, onDiscard }: MessageProps) {
 
 function Reply({ message, activity = 'idle', latest = false, plan, pictures }: MessageProps) {
   const groups = contentGroups(message, useAnswerStart(message, activity));
-  // Copy sits under the last prose or plan, not after trailing tool steps.
-  const lastText = latest
-    ? groups.findLastIndex((group) => group.type === 'text' || group.type === 'plan')
-    : -1;
-  const answer =
-    groups[0]?.type === 'work' ? groups.findIndex((group) => group.type === 'text') : -1;
+  const copied = latest ? copyPlace(groups, activity) : -1;
   return (
     <View testID={`message-${message.id}`} style={{ alignSelf: 'stretch', gap: space.sm }}>
       {message.role === 'system' && (
@@ -269,11 +264,6 @@ function Reply({ message, activity = 'idle', latest = false, plan, pictures }: M
       />
       {groups.map((group, index) => (
         <View key={`${group.type}-${index}`} style={{ gap: space.xs }}>
-          {index === answer && (
-            <Text variant="label" color="muted" style={{ paddingTop: space.sm }}>
-              Response
-            </Text>
-          )}
           <AssistantGroup
             message={message}
             activity={activity}
@@ -282,7 +272,7 @@ function Reply({ message, activity = 'idle', latest = false, plan, pictures }: M
             plan={plan}
             pictures={pictures}
           />
-          {index === lastText && <CopyAction text={copyText(groups)} />}
+          {index === copied && <CopyAction text={copyText(groups)} />}
         </View>
       ))}
     </View>

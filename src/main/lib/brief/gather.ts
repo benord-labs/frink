@@ -347,23 +347,40 @@ type TabWait = {
   isCarryingOn: boolean;
 };
 
+/** A message from outside is refused while a Flow runs the tab, so its question is answered there. */
+async function openedInFlow(db: Db, entry: GatheredRow | null): Promise<GatheredRow | null> {
+  if (entry?.action.kind !== 'send' || !entry.row.subChatId) return entry;
+  if (!(await getActiveFlowRunForSubChat(db, entry.row.subChatId))) return entry;
+  return { ...entry, row: { ...entry.row, kind: 'review', options: [] }, action: { kind: 'open' } };
+}
+
 export async function waitsOfTabs(tabs: OpenTab[]): Promise<Map<string, TabWait>> {
   const db = getDatabase();
   const stored = readStoredRows();
   const limits: Waits = new Map(listLimitWaits().map((wait) => [wait.subChatId, wait]));
   const live = readTrayLive(executionReady());
-  const { needs } = buildTrayModel(live, await readTraySaved(chatIdsIn(live, [])), [], Date.now());
+  const saved = await readTraySaved(chatIdsIn(live, []));
 
   async function entryOf(tab: OpenTab): Promise<GatheredRow | null> {
+    // The menu bar lists one wait for each chat, which may be that of another of its tabs.
+    const own = live.permissions.filter(({ subChatId }) => subChatId === tab.id);
+    const asking = own.length > 0 ? { ...live, permissions: own } : live;
+    const { needs } = buildTrayModel(asking, saved, [], Date.now());
     const wait = needs.find(
       ({ target }) =>
         'chatId' in target &&
         target.chatId === tab.chatId &&
         (target.subChatId ?? tab.id) === tab.id,
     );
-    if (wait) return waitingRow(db, wait, [tab], stored, limits);
+    if (wait) {
+      const entry = await waitingRow(db, wait, [tab], stored, limits);
+      const { row } = entry;
+      // Some waits name only their chat, and this row has to lead to the tab it was asked for.
+      const own = { key: `${row.key}:${tab.id}`, subChatId: tab.id };
+      return row.subChatId ? entry : { ...entry, row: { ...row, ...own } };
+    }
     const limit = limits.get(tab.id);
-    if (!limit) return rowOfTab(tab);
+    if (!limit) return openedInFlow(db, await rowOfTab(tab));
     const [read] = limit.state === 'waiting' ? [] : withReplies(db, [tab]);
     return read ? limitRow(read, limit) : null;
   }

@@ -4,6 +4,7 @@ import {
   answerStart,
   attachmentsOf,
   contentGroups,
+  copyPlace,
   copyText,
   newestPictures,
   nextAnswerStart,
@@ -306,5 +307,23 @@ describe('pictures', () => {
     const newest = newestPictures([message('user'), message('assistant')], 3);
     expect([...newest]).toEqual(['made:after', 'made:before']);
     expect(newestPictures([], 3).size).toBe(0);
+  });
+});
+
+describe('copyPlace', () => {
+  const reply = contentGroups({
+    id: 'm',
+    role: 'assistant',
+    text: '',
+    parts: [tool('Read'), { type: 'text', text: 'Found it.' }, tool('Edit')],
+  });
+
+  it('puts Copy under the last words, not under the steps after them', () => {
+    expect(copyPlace(reply, 'idle')).toBe(1);
+    expect(copyPlace(contentGroups({ id: 'm', role: 'assistant', text: '' }), 'idle')).toBe(-1);
+  });
+
+  it('keeps Copy away until the reply is finished', () => {
+    expect(copyPlace(reply, 'running')).toBe(-1);
   });
 });

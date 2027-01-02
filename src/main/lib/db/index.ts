@@ -8,6 +8,7 @@ import { runCredentialMigrationSweep } from '../credentials/migration-sweep';
 import { ensureDirExists } from '../fs-helpers';
 import { drizzleNodeSqlite } from './drizzle-node-sqlite';
 import { ensureBotJobsTable } from './ensure-bot-jobs';
+import { ENSURE_CHAT_FOLDER_TABLES } from './ensure-chat-folders';
 import { NodeSqliteDatabase } from './node-sqlite-driver';
 import * as schema from './schema';
 
@@ -106,6 +107,7 @@ export function initDatabase() {
     ensureBotJobsTable(sqlite);
     ensureSubAgentsTable(sqlite);
     ensureBotPagesTable(sqlite);
+    sqlite.exec(ENSURE_CHAT_FOLDER_TABLES);
 
     // One-shot sweep: classify legacy OAuth-snapshot rows vs API-key rows.
     // Idempotent (guarded by user_version). Aborts safely on no-keyring / decrypt errors.
