@@ -1,25 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { formatFileSize, getFileExtension, getFileName } from './file-utils';
+import { formatFileSize } from './file-utils';
 
 describe('file-utils', () => {
-  describe('getFileName', () => {
-    it('extracts filename from path', () => {
-      expect(getFileName('src/components/App.tsx')).toBe('App.tsx');
-    });
-
-    it('handles root-level file', () => {
-      expect(getFileName('README.md')).toBe('README.md');
-    });
-
-    it('handles absolute path', () => {
-      expect(getFileName('/home/user/project/index.ts')).toBe('index.ts');
-    });
-
-    it('handles trailing slash gracefully', () => {
-      expect(getFileName('src/folder/')).toBe('src/folder/');
-    });
-  });
-
   describe('formatFileSize', () => {
     it('formats bytes', () => {
       expect(formatFileSize(512)).toBe('512 B');
@@ -43,24 +25,6 @@ describe('file-utils', () => {
 
     it('handles zero', () => {
       expect(formatFileSize(0)).toBe('0 B');
-    });
-  });
-
-  describe('getFileExtension', () => {
-    it('extracts extension', () => {
-      expect(getFileExtension('file.ts')).toBe('.ts');
-    });
-
-    it('lowercases extension', () => {
-      expect(getFileExtension('Photo.PNG')).toBe('.png');
-    });
-
-    it('returns empty for no extension', () => {
-      expect(getFileExtension('Makefile')).toBe('');
-    });
-
-    it('handles multiple dots', () => {
-      expect(getFileExtension('archive.test.ts')).toBe('.ts');
     });
   });
 });

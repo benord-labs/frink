@@ -203,47 +203,4 @@ export const archiveRouter = router({
     const restored = await unarchiveChatLocal(getDatabase(), input.id);
     return restored ? mapLocalChatResponse(restored) : null;
   }),
-
-  archiveBatch: publicProcedure
-    .input(z.object({ chatIds: z.array(z.string()) }))
-    .mutation(async ({ input }) => {
-      // Multi-select can hand the same id over more than once; dedupe so a chat isn't archived
-      // twice and echoed back as a duplicate row.
-      const chatIds = [...new Set(input.chatIds)];
-      if (chatIds.length === 0) return [];
-      const db = getDatabase();
-
-      // Phase 1 ship-blocker fix: abort each chat's active executions before flipping
-      // archived_at, same reasoning as the single-chat path above.
-      const work = await listWorkOf(db, chatIds);
-      abortActiveExecutionsForSubChats(work.subChatIds, 'chat archived (batch)');
-      await cancelFlowRunsOf(work.chatIds);
-
-      // Per chat, so one chat whose task can't be stopped doesn't hold back the rest.
-      const archivedChats = chatIds.map((chatId) => {
-        try {
-          return archiveChatStoppingTasks(db, chatId).chat;
-        } catch (error) {
-          log.warn('[chats.archiveBatch] archive with linked-task cancel failed', {
-            chatId,
-            error,
-          });
-          return null;
-        }
-      });
-      const result = archivedChats.filter(
-        (chat): chat is NonNullable<typeof chat> => chat !== null,
-      );
-
-      for (const id of work.chatIds) clearCodexSession(id);
-      // Same staleness the single-chat path clears: an archived chat's cached status/diff must not
-      // outlive it in the sidebar.
-      for (const chat of result) invalidateWorktreeCaches(chat.worktreePath);
-
-      Promise.all(work.chatIds.map((id) => terminalManager.killByWorkspaceId(id))).catch(() => {
-        // Terminal kill failed
-      });
-
-      return result.map(mapLocalChatResponse);
-    }),
 });

@@ -38,7 +38,7 @@ vi.mock('../lib/audio/play-chime', () => ({
 }));
 
 // Imported after mocks so the module picks up the mocked dependencies.
-import { navigateToFlow, useFlowExecutionEvents } from './use-flow-execution-events';
+import { useFlowExecutionEvents } from './use-flow-execution-events';
 
 // --- Desktop API helpers ---
 
@@ -260,23 +260,5 @@ describe('sound dispatch', () => {
     injectEvent({ eventType: 'run_cancelled', runStatus: 'cancelled' });
     expect(mockPlaySound).not.toHaveBeenCalled();
     expect(mockToastInfo).toHaveBeenCalledOnce();
-  });
-});
-
-describe('navigateToFlow', () => {
-  beforeEach(() => {
-    mockAppStoreSet.mockReset();
-  });
-
-  it('calls appStore.set with flowsSelectedFlowIdAtom and the flowId', async () => {
-    const { flowsSelectedFlowIdAtom } = await import('../lib/atoms/index');
-    navigateToFlow('flow-abc');
-    expect(mockAppStoreSet).toHaveBeenCalledWith(flowsSelectedFlowIdAtom, 'flow-abc');
-  });
-
-  it('calls appStore.set with activeOverlayAtom and "flows"', async () => {
-    const { activeOverlayAtom } = await import('../lib/atoms/index');
-    navigateToFlow('flow-abc');
-    expect(mockAppStoreSet).toHaveBeenCalledWith(activeOverlayAtom, 'flows');
   });
 });

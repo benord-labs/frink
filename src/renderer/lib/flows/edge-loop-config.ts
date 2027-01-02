@@ -1,5 +1,5 @@
 /**
- * Loop metadata for back-edges, shared by the interactive canvas and the read-only preview.
+ * Loop metadata for back-edges, used by the flow canvas.
  *
  * `FlowNode.config` is an untyped `Record<string, unknown>` (see validate-flow-graph), so
  * reading `loop.maxIterations` needs a runtime shape check rather than a cast.

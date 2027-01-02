@@ -15,9 +15,3 @@ export function getNextCodeEditorLayout(layout: CodeEditorLayout): CodeEditorLay
   const nextIndex = (currentIndex + 1) % LAYOUT_CYCLE.length;
   return LAYOUT_CYCLE[nextIndex];
 }
-
-export function getNextCodeEditorLayoutFromUnknown(
-  layout: string | null | undefined,
-): CodeEditorLayout {
-  return getNextCodeEditorLayout(normalizeCodeEditorLayout(layout));
-}

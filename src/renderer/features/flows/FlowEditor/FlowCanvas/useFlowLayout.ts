@@ -84,8 +84,7 @@ export function useFlowLayout(
 }
 
 /**
- * Pairs each laid-out step with its graph definition, index and the graph's node count, so the
- * editor and the read-only preview build their differing node data over one traversal.
+ * Pairs each laid-out step with its graph definition, index and the graph's node count.
  */
 export function mapFlowStepNodes(
   graph: FlowGraph,

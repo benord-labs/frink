@@ -15,34 +15,7 @@ import {
   getStreamdownComponents,
   MemoizedMarkdown,
   REMARK_PLUGINS,
-  stripEmojis,
 } from './chat-markdown-renderer';
-
-describe('stripEmojis', () => {
-  it('removes common pictograph emoji (opt-in aggressive cleanup)', () => {
-    expect(stripEmojis('Hello 😀 world')).toBe('Hello  world');
-  });
-
-  it('removes flag regional indicators', () => {
-    expect(stripEmojis('Flag 🇺🇸 end')).toBe('Flag  end');
-  });
-
-  it('strips multiple emoji in one string', () => {
-    expect(stripEmojis('a😀b🚀c')).toBe('abc');
-  });
-
-  it('preserves plain ASCII including emoticons', () => {
-    expect(stripEmojis('ok :)')).toBe('ok :)');
-  });
-
-  it('preserves Latin letters with diacritics (not in emoji strip ranges)', () => {
-    expect(stripEmojis('café naïve 北京')).toBe('café naïve 北京');
-  });
-
-  it('leaves markdown punctuation when stripping emoji (opt-in cleanup)', () => {
-    expect(stripEmojis('**bold** 😀')).toBe('**bold** ');
-  });
-});
 
 // ============================================================================
 // Performance-critical memoization contract

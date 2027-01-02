@@ -7,7 +7,6 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Chat, Task } from '../../../db/schema';
-import type { getDatabase } from '../../../db';
 import { freshDb, type TestDb } from '../../../db/test-utils/fresh-db';
 import { getSubAgent } from '../../../db/repos/sub-agents';
 import { seedParent, seedSubAgent } from '../../../db/repos/sub-agents/test-fixtures';
@@ -142,31 +141,6 @@ describe('archiveRouter (local-first)', () => {
     const caller = archiveRouter.createCaller({ getWindow: () => null });
 
     await expect(caller.restore({ id: 'gone' })).resolves.toBeNull();
-  });
-
-  it('archiveBatch short-circuits on empty input without touching the repo', async () => {
-    const { archiveRouter } = await import('./archive');
-    const caller = archiveRouter.createCaller({ getWindow: () => null });
-
-    await expect(caller.archiveBatch({ chatIds: [] })).resolves.toEqual([]);
-    expect(archiveChatLocalMock).not.toHaveBeenCalled();
-    expect(cancelFlowRunsForChatMock).not.toHaveBeenCalled();
-  });
-
-  it('archiveBatch archives multiple chats and skips nulls in the response', async () => {
-    archiveChatLocalMock
-      .mockReturnValueOnce(archivedRow(makeLocalChat({ id: 'c1', archivedAt: new Date() })))
-      .mockReturnValueOnce(archivedRow(null))
-      .mockReturnValueOnce(archivedRow(makeLocalChat({ id: 'c3', archivedAt: new Date() })));
-
-    const { archiveRouter } = await import('./archive');
-    const caller = archiveRouter.createCaller({ getWindow: () => null });
-
-    const result = await caller.archiveBatch({ chatIds: ['c1', 'c2', 'c3'] });
-    expect(result.map((c) => c.id)).toEqual(['c1', 'c3']);
-    for (const id of ['c1', 'c2', 'c3']) {
-      expect(cancelFlowRunsForChatMock).toHaveBeenCalledWith(id);
-    }
   });
 
   /**
@@ -382,96 +356,24 @@ describe('archiveRouter (local-first)', () => {
         expect(stop.mock.calls.flat()).toEqual(['c1', child.chatId]);
     });
 
-    it.each(['archive', 'archiveBatch'] as const)(
-      'marks a sub-agent stopped before its turn is, also when %s fails later',
-      async (how) => {
-        seedParent(db, 'c1');
-        const child = seedSubAgent(db, 'c1');
-        getChatByIdLocalMock.mockResolvedValue(makeLocalChat({ id: 'c1' }));
-        archiveChatLocalMock.mockImplementation(() => {
-          throw new Error('database is locked');
-        });
-        const { abortActiveExecutionsForSubChats } = await import('../../../socket/executor');
-        const atStop: Array<string | undefined> = [];
-        vi.mocked(abortActiveExecutionsForSubChats).mockImplementation(() => {
-          atStop.push(getSubAgent(db, child.id)?.state);
-        });
-        const { archiveRouter } = await import('./archive');
-        const caller = archiveRouter.createCaller({ getWindow: () => null });
-
-        if (how === 'archive') await expect(caller.archive({ id: 'c1' })).rejects.toThrow();
-        else await caller.archiveBatch({ chatIds: ['c1'] });
-
-        expect(atStop).toEqual(['stopped']);
-      },
-    );
-
-    it('stops them in a batch too, and answers with the chats asked for only', async () => {
+    it('marks a sub-agent stopped before its turn is, also when archive fails later', async () => {
       seedParent(db, 'c1');
       const child = seedSubAgent(db, 'c1');
-      archiveChatLocalMock.mockImplementation((_, id) => archivedRow(makeLocalChat({ id })));
-      const executor = await import('../../../socket/executor');
-      vi.mocked(executor.collectLiveSubChatIdsForChat).mockImplementation((id) => [`${id}-live`]);
-      const { archiveRouter } = await import('./archive');
-      const caller = archiveRouter.createCaller({ getWindow: () => null });
-      const result = await caller.archiveBatch({ chatIds: ['c1', 'c2'] });
-
-      expect(result.map(({ id }) => id)).toEqual(['c1', 'c2']);
-      expect(executor.abortActiveExecutionsForSubChats).toHaveBeenCalledWith(
-        ['c1-live', 'c2-live', `${child.chatId}-live`],
-        'chat archived (batch)',
-      );
-    });
-  });
-
-  describe('archiveBatch edge cases', () => {
-    it("aborts every chat's live turns even when its sub-chat lookup fails", async () => {
-      const { listSubChatsByChat } = await import('../../../db/repos/sub-chats');
-      vi.mocked(listSubChatsByChat).mockRejectedValue(new Error('database is locked'));
-      const { abortActiveExecutionsForSubChats, collectLiveSubChatIdsForChat } =
-        await import('../../../socket/executor');
-      vi.mocked(collectLiveSubChatIdsForChat).mockImplementation((chatId) => [`${chatId}-live`]);
-      archiveChatLocalMock.mockImplementation((_db, id: string) =>
-        archivedRow(makeLocalChat({ id, archivedAt: new Date() })),
-      );
-
-      const { archiveRouter } = await import('./archive');
-      const caller = archiveRouter.createCaller({ getWindow: () => null });
-      await caller.archiveBatch({ chatIds: ['c1', 'c2'] });
-
-      expect(abortActiveExecutionsForSubChats).toHaveBeenCalledWith(
-        ['c1-live', 'c2-live'],
-        'chat archived (batch)',
-      );
-    });
-
-    it('archives a chat once when the same id appears twice in the batch', async () => {
-      archiveChatLocalMock.mockReturnValue(
-        archivedRow(makeLocalChat({ id: 'c1', archivedAt: new Date() })),
-      );
-
+      getChatByIdLocalMock.mockResolvedValue(makeLocalChat({ id: 'c1' }));
+      archiveChatLocalMock.mockImplementation(() => {
+        throw new Error('database is locked');
+      });
+      const { abortActiveExecutionsForSubChats } = await import('../../../socket/executor');
+      const atStop: Array<string | undefined> = [];
+      vi.mocked(abortActiveExecutionsForSubChats).mockImplementation(() => {
+        atStop.push(getSubAgent(db, child.id)?.state);
+      });
       const { archiveRouter } = await import('./archive');
       const caller = archiveRouter.createCaller({ getWindow: () => null });
 
-      // Multi-select UIs can hand the same id over twice; a duplicated row breaks list rendering
-      // downstream and double-cancels the chat's flow runs.
-      const result = await caller.archiveBatch({ chatIds: ['c1', 'c1'] });
-      expect(result.map((c) => c.id)).toEqual(['c1']);
-    });
+      await expect(caller.archive({ id: 'c1' })).rejects.toThrow();
 
-    it('invalidates the git cache for batch-archived chats that own a worktree', async () => {
-      archiveChatLocalMock.mockReturnValue(
-        archivedRow(makeLocalChat({ id: 'c1', worktreePath: '/wt/c1', archivedAt: new Date() })),
-      );
-
-      const { archiveRouter } = await import('./archive');
-      const caller = archiveRouter.createCaller({ getWindow: () => null });
-      await caller.archiveBatch({ chatIds: ['c1'] });
-
-      // Single archive invalidates; batch archiving the same chat must not leave a stale status/diff
-      // entry keyed on a worktree the sidebar no longer shows.
-      const { gitCache } = await import('../../../git/cache');
-      expect(gitCache.invalidateStatus).toHaveBeenCalledWith('/wt/c1');
+      expect(atStop).toEqual(['stopped']);
     });
   });
 
@@ -508,21 +410,6 @@ describe('archiveRouter (local-first)', () => {
       expect(trackWorkspaceArchivedMock).not.toHaveBeenCalled();
       expect(killByWorkspaceIdMock).not.toHaveBeenCalled();
       expect(tearDownChatWorktreeMock).not.toHaveBeenCalled();
-    });
-
-    it('archiveBatch archives the other chats when one chat cannot stop its task', async () => {
-      archiveChatLocalMock.mockImplementation(
-        (_db: ReturnType<typeof getDatabase>, chatId: string) => {
-          if (chatId === 'c2') throw new Error('cancel refused');
-          return archivedRow(makeLocalChat({ id: chatId, archivedAt: new Date() }));
-        },
-      );
-
-      const { archiveRouter } = await import('./archive');
-      const caller = archiveRouter.createCaller({ getWindow: () => null });
-
-      const result = await caller.archiveBatch({ chatIds: ['c1', 'c2', 'c3'] });
-      expect(result.map((c) => c.id)).toEqual(['c1', 'c3']);
     });
   });
 });

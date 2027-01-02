@@ -33,7 +33,7 @@ const LITERAL_SUMMARY_TYPES = new Set(['run_command', 'condition', 'http_request
 const HANDLE_CLASS =
   "h-2.5! w-2.5! min-h-0! min-w-0! border-2! border-card! transition-[opacity,box-shadow] hover:ring-2 hover:ring-primary/40 after:absolute after:-inset-2 after:content-['']";
 
-type FlowStepNodeViewProps = {
+export type FlowStepNodeViewProps = {
   node: FlowNodeDef;
   index: number;
   isTrigger: boolean;
@@ -47,7 +47,7 @@ type FlowStepNodeViewProps = {
   customBlockIcon?: string;
   customFlowCanvasContext?: FlowNodeCanvasContext;
   flowDefaultProjectId?: string;
-  /** Scopes canvas execution overlay to the correct flow. */
+  /** Scopes canvas execution overlay to the correct flow; the memo in FlowNode compares it. */
   flowId?: string;
   /** When true, execution chrome is muted (run history inspection). */
   canvasHistoricalInspection?: boolean;
@@ -56,8 +56,6 @@ type FlowStepNodeViewProps = {
   onRequestAddStep: (sourceHandle: string | undefined) => void;
   /** Deep-link from the missing-project warning to the flow settings Project field. */
   onRequestOpenFlowSettings?: () => void;
-  /** When true: hides toolbar + add-step stubs; keeps Handles mounted (opacity-0) for edge anchoring. */
-  readOnly?: boolean;
   /** Fan Out only: resize floor, so the container can never be shrunk over its children. */
   fanOutMinSize?: { width: number; height: number };
 };
@@ -82,7 +80,6 @@ export function FlowStepNodeView({
   onDelete,
   onRequestAddStep,
   onRequestOpenFlowSettings,
-  readOnly = false,
   fanOutMinSize,
 }: FlowStepNodeViewProps): ReactElement {
   const [hovered, setHovered] = useState(false);
@@ -110,10 +107,9 @@ export function FlowStepNodeView({
     customFlowCanvasContext,
   );
   const summary = flowNodeSummaryLine(node, flowDefaultProjectId, customFlowCanvasContext);
-  const showToolbar = !readOnly && (hovered || isSelected) && !isTrigger;
+  const showToolbar = (hovered || isSelected) && !isTrigger;
   // A missing or unknown flow default is fixed flow-wide, so the warning deep-links to settings.
   const showSetProjectCta =
-    !readOnly &&
     !activeExecState &&
     !activeGhost &&
     onRequestOpenFlowSettings !== undefined &&
@@ -150,11 +146,7 @@ export function FlowStepNodeView({
 
   const execClass = activeGhost ? ghostClass : liveClass;
   // Edges carry the connections at rest; a step's handles appear once it is hovered or selected.
-  const handleVisibility = readOnly
-    ? ' opacity-0! pointer-events-none!'
-    : hovered || isSelected
-      ? ''
-      : ' opacity-0';
+  const handleVisibility = hovered || isSelected ? '' : ' opacity-0';
   const isFanOut = node.blockType === 'fan_out';
 
   // The single highest-severity node in the rehearsal gets the crimson at-risk halo.
@@ -169,7 +161,7 @@ export function FlowStepNodeView({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      {isFanOut && !readOnly && fanOutMinSize ? (
+      {isFanOut && fanOutMinSize ? (
         // Every border and corner resizes, like any card; styling lives in flowCanvasChrome.css.
         <NodeResizer
           minWidth={fanOutMinSize.width}
@@ -379,28 +371,26 @@ export function FlowStepNodeView({
             style={{ left: '65%' }}
             className={`${HANDLE_CLASS} !bg-rose-500${handleVisibility}`}
           />
-          {!readOnly && (
-            <div className="pointer-events-auto absolute left-0 top-full mt-2 flex w-full justify-between px-8">
-              {showAppendStubTrue ? (
-                <FlowStepAddHandle
-                  graphLength={graphLength}
-                  sourceHandle="true"
-                  onRequestAddStep={onRequestAddStep}
-                />
-              ) : (
-                <span className="w-8 shrink-0" aria-hidden />
-              )}
-              {showAppendStubFalse ? (
-                <FlowStepAddHandle
-                  graphLength={graphLength}
-                  sourceHandle="false"
-                  onRequestAddStep={onRequestAddStep}
-                />
-              ) : (
-                <span className="w-8 shrink-0" aria-hidden />
-              )}
-            </div>
-          )}
+          <div className="pointer-events-auto absolute left-0 top-full mt-2 flex w-full justify-between px-8">
+            {showAppendStubTrue ? (
+              <FlowStepAddHandle
+                graphLength={graphLength}
+                sourceHandle="true"
+                onRequestAddStep={onRequestAddStep}
+              />
+            ) : (
+              <span className="w-8 shrink-0" aria-hidden />
+            )}
+            {showAppendStubFalse ? (
+              <FlowStepAddHandle
+                graphLength={graphLength}
+                sourceHandle="false"
+                onRequestAddStep={onRequestAddStep}
+              />
+            ) : (
+              <span className="w-8 shrink-0" aria-hidden />
+            )}
+          </div>
         </>
       ) : isEnd ? null : (
         <>
@@ -412,7 +402,7 @@ export function FlowStepNodeView({
             style={isFanOut ? { top: 136 } : undefined}
             className={`${HANDLE_CLASS} !bg-muted-foreground/70${handleVisibility}`}
           />
-          {!readOnly && showAppendStubDefault ? (
+          {showAppendStubDefault ? (
             <div
               className={`pointer-events-auto absolute left-1/2 flex -translate-x-1/2 ${isFanOut ? '' : 'top-full mt-2'}`}
               style={isFanOut ? { top: 144 } : undefined}

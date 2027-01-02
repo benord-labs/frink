@@ -11,14 +11,14 @@ import {
   selectedAgentChatIdAtom,
   splitViewAtom,
 } from '../atoms';
-import { useSplitView } from './use-split-view';
+import { useSplitViewActions } from './use-split-view';
 
 function RemovePaneHarness({
   onDone,
 }: {
   onDone: (value: { selectedChatId: string | null; splitChatIds: (string | null)[] }) => void;
 }) {
-  const { removeFromSplit } = useSplitView();
+  const { removeFromSplit } = useSplitViewActions();
   const split = useAtomValue(splitViewAtom);
   const selectedChatId = useAtomValue(selectedAgentChatIdAtom);
   const setSplit = useSetAtom(splitViewAtom);
@@ -55,7 +55,7 @@ function CloseSplitHarness({
 }: {
   onDone: (value: { selectedChatId: string | null; splitChatIds: (string | null)[] }) => void;
 }) {
-  const { closeSplit } = useSplitView();
+  const { closeSplit } = useSplitViewActions();
   const split = useAtomValue(splitViewAtom);
   const selectedChatId = useAtomValue(selectedAgentChatIdAtom);
   const setSplit = useSetAtom(splitViewAtom);
@@ -93,7 +93,7 @@ function ShrinkFourGridToThreeHarness({
 }: {
   onDone: (value: { paneCount: number; layout: string }) => void;
 }) {
-  const { removeFromSplit } = useSplitView();
+  const { removeFromSplit } = useSplitViewActions();
   const split = useAtomValue(splitViewAtom);
   const setSplit = useSetAtom(splitViewAtom);
 
@@ -128,7 +128,7 @@ function ShrinkThreeBottomToTwoHarness({
 }: {
   onDone: (value: { paneCount: number; layout: string }) => void;
 }) {
-  const { removeFromSplit } = useSplitView();
+  const { removeFromSplit } = useSplitViewActions();
   const split = useAtomValue(splitViewAtom);
   const setSplit = useSetAtom(splitViewAtom);
 
@@ -156,7 +156,7 @@ function ShrinkThreeBottomToTwoHarness({
   return null;
 }
 
-describe('useSplitView', () => {
+describe('useSplitViewActions', () => {
   it('keeps the remaining real chat selected when collapsing 2 panes to single view', async () => {
     const onDone = vi.fn();
 

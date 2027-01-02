@@ -733,12 +733,6 @@ html.theme-switching *::after {
   background: hsl(var(--muted-foreground) / 0.5);
 }
 
-/* Disable text selection on UI elements */
-.no-select {
-  user-select: none;
-  -webkit-user-select: none;
-}
-
 /* Hide scrollbar but keep scroll functionality */
 .scrollbar-hide {
   -ms-overflow-style: none; /* IE and Edge */
@@ -1037,7 +1031,6 @@ html.theme-switching *::after {
 /* Touch target expansion to 44px (WCAG AAA) via invisible pseudo-element */
 .touch-target-h7 { @apply relative before:absolute before:-inset-2 before:content-['']; }
 .touch-target-h6 { @apply relative before:absolute before:inset-[-10px] before:content-['']; }
-.touch-target-h5 { @apply relative before:absolute before:-inset-3 before:content-['']; }
 
 /* ========================================
    Easter egg animations

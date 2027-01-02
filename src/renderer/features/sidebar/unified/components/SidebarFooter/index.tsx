@@ -13,7 +13,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../../componen
 import { useSettingsNavigation } from '../../../../../hooks/useSettingsNavigation';
 import { cn } from '../../../../../lib/utils';
 import { DISCORD_INVITE_URL, STRINGS, TIMING } from '../../constants';
-import { StatusDot } from '../StatusDot';
 
 const DiscordIcon = iconifyComponent(discordLogo);
 
