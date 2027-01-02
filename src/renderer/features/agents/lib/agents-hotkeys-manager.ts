@@ -16,6 +16,7 @@ import {
   type ShortcutActionId,
   toPlatformHotkey,
 } from '../../../lib/hotkeys';
+import { exceptBrowserKeys } from '../../../lib/browser/keys/browser-keys';
 import { isMac } from '../../../lib/utils';
 import {
   AGENT_ACTIONS,
@@ -295,8 +296,9 @@ export function useAgentsHotkeys(
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
+    const listener = exceptBrowserKeys(handleKeyDown);
+    window.addEventListener('keydown', listener, true);
+    return () => window.removeEventListener('keydown', listener, true);
   }, [enabled, handleHotkeyAction, getHotkeyForAction]);
 
   // General hotkey handler for remaining actions (editor tab cycle handled in early block above)
@@ -378,8 +380,9 @@ export function useAgentsHotkeys(
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
+    const listener = exceptBrowserKeys(handleKeyDown);
+    window.addEventListener('keydown', listener, true);
+    return () => window.removeEventListener('keydown', listener, true);
   }, [enabled, preventDefault, hotkeyMappings, handleHotkeyAction]);
 
   return {

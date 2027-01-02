@@ -25,6 +25,8 @@ function fakeActions() {
     closePage: vi.fn(),
     selectPage: vi.fn(),
     reopenPage: vi.fn(),
+    tabKey: vi.fn(async () => undefined),
+    focusPage: vi.fn(),
     control: vi.fn(),
     emulate: vi.fn(),
     sendErrors: vi.fn(),

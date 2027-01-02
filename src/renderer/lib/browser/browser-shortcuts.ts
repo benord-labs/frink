@@ -12,6 +12,7 @@ import { ALL_SHORTCUT_ACTIONS, getResolvedHotkey } from '../hotkeys/shortcut-reg
 import type { CustomHotkeysConfig } from '../hotkeys/types';
 import { isMacOS } from '../utils/platform';
 import type { BrowserActions } from './browser-actions';
+import { browserKeyChords, runBrowserKey } from './keys/browser-keys';
 
 export type BrowserShortcutBridge = Pick<BrowserBridgeApi, 'setShortcuts' | 'onShortcut'>;
 
@@ -64,7 +65,8 @@ export function forwardedHotkeys(config: CustomHotkeysConfig, isMac: boolean): s
     const hotkey = getResolvedHotkey(action.id, config);
     return hotkey ? [hotkey] : [];
   });
-  const all = [...app, ...[...PANEL_KEYS, ...PAGE_ZOOM_KEYS].map(([hotkey]) => hotkey)];
+  const panel = [...PANEL_KEYS, ...PAGE_ZOOM_KEYS].map(([hotkey]) => hotkey);
+  const all = [...app, ...panel];
   const editing = new Set(PAGE_EDITING_CHORDS.map((hotkey) => toPlatformHotkey(hotkey, isMac)));
   const platform = all.map((hotkey) => toPlatformHotkey(hotkey, isMac));
   return [...new Set(platform.filter((hotkey) => !editing.has(hotkey)))];
@@ -79,7 +81,7 @@ function matchPanelCommand(
   return hit?.[1] ?? null;
 }
 
-function asKeyboardInit(event: BrowserShortcutEvent): KeyboardEventInit & HotkeyEventLike {
+function asKeyboardInit(event: BrowserShortcutEvent) {
   return {
     key: event.key,
     code: event.code,
@@ -87,7 +89,8 @@ function asKeyboardInit(event: BrowserShortcutEvent): KeyboardEventInit & Hotkey
     ctrlKey: event.control,
     metaKey: event.meta,
     shiftKey: event.shift,
-  };
+    repeat: event.repeat,
+  } satisfies KeyboardEventInit & HotkeyEventLike;
 }
 
 const panelHandlers = new Map<string, Set<(command: BrowserPanelCommand) => void>>();
@@ -112,6 +115,7 @@ let stopForwarding: (() => void) | null = null;
 /** A chord pressed inside a page: the panel keys go to that chat's panel, the rest to the app. */
 function onForwardedShortcut(event: BrowserShortcutEvent): void {
   const init = asKeyboardInit(event);
+  if (runBrowserKey(event.chatId, init, true)) return;
   const command = matchPanelCommand(init, isMacOS(), [...PAGE_ZOOM_KEYS, ...PANEL_KEYS]);
   if (command) {
     for (const handler of panelHandlers.get(event.chatId) ?? []) handler(command);
@@ -132,7 +136,11 @@ export function useBrowserShortcutBridge(bridge?: BrowserShortcutBridge): void {
   const config = useAtomValue(customHotkeysAtom);
   useEffect(() => {
     const target = bridge ?? desktopBrowserBridge();
-    target?.setShortcuts({ hotkeys: forwardedHotkeys(config, isMacOS()) });
+    const isMac = isMacOS();
+    target?.setShortcuts({
+      hotkeys: forwardedHotkeys(config, isMac),
+      browserHotkeys: browserKeyChords(isMac),
+    });
   }, [bridge, config]);
   useEffect(() => {
     const target = bridge ?? desktopBrowserBridge();

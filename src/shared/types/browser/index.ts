@@ -184,7 +184,8 @@ export const BROWSER_CHANNELS = {
 } as const;
 
 /** Platform hotkey strings as the shortcut registry writes them, e.g. 'cmd+alt+b' or 'ctrl+k'. */
-export type BrowserShortcutsRequest = { hotkeys: string[] };
+/** `browserHotkeys` are the ones a web browser has; an added app's page keeps those. */
+export type BrowserShortcutsRequest = { hotkeys: string[]; browserHotkeys: string[] };
 
 /** `epoch` grows with every slot change; main ignores a hide older than the latest show. */
 export type BrowserPresentRequest = { chatId: string; bounds: ViewRect | null; epoch: number };
@@ -198,6 +199,8 @@ export type BrowserShortcutEvent = {
   control: boolean;
   meta: boolean;
   shift: boolean;
+  /** Sent again because the key is held down. */
+  repeat: boolean;
 };
 
 /** Exposed as `window.desktopApi.browser`. */
@@ -209,6 +212,9 @@ export type BrowserBridgeApi = {
   /** The app's hotkeys, as platform strings, that a focused page should hand back to the app. */
   setShortcuts: (request: BrowserShortcutsRequest) => void;
 };
+
+/** What a key does with a chat's tabs. */
+export type BrowserTabKey = 'close' | 'reopen' | 'next' | 'previous' | 'back' | 'forward';
 
 /** How a gated browser tool reached an origin. */
 export type BrowserGrantVia = 'loopback' | 'rule' | 'user' | 'auto';

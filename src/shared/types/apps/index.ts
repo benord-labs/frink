@@ -66,6 +66,10 @@ const APP_LINKS_PREFIX = 'app-links:';
 /** The key of the pages an app's links to other sites open in. */
 export const appLinksKey = (id: string): string => `${APP_LINKS_PREFIX}${id}`;
 
+/** An app's own page, or one its links opened: no tabs, so not a browser to the person. */
+export const isAppPageKey = (key: string): boolean =>
+  key.startsWith(appBrowserKey('')) || key.startsWith(APP_LINKS_PREFIX);
+
 /** The app such a key is of, or null for any other key. */
 export const appOfLinksKey = (key: string): string | null =>
   key.startsWith(APP_LINKS_PREFIX) ? key.slice(APP_LINKS_PREFIX.length) : null;

@@ -67,6 +67,7 @@ describe('browser preload bridge', () => {
       control: false,
       meta: true,
       shift: false,
+      repeat: false,
     };
     handler?.(event, shortcut);
     handler?.(event, { ...shortcut, meta: 'yes' });
@@ -77,9 +78,8 @@ describe('browser preload bridge', () => {
   });
 
   it('sends the app hotkeys on the channel main listens on', () => {
-    bridge.setShortcuts({ hotkeys: ['cmd+alt+b', 'cmd+k'] });
-    expect(renderer.send).toHaveBeenCalledWith('browser:shortcuts', {
-      hotkeys: ['cmd+alt+b', 'cmd+k'],
-    });
+    const request = { hotkeys: ['cmd+alt+b', 'cmd+k'], browserHotkeys: ['cmd+t'] };
+    bridge.setShortcuts(request);
+    expect(renderer.send).toHaveBeenCalledWith('browser:shortcuts', request);
   });
 });

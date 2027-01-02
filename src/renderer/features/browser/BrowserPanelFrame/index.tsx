@@ -1,11 +1,13 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { WindowsTitleBar } from '@/components/windows-title-bar';
+import { markBrowserPanel } from '@/lib/browser/keys/browser-keys';
 import { hasOpenDialogLayer, hasOpenModal } from '@/lib/has-open-dialog-layer';
 import { cn } from '@/lib/utils';
 import { isWindows } from '@/lib/utils/platform';
 
 type Props = {
+  chatId: string;
   fullScreen: boolean;
   escapeBlocked: boolean;
   onExit: () => void;
@@ -21,7 +23,11 @@ const onlyTooltipTakesEscape = (): boolean =>
   !hasOpenModal() &&
   !document.activeElement?.matches(TYPES);
 
-function useFullScreenEscape({ fullScreen, escapeBlocked, onExit }: Omit<Props, 'children'>) {
+function useFullScreenEscape({
+  fullScreen,
+  escapeBlocked,
+  onExit,
+}: Omit<Props, 'chatId' | 'children'>) {
   useEffect(() => {
     if (!fullScreen) return;
     let isTooltip = false;
@@ -48,7 +54,7 @@ function useFullScreenEscape({ fullScreen, escapeBlocked, onExit }: Omit<Props, 
 }
 
 /** Move one portal host, rather than changing the portal target and remounting its children. */
-export function BrowserPanelFrame({ children, ...options }: Props) {
+export function BrowserPanelFrame({ chatId, children, ...options }: Props) {
   const { fullScreen } = options;
   const anchor = useRef<HTMLDivElement>(null);
   const [host] = useState(() => document.createElement('div'));
@@ -57,7 +63,7 @@ export function BrowserPanelFrame({ children, ...options }: Props) {
   useLayoutEffect(() => {
     const focused = host.contains(document.activeElement) ? document.activeElement : null;
     host.className = cn(
-      'flex min-h-0 min-w-0 flex-1 flex-col',
+      'flex min-h-0 min-w-0 flex-1 flex-col outline-none',
       fullScreen && 'fixed inset-0 z-40 bg-background text-foreground',
     );
     host.toggleAttribute('data-native-view-occluder', fullScreen);
@@ -70,6 +76,7 @@ export function BrowserPanelFrame({ children, ...options }: Props) {
     else if (fullScreen) host.focus({ preventScroll: true });
   }, [fullScreen, host]);
 
+  useLayoutEffect(() => markBrowserPanel(host, chatId), [chatId, host]);
   useLayoutEffect(() => () => host.remove(), [host]);
 
   return (
