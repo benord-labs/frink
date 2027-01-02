@@ -9,7 +9,12 @@ import {
   restoreSeededPendingQuestions,
 } from './pending-question-recovery';
 
-type LiveStreamHeader = { subChatId: string; assistantMessageId?: string; streamEpoch: string };
+type LiveStreamHeader = {
+  subChatId: string;
+  assistantMessageId?: string;
+  streamEpoch: string;
+  startedAt?: number;
+};
 
 type RecoverySeedProjection = {
   streams: Array<{
@@ -33,6 +38,7 @@ type EpochEvent = {
   subChatId: string;
   assistantMessageId?: string;
   streamEpoch?: string;
+  startedAt?: number;
 };
 
 type GenericDesktopListener = (
@@ -45,7 +51,7 @@ type DesktopApi = NonNullable<(typeof window)['desktopApi']>;
 export type LiveRunSyncDependencies = {
   desktopApi: DesktopApi;
   socket: LiveRunSocketClient | undefined;
-  publish: (subChatId: string, live: boolean, settling: boolean) => void;
+  publish: (subChatId: string, live: boolean, settling: boolean, startedAt: number | null) => void;
   applyQuestionChunk: ApplyQuestionChunk;
   /** The live run's provider-retry words, or null once the run moves on or ends. */
   showRetry: (subChatId: string, text: string | null) => void;
@@ -55,6 +61,8 @@ export type LiveRunSyncDependencies = {
 type LiveRunSyncState = {
   dependencies: LiveRunSyncDependencies;
   epochsBySubChat: Map<string, Set<string>>;
+  /** When each sub-chat's live run began (epoch ms); gone once it ends or is only settling. */
+  startedAtBySubChat: Map<string, number>;
   terminalEpochs: Set<string>;
   /** Epochs parked between wake bursts: not terminal (a tagged burst may resume them), but a
    * header snapshot pulled before the park must not mark them live again. */
@@ -100,6 +108,7 @@ function createLiveRunSyncState(dependencies: LiveRunSyncDependencies): LiveRunS
   return {
     dependencies,
     epochsBySubChat: new Map(),
+    startedAtBySubChat: new Map(),
     terminalEpochs: new Set(),
     heldEpochs: new Set(),
     retryEpochBySubChat: new Map(),
@@ -131,7 +140,10 @@ function publishLiveRunState(state: LiveRunSyncState, subChatId: string): void {
   const settling =
     !starting && epochs.length > 0 && epochs.every((epoch) => state.terminalEpochs.has(epoch));
   endStaleRetry(state, subChatId, epochs);
-  state.dependencies.publish(subChatId, starting || epochs.length > 0, settling);
+  const live = starting || epochs.length > 0;
+  if (!live || settling) state.startedAtBySubChat.delete(subChatId);
+  const startedAt = state.startedAtBySubChat.get(subChatId) ?? null;
+  state.dependencies.publish(subChatId, live, settling, startedAt);
 }
 
 /** Every lifecycle change publishes, so this is where a retry ends when its own epoch stops streaming:
@@ -158,6 +170,10 @@ function addProvisionalRun(state: LiveRunSyncState, event: EpochEvent): void {
   const key = presentationKey(event);
   if (!key) return;
   state.provisionalSubChatByPresentation.set(key, event.subChatId);
+  // A message that replaces a run still going carries its time on.
+  if (!state.startedAtBySubChat.has(event.subChatId)) {
+    state.startedAtBySubChat.set(event.subChatId, Date.now());
+  }
   publishLiveRunState(state, event.subChatId);
 }
 
@@ -194,6 +210,9 @@ function addLiveEpoch(state: LiveRunSyncState, event: EpochEvent): boolean {
   const epochs = state.epochsBySubChat.get(event.subChatId) ?? new Set<string>();
   epochs.add(event.streamEpoch);
   state.epochsBySubChat.set(event.subChatId, epochs);
+  // After a reload a chunk can arrive before main's header, which knows the earlier, true start.
+  const known = state.startedAtBySubChat.get(event.subChatId) ?? Date.now();
+  state.startedAtBySubChat.set(event.subChatId, Math.min(known, event.startedAt ?? known));
   publishLiveRunState(state, event.subChatId);
   return true;
 }

@@ -348,16 +348,17 @@ export function finishHeldLiveStreams(subChatId: string): Array<{
   return finished;
 }
 
-export function listLiveStreamHeaders(): Array<{
+type LiveStreamHeader = {
   subChatId: string;
   assistantMessageId?: string;
   streamEpoch: string;
-}> {
+  /** When the run began (epoch ms), known while its execution is active. */
+  startedAt?: number;
+};
+
+export function listLiveStreamHeaders(): LiveStreamHeader[] {
   pruneTerminals();
-  const result = new Map<
-    string,
-    { subChatId: string; assistantMessageId?: string; streamEpoch: string }
-  >();
+  const result = new Map<string, LiveStreamHeader>();
   const visibleRecords = [...records.values()].filter(
     (record) => record.status === 'active' || record.status === 'settling',
   );
@@ -386,11 +387,13 @@ export function listLiveStreamHeaders(): Array<{
       subChatId: header.subChatId,
       assistantMessageId: header.assistantMessageId,
       streamEpoch: header.streamEpoch,
+      startedAt: header.startedAt,
     });
   }
   for (const record of visibleRecords) {
     if (!isCurrentRecord(record)) continue;
     result.set(record.streamEpoch, {
+      ...result.get(record.streamEpoch),
       subChatId: record.subChatId,
       assistantMessageId: record.assistantMessageId,
       streamEpoch: record.streamEpoch,

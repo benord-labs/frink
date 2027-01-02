@@ -6,6 +6,7 @@ import {
   providerRetryTextAtomFamily,
   runLiveAtomFamily,
   runSettlingAtomFamily,
+  runStartedAtAtomFamily,
   wakeHoldAdoptedAtomFamily,
 } from '../../../../lib/stores/active-transport-registry';
 import { type LiveRunSocketClient, startLiveRunSync } from '../../../../lib/stores/live-run-sync';
@@ -22,9 +23,15 @@ function showProviderRetry(subChatId: string, text: string | null): void {
   appStore.set(providerRetryTextAtomFamily(subChatId), text);
 }
 
-function publishLiveRunState(subChatId: string, live: boolean, settling: boolean): void {
+function publishLiveRunState(
+  subChatId: string,
+  live: boolean,
+  settling: boolean,
+  startedAt: number | null,
+): void {
   appStore.set(runLiveAtomFamily(subChatId), live);
   appStore.set(runSettlingAtomFamily(subChatId), settling);
+  appStore.set(runStartedAtAtomFamily(subChatId), startedAt);
   // A transport this window owns is the status owner for its own turn; only observed runs
   // (no local transport) take their presentation status from this lane.
   if (hasActiveTransport(subChatId)) {

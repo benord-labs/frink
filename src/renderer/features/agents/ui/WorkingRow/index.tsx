@@ -2,7 +2,10 @@ import { atom, useAtomValue } from 'jotai';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { formatWorkingLabel } from '../../../../../shared/lib/elapsed-time/format-elapsed-time';
 import { tickTextContent } from '../../../../lib/agent-chat/work-log/second-tick';
-import { providerRetryTextAtomFamily } from '../../../../lib/stores/active-transport-registry';
+import {
+  providerRetryTextAtomFamily,
+  runStartedAtAtomFamily,
+} from '../../../../lib/stores/active-transport-registry';
 import {
   useStableStreaming,
   useStreamingStretch,
@@ -19,8 +22,8 @@ type WorkingRowProps = {
   isStreaming: boolean;
 };
 
-/** Mounted for one streaming stretch, so a new turn times from its own mount. A wake burst carries
- * on the turn whose message it writes into, which says when that turn began. */
+/** Times from the earliest start known: this row's mount (before main reports the run), the run's
+ * own start (a chat reopened mid-run), or the turn a wake burst carries on, from its message. */
 function WorkingLine({ subChatId, messageId = '' }: Omit<WorkingRowProps, 'isStreaming'>) {
   const [mountedAt] = useState(Date.now);
   const turnStartedAt = useAtomValue(
@@ -29,7 +32,8 @@ function WorkingLine({ subChatId, messageId = '' }: Omit<WorkingRowProps, 'isStr
       [messageId],
     ),
   );
-  const startedAt = turnStartedAt ?? mountedAt;
+  const runStartedAt = useAtomValue(runStartedAtAtomFamily(subChatId));
+  const startedAt = Math.min(mountedAt, runStartedAt ?? mountedAt, turnStartedAt ?? mountedAt);
   const isCompacting = useAtomValue(compactingForSubChatAtomFamily(subChatId));
   const retryText = useAtomValue(providerRetryTextAtomFamily(subChatId));
   const isWaiting = useAtomValue(

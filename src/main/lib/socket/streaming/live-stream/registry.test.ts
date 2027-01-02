@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type AssistantPartShape,
   applyAssistantChunkToParts,
@@ -46,6 +46,23 @@ describe('live stream recovery registry', () => {
     replaceActiveExecutionController('sub', new AbortController());
 
     expect(getExecutionStreamEpoch('sub', 'assistant')).toBe(before);
+  });
+
+  it('tells a reloaded window when the work began, across a run that replaced another', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const start = (assistantMessageId: string) => {
+      setActiveExecution('sub', new AbortController(), 7, { chatId: 'chat', assistantMessageId });
+      const streamEpoch = resolveLiveStreamEpoch('sub', assistantMessageId);
+      recordLiveStreamStart({ chatId: 'chat', subChatId: 'sub', assistantMessageId, streamEpoch });
+      return listLiveStreamHeaders().find((header) => header.streamEpoch === streamEpoch);
+    };
+
+    expect(start('first')?.startedAt).toBe(1_000);
+    now.mockReturnValue(61_000);
+    expect(start('replacement')?.startedAt).toBe(1_000);
+    deleteActiveExecution('sub');
+    expect(start('next')?.startedAt).toBe(61_000);
+    now.mockRestore();
   });
 
   it('lists unfinished streams with the newest part of each', () => {
