@@ -6,7 +6,7 @@ import type { Job } from './cases';
 type Tool = { name: string; description?: string; inputSchema: unknown };
 export type Told = { prompt: string; tools: Tool[] };
 
-const load = (root: string, file: string) => import(join(root, 'src/main/lib', file));
+export const load = (root: string, file: string) => import(join(root, 'src/main/lib', file));
 
 async function readBaseTools(root: string): Promise<Tool[]> {
   const { getRuntimeBaseTools } = await load(root, 'mcp/dynamic-chat-tool-catalog.ts');
