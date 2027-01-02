@@ -6,10 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as shellEnv from '../shell-env';
 import { isFrinkManagedWorktree } from './ownership';
 
-/** Read once for each answer that comes from git. */
-const gitEnv = vi
-  .spyOn(shellEnv, 'getGitEnv')
-  .mockResolvedValue({ PATH: process.env.PATH ?? '', HOME: tmpdir() });
+/** Runs for each answer that comes from git. */
+const runGit = vi.spyOn(shellEnv, 'execGit');
 
 describe('isFrinkManagedWorktree', () => {
   let base: string;
@@ -17,7 +15,7 @@ describe('isFrinkManagedWorktree', () => {
   let gitDir: string;
 
   beforeEach(() => {
-    gitEnv.mockClear();
+    runGit.mockClear();
     base = realpathSync(mkdtempSync(join(tmpdir(), 'frink-ownership-')));
     const repo = join(base, 'repo');
     worktree = join(base, 'wt');
@@ -36,7 +34,7 @@ describe('isFrinkManagedWorktree', () => {
     expect(await isFrinkManagedWorktree(worktree)).toBe(false);
     writeFileSync(join(gitDir, 'config.worktree'), '[core]\n\thooksPath = .husky/_\n');
     expect(await isFrinkManagedWorktree(worktree)).toBe(false);
-    expect(gitEnv).not.toHaveBeenCalled();
+    expect(runGit).not.toHaveBeenCalled();
   });
 
   it('finds the marker in any spelling git accepts, through a relative pointer', async () => {
@@ -48,7 +46,7 @@ describe('isFrinkManagedWorktree', () => {
   it('leaves the answer to git when the file mentions the marker but does not set it', async () => {
     writeFileSync(join(gitDir, 'config.worktree'), '# [frink] managed = true\n');
     expect(await isFrinkManagedWorktree(worktree)).toBe(false);
-    expect(gitEnv).toHaveBeenCalledTimes(1);
+    expect(runGit).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -59,6 +57,6 @@ describe('isFrinkManagedWorktree', () => {
   ])('leaves the answer to git when %s', async (_case, damage) => {
     damage();
     expect(await isFrinkManagedWorktree(worktree)).toBe(false);
-    expect(gitEnv).toHaveBeenCalledTimes(1);
+    expect(runGit).toHaveBeenCalled();
   });
 });

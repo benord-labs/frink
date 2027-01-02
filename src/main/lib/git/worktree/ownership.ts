@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import log from 'electron-log';
-import { getGitEnv } from '../shell-env';
+import { execGit } from '../shell-env';
 
 const execFileAsync = promisify(execFile);
 const FRINK_MANAGED_WORKTREE_CONFIG_KEY = 'frink.managed';
@@ -91,16 +91,13 @@ export async function isFrinkManagedWorktree(worktreePath: string): Promise<bool
   // Two git processes per worktree would hold back the app window at launch
   if (!(await mayHoldOwnershipFlag(worktreePath))) return false;
   try {
-    const env = await getGitEnv();
-    const { stdout: extension } = await execFileAsync(
-      'git',
+    const { stdout: extension } = await execGit(
       ['-C', worktreePath, 'config', '--local', '--bool', '--get', 'extensions.worktreeConfig'],
-      { env, timeout: 10_000 },
+      { timeout: 10_000 },
     );
     if (extension.trim() !== 'true') return false;
 
-    const { stdout } = await execFileAsync(
-      'git',
+    const { stdout } = await execGit(
       [
         '-C',
         worktreePath,
@@ -110,7 +107,7 @@ export async function isFrinkManagedWorktree(worktreePath: string): Promise<bool
         '--get',
         FRINK_MANAGED_WORKTREE_CONFIG_KEY,
       ],
-      { env, timeout: 10_000 },
+      { timeout: 10_000 },
     );
     return stdout.trim() === 'true';
   } catch {
