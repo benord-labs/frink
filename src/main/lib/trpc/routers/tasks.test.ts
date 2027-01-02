@@ -24,11 +24,8 @@ const getTasksWithProjectPaginatedMock = vi.fn();
 const getTaskCountsMock = vi.fn();
 const updateTaskStatusMock = vi.fn();
 const cancelWorkQueueTaskMock = vi.fn();
-const cancelAllPendingTasksMock = vi.fn();
-const completeAllDoneTasksMock = vi.fn();
 const completeDoneTasksForFlowRunMock = vi.fn();
 const deleteTasksMatchingStatusesMock = vi.fn();
-const reassignTaskDetailedMock = vi.fn();
 const startExecutionFromReviewDetailedMock = vi.fn();
 const deleteTaskDetailedMock = vi.fn();
 const getTaskByIdMock = vi.fn();
@@ -74,11 +71,8 @@ vi.mock('../../db/repos/tasks', () => ({
   getTaskCounts: getTaskCountsMock,
   startExecutionFromReviewDetailed: startExecutionFromReviewDetailedMock,
   updateTaskStatus: updateTaskStatusMock,
-  cancelAllPendingTasks: cancelAllPendingTasksMock,
-  completeAllDoneTasks: completeAllDoneTasksMock,
   completeDoneTasksForFlowRun: completeDoneTasksForFlowRunMock,
   deleteTasksMatchingStatuses: deleteTasksMatchingStatusesMock,
-  reassignTaskDetailed: reassignTaskDetailedMock,
   retryTaskDetailed: retryTaskDetailedMock,
   parseResultRecord: (result: TaskResultRecord | null | undefined) => result ?? {},
 }));
@@ -148,11 +142,8 @@ describe('tasksRouter status schema', () => {
     getTaskCountsMock.mockReset();
     updateTaskStatusMock.mockReset();
     cancelWorkQueueTaskMock.mockReset();
-    cancelAllPendingTasksMock.mockReset();
-    completeAllDoneTasksMock.mockReset();
     completeDoneTasksForFlowRunMock.mockReset();
     deleteTasksMatchingStatusesMock.mockReset();
-    reassignTaskDetailedMock.mockReset();
     startExecutionFromReviewDetailedMock.mockReset();
     deleteTaskDetailedMock.mockReset();
     createTaskMock.mockResolvedValue({ id: 'task-1', source: 'manual' });
@@ -174,12 +165,7 @@ describe('tasksRouter status schema', () => {
     });
     updateTaskStatusMock.mockResolvedValue({ id: 'task-1', status: 'running' });
     cancelWorkQueueTaskMock.mockResolvedValue({ task: { id: 'task-1', status: 'failed' } });
-    cancelAllPendingTasksMock.mockResolvedValue({ cancelledCount: 3 });
-    completeAllDoneTasksMock.mockResolvedValue({ completedCount: 0 });
     deleteTasksMatchingStatusesMock.mockResolvedValue(0);
-    reassignTaskDetailedMock.mockResolvedValue({
-      task: { id: 'task-1', status: 'pending', projectId: 'project-2' },
-    });
     startExecutionFromReviewDetailedMock.mockResolvedValue({
       task: { id: 'task-1', status: 'running', result: {} },
     });
@@ -1163,65 +1149,6 @@ describe('tasksRouter status schema', () => {
     await expect(caller.cancel(taskId)).rejects.toThrow('bad request');
   });
 
-  it('reassign routes through cloud helper', async () => {
-    const { tasksRouter } = await import('./tasks');
-    const caller = tasksRouter.createCaller({ getWindow: () => null });
-
-    await expect(
-      caller.reassign({
-        taskId: '11111111-1111-4111-8111-111111111111',
-        projectId: '22222222-2222-4222-8222-222222222222',
-      }),
-    ).resolves.toEqual({ id: 'task-1', status: 'pending', projectId: 'project-2' });
-    expect(reassignTaskDetailedMock).toHaveBeenCalledWith(
-      expect.anything(),
-      '11111111-1111-4111-8111-111111111111',
-      '22222222-2222-4222-8222-222222222222',
-    );
-  });
-
-  it('reassign throws when target/task is not found', async () => {
-    const { tasksRouter } = await import('./tasks');
-    const caller = tasksRouter.createCaller({ getWindow: () => null });
-    reassignTaskDetailedMock.mockResolvedValueOnce({ task: null, reason: 'not_found' });
-
-    await expect(
-      caller.reassign({
-        taskId: '11111111-1111-4111-8111-111111111111',
-        projectId: '22222222-2222-4222-8222-222222222222',
-      }),
-    ).rejects.toThrow('not found');
-  });
-
-  it('reassign throws when task is not pending', async () => {
-    const { tasksRouter } = await import('./tasks');
-    const caller = tasksRouter.createCaller({ getWindow: () => null });
-    reassignTaskDetailedMock.mockResolvedValueOnce({ task: null, reason: 'invalid_state' });
-
-    await expect(
-      caller.reassign({
-        taskId: '11111111-1111-4111-8111-111111111111',
-        projectId: '22222222-2222-4222-8222-222222222222',
-      }),
-    ).rejects.toThrow('Only pending tasks can be reassigned');
-  });
-
-  it('reassign throws when task is flow-linked shell (not reassignable)', async () => {
-    const { tasksRouter } = await import('./tasks');
-    const caller = tasksRouter.createCaller({ getWindow: () => null });
-    reassignTaskDetailedMock.mockResolvedValueOnce({
-      task: null,
-      reason: 'flow_shell_not_reassignable',
-    });
-
-    await expect(
-      caller.reassign({
-        taskId: '11111111-1111-4111-8111-111111111111',
-        projectId: '22222222-2222-4222-8222-222222222222',
-      }),
-    ).rejects.toThrow('This task is a flow-linked shell task and cannot be reassigned');
-  });
-
   it('accepts text project id for create and routes through cloud helper', async () => {
     const { tasksRouter } = await import('./tasks');
     const caller = tasksRouter.createCaller({ getWindow: () => null });
@@ -1239,47 +1166,6 @@ describe('tasksRouter status schema', () => {
         projectId: 'project/1',
         description: 'Run task',
       }),
-    );
-  });
-
-  it('createForRemoteChat routes through cloud helper with result payload', async () => {
-    const { tasksRouter } = await import('./tasks');
-    const caller = tasksRouter.createCaller({ getWindow: () => null });
-
-    await caller.createForRemoteChat({
-      projectId: '33333333-3333-4333-8333-333333333333',
-      chatId: '11111111-1111-4111-8111-111111111111',
-      subChatId: '22222222-2222-4222-8222-222222222222',
-      message: 'Continue this work',
-    });
-
-    expect(createTaskMock).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        projectId: '33333333-3333-4333-8333-333333333333',
-        source: 'chat-continuation',
-        result: {
-          chatId: '11111111-1111-4111-8111-111111111111',
-          subChatId: '22222222-2222-4222-8222-222222222222',
-        },
-      }),
-    );
-  });
-
-  it('createForRemoteChat accepts text (cuid2) projectId', async () => {
-    const { tasksRouter } = await import('./tasks');
-    const caller = tasksRouter.createCaller({ getWindow: () => null });
-
-    await caller.createForRemoteChat({
-      projectId: 'project/legacy-text-id',
-      chatId: '11111111-1111-4111-8111-111111111111',
-      subChatId: '22222222-2222-4222-8222-222222222222',
-      message: 'Continue',
-    });
-
-    expect(createTaskMock).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ projectId: 'project/legacy-text-id' }),
     );
   });
 
@@ -1378,24 +1264,6 @@ describe('tasksRouter status schema', () => {
 
     await expect(caller.listCounts()).resolves.toEqual({ pending: 0, total: 0, inbox: 0 });
     expect(getTaskCountsMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('cancelAllPending routes through cloud helper', async () => {
-    const { tasksRouter } = await import('./tasks');
-    const caller = tasksRouter.createCaller({ getWindow: () => null });
-    cancelAllPendingTasksMock.mockResolvedValueOnce({ cancelledCount: 7 });
-
-    await expect(caller.cancelAllPending()).resolves.toEqual({ cancelledCount: 7 });
-    expect(cancelAllPendingTasksMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('completeAllDone routes through cloud helper', async () => {
-    const { tasksRouter } = await import('./tasks');
-    const caller = tasksRouter.createCaller({ getWindow: () => null });
-    completeAllDoneTasksMock.mockResolvedValueOnce({ completedCount: 5 });
-
-    await expect(caller.completeAllDone()).resolves.toEqual({ completedCount: 5 });
-    expect(completeAllDoneTasksMock).toHaveBeenCalledTimes(1);
   });
 
   it('deleteMatching routes through cloud helper', async () => {

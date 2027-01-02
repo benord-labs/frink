@@ -8,12 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../db/schema';
 import { freshDb, type TestDb } from '../db/test-utils/fresh-db';
 import type { GitRemoteInfo } from '../git';
-import {
-  createGitHubCloner,
-  createProjectAtPath,
-  type GitHubCloneDeps,
-  openProjectAtPath,
-} from '.';
+import { createGitHubCloner, type GitHubCloneDeps, openProjectAtPath } from '.';
 
 const NO_REMOTE: GitRemoteInfo = {
   remoteUrl: null,
@@ -81,20 +76,6 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = () => new Promise((r) => setTimeout(r, 50));
 const clonePathFor = (owner: string, repo: string) => join(home, '.frink', 'repos', owner, repo);
 const projectRows = () => db.select().from(schema.projects);
-
-describe('createProjectAtPath', () => {
-  it('resolves two concurrent same-path creates to one row', async () => {
-    const release = gateGitInfo();
-    const a = createProjectAtPath(deps(), '/repos/shared');
-    const b = createProjectAtPath(deps(), '/repos/shared');
-    await tick();
-    release();
-    const [ra, rb] = await Promise.all([a, b]);
-    expect(rb.id).toBe(ra.id);
-    expect(ra.name).toBe('shared');
-    expect(await projectRows()).toHaveLength(1);
-  });
-});
 
 describe('openProjectAtPath', () => {
   it('creates a project named after the folder, with its git remote', async () => {

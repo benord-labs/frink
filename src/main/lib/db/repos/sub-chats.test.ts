@@ -26,7 +26,7 @@ import {
   updateSubChatMessages,
   upsertAssistantMessage,
 } from './sub-chats';
-import { getFlowDriveInfoForSubChat, isSubChatDrivenByActiveFlowTask } from './tasks';
+import { getFlowDriveInfoForSubChat } from './tasks';
 
 /** The corruption capture is fire-and-forget behind a lazy import; observe it through the seam. */
 const captureMainException = vi.fn();
@@ -419,58 +419,6 @@ describe('pickOldestSubChat', () => {
   });
 });
 
-// Guards the chat-plan-card suppression signal: a flow task driving a sub-chat (running or paused
-// at plan_ready/awaiting_input) reads as flow-driven so the in-chat Approve is suppressed; a
-// finished flow task or a non-flow task must NOT (a later interactive plan turn keeps its Approve).
-describe('isSubChatDrivenByActiveFlowTask', () => {
-  async function seedTask(
-    fdb: TestDb,
-    opts: { source: string; status: string; subChatId: string | null },
-  ) {
-    await fdb.insert(schema.tasks).values({
-      description: 'd',
-      source: opts.source,
-      status: opts.status as never,
-      result: opts.subChatId ? { subChatId: opts.subChatId } : {},
-    });
-  }
-
-  it('true when a running flow task drives the sub-chat', async () => {
-    const fdb = freshDb();
-    await seedTask(fdb, { source: 'flow', status: 'running', subChatId: 'sc-run' });
-    expect(await isSubChatDrivenByActiveFlowTask(fdb, 'sc-run')).toBe(true);
-  });
-
-  it('true while the flow is paused at plan_ready (the suppression window)', async () => {
-    const fdb = freshDb();
-    await seedTask(fdb, { source: 'flow', status: 'plan_ready', subChatId: 'sc-plan' });
-    expect(await isSubChatDrivenByActiveFlowTask(fdb, 'sc-plan')).toBe(true);
-  });
-
-  it('false for a finished flow task — interactive turns in the chat keep Approve', async () => {
-    const fdb = freshDb();
-    await seedTask(fdb, { source: 'flow', status: 'done', subChatId: 'sc-done' });
-    await seedTask(fdb, { source: 'flow', status: 'completed', subChatId: 'sc-comp' });
-    expect(await isSubChatDrivenByActiveFlowTask(fdb, 'sc-done')).toBe(false);
-    expect(await isSubChatDrivenByActiveFlowTask(fdb, 'sc-comp')).toBe(false);
-  });
-
-  it('false for a non-flow task driving the sub-chat, and for unknown/empty input', async () => {
-    const fdb = freshDb();
-    await seedTask(fdb, { source: 'trigger', status: 'running', subChatId: 'sc-trig' });
-    expect(await isSubChatDrivenByActiveFlowTask(fdb, 'sc-trig')).toBe(false);
-    expect(await isSubChatDrivenByActiveFlowTask(fdb, 'sc-none')).toBe(false);
-    expect(await isSubChatDrivenByActiveFlowTask(fdb, '')).toBe(false);
-  });
-
-  it('scopes to the queried sub-chat — a running flow on another sub-chat does not match (multi-pane)', async () => {
-    const fdb = freshDb();
-    await seedTask(fdb, { source: 'flow', status: 'running', subChatId: 'sc-a' });
-    expect(await isSubChatDrivenByActiveFlowTask(fdb, 'sc-a')).toBe(true);
-    expect(await isSubChatDrivenByActiveFlowTask(fdb, 'sc-b')).toBe(false);
-  });
-});
-
 // `autoApprovePlan` selects the auto-approve plan turn (startMode='plan' + skipReview) from the task
 // driving THIS sub-chat — NOT the chat's pinned taskId, which stays linked to the first node (often
 // `execute`). Getting this wrong is the original bug: the executor read the stale execute task and
@@ -479,6 +427,7 @@ describe('getFlowDriveInfoForSubChat', () => {
   async function seedFlowTask(
     fdb: TestDb,
     opts: {
+      source?: string;
       status: string;
       subChatId: string;
       startMode?: string;
@@ -495,7 +444,7 @@ describe('getFlowDriveInfoForSubChat', () => {
       .insert(schema.tasks)
       .values({
         description: 'd',
-        source: 'flow',
+        source: opts.source ?? 'flow',
         status: opts.status as never,
         result,
         ...(opts.createdAt ? { createdAt: opts.createdAt } : {}),
@@ -561,6 +510,18 @@ describe('getFlowDriveInfoForSubChat', () => {
       autoApprovePlan: false,
       taskId: id,
     });
+  });
+
+  it('active while the flow is paused at plan_ready, so the chat hides its own Approve', async () => {
+    const fdb = freshDb();
+    await seedFlowTask(fdb, { status: 'plan_ready', subChatId: 'sc' });
+    expect((await getFlowDriveInfoForSubChat(fdb, 'sc')).active).toBe(true);
+  });
+
+  it('inactive for a running non-flow task', async () => {
+    const fdb = freshDb();
+    await seedFlowTask(fdb, { source: 'trigger', status: 'running', subChatId: 'sc' });
+    expect((await getFlowDriveInfoForSubChat(fdb, 'sc')).active).toBe(false);
   });
 
   it('inactive (and not auto-approve) when no flow task drives the sub-chat or input is empty', async () => {

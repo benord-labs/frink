@@ -1,5 +1,5 @@
 /**
- * Unit suite for the sub-chat message parse/paginate utilities behind
+ * Unit suite for the sub-chat message paginate utility behind
  * `getSubChatMessages`. The cases pin the truncation contract the renderer's
  * older-message pagination depends on: `before` anchors the FIRST matching id,
  * a missing anchor yields an empty window rather than throwing, and `limit: 0`
@@ -8,41 +8,11 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { paginateMessages, parseMessages } from './messages-utils';
+import { paginateMessages } from './messages-utils';
 
 type Msg = { id?: string };
 
 const msgs = (...ids: string[]): Msg[] => ids.map((id) => ({ id }));
-
-describe('parseMessages parity', () => {
-  const cases: { name: string; raw: unknown; expected: Msg[] }[] = [
-    {
-      name: 'array input is returned unchanged',
-      raw: [{ id: 'a' }, { id: 'b' }],
-      expected: [{ id: 'a' }, { id: 'b' }],
-    },
-    { name: 'empty array passthrough', raw: [], expected: [] },
-    {
-      name: 'JSON string encoding an array is parsed',
-      raw: '[{"id":"a"},{"id":"b"}]',
-      expected: [{ id: 'a' }, { id: 'b' }],
-    },
-    { name: 'malformed JSON string yields []', raw: '[{bad json', expected: [] },
-    { name: 'empty string yields []', raw: '', expected: [] },
-    { name: 'JSON object string yields []', raw: '{}', expected: [] },
-    { name: 'JSON number string yields []', raw: '5', expected: [] },
-    { name: 'JSON boolean string yields []', raw: 'true', expected: [] },
-    { name: 'JSON null string yields []', raw: 'null', expected: [] },
-    { name: 'number input yields []', raw: 42, expected: [] },
-    { name: 'null input yields []', raw: null, expected: [] },
-    { name: 'undefined input yields []', raw: undefined, expected: [] },
-    { name: 'plain object input yields []', raw: { id: 'a' }, expected: [] },
-  ];
-
-  it.each(cases)('$name', ({ raw, expected }) => {
-    expect(parseMessages(raw)).toEqual(expected);
-  });
-});
 
 describe('paginateMessages parity', () => {
   const cases: {

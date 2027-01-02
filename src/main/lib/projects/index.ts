@@ -71,16 +71,6 @@ export async function openProjectAtPath(deps: ProjectCreationDeps, path: string)
   return project;
 }
 
-/** The existing project for `path`, else a new one named `name` (or the folder name). */
-export async function createProjectAtPath(
-  deps: ProjectCreationDeps,
-  path: string,
-  name?: string,
-): Promise<Project> {
-  const existing = await getProjectByPath(deps.getDb(), path);
-  return existing ?? registerAtPath(deps, name || basename(path), path);
-}
-
 const GIT_SUFFIX_REGEX = /\.git$/;
 const SCHEME_URL_REGEX = /^(https?|ssh):\/\//i;
 const SCP_SSH_REGEX = /^git@([^:/]+):(.+)$/i;

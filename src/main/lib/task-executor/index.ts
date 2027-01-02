@@ -350,8 +350,7 @@ export function resolveTaskStartInWorktree(task: DbTask): boolean {
  * Create a chat linked to a task via cloud-client
  * Does NOT execute the task - that happens in the renderer
  *
- * Cross-machine support: If task.result already has chatId, use existing chat
- * (for chat-continuation tasks created from remote machines)
+ * A task whose `result` already has a chatId (a retry) reuses that chat.
  */
 async function createChatForTask(task: DbTask): Promise<{
   chatId: string;
