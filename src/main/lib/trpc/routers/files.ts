@@ -335,6 +335,146 @@ async function copyWithProgress(
   }
 }
 
+const crossProjectItemInput = z.object({
+  sourceProjectPath: z.string(),
+  sourcePath: z.string(),
+  destProjectPath: z.string(),
+  destFolder: z.string().default(''),
+  overwrite: z.boolean().optional().default(false),
+  keepBoth: z.boolean().optional().default(false),
+  operationId: z.string().optional(),
+});
+
+const crossProjectBatchInput = z.object({
+  sourceProjectPath: z.string(),
+  sourcePaths: z.array(z.string()).min(1).max(200),
+  destProjectPath: z.string(),
+  destFolder: z.string().default(''),
+  /** Per-item conflict resolution: key = relative source path */
+  resolutions: z.record(z.string(), z.enum(['overwrite', 'keepBoth', 'skip'])).optional(),
+  operationId: z.string().optional(),
+});
+
+/** Runs `run` as an operation its window can cancel. Without an id it runs with no progress. */
+async function withActiveOperation(
+  operationId: string | undefined,
+  senderWebContentsId: number | undefined,
+  run: (op?: CopyProgressOpts) => Promise<void>,
+  timeoutMs?: number,
+): Promise<void> {
+  if (!operationId) return run();
+  const controller = new AbortController();
+  const timeout = timeoutMs && setTimeout(() => controller.abort(), timeoutMs);
+  activeOperations.set(operationId, {
+    controller,
+    ownerWebContentsId: senderWebContentsId,
+    timestamp: Date.now(),
+  });
+  try {
+    await run({
+      operationId,
+      targetWebContentsId: senderWebContentsId,
+      signal: controller.signal,
+    });
+  } finally {
+    if (timeout) clearTimeout(timeout);
+    activeOperations.delete(operationId);
+  }
+}
+
+function copyAcross(source: string, dest: string, op?: CopyProgressOpts): Promise<void> {
+  return op
+    ? copyWithProgress(source, dest, op)
+    : cp(source, dest, { recursive: true, verbatimSymlinks: true });
+}
+
+/** Rename, or `copy` then delete when the two projects are on different volumes. */
+async function moveAcross(source: string, dest: string, copy: () => Promise<void>): Promise<void> {
+  try {
+    await rename(source, dest);
+  } catch {
+    await copy();
+    await rm(source, { recursive: true, force: true });
+  }
+}
+
+/** Transfers each item, sorting failures into conflicts the user can resolve and errors. */
+async function runCrossProjectBatch(
+  input: z.output<typeof crossProjectBatchInput>,
+  senderWebContentsId: number | undefined,
+  transfer: typeof copyAcross,
+  { countSkipped }: { countSkipped: boolean },
+) {
+  const { sourceProjectPath, sourcePaths, destProjectPath, destFolder, resolutions, operationId } =
+    input;
+
+  if (destFolder.includes('..') || sourcePaths.some((p) => p.includes('..'))) {
+    throw new Error('Invalid path: traversal not allowed');
+  }
+
+  const completed: Array<{ sourcePath: string; destPath: string }> = [];
+  const conflicts: Array<{ path: string; name: string }> = [];
+  const errors: Array<{ path: string; error: string }> = [];
+  let totalProcessed = 0;
+
+  const report = (currentFile: string, done: boolean) => {
+    if (!operationId || !senderWebContentsId) return;
+    sendProgress(
+      { operationId, current: totalProcessed, total: sourcePaths.length, currentFile, done },
+      senderWebContentsId,
+    );
+  };
+
+  const recordFailure = (path: string, error: string, canAskUser: boolean) => {
+    if (canAskUser && error.includes('already exists at destination')) {
+      conflicts.push({ path, name: path.split('/').pop() ?? path });
+    } else {
+      errors.push({ path, error });
+    }
+  };
+
+  const transferAll = async (op?: CopyProgressOpts) => {
+    for (const sourcePath of sourcePaths) {
+      // Check cancellation/timeout between items
+      if (op?.signal?.aborted) {
+        errors.push({ path: sourcePath, error: 'Operation cancelled' });
+        continue;
+      }
+
+      const resolution = resolutions?.[sourcePath];
+      if (resolution === 'skip') {
+        if (countSkipped) totalProcessed++;
+        continue;
+      }
+
+      try {
+        const { absoluteSource, absoluteDest } = await resolveCrossProjectPaths({
+          sourceProjectPath,
+          sourcePath,
+          destProjectPath,
+          destFolder,
+          overwrite: resolution === 'overwrite',
+          keepBoth: resolution === 'keepBoth',
+        });
+        await transfer(absoluteSource, absoluteDest, op);
+        completed.push({ sourcePath, destPath: relative(destProjectPath, absoluteDest) });
+        totalProcessed++;
+        report(sourcePath, false);
+      } catch (err) {
+        recordFailure(sourcePath, sanitizeFileError(err), !resolution);
+      }
+    }
+  };
+
+  try {
+    await withActiveOperation(operationId, senderWebContentsId, transferAll, BATCH_TIMEOUT_MS);
+  } finally {
+    report('', true);
+  }
+
+  return { completed, conflicts, errors };
+}
+
 // Entry type for files and folders
 type FileEntry = {
   path: string;
@@ -679,6 +819,53 @@ function filterEntries(
   return filtered.map((entry) => pickedPathMention(entry.type, entry.path));
 }
 
+const newEntryInput = z.object({
+  projectPath: z.string(),
+  /** Relative path of the new entry (from project root), e.g. "src/utils/helpers.ts" */
+  relativePath: z.string().min(1),
+});
+
+/** Creates an empty file or a folder, with any missing parents, inside the project. */
+async function createEntry(
+  { projectPath, relativePath }: z.output<typeof newEntryInput>,
+  kind: 'file' | 'folder',
+) {
+  // Security: Reject path traversal
+  if (relativePath.includes('..')) {
+    throw new Error('Invalid path: traversal not allowed');
+  }
+
+  const absolutePath = join(projectPath, relativePath);
+
+  // Security: Ensure path resolves within the project
+  if (!absolutePath.startsWith(projectPath)) {
+    throw new Error('Access denied: path outside project');
+  }
+
+  const exists = await access(absolutePath).then(
+    () => true,
+    () => false,
+  );
+  if (exists) {
+    throw new Error(`${kind === 'file' ? 'File' : 'Folder'} already exists: ${relativePath}`);
+  }
+
+  try {
+    await mkdir(kind === 'file' ? dirname(absolutePath) : absolutePath, { recursive: true });
+    if (kind === 'file') await writeFile(absolutePath, '', 'utf-8');
+  } catch (error) {
+    throw new Error(
+      `Failed to create ${kind}: ${error instanceof Error ? error.message : 'Unknown error'}`,
+    );
+  }
+
+  // Invalidate caches
+  invalidateFileListCache(projectPath);
+  invalidateGitStatusCache(projectPath);
+
+  return { success: true };
+}
+
 export const filesRouter = router({
   /**
    * Search files and folders in a local project directory
@@ -758,14 +945,6 @@ export const filesRouter = router({
     }),
 
   /**
-   * Clear the file cache for a project (useful when files change)
-   */
-  clearCache: publicProcedure.input(z.object({ projectPath: z.string() })).mutation(({ input }) => {
-    invalidateFileListCache(input.projectPath);
-    return { success: true };
-  }),
-
-  /**
    * Clear the module-resolver tsconfig cache (e.g. after editing tsconfig.json)
    */
   clearResolverCache: publicProcedure.mutation(async () => {
@@ -773,16 +952,6 @@ export const filesRouter = router({
     clearResolverCache();
     return { success: true };
   }),
-
-  /**
-   * Clear the git status cache for a project (useful when git operations happen)
-   */
-  clearGitCache: publicProcedure
-    .input(z.object({ projectPath: z.string() }))
-    .mutation(({ input }) => {
-      gitStatusCache.delete(input.projectPath);
-      return { success: true };
-    }),
 
   /**
    * List contents of a directory (lazy loading - single level only)
@@ -1075,106 +1244,16 @@ export const filesRouter = router({
    * Used by file tree context menu "New File"
    */
   createFile: publicProcedure
-    .input(
-      z.object({
-        projectPath: z.string(),
-        /** Relative path of the new file (from project root), e.g. "src/utils/helpers.ts" */
-        relativePath: z.string().min(1),
-      }),
-    )
-    .mutation(async ({ input }) => {
-      const { projectPath, relativePath } = input;
-
-      // Security: Reject path traversal
-      if (relativePath.includes('..')) {
-        throw new Error('Invalid path: traversal not allowed');
-      }
-
-      const absolutePath = join(projectPath, relativePath);
-
-      // Security: Ensure path resolves within the project
-      if (!absolutePath.startsWith(projectPath)) {
-        throw new Error('Access denied: path outside project');
-      }
-
-      // Check file doesn't already exist
-      try {
-        await access(absolutePath);
-        throw new Error(`File already exists: ${relativePath}`);
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('already exists')) throw error;
-        // File doesn't exist - good
-      }
-
-      // Create parent directories if needed, then write empty file
-      try {
-        const parentDir = dirname(absolutePath);
-        await mkdir(parentDir, { recursive: true });
-        await writeFile(absolutePath, '', 'utf-8');
-      } catch (error) {
-        throw new Error(
-          `Failed to create file: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        );
-      }
-
-      // Invalidate caches
-      invalidateFileListCache(projectPath);
-      invalidateGitStatusCache(projectPath);
-
-      return { success: true };
-    }),
+    .input(newEntryInput)
+    .mutation(({ input }) => createEntry(input, 'file')),
 
   /**
    * Create a folder within a project directory
    * Used by file tree context menu "New Folder"
    */
   createFolder: publicProcedure
-    .input(
-      z.object({
-        projectPath: z.string(),
-        /** Relative path of the new folder (from project root), e.g. "src/utils" */
-        relativePath: z.string().min(1),
-      }),
-    )
-    .mutation(async ({ input }) => {
-      const { projectPath, relativePath } = input;
-
-      // Security: Reject path traversal
-      if (relativePath.includes('..')) {
-        throw new Error('Invalid path: traversal not allowed');
-      }
-
-      const absolutePath = join(projectPath, relativePath);
-
-      // Security: Ensure path resolves within the project
-      if (!absolutePath.startsWith(projectPath)) {
-        throw new Error('Access denied: path outside project');
-      }
-
-      // Check folder doesn't already exist
-      try {
-        await access(absolutePath);
-        throw new Error(`Folder already exists: ${relativePath}`);
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('already exists')) throw error;
-        // Folder doesn't exist - good
-      }
-
-      // Create the directory (and parents if needed)
-      try {
-        await mkdir(absolutePath, { recursive: true });
-      } catch (error) {
-        throw new Error(
-          `Failed to create folder: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        );
-      }
-
-      // Invalidate caches
-      invalidateFileListCache(projectPath);
-      invalidateGitStatusCache(projectPath);
-
-      return { success: true };
-    }),
+    .input(newEntryInput)
+    .mutation(({ input }) => createEntry(input, 'folder')),
 
   /**
    * Copy external files or folders into a project directory.
@@ -1830,40 +1909,14 @@ export const filesRouter = router({
    * Used by split-pane cross-project operations.
    */
   crossProjectCopy: publicProcedure
-    .input(
-      z.object({
-        sourceProjectPath: z.string(),
-        sourcePath: z.string(),
-        destProjectPath: z.string(),
-        destFolder: z.string().default(''),
-        overwrite: z.boolean().optional().default(false),
-        keepBoth: z.boolean().optional().default(false),
-        operationId: z.string().optional(),
-      }),
-    )
+    .input(crossProjectItemInput)
     .mutation(async ({ input, ctx }) => {
       const { absoluteSource, absoluteDest, destProjectPath } =
         await resolveCrossProjectPaths(input);
 
-      if (input.operationId) {
-        const controller = new AbortController();
-        activeOperations.set(input.operationId, {
-          controller,
-          ownerWebContentsId: ctx.senderWebContentsId,
-          timestamp: Date.now(),
-        });
-        try {
-          await copyWithProgress(absoluteSource, absoluteDest, {
-            operationId: input.operationId,
-            targetWebContentsId: ctx.senderWebContentsId,
-            signal: controller.signal,
-          });
-        } finally {
-          activeOperations.delete(input.operationId);
-        }
-      } else {
-        await cp(absoluteSource, absoluteDest, { recursive: true, verbatimSymlinks: true });
-      }
+      await withActiveOperation(input.operationId, ctx.senderWebContentsId, (op) =>
+        copyAcross(absoluteSource, absoluteDest, op),
+      );
 
       // Invalidate caches for destination project
       invalidateFileListCache(input.destProjectPath);
@@ -1877,47 +1930,16 @@ export const filesRouter = router({
    * Used by split-pane cross-project operations.
    */
   crossProjectMove: publicProcedure
-    .input(
-      z.object({
-        sourceProjectPath: z.string(),
-        sourcePath: z.string(),
-        destProjectPath: z.string(),
-        destFolder: z.string().default(''),
-        overwrite: z.boolean().optional().default(false),
-        keepBoth: z.boolean().optional().default(false),
-        operationId: z.string().optional(),
-      }),
-    )
+    .input(crossProjectItemInput)
     .mutation(async ({ input, ctx }) => {
       const { absoluteSource, absoluteDest, destProjectPath } =
         await resolveCrossProjectPaths(input);
 
-      // Move (rename across volumes may fail, so copy+delete as fallback)
-      try {
-        await rename(absoluteSource, absoluteDest);
-      } catch {
-        // Cross-device rename: copy then delete using progress-aware copy
-        if (input.operationId) {
-          const controller = new AbortController();
-          activeOperations.set(input.operationId, {
-            controller,
-            ownerWebContentsId: ctx.senderWebContentsId,
-            timestamp: Date.now(),
-          });
-          try {
-            await copyWithProgress(absoluteSource, absoluteDest, {
-              operationId: input.operationId,
-              targetWebContentsId: ctx.senderWebContentsId,
-              signal: controller.signal,
-            });
-          } finally {
-            activeOperations.delete(input.operationId);
-          }
-        } else {
-          await cp(absoluteSource, absoluteDest, { recursive: true, verbatimSymlinks: true });
-        }
-        await rm(absoluteSource, { recursive: true, force: true });
-      }
+      await moveAcross(absoluteSource, absoluteDest, () =>
+        withActiveOperation(input.operationId, ctx.senderWebContentsId, (op) =>
+          copyAcross(absoluteSource, absoluteDest, op),
+        ),
+      );
 
       // Invalidate caches for both projects
       invalidateFileListCache(input.sourceProjectPath);
@@ -1952,129 +1974,20 @@ export const filesRouter = router({
    * First pass detects conflicts; second pass (with resolutions) resolves them.
    */
   batchCrossProjectCopy: publicProcedure
-    .input(
-      z.object({
-        sourceProjectPath: z.string(),
-        sourcePaths: z.array(z.string()).min(1).max(200),
-        destProjectPath: z.string(),
-        destFolder: z.string().default(''),
-        /** Per-item conflict resolution: key = relative source path */
-        resolutions: z.record(z.string(), z.enum(['overwrite', 'keepBoth', 'skip'])).optional(),
-        operationId: z.string().optional(),
-      }),
-    )
+    .input(crossProjectBatchInput)
     .mutation(async ({ input, ctx }) => {
-      const { sourceProjectPath, sourcePaths, destProjectPath, destFolder, resolutions } = input;
-
-      if (destFolder.includes('..') || sourcePaths.some((p) => p.includes('..'))) {
-        throw new Error('Invalid path: traversal not allowed');
-      }
-
-      const completed: string[] = [];
-      const conflicts: Array<{ path: string; name: string }> = [];
-      const errors: Array<{ path: string; error: string }> = [];
-
-      // Set up cancellation and timeout for the whole batch
-      const controller = input.operationId ? new AbortController() : undefined;
-      const batchTimeout = setTimeout(() => controller?.abort(), BATCH_TIMEOUT_MS);
-
-      if (input.operationId && controller) {
-        activeOperations.set(input.operationId, {
-          controller,
-          ownerWebContentsId: ctx.senderWebContentsId,
-          timestamp: Date.now(),
-        });
-      }
-
-      let totalProcessed = 0;
-
-      try {
-        for (const sourcePath of sourcePaths) {
-          // Check cancellation/timeout between items
-          if (controller?.signal.aborted) {
-            errors.push({ path: sourcePath, error: 'Operation cancelled' });
-            continue;
-          }
-
-          const resolution = resolutions?.[sourcePath];
-
-          if (resolution === 'skip') {
-            continue;
-          }
-
-          try {
-            const resolved = await resolveCrossProjectPaths({
-              sourceProjectPath,
-              sourcePath,
-              destProjectPath,
-              destFolder,
-              overwrite: resolution === 'overwrite',
-              keepBoth: resolution === 'keepBoth',
-            });
-
-            // Use copyWithProgress for timeout + cancellation support
-            if (input.operationId && controller) {
-              await copyWithProgress(resolved.absoluteSource, resolved.absoluteDest, {
-                operationId: input.operationId,
-                targetWebContentsId: ctx.senderWebContentsId,
-                signal: controller.signal,
-              });
-            } else {
-              await cp(resolved.absoluteSource, resolved.absoluteDest, {
-                recursive: true,
-                verbatimSymlinks: true,
-              });
-            }
-
-            completed.push(sourcePath);
-            totalProcessed++;
-
-            if (input.operationId && ctx.senderWebContentsId) {
-              sendProgress(
-                {
-                  operationId: input.operationId,
-                  current: totalProcessed,
-                  total: sourcePaths.length,
-                  currentFile: sourcePath,
-                  done: false,
-                },
-                ctx.senderWebContentsId,
-              );
-            }
-          } catch (err) {
-            const message = sanitizeFileError(err);
-            if (message.includes('already exists at destination') && !resolution) {
-              const name = sourcePath.split('/').pop() ?? sourcePath;
-              conflicts.push({ path: sourcePath, name });
-            } else {
-              errors.push({ path: sourcePath, error: message });
-            }
-          }
-        }
-      } finally {
-        clearTimeout(batchTimeout);
-        if (input.operationId) {
-          activeOperations.delete(input.operationId);
-          if (ctx.senderWebContentsId) {
-            sendProgress(
-              {
-                operationId: input.operationId,
-                current: totalProcessed,
-                total: sourcePaths.length,
-                currentFile: '',
-                done: true,
-              },
-              ctx.senderWebContentsId,
-            );
-          }
-        }
-      }
+      const { completed, conflicts, errors } = await runCrossProjectBatch(
+        input,
+        ctx.senderWebContentsId,
+        copyAcross,
+        { countSkipped: false },
+      );
 
       // Invalidate caches
-      invalidateFileListCache(destProjectPath);
-      invalidateGitStatusCache(destProjectPath);
+      invalidateFileListCache(input.destProjectPath);
+      invalidateGitStatusCache(input.destProjectPath);
 
-      return { completed, conflicts, errors };
+      return { completed: completed.map(({ sourcePath }) => sourcePath), conflicts, errors };
     }),
 
   /**
@@ -2082,139 +1995,22 @@ export const filesRouter = router({
    * First pass detects conflicts; second pass (with resolutions) resolves them.
    */
   batchCrossProjectMove: publicProcedure
-    .input(
-      z.object({
-        sourceProjectPath: z.string(),
-        sourcePaths: z.array(z.string()).min(1).max(200),
-        destProjectPath: z.string(),
-        destFolder: z.string().default(''),
-        resolutions: z.record(z.string(), z.enum(['overwrite', 'keepBoth', 'skip'])).optional(),
-        operationId: z.string().optional(),
-      }),
-    )
+    .input(crossProjectBatchInput)
     .mutation(async ({ input, ctx }) => {
-      const { sourceProjectPath, sourcePaths, destProjectPath, destFolder, resolutions } = input;
-
-      if (destFolder.includes('..') || sourcePaths.some((p) => p.includes('..'))) {
-        throw new Error('Invalid path: traversal not allowed');
-      }
-
-      const completed: Array<{ sourcePath: string; destPath: string }> = [];
-      const conflicts: Array<{ path: string; name: string }> = [];
-      const errors: Array<{ path: string; error: string }> = [];
-
-      // Set up cancellation and timeout for the whole batch
-      const controller = input.operationId ? new AbortController() : undefined;
-      const batchTimeout = setTimeout(() => controller?.abort(), BATCH_TIMEOUT_MS);
-
-      if (input.operationId && controller) {
-        activeOperations.set(input.operationId, {
-          controller,
-          ownerWebContentsId: ctx.senderWebContentsId,
-          timestamp: Date.now(),
-        });
-      }
-
-      let totalProcessed = 0;
-
-      try {
-        for (const sourcePath of sourcePaths) {
-          // Check cancellation/timeout between items
-          if (controller?.signal.aborted) {
-            errors.push({ path: sourcePath, error: 'Operation cancelled' });
-            continue;
-          }
-
-          const resolution = resolutions?.[sourcePath];
-
-          if (resolution === 'skip') {
-            totalProcessed++;
-            continue;
-          }
-
-          try {
-            const resolved = await resolveCrossProjectPaths({
-              sourceProjectPath,
-              sourcePath,
-              destProjectPath,
-              destFolder,
-              overwrite: resolution === 'overwrite',
-              keepBoth: resolution === 'keepBoth',
-            });
-
-            // Move (rename, fallback to copy+delete with timeout/cancel support)
-            try {
-              await rename(resolved.absoluteSource, resolved.absoluteDest);
-            } catch {
-              if (input.operationId && controller) {
-                await copyWithProgress(resolved.absoluteSource, resolved.absoluteDest, {
-                  operationId: input.operationId,
-                  targetWebContentsId: ctx.senderWebContentsId,
-                  signal: controller.signal,
-                });
-              } else {
-                await cp(resolved.absoluteSource, resolved.absoluteDest, {
-                  recursive: true,
-                  verbatimSymlinks: true,
-                });
-              }
-              await rm(resolved.absoluteSource, { recursive: true, force: true });
-            }
-
-            completed.push({
-              sourcePath,
-              destPath: relative(destProjectPath, resolved.absoluteDest),
-            });
-            totalProcessed++;
-
-            if (input.operationId && ctx.senderWebContentsId) {
-              sendProgress(
-                {
-                  operationId: input.operationId,
-                  current: totalProcessed,
-                  total: sourcePaths.length,
-                  currentFile: sourcePath,
-                  done: false,
-                },
-                ctx.senderWebContentsId,
-              );
-            }
-          } catch (err) {
-            const message = sanitizeFileError(err);
-            if (message.includes('already exists at destination') && !resolution) {
-              const name = sourcePath.split('/').pop() ?? sourcePath;
-              conflicts.push({ path: sourcePath, name });
-            } else {
-              errors.push({ path: sourcePath, error: message });
-            }
-          }
-        }
-      } finally {
-        clearTimeout(batchTimeout);
-        if (input.operationId) {
-          activeOperations.delete(input.operationId);
-          if (ctx.senderWebContentsId) {
-            sendProgress(
-              {
-                operationId: input.operationId,
-                current: totalProcessed,
-                total: sourcePaths.length,
-                currentFile: '',
-                done: true,
-              },
-              ctx.senderWebContentsId,
-            );
-          }
-        }
-      }
+      const result = await runCrossProjectBatch(
+        input,
+        ctx.senderWebContentsId,
+        (source, dest, op) => moveAcross(source, dest, () => copyAcross(source, dest, op)),
+        { countSkipped: true },
+      );
 
       // Invalidate caches for both projects
-      invalidateFileListCache(sourceProjectPath);
-      invalidateFileListCache(destProjectPath);
-      invalidateGitStatusCache(sourceProjectPath);
-      invalidateGitStatusCache(destProjectPath);
+      invalidateFileListCache(input.sourceProjectPath);
+      invalidateFileListCache(input.destProjectPath);
+      invalidateGitStatusCache(input.sourceProjectPath);
+      invalidateGitStatusCache(input.destProjectPath);
 
-      return { completed, conflicts, errors };
+      return result;
     }),
 
   /** Undo a move. Same-project callers pass one path as both projects — every guard holds. */

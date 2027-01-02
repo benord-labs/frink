@@ -1,16 +1,14 @@
 /** Sibling Fan Out branches a terminal resume re-dispatches with its anchor, so the item barrier
  * (fan-out-step.ts) can close. Pure graph/node_run analysis — no engine imports. */
 
-import type { FanOutBranch } from '../../../../shared/lib/compute-fan-out-body-chain';
+import {
+  type FanOutBranch,
+  resolveFanOutStructure,
+} from '../../../../shared/lib/compute-fan-out-body-chain';
 import type { NodeOutput } from '../../../../shared/types/flow';
 import type { NodeRun } from '../../db/schema';
 import type { FanOutItemSource } from '../fan-out';
-import {
-  type FlowGraphNode,
-  findNodeById,
-  type ParsedFlowGraph,
-  resolveFanOutStructure,
-} from '../graph';
+import { type FlowGraphNode, findNodeById, type ParsedFlowGraph } from '../graph';
 import { reconstructPreviousOutput } from './predecessor-output';
 
 export type SiblingBranchResumeTarget = {

@@ -1,5 +1,5 @@
 /** Stale-read guard for frink_flows_patch: the caller's read→patch window, which the DB guard cannot see. */
-import { canonicalStringify } from '../../../../../shared/lib/canonical-stringify';
+import stableStringify from 'fast-json-stable-stringify';
 import {
   type FlowGraph,
   type FlowNode,
@@ -99,32 +99,27 @@ function knownVersion(sessionId: string | undefined, flowId: string): KnownVersi
   return sessionId ? knownVersions.get(knownKey(sessionId, flowId)) : undefined;
 }
 
-/** canonicalStringify maps a missing value and null to the same string; drift must tell them apart. */
-function fingerprint(value: unknown): string {
-  return value === undefined ? '\u0000absent' : canonicalStringify(value);
-}
-
 function changedKeys(from: FlowNode, to: FlowNode): { content: string[]; moved: boolean } {
   const content: string[] = [];
   for (const key of ['blockType', 'label', 'parentId'] as const) {
-    if (fingerprint(from[key]) !== fingerprint(to[key])) content.push(key);
+    if (stableStringify(from[key]) !== stableStringify(to[key])) content.push(key);
   }
   const fromConfig = from.config ?? {};
   const toConfig = to.config ?? {};
   for (const key of new Set([...Object.keys(fromConfig), ...Object.keys(toConfig)])) {
-    if (fingerprint(fromConfig[key]) !== fingerprint(toConfig[key])) {
+    if (stableStringify(fromConfig[key]) !== stableStringify(toConfig[key])) {
       content.push(`config.${key}`);
     }
   }
   const moved =
-    fingerprint(from.position) !== fingerprint(to.position) ||
-    fingerprint(from.size) !== fingerprint(to.size);
+    stableStringify(from.position) !== stableStringify(to.position) ||
+    stableStringify(from.size) !== stableStringify(to.size);
   return { content: content.sort(), moved };
 }
 
 function diffById<T extends { id: string }>(from: T[], to: T[]): string[] {
-  const before = new Map(from.map((item) => [item.id, canonicalStringify(item)]));
-  const after = new Map(to.map((item) => [item.id, canonicalStringify(item)]));
+  const before = new Map(from.map((item) => [item.id, stableStringify(item)]));
+  const after = new Map(to.map((item) => [item.id, stableStringify(item)]));
   const ids = new Set([...before.keys(), ...after.keys()]);
   return [...ids].filter((id) => before.get(id) !== after.get(id)).sort();
 }
@@ -154,7 +149,7 @@ export function computeFlowVersionDrift(from: FlowGraph, to: FlowGraph): FlowVer
   const fromSettings = (from.settings ?? {}) as Record<string, unknown>;
   const toSettings = (to.settings ?? {}) as Record<string, unknown>;
   const settingsKeys = [...new Set([...Object.keys(fromSettings), ...Object.keys(toSettings)])]
-    .filter((key) => fingerprint(fromSettings[key]) !== fingerprint(toSettings[key]))
+    .filter((key) => stableStringify(fromSettings[key]) !== stableStringify(toSettings[key]))
     .sort();
   return {
     nodes: nodes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),

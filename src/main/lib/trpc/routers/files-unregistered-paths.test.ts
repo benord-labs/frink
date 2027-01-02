@@ -17,12 +17,14 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEntryKinds, STAT_TIMEOUT_MS } from './entry-type';
 
+const sendToWindow = vi.hoisted(() => vi.fn());
+
 vi.mock('electron', () => ({
   app: {
     getPath: () => tmpdir(),
   },
   BrowserWindow: {
-    getAllWindows: () => [],
+    getAllWindows: () => [{ isDestroyed: () => false, webContents: { id: 7, send: sendToWindow } }],
   },
   safeStorage: {
     isEncryptionAvailable: () => false,
@@ -413,6 +415,92 @@ describe('filesRouter symlinked entries', () => {
     }
 
     expect(await readlink(join(destProjectPath, 'relative'))).toBe(outside);
+  });
+});
+
+type BatchInput = {
+  sourceProjectPath: string;
+  destProjectPath: string;
+  sourcePaths: string[];
+  resolutions: Record<string, 'skip'>;
+  operationId: string;
+};
+
+describe('filesRouter batches across projects', () => {
+  let root: string;
+  let input: BatchInput;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'frink-files-batch-'));
+    const sourceProjectPath = join(root, 'source');
+    const destProjectPath = join(root, 'dest');
+    await mkdir(sourceProjectPath);
+    await mkdir(destProjectPath);
+    const sourcePaths = ['new.md', 'taken.md', 'skipped.md', 'missing.md'];
+    for (const name of sourcePaths.slice(0, 3)) {
+      await writeFile(join(sourceProjectPath, name), name, 'utf8');
+    }
+    await writeFile(join(destProjectPath, 'taken.md'), 'theirs', 'utf8');
+    input = {
+      sourceProjectPath,
+      destProjectPath,
+      sourcePaths,
+      resolutions: { 'skipped.md': 'skip' },
+      operationId: 'batch',
+    };
+    sendToWindow.mockClear();
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  async function batchCaller() {
+    const { filesRouter } = await import('./files');
+    return filesRouter.createCaller({ getWindow: () => null, senderWebContentsId: 7 });
+  }
+
+  const conflicts = [{ path: 'taken.md', name: 'taken.md' }];
+  const errors = [{ path: 'missing.md', error: 'Source not found: missing.md' }];
+  const done = { operationId: 'batch', total: 4, currentFile: '', done: true };
+
+  it('copies what it can and reports the rest', async () => {
+    const files = await batchCaller();
+
+    await expect(files.batchCrossProjectCopy(input)).resolves.toEqual({
+      completed: ['new.md'],
+      conflicts,
+      errors,
+    });
+
+    expect((await readdir(input.sourceProjectPath)).sort()).toEqual([
+      'new.md',
+      'skipped.md',
+      'taken.md',
+    ]);
+    expect((await readdir(input.destProjectPath)).sort()).toEqual(['new.md', 'taken.md']);
+    expect(await readFileFs(join(input.destProjectPath, 'taken.md'), 'utf8')).toBe('theirs');
+    expect(sendToWindow).toHaveBeenLastCalledWith('files:operation-progress', {
+      ...done,
+      current: 1,
+    });
+  });
+
+  it('moves what it can, reports the rest and counts a skipped item as processed', async () => {
+    const files = await batchCaller();
+
+    await expect(files.batchCrossProjectMove(input)).resolves.toEqual({
+      completed: [{ sourcePath: 'new.md', destPath: 'new.md' }],
+      conflicts,
+      errors,
+    });
+
+    expect((await readdir(input.sourceProjectPath)).sort()).toEqual(['skipped.md', 'taken.md']);
+    expect((await readdir(input.destProjectPath)).sort()).toEqual(['new.md', 'taken.md']);
+    expect(sendToWindow).toHaveBeenLastCalledWith('files:operation-progress', {
+      ...done,
+      current: 2,
+    });
   });
 });
 

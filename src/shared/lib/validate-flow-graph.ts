@@ -3,6 +3,7 @@
  * Flow graph validation (Frink Flows): DAG shape `{ nodes, edges }`.
  */
 
+import stableStringify from 'fast-json-stable-stringify';
 import { getProviderById } from '../integrations/selectors';
 import type { FlowBlockType, FlowSettings } from '../types/flow';
 import {
@@ -11,7 +12,6 @@ import {
   isRegisteredBlockType,
   isTriggerBlockType,
 } from './block-registry';
-import { canonicalStringify } from './canonical-stringify';
 import { resolveFanOutStructure } from './compute-fan-out-body-chain';
 import { FLOW_BLOCK_DISPLAY_LABELS } from './flow-block-display-labels';
 import { findBackEdges } from './flow-graph-cycle';
@@ -674,5 +674,5 @@ export function normalizeFlowGraph(raw: unknown): FlowGraph | null {
 
 /** True when two flow graphs are content-equal (key-order-insensitive, array-order-sensitive). */
 export function flowGraphsEqual(a: FlowGraph, b: FlowGraph): boolean {
-  return canonicalStringify(a) === canonicalStringify(b);
+  return stableStringify(a) === stableStringify(b);
 }

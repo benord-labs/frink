@@ -22,41 +22,12 @@ const DEFAULT_CONFIG: FrinkWorktreeConfig = {
   version: WORKTREE_CONFIG_VERSION,
 };
 
-function migrateConfig(config: FrinkWorktreeConfig): FrinkWorktreeConfig {
-  return {
-    ...config,
-    version: WORKTREE_CONFIG_VERSION,
-  };
-}
-
-async function readWorktreeBaseConfig(): Promise<FrinkWorktreeConfig> {
-  let parsed: FrinkWorktreeConfig;
-  try {
-    const content = await fs.readFile(FRINK_WORKTREE_CONFIG_PATH, 'utf-8');
-    parsed = JSON.parse(content) as FrinkWorktreeConfig;
-  } catch {
-    return { ...DEFAULT_CONFIG };
-  }
-
-  if (parsed.version !== WORKTREE_CONFIG_VERSION) {
-    const migrated = migrateConfig(parsed);
-    try {
-      await fs.writeFile(FRINK_WORKTREE_CONFIG_PATH, JSON.stringify(migrated, null, 2), 'utf-8');
-    } catch {
-      // Best-effort migration persist. Continue using migrated config in-memory.
-    }
-    return migrated;
-  }
-
-  return parsed;
-}
-
-function readWorktreeBaseConfigSync(): FrinkWorktreeConfig {
+function readWorktreeBaseConfig(): FrinkWorktreeConfig {
   try {
     const content = readFileSync(FRINK_WORKTREE_CONFIG_PATH, 'utf-8');
     const parsed = JSON.parse(content) as FrinkWorktreeConfig;
     if (parsed.version !== WORKTREE_CONFIG_VERSION) {
-      const migrated = migrateConfig(parsed);
+      const migrated = { ...parsed, version: WORKTREE_CONFIG_VERSION };
       try {
         writeFileSync(FRINK_WORKTREE_CONFIG_PATH, JSON.stringify(migrated, null, 2), 'utf-8');
       } catch {
@@ -75,21 +46,8 @@ async function writeWorktreeBaseConfig(config: FrinkWorktreeConfig): Promise<voi
   await fs.writeFile(FRINK_WORKTREE_CONFIG_PATH, JSON.stringify(config, null, 2), 'utf-8');
 }
 
-async function getConfiguredWorktreeBasePath(): Promise<string | null> {
-  const config = await readWorktreeBaseConfig();
-  if (!config.worktreeBasePath) {
-    return null;
-  }
-  if (!isSafeConfiguredWorktreeBasePath(config.worktreeBasePath)) {
-    // biome-ignore lint/suspicious/noConsole: warn and safely ignore malformed manual config edits
-    console.warn('[worktree-base-config] Ignoring invalid configured worktree base path');
-    return null;
-  }
-  return normalizeWorktreeBasePath(config.worktreeBasePath);
-}
-
-function getConfiguredWorktreeBasePathSync(): string | null {
-  const config = readWorktreeBaseConfigSync();
+function getConfiguredWorktreeBasePath(): string | null {
+  const config = readWorktreeBaseConfig();
   if (!config.worktreeBasePath) {
     return null;
   }
@@ -102,18 +60,17 @@ function getConfiguredWorktreeBasePathSync(): string | null {
 }
 
 export async function resolveWorktreeBasePath(): Promise<string> {
-  const configuredPath = await getConfiguredWorktreeBasePath();
-  return configuredPath ?? DEFAULT_WORKTREE_BASE_PATH;
+  return resolveWorktreeBasePathSync();
 }
 
 export function resolveWorktreeBasePathSync(): string {
-  const configuredPath = getConfiguredWorktreeBasePathSync();
+  const configuredPath = getConfiguredWorktreeBasePath();
   return configuredPath ?? DEFAULT_WORKTREE_BASE_PATH;
 }
 
 export async function setWorktreeBasePath(basePath: string): Promise<string> {
   const normalized = normalizeWorktreeBasePath(basePath);
-  const config = await readWorktreeBaseConfig();
+  const config = readWorktreeBaseConfig();
   await writeWorktreeBaseConfig({
     ...config,
     version: WORKTREE_CONFIG_VERSION,
@@ -123,7 +80,7 @@ export async function setWorktreeBasePath(basePath: string): Promise<string> {
 }
 
 export async function resetWorktreeBasePath(): Promise<void> {
-  const config = await readWorktreeBaseConfig();
+  const config = readWorktreeBaseConfig();
   delete config.worktreeBasePath;
   await writeWorktreeBaseConfig({
     ...config,

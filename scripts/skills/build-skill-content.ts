@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import stableStringify from 'fast-json-stable-stringify';
 import {
   buildTriggerAliasesSection,
   getBatchingGuideline,
@@ -28,7 +29,6 @@ import {
   getInspectingRunsGuideline,
   getTemplateVariablesGuideline,
 } from '../../src/main/lib/mcp/flows-tools/guidelines';
-import { canonicalStringify } from '../../src/shared/lib/canonical-stringify';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '../..');
@@ -82,7 +82,7 @@ export function computeBaseline(outputs: ReadonlyMap<string, string>): Baseline 
   for (const [path, content] of normalizedOutputs) {
     files[path] = { sha256: sha256(content), bytes: Buffer.byteLength(content, 'utf8') };
   }
-  const version = `content-${sha256(canonicalStringify(files)).slice(0, 12)}`;
+  const version = `content-${sha256(stableStringify(files)).slice(0, 12)}`;
   return { generatedAt: version, version, files };
 }
 

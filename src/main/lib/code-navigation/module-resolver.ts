@@ -4,13 +4,14 @@
 import { dirname, isAbsolute, join } from 'node:path';
 import ts from 'typescript';
 import { z } from 'zod';
+import { isPathWithin } from '../platform/path-within';
 import {
   buildSourceOverlay,
   type DefinitionLocation,
   findImportBindingAt,
   locateExport,
 } from './definition-locator';
-import { clearTsconfigOwnerCache, findOwningCompilerOptions, isWithin } from './tsconfig-owner';
+import { clearTsconfigOwnerCache, findOwningCompilerOptions } from './tsconfig-owner';
 
 const TS_PATHS_TRAILING_GLOB = /\*$/;
 
@@ -50,7 +51,7 @@ export function resolveDefinition(input: ResolveDefinitionInput): DefinitionLoca
   const clickedOptions = findOwningCompilerOptions(projectPath, containingFile).options;
   const resolveFrom = (fromFile: string, next: string): string | null => {
     if (isAbsolute(next)) return null;
-    return isWithin(projectPath, fromFile)
+    return isPathWithin(projectPath, fromFile)
       ? resolveInProject(projectPath, fromFile, next)
       : resolveWithOptions(clickedOptions, fromFile, next);
   };

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const readFileMock = vi.fn();
 const mkdirMock = vi.fn();
 const unlinkMock = vi.fn();
 const writeFileMock = vi.fn();
@@ -19,7 +18,6 @@ vi.mock('node:fs/promises', () => ({
   mkdtemp: mkdtempMock,
   rm: rmMock,
   mkdir: mkdirMock,
-  readFile: readFileMock,
   unlink: unlinkMock,
   writeFile: writeFileMock,
 }));
@@ -36,7 +34,6 @@ vi.mock('../fs-helpers', () => ({
 
 describe('worktree base path config', () => {
   beforeEach(() => {
-    readFileMock.mockReset();
     mkdirMock.mockReset();
     unlinkMock.mockReset();
     writeFileMock.mockReset();
@@ -58,7 +55,9 @@ describe('worktree base path config', () => {
 
   it('returns default path when config is missing', async () => {
     const mod = await import('./base-path-config');
-    readFileMock.mockRejectedValueOnce(new Error('missing'));
+    readFileSyncMock.mockImplementationOnce(() => {
+      throw new Error('missing');
+    });
 
     const resolved = await mod.resolveWorktreeBasePath();
     expect(resolved.endsWith('/.frink/worktrees')).toBe(true);
@@ -67,8 +66,10 @@ describe('worktree base path config', () => {
   it('persists custom base path and resolves it', async () => {
     const mod = await import('./base-path-config');
     const customPath = '/Volumes/dev/worktrees';
-    readFileMock.mockRejectedValueOnce(new Error('missing'));
-    readFileMock.mockResolvedValueOnce(
+    readFileSyncMock.mockImplementationOnce(() => {
+      throw new Error('missing');
+    });
+    readFileSyncMock.mockReturnValueOnce(
       JSON.stringify({
         version: mod.WORKTREE_CONFIG_VERSION,
         worktreeBasePath: customPath,
@@ -83,7 +84,7 @@ describe('worktree base path config', () => {
 
   it('resets to default by clearing configured path', async () => {
     const mod = await import('./base-path-config');
-    readFileMock.mockResolvedValueOnce(
+    readFileSyncMock.mockReturnValueOnce(
       JSON.stringify({ version: mod.WORKTREE_CONFIG_VERSION, worktreeBasePath: '/tmp/worktrees' }),
     );
     writeFileMock.mockResolvedValue(undefined);
@@ -92,37 +93,19 @@ describe('worktree base path config', () => {
     expect(writeFileMock).toHaveBeenCalled();
   });
 
-  it('persists migrated config when version is outdated', async () => {
+  it('returns migrated config even when the migration write fails', async () => {
     const mod = await import('./base-path-config');
-    readFileMock.mockResolvedValueOnce(
+    readFileSyncMock.mockReturnValueOnce(
       JSON.stringify({ version: 0, worktreeBasePath: '/tmp/old' }),
     );
-    writeFileMock.mockResolvedValue(undefined);
+    writeFileSyncMock.mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
 
-    await mod.resolveWorktreeBasePath();
-
-    expect(writeFileMock).toHaveBeenCalledWith(
-      mod.FRINK_WORKTREE_CONFIG_PATH,
-      JSON.stringify(
-        { version: mod.WORKTREE_CONFIG_VERSION, worktreeBasePath: '/tmp/old' },
-        null,
-        2,
-      ),
-      'utf-8',
-    );
+    await expect(mod.resolveWorktreeBasePath()).resolves.toEqual('/tmp/old');
   });
 
-  it('returns migrated config even when async migration write fails', async () => {
-    const mod = await import('./base-path-config');
-    readFileMock.mockResolvedValueOnce(
-      JSON.stringify({ version: 0, worktreeBasePath: '/tmp/old-async' }),
-    );
-    writeFileMock.mockRejectedValueOnce(new Error('disk full'));
-
-    await expect(mod.resolveWorktreeBasePath()).resolves.toEqual('/tmp/old-async');
-  });
-
-  it('persists migrated config in sync read path', async () => {
+  it('persists migrated config when version is outdated', async () => {
     const mod = await import('./base-path-config');
     readFileSyncMock.mockReturnValueOnce(
       JSON.stringify({ version: 0, worktreeBasePath: '/tmp/sync' }),
