@@ -5,7 +5,8 @@ import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
 import { z } from 'zod';
 import { isPathWithinProject } from '../../path-check';
-import { maskQuoted, type SubCommand } from '../bash-parser';
+import type { SubCommand } from '../bash-parser';
+import { maskQuoted } from '../shell-text';
 import { isSystemDeniedPath } from '../system-denied-patterns';
 
 type Spec = {
