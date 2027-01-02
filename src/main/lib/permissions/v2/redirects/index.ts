@@ -1,10 +1,10 @@
 /** A prefix Bash rule approves the command, not where it writes: an output redirect
  * outside the project (or one that cannot be resolved) asks. */
 
-import * as nodeFs from 'node:fs';
 import * as nodeOs from 'node:os';
 import * as nodePath from 'node:path';
 import { z } from 'zod';
+import { resolveForContainment } from '../../path-check';
 import { extractSignature, type SubCommand } from '../bash-parser';
 
 /** `cwd`: where the provider says the command runs (the Claude hook or Codex), never model input. */
@@ -18,7 +18,6 @@ const REWRITTEN_CHARS = /[\\$]/;
 const DEV_FD = /^\/dev\/fd\/\d+$/;
 const WRITE_SINKS = new Set(['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty']);
 const TEMP_DIRS = ['/tmp', '/private/tmp', '/var/tmp'];
-const MISSING = z.object({ code: z.literal('ENOENT') });
 const BACKGROUND = z.object({ op: z.literal('&') });
 const WORD_OR_GLOB = z.union([z.string(), z.object({ op: z.literal('glob') })]);
 /** Commands that cannot create links, move files or change folder, so they cannot change where a
@@ -27,33 +26,6 @@ const INERT_COMMANDS = new Set([
   ...['cat', 'echo', 'false', 'grep', 'head', 'ls', 'mkdir', 'printf', 'pwd'],
   ...['sort', 'tail', 'test', 'touch', 'true', 'wc', '[', ':'],
 ]);
-
-/** Realpath of the deepest existing ancestor plus the missing tail; null for an entry
- * that exists but will not resolve (a dangling link writes wherever it points). */
-function resolveForContainment(absolutePath: string): string | null {
-  const tail: string[] = [];
-  let current = nodePath.resolve(absolutePath);
-  for (;;) {
-    try {
-      return nodePath.join(nodeFs.realpathSync.native(current), ...tail);
-    } catch (error) {
-      // Not a plain "missing" (unreadable, under a file, a dangling link): cannot vouch for it.
-      if (!MISSING.safeParse(error).success || entryExists(current)) return null;
-    }
-    const parent = nodePath.dirname(current);
-    if (parent === current) return nodePath.resolve(absolutePath);
-    tail.unshift(nodePath.basename(current));
-    current = parent;
-  }
-}
-
-function entryExists(path: string): boolean {
-  try {
-    return nodeFs.lstatSync(path, { throwIfNoEntry: false }) !== undefined;
-  } catch {
-    return true;
-  }
-}
 
 /** Segment by segment, so a link resolves before a `..` after it, as the kernel does. */
 function resolveTarget(base: string, target: string): string | null {

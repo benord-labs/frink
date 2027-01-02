@@ -7,6 +7,7 @@ import { checkPermission, resetDocsLoader, setDocsLoader } from '../check';
 import { EMPTY_DOCS, type ScopedDocs } from '../eval-rules';
 import type { LinkedRoot, PermissionRequest, PermissionsDoc } from '../types';
 import { applyLinkedRead } from './index';
+import { isRootFolder } from './root-folder';
 
 const none: PermissionsDoc = { allow: [], deny: [], ask: [] };
 const NO_RULE = { decision: 'ask', prompt: { reason: 'no-matching-rule' } };
@@ -51,6 +52,8 @@ beforeAll(() => {
   nodeFs.symlinkSync(nodePath.join(tmp, 'outside'), at('out'));
   nodeFs.symlinkSync(at('secrets'), at('docs/s'));
   nodeFs.symlinkSync(nodePath.join(tmp, 'home'), nodePath.join(tmp, 'homelink'));
+  nodeFs.symlinkSync(nodePath.join(tmp, 'outside'), nodePath.join(main, 'ext'));
+  nodeFs.symlinkSync(nodePath.join(tmp, 'gone'), nodePath.join(tmp, 'outside/away'));
 });
 afterAll(() => nodeFs.rmSync(tmp, { recursive: true, force: true }));
 afterEach(() => {
@@ -176,6 +179,14 @@ describe('applyLinkedRead — env files ask, as in the chat folder', () => {
     );
     expect(answers).toMatchObject([{ decision: 'allow' }, NO_RULE]);
   });
+
+  it('asks nothing for a search under a file, and once for a missing folder behind a link', () => {
+    expect(readQuestions('a.ts', main, 'src/*.ts')).toEqual([]);
+    const missing = nodePath.join(main, 'ext/missing');
+    expect(readQuestions('ext', main, 'missing/*.ts')).toEqual([
+      { toolName: 'Read', input: { file_path: missing } },
+    ]);
+  });
 });
 
 // Ripgrep searches a file its glob names even when the file is hidden or ignored.
@@ -270,6 +281,12 @@ describe('applyLinkedRead — asks', () => {
     expect(await checkPermission(req())).toEqual({ decision: 'allow' });
     vi.spyOn(nodeOs, 'homedir').mockReturnValue(nodePath.join(tmp, 'home'));
     expect(await checkPermission(req())).toMatchObject(NO_RULE);
+  });
+
+  it('for a folder holding a home that is a dangling link, and only for that one', () => {
+    vi.spyOn(nodeOs, 'homedir').mockReturnValue(nodePath.join(tmp, 'outside/away'));
+    expect(isRootFolder(nodePath.join(tmp, 'outside'))).toBe(true);
+    expect(isRootFolder(linked)).toBe(false);
   });
 });
 

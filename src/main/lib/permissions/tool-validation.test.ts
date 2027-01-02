@@ -223,6 +223,56 @@ describe('remapPathForPermissionBoundary', () => {
     );
     expect(remapped).toBe('/Users/me/repos/project a/src/file%name.ts');
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'gives the real path of a worktree link that leads out, and remaps every other file',
+    async () => {
+      const made = await mkdtemp(nodePath.join(nodeOs.tmpdir(), 'frink-wt-'));
+      registry.track(made);
+      const at = (rel: string) => nodePath.join(nodeFs.realpathSync.native(made), rel);
+      for (const dir of ['wt/src', 'main/node_modules/pkg', 'private', 'home/.aws'])
+        nodeFs.mkdirSync(at(dir), { recursive: true });
+      for (const file of ['wt/src/a.ts', 'private/secret.txt', 'home/.aws/credentials'])
+        nodeFs.writeFileSync(at(file), '');
+      nodeFs.symlinkSync(at('private'), at('wt/docs'));
+      nodeFs.symlinkSync(at('home/.aws'), at('wt/cfgs'));
+      nodeFs.symlinkSync(at('main/node_modules'), at('wt/node_modules'));
+      nodeFs.symlinkSync(at('missing'), at('wt/dangling'));
+      const remap = (rel: string) =>
+        remapPathForPermissionBoundary(at(`wt/${rel}`), at('wt'), at('main'));
+
+      expect(remap('docs/secret.txt')).toBe(at('private/secret.txt'));
+      expect(remap('docs/new.txt')).toBe(at('private/new.txt'));
+      expect(remap('cfgs/credentials')).toBe(at('home/.aws/credentials'));
+      expect(remap('node_modules/pkg')).toBe(at('main/node_modules/pkg'));
+      // Nothing to lead to, so it stays in the worktree, which is outside the main checkout.
+      expect(remap('dangling')).toBe(at('wt/dangling'));
+      expect(remap('src/a.ts')).toBe(at('main/src/a.ts'));
+      expect(remap('src/deep/new.ts')).toBe(at('main/src/deep/new.ts'));
+    },
+  );
+});
+
+describe('remapPathForPermissionBoundary — process-relative links', () => {
+  it.skipIf(process.platform === 'win32')(
+    "keeps a worktree link into /proc as written, not as Frink's own process sees it",
+    async () => {
+      const made = await mkdtemp(nodePath.join(nodeOs.tmpdir(), 'frink-proc-'));
+      registry.track(made);
+      const link = nodePath.join(made, 'mine');
+      nodeFs.symlinkSync('/proc/self/cwd', link);
+      const real = nodeFs.realpathSync.native;
+      // macOS has no /proc, so this stands in for Linux, where the link opens Frink's own folder.
+      const native = vi
+        .spyOn(nodeFs.realpathSync, 'native')
+        .mockImplementation((file) => (file === link ? '/repos/main' : real(file)));
+      try {
+        expect(remapPathForPermissionBoundary(link, made, '/repos/main')).toBe(link);
+      } finally {
+        native.mockRestore();
+      }
+    },
+  );
 });
 
 describe('resolveToolPermissionPath — search tools', () => {

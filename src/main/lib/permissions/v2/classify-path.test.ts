@@ -60,7 +60,7 @@ describe('classifyPath', () => {
     expect(classifyPath(link, root)).toBe('in-current-project');
   });
 
-  it('falls back gracefully when file does not exist (ENOENT) — relies on lexical containment', () => {
+  it('judges a file that does not exist by the nearest folder that does', () => {
     const root = mkTempProject();
     const nonexistent = nodePath.join(root, 'does', 'not', 'exist.ts');
     expect(classifyPath(nonexistent, root)).toBe('in-current-project');

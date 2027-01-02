@@ -4,7 +4,7 @@
 import * as nodePath from 'node:path';
 import { z } from 'zod';
 import { braceSpellings } from '../../../agent-runner/env-file-reads';
-import { isPathWithinProject } from '../../path-check';
+import { folderHolds, isPathWithinProject } from '../../path-check';
 import { expandTilde } from '../check-edit';
 import { combineScopes, evalScope, resultFromCombined, type ScopedDocs } from '../eval-rules';
 import { hasUnsafePathText, isPastedSearchRoot } from '../session-read';
@@ -50,7 +50,7 @@ export function searchRoot(input: SearchInput, projectRoot: string): string {
 export function searchStaysInRoot(tool: string, input: SearchInput, root: string): boolean {
   const escapes =
     tool === 'Glob' && typeof input.pattern === 'string' && globEscapes(input.pattern);
-  return !escapes && !SYSTEM_DENIED_EXACT.some((entry) => isPathWithinProject(entry, root));
+  return !escapes && !SYSTEM_DENIED_EXACT.some((entry) => folderHolds(root, entry));
 }
 
 export function checkSearch(

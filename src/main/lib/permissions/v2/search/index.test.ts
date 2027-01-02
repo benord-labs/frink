@@ -1,7 +1,7 @@
 import * as nodeFs from 'node:fs';
 import * as nodeOs from 'node:os';
 import * as nodePath from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EMPTY_DOCS, type ScopedDocs } from '../eval-rules';
 import type { PermissionsDoc } from '../types';
 import { checkSearch, searchRoot } from './index';
@@ -104,6 +104,27 @@ describe('checkSearch', () => {
     expect(checkSearch('Grep', { pattern: 'PRIVATE KEY' }, EMPTY_DOCS, home).decision).toBe('ask');
     expect(checkSearch('Glob', { pattern: '**/id_*' }, EMPTY_DOCS, home).decision).toBe('ask');
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'counts a protected folder that is a dangling link as held only by the folders it sits in',
+    async () => {
+      const home = nodePath.join(project, 'home');
+      for (const dir of ['.config', 'code'])
+        nodeFs.mkdirSync(nodePath.join(home, dir), { recursive: true });
+      nodeFs.symlinkSync(nodePath.join(home, 'gone'), nodePath.join(home, '.config/gcloud'));
+      vi.stubEnv('HOME', home);
+      vi.resetModules();
+      try {
+        const fresh = await import('./index');
+        const search = (dir: string) =>
+          fresh.checkSearch('Grep', { pattern: 'x' }, EMPTY_DOCS, nodePath.join(home, dir));
+        expect(search('.config').decision).toBe('ask');
+        expect(search('code').decision).toBe('allow');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it('honours a deny rule even inside the project', () => {
     const r = checkSearch('Grep', { pattern: 'x' }, userDocs({ deny: ['Grep'] }), project);
