@@ -27,6 +27,8 @@ export type ActiveExecutionRecord = {
   localRendererWebContentsId?: number;
   /** Main-minted identity; presentation ids and numeric cursors are intentionally reusable. */
   streamEpoch: string;
+  /** When the work began (epoch ms); a run that replaces a live one carries its time on. */
+  startedAt: number;
   chatId?: string;
   assistantMessageId?: string;
 };
@@ -56,6 +58,7 @@ export function setActiveExecution(
     rendererAffinityWebContentsId: localRendererWebContentsId,
     localRendererWebContentsId,
     streamEpoch: randomUUID(),
+    startedAt: activeExecutions.get(subChatId)?.startedAt ?? Date.now(),
     ...presentation,
   });
   if (presentation) noteTurnRunning(subChatId, presentation.assistantMessageId);
@@ -126,12 +129,14 @@ export function listActiveExecutionHeaders(): Array<{
   chatId?: string;
   assistantMessageId?: string;
   streamEpoch: string;
+  startedAt: number;
 }> {
   return [...activeExecutions].map(([subChatId, record]) => ({
     subChatId,
     chatId: record.chatId,
     assistantMessageId: record.assistantMessageId,
     streamEpoch: record.streamEpoch,
+    startedAt: record.startedAt,
   }));
 }
 

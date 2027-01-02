@@ -72,6 +72,7 @@ vi.mock('../../../../lib/stores/active-transport-registry', () => ({
   providerRetryTextAtomFamily: (subChatId: string) => `retry:${subChatId}`,
   runLiveAtomFamily: (subChatId: string) => `runLive:${subChatId}`,
   runSettlingAtomFamily: (subChatId: string) => `settling:${subChatId}`,
+  runStartedAtAtomFamily: (subChatId: string) => `startedAt:${subChatId}`,
   wakeHoldAdoptedAtomFamily: (subChatId: string) => `adopted:${subChatId}`,
 }));
 
@@ -256,6 +257,47 @@ describe('useLiveRunSync', () => {
     expect(settling()).toBe(true);
     executeStartHandler?.({ subChatId: 'sub-1', assistantMessageId: 'assistant-3' });
     expect(settling()).toBe(false);
+    hook.unmount();
+  });
+
+  it('keeps one start time for a run, and takes a new one for the next', async () => {
+    mocks.listHeaders.mockResolvedValue([]);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const hook = renderHook(() => useLiveRunSync());
+    const startedAt = () =>
+      mocks.appStoreSet.mock.calls.filter(([atom]) => atom === 'startedAt:sub-1').at(-1)?.[1];
+    const message = { subChatId: 'sub-1', assistantMessageId: 'assistant-1' };
+    const run = { ...message, streamEpoch: 'epoch-1' };
+
+    executeStartHandler?.(message);
+    now.mockReturnValue(61_000);
+    streamChunkHandler?.(run);
+    expect(startedAt()).toBe(1_000);
+
+    // A message sent mid-run replaces the run, and the old one settles behind it.
+    const replacement = { subChatId: 'sub-1', assistantMessageId: 'assistant-2' };
+    executeStartHandler?.(replacement);
+    completeHandler?.(run);
+    settledHandler?.(run);
+    expect(startedAt()).toBe(1_000);
+    streamChunkHandler?.({ ...replacement, streamEpoch: 'epoch-2' });
+    completeHandler?.({ ...replacement, streamEpoch: 'epoch-2' });
+    expect(startedAt()).toBeNull();
+
+    executeStartHandler?.({ subChatId: 'sub-1', assistantMessageId: 'assistant-3' });
+    expect(startedAt()).toBe(61_000);
+    now.mockRestore();
+    hook.unmount();
+  });
+
+  it("takes main's start time after a reload, even when a chunk arrives first", async () => {
+    const run = { subChatId: 'sub-1', assistantMessageId: 'assistant-1', streamEpoch: 'epoch-1' };
+    const headers = deferred<unknown[]>();
+    mocks.listHeaders.mockReturnValue(headers.promise);
+    const hook = renderHook(() => useLiveRunSync());
+    streamChunkHandler?.(run);
+    headers.resolve([{ ...run, startedAt: 5_000 }]);
+    await waitFor(() => expect(mocks.appStoreSet).toHaveBeenCalledWith('startedAt:sub-1', 5_000));
     hook.unmount();
   });
 

@@ -55,6 +55,10 @@ export const observedRunAtomFamily = atomFamily((_subChatId: string) => atom<boo
  * whoever started it). Terminal task writes key on this, not on the multi-writer status store. */
 export const runLiveAtomFamily = atomFamily((_subChatId: string) => atom<boolean>(false));
 
+/** When a sub-chat's live run began (epoch ms), else null. Kept here rather than in the row that
+ * shows it, so reopening or moving the chat mid-run does not restart its timer. */
+export const runStartedAtAtomFamily = atomFamily((_subChatId: string) => atom<number | null>(null));
+
 /** The provider's live "retrying" words for a sub-chat's run, else null. Written only by live-run
  * sync: set by a provider-retry chunk, cleared by the next chunk or the run ending. */
 export const providerRetryTextAtomFamily = atomFamily((_subChatId: string) =>

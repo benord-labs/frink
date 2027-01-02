@@ -3,7 +3,10 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { afterEach, describe, expect, it } from 'vitest';
-import { providerRetryTextAtomFamily } from '../../../../lib/stores/active-transport-registry';
+import {
+  providerRetryTextAtomFamily,
+  runStartedAtAtomFamily,
+} from '../../../../lib/stores/active-transport-registry';
 import { messageAtomFamily } from '../../stores/message-store';
 import { WorkingRow } from './index';
 
@@ -23,6 +26,17 @@ describe('WorkingRow', () => {
     expect(container).toHaveTextContent('Working… · Claude is busy, trying again (2 of 10)');
     act(() => store.set(retryText, null));
     expect(container).toHaveTextContent(/^Working…$/);
+  });
+
+  it('keeps counting from the start of the run when the chat is reopened', () => {
+    const store = createStore();
+    store.set(runStartedAtAtomFamily('sub-1'), Date.now() - 120_500);
+    const { container } = render(
+      <Provider store={store}>
+        <WorkingRow subChatId="sub-1" messageId="msg-live" isStreaming />
+      </Provider>,
+    );
+    expect(container).toHaveTextContent('Working for 2m');
   });
 
   it('counts from the start of the turn a wake burst carries on', () => {
