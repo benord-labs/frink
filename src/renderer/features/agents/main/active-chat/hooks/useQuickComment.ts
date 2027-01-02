@@ -6,30 +6,7 @@ import { diffMention, quoteMention } from '@/lib/mentions/queued-message-text';
 import { isRunBusy } from '../../../../../lib/agent-chat/steer/run-busy';
 import type { TextSelectionSource } from '../../../context/text-selection-context';
 import type { AgentsMentionsEditorHandle } from '../../../mentions/agents-mentions-editor';
-
-/**
- * Generate a unique queue item ID
- */
-function generateQueueId() {
-  return `queue-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-/**
- * Create a queue item
- */
-function createQueueItem(
-  id: string,
-  message: string,
-): import('../../../lib/queue-utils').AgentQueueItem {
-  return {
-    id,
-    status: 'pending' as const,
-    message,
-    timestamp: new Date(),
-  };
-}
-
-import type { AgentQueueItem } from '../../../lib/queue-utils';
+import { type AgentQueueItem, createQueueItem, generateQueueId } from '../../../lib/queue-utils';
 import type { Message } from '../../../stores/message-store';
 
 type QuickCommentState = {

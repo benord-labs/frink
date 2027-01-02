@@ -2,7 +2,6 @@
 import { useSetAtom } from 'jotai';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { extractWorktreeRelativePath } from '@/lib/worktree/worktree-path';
-import { REPO_ROOT_PATH } from '../../../lib/codesandbox-constants';
 import { trpc } from '../../../lib/trpc';
 import { type SubChatFileChange, subChatFilesAtom, subChatToChatMapAtom } from '../atoms';
 import { isAgentOwnFile, shouldSkipChangedFilePart } from './changed-file-filter';
@@ -50,8 +49,7 @@ export function useChangedFilesTracking(
     (filePath: string): string => {
       if (!filePath) return '';
 
-      // Use constant from codesandbox-constants
-      const prefixes = [`${REPO_ROOT_PATH}/`, '/project/sandbox/', '/project/'];
+      const prefixes = ['/repo/', '/project/sandbox/', '/project/'];
 
       for (const prefix of prefixes) {
         if (filePath.startsWith(prefix)) {

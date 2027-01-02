@@ -24,6 +24,7 @@ import {
 import { Dialog, DialogContent, DialogTitle } from '../../../../../components/ui/dialog';
 import { trpc } from '../../../../../lib/trpc';
 import { cn } from '../../../../../lib/utils';
+import { fileToBase64 } from '../../../../../lib/utils/file-to-base64';
 import { Spinner } from '../../../../../components/ui/spinner';
 
 const INLINE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
@@ -31,18 +32,6 @@ const MAX_ATTACHMENTS = 10;
 /** Mirror of server-side MAX_IMAGE_BYTES — 5MB decoded limit. */
 const MAX_INLINE_IMAGE_SIZE = 5 * 1024 * 1024;
 const NO_PATH_MESSAGE = 'Save it to your computer, then drag it in or click to add.';
-
-async function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const result = reader.result as string;
-      resolve(result.split(',')[1] ?? '');
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
 
 type UploadingItem = {
   id: string;

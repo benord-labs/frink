@@ -2,13 +2,14 @@
 
 import { Button } from '@benord-labs/frink-primitives';
 import { useSetAtom } from 'jotai';
-import { ChevronsUpDown, Check, ClipboardList } from 'lucide-react';
+import { ChevronsUpDown, ClipboardList } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { TextShimmer } from '../../../components/ui/text-shimmer';
 import { cn } from '../../../lib/utils';
 import { currentTaskToolsAtomFamily } from '../atoms';
 import type { MessagePart } from '../stores/message-store';
 import { StickyToolList } from './StickyToolList';
+import { TodoStatusIcon } from './agent-todo-tool';
 import { getToolStatus } from './agent-tool-registry';
 
 /**
@@ -554,70 +555,16 @@ const InProgressIcon = ({ size = 14 }: { size?: number }) => {
 };
 
 // ============================================================================
-// Change Status Icon Component
+// Task Status Icons
 // ============================================================================
 
+const TaskStatusIcon = ({ status }: { status: 'pending' | 'in_progress' | 'completed' }) =>
+  status === 'in_progress' ? <InProgressIcon /> : <TodoStatusIcon status={status} />;
+
+/** Only a new task or a status change shows a status; other changes get the neutral circle. */
 const ChangeStatusIcon = ({ change }: { change: TaskChange }) => {
-  // For status changes, show the new status icon
-  if (change.changeType === 'status_changed' || change.changeType === 'created') {
-    const status = change.newStatus ?? 'pending';
-
-    switch (status) {
-      case 'completed':
-        return (
-          <div
-            className="w-3.5 h-3.5 rounded-full bg-muted flex items-center justify-center shrink-0"
-            style={{ border: '0.5px solid hsl(var(--border))' }}
-          >
-            <Check className="w-2 h-2 text-muted-foreground" />
-          </div>
-        );
-      case 'in_progress':
-        return <InProgressIcon />;
-      default:
-        return (
-          <div
-            className="w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0"
-            style={{ border: '1px solid hsl(var(--muted-foreground) / 0.3)' }}
-          />
-        );
-    }
-  }
-
-  // For other changes (updated, deleted), show a neutral icon
-  return (
-    <div
-      className="w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0"
-      style={{ border: '1px solid hsl(var(--muted-foreground) / 0.3)' }}
-    />
-  );
-};
-
-// ============================================================================
-// Task Status Icon (for read-only display)
-// ============================================================================
-
-const TaskStatusIcon = ({ status }: { status: 'pending' | 'in_progress' | 'completed' }) => {
-  switch (status) {
-    case 'completed':
-      return (
-        <div
-          className="w-3.5 h-3.5 rounded-full bg-muted flex items-center justify-center shrink-0"
-          style={{ border: '0.5px solid hsl(var(--border))' }}
-        >
-          <Check className="w-2 h-2 text-muted-foreground" />
-        </div>
-      );
-    case 'in_progress':
-      return <InProgressIcon />;
-    default:
-      return (
-        <div
-          className="w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0"
-          style={{ border: '1px solid hsl(var(--muted-foreground) / 0.3)' }}
-        />
-      );
-  }
+  const showsStatus = change.changeType === 'status_changed' || change.changeType === 'created';
+  return <TaskStatusIcon status={(showsStatus && change.newStatus) || 'pending'} />;
 };
 
 // ============================================================================
@@ -862,12 +809,7 @@ export const AgentTaskToolsGroup = memo(function AgentTaskToolsGroup({
       status: snap.status,
     }));
     // Sort by ID for consistent order
-    tasks.sort((a, b) => {
-      const numA = parseInt(a.id, 10);
-      const numB = parseInt(b.id, 10);
-      if (!Number.isNaN(numA) && !Number.isNaN(numB)) return numA - numB;
-      return a.id.localeCompare(b.id);
-    });
+    tasks.sort((a, b) => compareTaskIds(a.id, b.id));
     setTaskToolsState({ tasks });
   }, [currentSnapshot, subChatId, setTaskToolsState]);
 
@@ -975,10 +917,6 @@ export const AgentTaskToolsGroup = memo(function AgentTaskToolsGroup({
   } else if (hasTaskList && taskList) {
     const taskCount = taskList.length;
     headerText = `List ${taskCount} task${taskCount > 1 ? 's' : ''}`;
-  } else if (hasTaskGet && taskGet) {
-    // For TaskGet, we'll use a custom header with bold "Read task" prefix
-    // The headerText will be used as a flag to trigger special rendering
-    headerText = `__TASK_GET__${taskGet.id}__${taskGet.rawSubject ?? taskGet.subject}`;
   }
 
   // Determine items to render
@@ -1003,11 +941,27 @@ export const AgentTaskToolsGroup = memo(function AgentTaskToolsGroup({
     itemsToRender.push({ type: 'task', data: taskGet });
   }
 
+  const header = (
+    <div className="flex items-center gap-1.5">
+      <ClipboardList className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+      {!hasChanges && !hasTaskList && taskGet ? (
+        <span className="text-xs flex-1">
+          <span className="font-medium text-foreground">Read task</span>
+          <span className="text-muted-foreground ml-1">
+            {`${taskGet.id}. ${taskGet.rawSubject ?? taskGet.subject}`}
+          </span>
+        </span>
+      ) : (
+        <span className="text-xs font-medium text-foreground flex-1">{headerText}</span>
+      )}
+      {isReadOnly && <ChevronsUpDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />}
+    </div>
+  );
+
   return (
     <StickyToolList sticky={isStreaming}>
       {/* Header */}
       {isReadOnly ? (
-        // fallow-ignore-next-line code-duplication
         <Button
           variant="ghost"
           size="auto"
@@ -1019,27 +973,7 @@ export const AgentTaskToolsGroup = memo(function AgentTaskToolsGroup({
           onClick={() => setIsExpanded(!isExpanded)}
           aria-expanded={isExpanded}
         >
-          <div className="flex items-center gap-1.5">
-            <ClipboardList className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-            {headerText.startsWith('__TASK_GET__') ? (
-              <span className="text-xs flex-1">
-                <span className="font-medium text-foreground">Read task</span>
-                <span className="text-muted-foreground ml-1">
-                  {(() => {
-                    const parts = headerText.replace('__TASK_GET__', '').split('__');
-                    const taskId = parts[0];
-                    const taskSubject = parts.slice(1).join('__');
-                    return `${taskId}. ${taskSubject}`;
-                  })()}
-                </span>
-              </span>
-            ) : (
-              <span className="text-xs font-medium text-foreground flex-1">{headerText}</span>
-            )}
-            {isReadOnly && (
-              <ChevronsUpDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-            )}
-          </div>
+          {header}
         </Button>
       ) : (
         <div
@@ -1048,24 +982,7 @@ export const AgentTaskToolsGroup = memo(function AgentTaskToolsGroup({
             'rounded-t-lg border-b-0',
           )}
         >
-          <div className="flex items-center gap-1.5">
-            <ClipboardList className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-            {headerText.startsWith('__TASK_GET__') ? (
-              <span className="text-xs flex-1">
-                <span className="font-medium text-foreground">Read task</span>
-                <span className="text-muted-foreground ml-1">
-                  {(() => {
-                    const parts = headerText.replace('__TASK_GET__', '').split('__');
-                    const taskId = parts[0];
-                    const taskSubject = parts.slice(1).join('__');
-                    return `${taskId}. ${taskSubject}`;
-                  })()}
-                </span>
-              </span>
-            ) : (
-              <span className="text-xs font-medium text-foreground flex-1">{headerText}</span>
-            )}
-          </div>
+          {header}
         </div>
       )}
 

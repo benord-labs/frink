@@ -4,16 +4,7 @@
  */
 
 import type { ReactElement } from 'react';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '../../../../../../components/ui/alert-dialog';
+import { ConfirmDialog } from '../../../../../../components/ui/confirm-dialog';
 
 type DirtyNavAlertDialogProps = {
   showDialog: boolean;
@@ -31,20 +22,14 @@ export function DirtyNavAlertDialog({
 }: DirtyNavAlertDialogProps): ReactElement | null {
   if (!showDialog) return null;
   return (
-    <AlertDialog open onOpenChange={(isOpen) => !isOpen && onCancel()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Leave the flow editor?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Your unsaved edits are kept as a draft on this computer, and come back when you open
-            this flow again.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      open
+      onOpenChange={(isOpen) => !isOpen && onCancel()}
+      onConfirm={onConfirm}
+      title="Leave the flow editor?"
+      description="Your unsaved edits are kept as a draft on this computer, and come back when you open this flow again."
+      confirmLabel={confirmLabel}
+      destructive={false}
+    />
   );
 }

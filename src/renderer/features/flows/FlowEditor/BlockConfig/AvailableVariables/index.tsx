@@ -18,12 +18,10 @@ import {
   manifestOutputsToSchema as manifestFieldsToOutputSchema,
   OUTPUT_SCHEMAS,
   type OutputFieldSchema,
-  type RunCommandExpectedOutputs,
   TRIGGER_ALLOWS_ARBITRARY_KEYS,
   TRIGGER_SCHEMAS,
   type TriggerFieldSchema,
 } from '../../../../../../shared/lib/output-schemas';
-import type { NodeVariables } from '../../../../../../shared/lib/validate-flow-templates';
 import {
   Tooltip,
   TooltipContent,
@@ -36,6 +34,7 @@ import {
   BLOCK_CONFIG_CALLOUT_CLASS,
   BLOCK_CONFIG_COLLAPSIBLE_SHELL_CLASS,
 } from '../block-config-chrome';
+import type { UpstreamContextProps } from '../shared';
 import {
   type CustomNodeSchema,
   getOutputSchemaForBlockType,
@@ -84,42 +83,7 @@ function useCustomNodeOutputSchema(blockType: string | null | undefined): Custom
   return manifestOutputsToSchema(outputs);
 }
 
-type Props = {
-  /** Block type of the flow's trigger node — determines which `{{trigger.*}}` fields to show. */
-  triggerBlockType?: string | null;
-  /**
-   * Block type of the immediate predecessor node — determines which `{{previous.*}}` fields
-   * to show. Null when the node directly follows the trigger (no previous block outputs).
-   */
-  predecessorBlockType?: string | null;
-  /**
-   * Block type two hops upstream. When predecessorBlockType is `fan_out`, this is the node
-   * whose output fields become `{{previous.currentItem.*}}` chips.
-   * When predecessorBlockType is `condition`, this is the node that condition passes through.
-   */
-  predecessorOfPredecessorBlockType?: string | null;
-  /**
-   * `expectedOutputs` from the immediate predecessor's config (only meaningful when
-   * predecessorBlockType is `run_command`). When present, shows declared JSON stdout fields
-   * as chips instead of the generic dynamic-output fallback.
-   */
-  predecessorExpectedOutputs?: RunCommandExpectedOutputs | null;
-  /**
-   * `expectedOutputs` from two hops upstream (only meaningful when predecessorBlockType is
-   * `condition` and the node before the condition is `run_command`).
-   */
-  predecessorOfPredecessorExpectedOutputs?: RunCommandExpectedOutputs | null;
-  /**
-   * Nearest ancestor fan_out node when this node is inside a fan_out body chain.
-   * When set, renders a LOOP section with `{{loop.currentItem.*}}` and `{{loop.currentIndex}}` chips.
-   */
-  ancestorFanOut?: { fanOutNodeId: string; fanOutSourceBlockType: string | null } | null;
-  /**
-   * When set, `previous.*` and `trigger.*` chip lists match `computeNodeVariables` (same as flow validation).
-   * Fan-out `currentItem.*` and `loop.*` item fields still use manifest / graph props below.
-   */
-  nodeVariables?: NodeVariables | null;
-};
+type Props = Omit<UpstreamContextProps, 'triggerBlockType'> & { triggerBlockType?: string | null };
 
 function VariableChip({
   variable,

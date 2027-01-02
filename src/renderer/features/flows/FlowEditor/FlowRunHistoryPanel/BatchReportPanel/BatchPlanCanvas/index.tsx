@@ -33,11 +33,12 @@ import { cn } from '../../../../../../lib/utils';
 import { CanvasControls } from '../../../CanvasControls';
 import { useCanvasFitView } from '../../../hooks/useCanvasFitView';
 import { DirtyNavAlertDialog } from '../DirtyNavAlertDialog';
+import { computeTopologyKey, stageDependencyEdges } from '../batch-stage-graph';
 import { getEdgeStrokeColor } from '../stage-status-styles';
 import type { BatchPlanEdgeData } from './BatchPlanEdge';
 import { BatchPlanEdge } from './BatchPlanEdge';
 import { BatchStageNode } from './BatchStageNode';
-import { buildBatchPlanGraph, computeTopologyKey } from './build-batch-plan-graph';
+import { buildBatchPlanGraph } from './build-batch-plan-graph';
 import { BATCH_FIT_VIEW_PADDING } from './constants';
 import { useBatchEdgeEditing } from './use-batch-edge-editing';
 import { WorkstreamLegend, type WorkstreamLegendEntry } from './WorkstreamLegend';
@@ -152,29 +153,20 @@ function BatchPlanCanvasInner({
   // Build edges inline — avoids calling buildBatchPlanGraph (which triggers dagre) for edge-only updates.
   // Positions are frozen from layoutGraph; only edge connectivity and callbacks change during editing.
   const rfEdges = useMemo((): Edge<BatchPlanEdgeData>[] => {
-    const stageIdSet = new Set(stages.map((s) => s.id));
     const pendingStageIds = new Set(stages.filter((s) => s.status === 'pending').map((s) => s.id));
-    const depSource = isDirty ? localDeps : null;
-    const edges: Edge<BatchPlanEdgeData>[] = [];
-    for (const stage of stages) {
-      const depIds = depSource ? (depSource.get(stage.id) ?? []) : stage.depends_on_stage_ids;
-      for (const depId of depIds) {
-        if (!stageIdSet.has(depId)) continue;
-        const dep = stages.find((s) => s.id === depId);
-        edges.push({
-          id: `e-${depId}-${stage.id}`,
-          source: depId,
-          target: stage.id,
-          type: 'batchDep',
-          style: { strokeWidth: 1.5, stroke: getEdgeStrokeColor(dep?.status ?? 'pending') },
-          data: {
-            editable: pendingStageIds.has(stage.id),
-            onDelete: () => handleDeleteEdge(depId, stage.id),
-          },
-        });
-      }
-    }
-    return edges;
+    return stageDependencyEdges(stages, isDirty ? localDeps : undefined).map(
+      ({ id, source, target, sourceStatus }) => ({
+        id,
+        source,
+        target,
+        type: 'batchDep',
+        style: { strokeWidth: 1.5, stroke: getEdgeStrokeColor(sourceStatus) },
+        data: {
+          editable: pendingStageIds.has(target),
+          onDelete: () => handleDeleteEdge(source, target),
+        },
+      }),
+    );
   }, [isDirty, localDeps, stages, handleDeleteEdge]);
 
   // Derive unique workstreams for legend. Sorted alphabetically for stable ordering.

@@ -64,30 +64,28 @@ export function FlowRunHistoryPanel({
   const selectedRunIdRef = useRef(selectedRunId);
   selectedRunIdRef.current = selectedRunId;
 
+  const refreshRuns = (runId: string): void => {
+    void utils.flows.listRuns.invalidate({ flowId });
+    void utils.flows.listBatches.invalidate({ flowId });
+    void utils.flows.listBatchRuns.invalidate({ flowId });
+    void utils.flows.listBatchStages.invalidate({ flowId });
+    void utils.flows.list.invalidate();
+    void utils.flows.get.invalidate({ id: flowId });
+    void utils.flows.getRun.invalidate({ runId });
+  };
+
   const cancelRunMutation = trpc.flows.cancelRun.useMutation({
     onSuccess: (_data, variables) => {
       const wasQueued = runs?.some(
         (run) => run.id === variables.runId && run.admission_state === 'queued',
       );
       toast.success(wasQueued ? 'Queued run cancelled' : 'Run stopped');
-      void utils.flows.listRuns.invalidate({ flowId });
-      void utils.flows.listBatches.invalidate({ flowId });
-      void utils.flows.listBatchRuns.invalidate({ flowId });
-      void utils.flows.listBatchStages.invalidate({ flowId });
-      void utils.flows.list.invalidate();
-      void utils.flows.get.invalidate({ id: flowId });
-      void utils.flows.getRun.invalidate({ runId: variables.runId });
+      refreshRuns(variables.runId);
     },
     onError: (err, variables) => {
       if (err instanceof TRPCClientError && err.data?.code === 'CONFLICT') {
         toast.info('Run already finished');
-        void utils.flows.listRuns.invalidate({ flowId });
-        void utils.flows.listBatches.invalidate({ flowId });
-        void utils.flows.listBatchRuns.invalidate({ flowId });
-        void utils.flows.listBatchStages.invalidate({ flowId });
-        void utils.flows.list.invalidate();
-        void utils.flows.get.invalidate({ id: flowId });
-        void utils.flows.getRun.invalidate({ runId: variables.runId });
+        refreshRuns(variables.runId);
         return;
       }
       toast.error(err.message || 'Could not stop run');

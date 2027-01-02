@@ -4,7 +4,7 @@
 
 import { Input, Textarea } from '@benord-labs/frink-primitives';
 import type { ReactElement } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FlowNode } from '../../../../../../shared/lib/validate-flow-graph';
 import type { HttpRequestMethod } from '../../../../../../shared/types/flow';
 import { Label } from '../../../../../components/ui/label';
@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../../../components/ui/select';
-import { cfg, FieldRow } from '../shared';
+import { cfg, FieldRow, jsonObjectText } from '../shared';
 
 const METHODS: HttpRequestMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
@@ -25,30 +25,17 @@ type Props = {
   onConfigPatch: (config: Record<string, unknown>) => void;
 };
 
-function headersToText(c: Record<string, unknown>): string {
-  const h = c.headers;
-  if (h !== undefined && typeof h === 'object' && h !== null && !Array.isArray(h)) {
-    try {
-      return JSON.stringify(h, null, 2);
-    } catch {
-      return '';
-    }
-  }
-  return '';
-}
-
 export function HttpRequestConfig({ node, onPatchLabel, onConfigPatch }: Props): ReactElement {
   const c = cfg(node);
   const url = typeof c.url === 'string' ? c.url : '';
   const method = (typeof c.method === 'string' ? c.method : 'GET') as HttpRequestMethod;
   const body = typeof c.body === 'string' ? c.body : '';
 
-  const [headersText, setHeadersText] = useState(() => headersToText(c));
+  const [headersText, setHeadersText] = useState(() => jsonObjectText(node, 'headers'));
   const [headersError, setHeadersError] = useState<string | null>(null);
 
-  // Avoid depending on `node.config` (new object reference each graph update); resync only when
-  // the selected node or the headers payload reference changes.
-  const headersTextFromNode = useMemo(() => headersToText(c), [c.headers]);
+  // Compared as text: `node.config` is a new object on every graph update.
+  const headersTextFromNode = jsonObjectText(node, 'headers');
   useEffect(() => {
     setHeadersText(headersTextFromNode);
     setHeadersError(null);

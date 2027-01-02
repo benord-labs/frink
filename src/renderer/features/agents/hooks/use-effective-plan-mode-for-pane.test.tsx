@@ -12,7 +12,6 @@ import {
 } from '../atoms';
 import {
   getEffectiveChatModeForPane,
-  resolveEffectiveChatMode,
   useEffectiveChatModeForPane,
 } from './use-effective-plan-mode-for-pane';
 
@@ -289,19 +288,6 @@ describe('useEffectiveChatModeForPane — split collapse', () => {
     });
 
     expect(result.current.chatMode).toBe('agent');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// resolveEffectiveChatMode
-// ---------------------------------------------------------------------------
-
-describe('resolveEffectiveChatMode', () => {
-  it('matches getEffectiveChatModeForPane split/single rules (shared read path)', () => {
-    expect(resolveEffectiveChatMode(null, true, 'plan', {})).toBe('plan');
-    expect(resolveEffectiveChatMode(0, false, 'plan', { 0: 'agent' })).toBe('plan');
-    expect(resolveEffectiveChatMode(0, true, 'agent', { 0: 'plan' })).toBe('plan');
-    expect(resolveEffectiveChatMode(1, true, 'plan', { 0: 'agent' })).toBe('plan');
   });
 });
 

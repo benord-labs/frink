@@ -4,6 +4,7 @@
 
 import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import type { FlowBlockType } from '../../../../../shared/lib/block-registry';
+import { isPlainObject } from '../../../../../shared/lib/case-converter';
 import type { RunCommandExpectedOutputs } from '../../../../../shared/lib/output-schemas';
 import type { FlowNode } from '../../../../../shared/lib/validate-flow-graph';
 import type { NodeVariables } from '../../../../../shared/lib/validate-flow-templates';
@@ -18,12 +19,22 @@ export { isProjectRow } from '../is-project-row';
  * predecessor chain that AvailableVariables and template hints render from.
  */
 export type UpstreamContextProps = {
+  /** Block type of the flow's trigger node (used to conditionally show execution context options). */
   triggerBlockType?: FlowBlockType;
+  /** Block type of the immediate predecessor node (single-hop). Used by AvailableVariables. */
   predecessorBlockType?: string | null;
+  /** Block type two hops upstream. Used by AvailableVariables when predecessor is fan_out. */
   predecessorOfPredecessorBlockType?: string | null;
+  /** Declared outputs from the immediate predecessor run_command, if any. */
   predecessorExpectedOutputs?: RunCommandExpectedOutputs | null;
+  /** Declared outputs from two hops upstream (for condition passthrough). */
   predecessorOfPredecessorExpectedOutputs?: RunCommandExpectedOutputs | null;
+  /**
+   * Nearest ancestor fan_out node — present when the selected node is inside a fan_out body chain.
+   * Used to render the `{{loop.*}}` section in AvailableVariables.
+   */
   ancestorFanOut?: { fanOutNodeId: string; fanOutSourceBlockType: string | null } | null;
+  /** Canonical template variables for the selected node (from `computeNodeVariables`). */
   nodeVariables?: NodeVariables | null;
 };
 
@@ -44,6 +55,17 @@ export type ProjectNodeConfigProps = UpstreamContextProps & {
 export function cfg(node: FlowNode): Record<string, unknown> {
   const c = node.config;
   return c && typeof c === 'object' && !Array.isArray(c) ? (c as Record<string, unknown>) : {};
+}
+
+/** A JSON object config field as editable text, or empty when it isn't a plain object. */
+export function jsonObjectText(node: FlowNode, field: string): string {
+  const value = cfg(node)[field];
+  if (!isPlainObject(value)) return '';
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return '';
+  }
 }
 
 type FieldRowProps = {

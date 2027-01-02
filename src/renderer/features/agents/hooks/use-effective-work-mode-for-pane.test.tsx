@@ -52,15 +52,15 @@ describe('useEffectiveWorkModeForPane — split view isolation', () => {
     });
 
     // Both panes start on the global default ('local')
-    expect(pane0.current.workMode).toBe('local');
+    expect(pane0.current[0]).toBe('local');
 
     // Pane 0 explicitly switches to 'worktree'
     act(() => {
-      pane0.current.setWorkMode('worktree');
+      pane0.current[1]('worktree');
     });
 
     // Pane 0 now shows 'worktree'
-    expect(pane0.current.workMode).toBe('worktree');
+    expect(pane0.current[0]).toBe('worktree');
 
     // Pane 1 has NO explicit per-pane entry — must not have been written
     const map = store.get(newChatPaneWorkModeMapAtom);
@@ -79,7 +79,7 @@ describe('useEffectiveWorkModeForPane — split view isolation', () => {
     });
 
     // Per-pane map is empty — should read global 'local'
-    expect(result.current.workMode).toBe('local');
+    expect(result.current[0]).toBe('local');
   });
 
   it('explicit per-pane entry overrides global work mode', () => {
@@ -91,7 +91,7 @@ describe('useEffectiveWorkModeForPane — split view isolation', () => {
       wrapper: storeWrapper(store),
     });
 
-    expect(result.current.workMode).toBe('local');
+    expect(result.current[0]).toBe('local');
   });
 
   it('write in split view goes to per-pane map, NOT to global atom', () => {
@@ -103,7 +103,7 @@ describe('useEffectiveWorkModeForPane — split view isolation', () => {
     });
 
     act(() => {
-      result.current.setWorkMode('local');
+      result.current[1]('local');
     });
 
     expect(store.get(newChatPaneWorkModeMapAtom)[0]).toBe('local');
@@ -121,12 +121,12 @@ describe('useEffectiveWorkModeForPane — split view isolation', () => {
     });
 
     act(() => {
-      pane0.current.setWorkMode('local');
-      pane1.current.setWorkMode('worktree');
+      pane0.current[1]('local');
+      pane1.current[1]('worktree');
     });
 
-    expect(pane0.current.workMode).toBe('local');
-    expect(pane1.current.workMode).toBe('worktree');
+    expect(pane0.current[0]).toBe('local');
+    expect(pane1.current[0]).toBe('worktree');
   });
 });
 
@@ -142,7 +142,7 @@ describe('useEffectiveWorkModeForPane — single-pane mode', () => {
       wrapper: storeWrapper(store),
     });
 
-    expect(result.current.workMode).toBe('local');
+    expect(result.current[0]).toBe('local');
   });
 
   it('write updates global atom, not per-pane map', () => {
@@ -153,7 +153,7 @@ describe('useEffectiveWorkModeForPane — single-pane mode', () => {
     });
 
     act(() => {
-      result.current.setWorkMode('local');
+      result.current[1]('local');
     });
 
     expect(store.get(lastSelectedWorkModeAtom)).toBe('local');
@@ -177,7 +177,7 @@ describe('useEffectiveWorkModeForPane — single-pane mode', () => {
     });
 
     // isSplitActive = false (chatIds.length < 2) → falls back to global
-    expect(result.current.workMode).toBe('local');
+    expect(result.current[0]).toBe('local');
   });
 });
 
@@ -195,7 +195,7 @@ describe('useEffectiveWorkModeForPane — split collapse', () => {
       wrapper: storeWrapper(store),
     });
 
-    expect(result.current.workMode).toBe('local'); // per-pane entry active
+    expect(result.current[0]).toBe('local'); // per-pane entry active
 
     // Collapse split view
     act(() => {
@@ -208,7 +208,7 @@ describe('useEffectiveWorkModeForPane — split collapse', () => {
     });
 
     // isSplitActive = false now → reads global 'worktree'
-    expect(result.current.workMode).toBe('worktree');
+    expect(result.current[0]).toBe('worktree');
   });
 });
 

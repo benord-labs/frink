@@ -5,9 +5,7 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { X } from 'lucide-react';
 import { type ReactElement, type ReactNode, useCallback } from 'react';
-import type { RunCommandExpectedOutputs } from '../../../../../shared/lib/output-schemas';
 import type { FlowNode } from '../../../../../shared/lib/validate-flow-graph';
-import type { NodeVariables } from '../../../../../shared/lib/validate-flow-templates';
 import type { FlowBlockType, FlowSettings } from '../../../../../shared/types/flow';
 import { FLOW_TRIGGER_TYPES } from '../constants';
 import { FlowBlockTile } from '../FlowBlockIcon';
@@ -35,7 +33,7 @@ export type NodePatch = {
   blockType?: string;
 };
 
-type BlockConfigPanelProps = {
+type BlockConfigPanelProps = UpstreamContextProps & {
   flowId: string;
   flowProjectId: string | null;
   flowSettings: FlowSettings | undefined;
@@ -44,25 +42,8 @@ type BlockConfigPanelProps = {
   customBlockIcon?: string;
   /** True when the selected condition node has a back-edge (loop). */
   isLoopCondition?: boolean;
-  /** Block type of the flow's trigger node (used to conditionally show execution context options). */
-  triggerBlockType?: FlowBlockType;
   /** Set when trigger is `webhook_trigger` — Agent block uses this to sort recommended prompt templates. */
   webhookTriggerIntegrationId?: string;
-  /** Block type of the immediate predecessor node (single-hop). Used by AvailableVariables. */
-  predecessorBlockType?: string | null;
-  /** Block type two hops upstream. Used by AvailableVariables when predecessor is fan_out. */
-  predecessorOfPredecessorBlockType?: string | null;
-  /** Declared outputs from the immediate predecessor run_command, if any. */
-  predecessorExpectedOutputs?: RunCommandExpectedOutputs | null;
-  /** Declared outputs from two hops upstream (for condition passthrough). */
-  predecessorOfPredecessorExpectedOutputs?: RunCommandExpectedOutputs | null;
-  /**
-   * Nearest ancestor fan_out node — present when the selected node is inside a fan_out body chain.
-   * Used to render the `{{loop.*}}` section in AvailableVariables.
-   */
-  ancestorFanOut?: { fanOutNodeId: string; fanOutSourceBlockType: string | null } | null;
-  /** Canonical template variables for the selected node (from `computeNodeVariables`). */
-  nodeVariables?: NodeVariables | null;
   customNodesLoading?: boolean;
   predecessorIsCustomNode?: boolean;
   onClose: () => void;
@@ -71,7 +52,8 @@ type BlockConfigPanelProps = {
   onOpenFlowSettings?: () => void;
 };
 
-type ConfigBodyArgs = UpstreamContextProps & {
+type ConfigBodyArgs = {
+  upstream: UpstreamContextProps;
   flowId: string;
   flowProjectId: string | null;
   flowSettings: FlowSettings | undefined;
@@ -91,21 +73,23 @@ function renderBlockConfigBody(block: FlowBlockType, args: ConfigBodyArgs): Reac
     flowProjectId,
     flowSettings,
     node,
+    upstream,
     isLoopCondition,
-    triggerBlockType,
     webhookTriggerIntegrationId,
-    predecessorBlockType,
-    predecessorOfPredecessorBlockType,
-    predecessorExpectedOutputs,
-    predecessorOfPredecessorExpectedOutputs,
-    ancestorFanOut,
-    nodeVariables,
     customNodesLoading,
     predecessorIsCustomNode,
     patchLabel,
     patchConfig,
     onOpenFlowSettings,
   } = args;
+  const projectProps = {
+    node,
+    flowSettings,
+    ...upstream,
+    onPatchLabel: patchLabel,
+    onConfigPatch: patchConfig,
+    onOpenFlowSettings,
+  };
   switch (block) {
     case 'manual_trigger':
       return <ManualTriggerConfig node={node} onPatch={patchLabel} />;
@@ -131,68 +115,26 @@ function renderBlockConfigBody(block: FlowBlockType, args: ConfigBodyArgs): Reac
         <ScheduleTriggerConfig node={node} onPatchLabel={patchLabel} onPatchConfig={patchConfig} />
       );
     case 'start_task':
-      return (
-        <StartTaskConfig
-          node={node}
-          flowSettings={flowSettings}
-          triggerBlockType={triggerBlockType}
-          predecessorBlockType={predecessorBlockType}
-          predecessorOfPredecessorBlockType={predecessorOfPredecessorBlockType}
-          predecessorExpectedOutputs={predecessorExpectedOutputs}
-          predecessorOfPredecessorExpectedOutputs={predecessorOfPredecessorExpectedOutputs}
-          ancestorFanOut={ancestorFanOut}
-          nodeVariables={nodeVariables}
-          onPatchLabel={patchLabel}
-          onConfigPatch={patchConfig}
-          onOpenFlowSettings={onOpenFlowSettings}
-        />
-      );
+      return <StartTaskConfig {...projectProps} />;
     case 'agent':
       return (
         <AgentConfig
           node={node}
           flowSettings={flowSettings}
-          triggerBlockType={triggerBlockType}
           webhookTriggerIntegrationId={webhookTriggerIntegrationId}
-          predecessorBlockType={predecessorBlockType}
-          predecessorOfPredecessorBlockType={predecessorOfPredecessorBlockType}
-          predecessorExpectedOutputs={predecessorExpectedOutputs}
-          predecessorOfPredecessorExpectedOutputs={predecessorOfPredecessorExpectedOutputs}
-          ancestorFanOut={ancestorFanOut}
-          nodeVariables={nodeVariables}
+          {...upstream}
           customNodesLoading={customNodesLoading}
           predecessorIsCustomNode={predecessorIsCustomNode}
           onConfigPatch={patchConfig}
         />
       );
     case 'run_command':
-      return (
-        <RunCommandConfig
-          node={node}
-          flowSettings={flowSettings}
-          triggerBlockType={triggerBlockType}
-          predecessorBlockType={predecessorBlockType}
-          predecessorOfPredecessorBlockType={predecessorOfPredecessorBlockType}
-          predecessorExpectedOutputs={predecessorExpectedOutputs}
-          predecessorOfPredecessorExpectedOutputs={predecessorOfPredecessorExpectedOutputs}
-          ancestorFanOut={ancestorFanOut}
-          nodeVariables={nodeVariables}
-          onPatchLabel={patchLabel}
-          onConfigPatch={patchConfig}
-          onOpenFlowSettings={onOpenFlowSettings}
-        />
-      );
+      return <RunCommandConfig {...projectProps} />;
     case 'chat_reply':
       return (
         <ChatReplyConfig
           node={node}
-          predecessorBlockType={predecessorBlockType}
-          predecessorOfPredecessorBlockType={predecessorOfPredecessorBlockType}
-          predecessorExpectedOutputs={predecessorExpectedOutputs}
-          predecessorOfPredecessorExpectedOutputs={predecessorOfPredecessorExpectedOutputs}
-          ancestorFanOut={ancestorFanOut}
-          triggerBlockType={triggerBlockType}
-          nodeVariables={nodeVariables}
+          {...upstream}
           customNodesLoading={customNodesLoading}
           predecessorIsCustomNode={predecessorIsCustomNode}
           onPatchLabel={patchLabel}
@@ -223,22 +165,7 @@ function renderBlockConfigBody(block: FlowBlockType, args: ConfigBodyArgs): Reac
         </p>
       );
     default:
-      return (
-        <CustomNodeConfig
-          node={args.node}
-          flowSettings={flowSettings}
-          triggerBlockType={triggerBlockType}
-          predecessorBlockType={predecessorBlockType}
-          predecessorOfPredecessorBlockType={predecessorOfPredecessorBlockType}
-          predecessorExpectedOutputs={predecessorExpectedOutputs}
-          predecessorOfPredecessorExpectedOutputs={predecessorOfPredecessorExpectedOutputs}
-          ancestorFanOut={ancestorFanOut}
-          nodeVariables={nodeVariables}
-          onPatchLabel={patchLabel}
-          onConfigPatch={patchConfig}
-          onOpenFlowSettings={onOpenFlowSettings}
-        />
-      );
+      return <CustomNodeConfig {...projectProps} />;
   }
 }
 
@@ -249,19 +176,13 @@ export function BlockConfigPanel({
   selectedNode,
   customBlockIcon,
   isLoopCondition,
-  triggerBlockType,
   webhookTriggerIntegrationId,
-  predecessorBlockType,
-  predecessorOfPredecessorBlockType,
-  predecessorExpectedOutputs,
-  predecessorOfPredecessorExpectedOutputs,
-  ancestorFanOut,
-  nodeVariables,
   customNodesLoading,
   predecessorIsCustomNode,
   onClose,
   onPatchNode,
   onOpenFlowSettings,
+  ...upstream
 }: BlockConfigPanelProps): ReactNode {
   const selectedNodeId = selectedNode?.id ?? null;
 
@@ -292,15 +213,9 @@ export function BlockConfigPanel({
     flowProjectId,
     flowSettings,
     node: selectedNode,
+    upstream,
     isLoopCondition: isLoopCondition ?? false,
-    triggerBlockType,
     webhookTriggerIntegrationId,
-    predecessorBlockType,
-    predecessorOfPredecessorBlockType,
-    predecessorExpectedOutputs,
-    predecessorOfPredecessorExpectedOutputs,
-    ancestorFanOut,
-    nodeVariables,
     customNodesLoading,
     predecessorIsCustomNode,
     patchLabel,

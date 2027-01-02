@@ -6,9 +6,9 @@
  * so status-only changes update node data without triggering a dagre re-layout.
  */
 
-import dagre from '@dagrejs/dagre';
 import type { Edge, Node } from '@xyflow/react';
 import type { BatchStageDetail } from '../../../../../../../shared/types/flows/flow-batch';
+import { computeTopologyKey, layoutStages, stageDependencyEdges } from '../batch-stage-graph';
 import { getEdgeStrokeColor } from '../stage-status-styles';
 import type { BatchPlanEdgeData } from './BatchPlanEdge';
 import {
@@ -42,57 +42,6 @@ type BatchPlanGraph = {
 };
 
 /**
- * Returns a stable string key representing only the DAG topology (node IDs + dependency IDs).
- * Exported for use in component-level memoization to avoid re-running dagre layout on
- * status-only changes or selection changes.
- *
- * When localDeps is provided (editing mode), topology key is derived from localDeps so dagre
- * re-runs on user-initiated topology changes but not on workstream/status-only changes.
- */
-export function computeTopologyKey(
-  stages: BatchStageDetail[],
-  localDeps?: Map<string, string[]>,
-): string {
-  return stages
-    .map((s) => {
-      const deps = localDeps ? (localDeps.get(s.id) ?? []) : s.depends_on_stage_ids;
-      return `${s.id}:[${deps.slice().sort().join(',')}]`;
-    })
-    .join('|');
-}
-
-function computeDagrePositions(
-  stages: BatchStageDetail[],
-  validEdges: Array<{ source: string; target: string }>,
-): Map<string, { x: number; y: number }> {
-  const positions = new Map<string, { x: number; y: number }>();
-  if (stages.length === 0) return positions;
-
-  const g = new dagre.graphlib.Graph().setDefaultEdgeLabel(() => ({}));
-  g.setGraph(BATCH_DAGRE_OPTS);
-
-  for (const stage of stages) {
-    g.setNode(stage.id, { width: BATCH_NODE_WIDTH, height: BATCH_NODE_HEIGHT });
-  }
-  for (const edge of validEdges) {
-    g.setEdge(edge.source, edge.target);
-  }
-
-  dagre.layout(g);
-
-  for (let i = 0; i < stages.length; i++) {
-    const stage = stages[i];
-    if (!stage) continue;
-    const d = g.node(stage.id);
-    const baseX = d ? d.x - BATCH_NODE_WIDTH / 2 : i * (BATCH_NODE_WIDTH + 20);
-    const baseY = d ? d.y - BATCH_NODE_HEIGHT / 2 : i * (BATCH_NODE_HEIGHT + 20);
-    positions.set(stage.id, { x: baseX, y: baseY });
-  }
-
-  return positions;
-}
-
-/**
  * Converts BatchStageDetail[] into React Flow nodes and edges.
  *
  * @param stages - Flat list of stages from listBatchStages
@@ -117,27 +66,15 @@ export function buildBatchPlanGraph(
     return { nodes: [], edges: [], topologyKey };
   }
 
-  const stageMap = new Map(stages.map((s) => [s.id, s] as const));
   const pendingStageIds = new Set(stages.filter((s) => s.status === 'pending').map((s) => s.id));
 
-  // Build edge list using localDeps when in editing mode, otherwise stage.depends_on_stage_ids.
-  const validEdges: Array<{ id: string; source: string; target: string; sourceStatus: string }> =
-    [];
-  for (const stage of stages) {
-    const depIds = localDeps ? (localDeps.get(stage.id) ?? []) : stage.depends_on_stage_ids;
-    for (const depId of depIds) {
-      if (!stageMap.has(depId)) continue; // filter dangling reference
-      const dep = stageMap.get(depId);
-      validEdges.push({
-        id: `e-${depId}-${stage.id}`,
-        source: depId,
-        target: stage.id,
-        sourceStatus: dep?.status ?? 'pending',
-      });
-    }
-  }
-
-  const positions = computeDagrePositions(stages, validEdges);
+  const validEdges = stageDependencyEdges(stages, localDeps);
+  const positions = layoutStages(stages, validEdges, {
+    width: BATCH_NODE_WIDTH,
+    height: BATCH_NODE_HEIGHT,
+    gap: 20,
+    options: BATCH_DAGRE_OPTS,
+  });
 
   const nodes: Node<BatchStageNodeData>[] = stages.map((stage) => ({
     id: stage.id,

@@ -447,9 +447,6 @@ export type PendingUserQuestion = {
 // Map<toolUseId, PendingUserQuestion> - exact queue supports parallel questions in one sub-chat
 export const pendingUserQuestionsAtom = atom<Map<string, PendingUserQuestion>>(new Map());
 
-// Legacy type alias for backwards compatibility
-export type PendingUserQuestions = PendingUserQuestion;
-
 // Expired user questions - timed out questions that should still be answerable as normal messages
 // Map<toolUseId, PendingUserQuestion> - preserves parallel timeouts in one sub-chat
 export const expiredUserQuestionsAtom = atom<Map<string, PendingUserQuestion>>(new Map());
@@ -876,6 +873,16 @@ export const splitViewQuickActionsChromeAtom = selectAtom(
     a.hasNonDefaultPaneZoom === b.hasNonDefaultPaneZoom,
 );
 
+/** Swaps two panes' entries; a pane without one leaves the other side without one too. */
+function swapPaneEntries<T>(map: Record<number, T>, from: number, to: number) {
+  const next = { ...map };
+  if (map[from] !== undefined) next[to] = map[from];
+  else delete next[to];
+  if (map[to] !== undefined) next[from] = map[to];
+  else delete next[from];
+  return next;
+}
+
 /**
  * Coordinating atom for pane swaps. Atomically remaps ALL pane-index-dependent state.
  * See the inventory comment above splitViewAtom for the full list of affected atoms.
@@ -958,48 +965,10 @@ export const swapAllPaneStateAtom = atom(
       }),
     );
 
-    // 5. Swap per-pane project map entries for new-chat panes
-    const paneProjects = get(newChatPaneProjectMapAtom);
-    const nextPaneProjects = { ...paneProjects };
-    const fromVal = nextPaneProjects[from];
-    const toVal = nextPaneProjects[to];
-    if (fromVal !== undefined) nextPaneProjects[to] = fromVal;
-    else delete nextPaneProjects[to];
-    if (toVal !== undefined) nextPaneProjects[from] = toVal;
-    else delete nextPaneProjects[from];
-    set(newChatPaneProjectMapAtom, nextPaneProjects);
-
-    // 6. Swap per-pane work mode map entries for new-chat panes
-    const paneWorkModes = get(newChatPaneWorkModeMapAtom);
-    const nextPaneWorkModes = { ...paneWorkModes };
-    const fromWorkMode = nextPaneWorkModes[from];
-    const toWorkMode = nextPaneWorkModes[to];
-    if (fromWorkMode !== undefined) nextPaneWorkModes[to] = fromWorkMode;
-    else delete nextPaneWorkModes[to];
-    if (toWorkMode !== undefined) nextPaneWorkModes[from] = toWorkMode;
-    else delete nextPaneWorkModes[from];
-    set(newChatPaneWorkModeMapAtom, nextPaneWorkModes);
-
-    // 7. Swap per-pane chat mode map entries for new-chat panes
-    const paneChatModes = get(newChatPaneChatModeMapAtom);
-    const nextPaneChatModes = { ...paneChatModes };
-    const fromChatMode = nextPaneChatModes[from];
-    const toChatMode = nextPaneChatModes[to];
-    if (fromChatMode !== undefined) nextPaneChatModes[to] = fromChatMode;
-    else delete nextPaneChatModes[to];
-    if (toChatMode !== undefined) nextPaneChatModes[from] = toChatMode;
-    else delete nextPaneChatModes[from];
-    set(newChatPaneChatModeMapAtom, nextPaneChatModes);
-
-    // 8. Swap per-pane model map entries for new-chat panes
-    const paneModels = get(newChatPaneModelMapAtom);
-    const nextPaneModels = { ...paneModels };
-    const fromModel = nextPaneModels[from];
-    const toModel = nextPaneModels[to];
-    if (fromModel !== undefined) nextPaneModels[to] = fromModel;
-    else delete nextPaneModels[to];
-    if (toModel !== undefined) nextPaneModels[from] = toModel;
-    else delete nextPaneModels[from];
-    set(newChatPaneModelMapAtom, nextPaneModels);
+    // 5. Swap the per-pane choices of new-chat panes
+    set(newChatPaneProjectMapAtom, swapPaneEntries(get(newChatPaneProjectMapAtom), from, to));
+    set(newChatPaneWorkModeMapAtom, swapPaneEntries(get(newChatPaneWorkModeMapAtom), from, to));
+    set(newChatPaneChatModeMapAtom, swapPaneEntries(get(newChatPaneChatModeMapAtom), from, to));
+    set(newChatPaneModelMapAtom, swapPaneEntries(get(newChatPaneModelMapAtom), from, to));
   },
 );

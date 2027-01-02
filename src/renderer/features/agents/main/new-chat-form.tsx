@@ -194,7 +194,7 @@ export function NewChatForm({
     hiddenModes: controls.modes,
   });
   const [staging] = useState(createNewChatStaging);
-  const { workMode, setWorkMode } = useEffectiveWorkModeForPane(splitPaneIndex);
+  const [workMode, setWorkMode] = useEffectiveWorkModeForPane(splitPaneIndex);
   const [selectedWorktreePath, setSelectedWorktreePath] = useAtom(newChatWorktreePathAtom);
 
   // New chat intentionally omits SplitPaneBranchBarHeightSync for its distinct column layout.
@@ -238,7 +238,7 @@ export function NewChatForm({
     }
   };
 
-  const { lastSelectedModelId, setLastSelectedModelId } = useEffectiveModelForPane(splitPaneIndex);
+  const [lastSelectedModelId, setLastSelectedModelId] = useEffectiveModelForPane(splitPaneIndex);
   // A new chat starts on the stored choice, or the account's default when the account can't use
   // it. For an installed agent, the stored choice is replaced only when the agent would refuse it.
   const models = useProviderModels(resolvedAccount?.type, lastSelectedModelId);
