@@ -1,4 +1,5 @@
 import { getUsageActivity, getUsageHistory } from '../../provider/usage-history';
+import { getSmallCalls } from '../../provider/usage-history/small-calls';
 import { captureMainException } from '../../sentry/init';
 import { publicProcedure, router } from '../index';
 
@@ -18,4 +19,5 @@ export const usageHistoryRouter = router({
   activity: publicProcedure.query(() =>
     reported('usage-history-activity', () => getUsageActivity()),
   ),
+  smallCalls: publicProcedure.query(getSmallCalls),
 });

@@ -48,6 +48,7 @@ function startCall(chatId: string, { findLogin, ask }: Deps): Call {
     if (!credential) return { status: 'failed', login: null };
     if (!isResolvedCredential(credential)) return { status: 'no-login' };
     const reply = await ask(credential, prompt, {
+      use: 'explain',
       // Someone is watching: this answers sooner than the smallest model, which always thinks first.
       model: 'sonnet',
       thinking: { type: 'disabled' },

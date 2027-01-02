@@ -7,7 +7,9 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import log from 'electron-log';
 import { answersOneShots } from '../../../../shared/lib/ai-providers';
+import type { SmallCallUse } from '../../../../shared/types/usage-history';
 import { type CredentialResult, isResolvedCredential } from '../../credentials';
+import { recordSmallCall } from '../../provider/usage-history/small-calls';
 import { claudeErrorText } from '../stream-classifiers';
 import { isolatedClaudeOptions } from './options';
 
@@ -15,6 +17,8 @@ type OneShotOptions = Pick<
   Options,
   'model' | 'thinking' | 'effort' | 'systemPrompt' | 'outputFormat'
 > & {
+  /** What it is for, so Settings can show what each use costs. */
+  use: SmallCallUse;
   timeoutMs: number;
   /** Called as the answer arrives, each time with the whole of it so far. */
   onText?: (text: string) => void;
@@ -42,6 +46,7 @@ function hear(
 export async function readAnswer(
   stream: AsyncIterable<SDKMessage>,
   onText?: OneShotOptions['onText'],
+  onCost?: (usd: number) => void,
 ): Promise<OneShotAnswer | null> {
   const answer: OneShotAnswer = { text: '' };
   let heard = '';
@@ -54,6 +59,7 @@ export async function readAnswer(
       if (message.error) return null;
       answer.text += textOf(message.message);
     } else if (message.type === 'result') {
+      onCost?.(message.total_cost_usd);
       if (message.subtype !== 'success' || message.is_error) return null;
       // Claude can take many seconds more to close, and the answer must not be lost to the time limit then.
       return { ...answer, structured: message.structured_output };
@@ -74,7 +80,7 @@ export async function askClaudeOnce(
   credential: CredentialResult,
   /** A promise starts Claude now, so that it is ready by the time the question comes. */
   prompt: string | Promise<string>,
-  { timeoutMs, onText, signal = new AbortController().signal, ...options }: OneShotOptions,
+  { use, timeoutMs, onText, signal = new AbortController().signal, ...options }: OneShotOptions,
 ): Promise<OneShotAnswer | null> {
   if (!answersOneShots(credential.type) || !isResolvedCredential(credential)) return null;
   if (signal.aborted) return null;
@@ -92,7 +98,7 @@ export async function askClaudeOnce(
         abortController,
       },
     });
-    const answer = await readAnswer(stream, onText);
+    const answer = await readAnswer(stream, onText, (usd) => void recordSmallCall(use, usd));
     return signal.aborted ? null : answer;
   } catch (error) {
     if (!signal.aborted) log.warn('[claude-one-shot] failed', claudeErrorText(error));

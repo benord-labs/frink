@@ -156,6 +156,7 @@ async function writeChats(
     })),
   }));
   const answer = await ask(login, JSON.stringify(prompt), {
+    use: 'recap',
     // The smallest model always thinks first, so this answers sooner.
     model: 'sonnet',
     thinking: { type: 'disabled' },

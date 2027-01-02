@@ -180,6 +180,14 @@ Below that, the same tab shows how much of your Claude and OpenAI (ChatGPT) plan
 - **Each window shows what's left.** The bar's fill is the share of the window you have left. A thin line marks where you'd be if you spent evenly, and an icon shows whether you're ahead of, on, or under that pace. Per-model weekly limits (for example Fable) get their own row.
 - **The logins you're signed in to.** Each group names the plan and email it belongs to: the login Claude Code or Codex is using right now, even when the other provider is your overall default. If you switch Claude logins, including with an account-switcher app, the tab reads the new login straight away and never shows the old one's bars.
 
+### Small questions to Claude
+
+Some of what Frink does outside your chats takes a short question to Claude: reading what you answer your bot, naming a chat, explaining part of a reply, or writing what happened in plain words. At the bottom of **Settings → Usage** you can see how many it asked in the last 30 days, what for, and what they came to.
+
+- **The dollars are Claude's API prices.** On a Claude plan they aren't a bill: each question uses a little of your plan. With an API key, they are on your bill.
+- **Claude's own estimate.** It gives none for a question that was cancelled, took too long or was turned away, such as at a usage limit, so those are missing.
+- **Only on this computer.** Frink keeps the time, the kind and the cost of each, never what was asked.
+
 ### When a chat hits its limit
 
 When a Claude or Codex chat runs out of plan usage, it doesn't just stop. It says when the limit resets ("Claude usage limit reached. Carries on by itself at 3:05 PM.") and carries on by itself about a minute after that, picking up where it left off, or sending your message again if the AI never got to answer it. The chat then notes "Carried on by itself at …" above the reply.

@@ -224,6 +224,7 @@ async function generateWithClaudeSdk(
   model = 'haiku',
 ): Promise<string | null> {
   const answer = await askClaudeOnce(credential, prompt, {
+    use: 'names',
     model,
     timeoutMs: NAME_GEN_TIMEOUT_MS,
     // The preset's per-user dynamic sections go in the first message. Keep the preset: the

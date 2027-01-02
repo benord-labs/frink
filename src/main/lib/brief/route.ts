@@ -88,6 +88,7 @@ export async function askForRoute(
   const chatIds = rows.flatMap(({ chatId }) => chatId ?? []);
   const ask = async () =>
     askClaudeOnce(await claudeLoginFor(chatIds), JSON.stringify({ typed: text, chats }), {
+      use: 'route',
       // Someone is watching: this answers sooner than the smallest model, which always thinks first.
       model: 'sonnet',
       thinking: { type: 'disabled' },

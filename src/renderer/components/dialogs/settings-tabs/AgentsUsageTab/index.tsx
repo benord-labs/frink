@@ -8,6 +8,7 @@ import { SettingsTabHeader } from '../SettingsTabHeader';
 import { SETTINGS_PANEL_CLASS, SETTINGS_TAB_PAGE_CLASS } from '../settings-tab-surface';
 import { ActivityHeatmap } from './ActivityHeatmap';
 import { ProviderUsage } from './ProviderUsage';
+import { SmallClaudeCalls } from './SmallClaudeCalls';
 import { UsageInsights } from './UsageInsights';
 import { UsageStats } from './UsageStats';
 
@@ -71,6 +72,7 @@ function HistorySection(): ReactElement {
 export function AgentsUsageTab(): ReactElement {
   const claude = trpc.usage.getRateLimits.useQuery(undefined, USAGE_QUERY_OPTIONS);
   const codex = trpc.usage.getCodexUsage.useQuery(undefined, USAGE_QUERY_OPTIONS);
+  const smallCalls = trpc.usageHistory.smallCalls.useQuery(undefined, USAGE_QUERY_OPTIONS);
   const now = useNow(30_000);
 
   return (
@@ -100,6 +102,7 @@ export function AgentsUsageTab(): ReactElement {
           now={now}
         />
       </SettingsSection>
+      {smallCalls.data ? <SmallClaudeCalls {...smallCalls.data} /> : null}
     </div>
   );
 }
