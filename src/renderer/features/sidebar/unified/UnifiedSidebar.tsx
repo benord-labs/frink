@@ -74,6 +74,7 @@ import {
   useBulkChatActions,
 } from '../../../lib/hooks/sidebar-bulk-chats/use-bulk-chat-actions';
 import { useChatDnd } from './hooks/use-chat-dnd';
+import { useChatDeleteRequests } from '../../../lib/hooks/sidebar-delete-confirm/chat-delete-request';
 import { useDeleteConfirm } from '../../../lib/hooks/sidebar-delete-confirm/use-delete-confirm';
 import { useExpansionState } from './hooks/use-expansion-state';
 import { useGroupedProjects } from './hooks/use-grouped-projects';
@@ -1283,6 +1284,7 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
       },
       [askDelete, deleteSingleChat],
     );
+    useChatDeleteRequests(handleChatDelete);
     // Chat-row action callbacks bundled into one prop so they thread through ProjectsTree as a single
     // value (not eight). Memoized on the stable handlers + capacity flag so ProjectsTree's memo holds.
     const chatActions = useMemo(

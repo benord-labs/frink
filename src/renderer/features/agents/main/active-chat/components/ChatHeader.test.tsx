@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 import type { MobileChatHeader } from '../../../ui/mobile-chat-header';
@@ -95,7 +96,7 @@ afterEach(() => {
 
 /** `isBot`: what `chats.get` says of the chat. */
 const render = (ui: React.ReactElement, isBot = false) =>
-  renderWithTrpc(ui, async () => ({ isBot }));
+  renderWithTrpc(ui, async () => ({ isBot, name: 'Refactor auth' }));
 
 function parsePaneUtilityProps(container: HTMLElement) {
   const el = container.querySelector('[data-testid="pane-utility-buttons"]');
@@ -213,6 +214,37 @@ describe('ChatHeader', () => {
 
   // The shared sidebar control keeps one horizontal seam, so top-level macOS headers clear the
   // traffic lights vertically. Split panes already have PaneHeader above this row.
+  describe('chat menu', () => {
+    const queryMenu = () => screen.queryByRole('button', { name: 'Chat actions' });
+
+    it('asks the sidebar to delete this chat, by name', async () => {
+      const listener = vi.fn<(event: Event) => void>();
+      window.addEventListener('sidebar:delete-chat', listener);
+      render(<ChatHeader {...baseProps()} />);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Chat actions' }));
+      await userEvent.click(
+        await screen.findByRole('menuitem', { name: 'Delete chat permanently' }),
+      );
+      window.removeEventListener('sidebar:delete-chat', listener);
+
+      expect(listener).toHaveBeenCalledOnce();
+      expect(listener.mock.calls[0]?.[0]).toMatchObject({
+        detail: { chatId: 'chat-1', chatName: 'Refactor auth' },
+      });
+    });
+
+    it('is left to the pane header in split view', () => {
+      render(<ChatHeader {...baseProps()} splitPaneIndex={0} />);
+      expect(queryMenu()).toBeNull();
+    });
+
+    it("is not offered for the bot's chat", async () => {
+      render(<ChatHeader {...baseProps()} />, true);
+      await waitFor(() => expect(queryMenu()).toBeNull());
+    });
+  });
+
   describe('macOS traffic-light clearance', () => {
     function setPlatform(platform: 'darwin' | 'win32' | 'linux') {
       (window as unknown as { desktopApi?: { platform: string } }).desktopApi = { platform };

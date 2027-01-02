@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
+import { DndContext } from '@dnd-kit/core';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'jotai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PANE_CHAT_BEHIND_PANEL_CLASS } from '@/components/ui/resizable-sidebar/constants';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 import { SplitPane } from './SplitPane';
 import type { SplitPaneData } from './types';
 
@@ -193,5 +195,54 @@ describe('SplitPane corners', () => {
     expect(box).toHaveAttribute('data-pane-body-box');
     expect(box).toHaveClass('relative');
     expect(box?.querySelector('[data-pane-chat]')).not.toBeNull();
+  });
+});
+
+describe('SplitPane menu', () => {
+  /** Opens the pane's menu; `chat` is what `chats.get` finds under the pane's id. */
+  async function openPaneMenu(chat: { name: string; isBot: boolean } | null) {
+    const answer = vi.fn(async () => chat);
+    renderWithTrpc(
+      <DndContext>
+        <TooltipProvider>
+          <SplitPane
+            variant="grid"
+            layout="grid"
+            fileTreeOpen={false}
+            pane={mockPane}
+            index={0}
+            isActive
+            onSetActive={vi.fn()}
+            onClose={vi.fn()}
+            onFileTreeRef={vi.fn()}
+            onSwapPanes={vi.fn()}
+            totalPanes={2}
+          >
+            <div>Child</div>
+          </SplitPane>
+        </TooltipProvider>
+      </DndContext>,
+      answer,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Pane 1 actions' }));
+    await vi.waitFor(() => expect(answer).toHaveBeenCalled());
+  }
+  const DELETE_ITEM = { name: 'Delete chat permanently' };
+
+  it('ends with deleting the chat', async () => {
+    await openPaneMenu({ name: 'Refactor auth', isBot: false });
+
+    const item = await screen.findByRole('menuitem', DELETE_ITEM);
+    expect(screen.getAllByRole('menuitem').at(-1)).toBe(item);
+  });
+
+  it.each([
+    ['has no chat yet', null],
+    ["shows the bot's chat", { name: 'Pip', isBot: true }],
+  ])('offers only the moves when the pane %s', async (_, chat) => {
+    await openPaneMenu(chat);
+
+    expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+    expect(screen.queryByRole('menuitem', DELETE_ITEM)).toBeNull();
   });
 });

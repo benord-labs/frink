@@ -1,23 +1,13 @@
 import { Button } from '@benord-labs/frink-primitives';
-import {
-  MoreHorizontal,
-  SquareArrowDown,
-  SquareArrowLeft,
-  SquareArrowRight,
-  SquareArrowUp,
-} from 'lucide-react';
+import { SquareArrowDown, SquareArrowLeft, SquareArrowRight, SquareArrowUp } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useCallback } from 'react';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../../../../components/ui/dropdown-menu';
+import { DropdownMenuItem } from '../../../../components/ui/dropdown-menu';
 import { Kbd } from '../../../../components/ui/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../components/ui/tooltip';
 import { getPaneColor } from '../../../../lib/pane-colors';
 import { cn } from '../../../../lib/utils';
 import { isMacOS } from '../../../../lib/utils/platform';
+import { HeaderMenu } from '../../components/HeaderMenu';
 import { CompactPaneDigitBadge } from './pane-number-badge';
 import { PaneReorderHandleButton } from './pane-reorder-dnd';
 
@@ -56,10 +46,11 @@ function MovePaneItem({
   );
 }
 
-/** The pane's ⋯ menu: Back/Forward through its history, then moving it along the split. */
+/** The pane's ⋯ menu: Back/Forward through its history, then moving it along the split, then its chat. */
 function PaneActionsMenu({
   paneNumber,
   historyMenuItems,
+  chatMenuItems,
   onMoveLeft,
   onMoveRight,
   canMoveLeft,
@@ -68,6 +59,7 @@ function PaneActionsMenu({
 }: {
   paneNumber: number;
   historyMenuItems?: ReactNode;
+  chatMenuItems?: ReactNode;
   onMoveLeft?: () => void;
   onMoveRight?: () => void;
   canMoveLeft: boolean;
@@ -75,42 +67,24 @@ function PaneActionsMenu({
   isVertical: boolean;
 }) {
   return (
-    <DropdownMenu>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={(e) => e.stopPropagation()}
-              className="text-xs p-2 rounded motion-reduce:transition-none"
-              aria-label={`Pane ${paneNumber} actions`}
-              iconOnly
-            >
-              <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Pane actions</TooltipContent>
-      </Tooltip>
-      <DropdownMenuContent align="end" className="w-64">
-        {historyMenuItems}
-        {onMoveLeft && (
-          <MovePaneItem
-            direction={isVertical ? 'up' : 'left'}
-            disabled={!canMoveLeft}
-            onMove={onMoveLeft}
-          />
-        )}
-        {onMoveRight && (
-          <MovePaneItem
-            direction={isVertical ? 'down' : 'right'}
-            disabled={!canMoveRight}
-            onMove={onMoveRight}
-          />
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <HeaderMenu label={`Pane ${paneNumber} actions`} tooltip="Pane actions">
+      {historyMenuItems}
+      {onMoveLeft && (
+        <MovePaneItem
+          direction={isVertical ? 'up' : 'left'}
+          disabled={!canMoveLeft}
+          onMove={onMoveLeft}
+        />
+      )}
+      {onMoveRight && (
+        <MovePaneItem
+          direction={isVertical ? 'down' : 'right'}
+          disabled={!canMoveRight}
+          onMove={onMoveRight}
+        />
+      )}
+      {chatMenuItems}
+    </HeaderMenu>
   );
 }
 
@@ -188,6 +162,7 @@ export function PaneHeader({
   totalPanes,
   onActivate,
   historyMenuItems,
+  chatMenuItems,
   className,
 }: {
   paneNumber: number;
@@ -215,6 +190,8 @@ export function PaneHeader({
   onActivate?: () => void;
   /** First items of the pane menu: Back/Forward through the chats this pane has shown. */
   historyMenuItems?: ReactNode;
+  /** Last items of the pane menu: what can be done to the pane's chat. */
+  chatMenuItems?: ReactNode;
   /** Merged onto the header bar, e.g. the pane's rounded top corners. */
   className?: string;
 }) {
@@ -298,6 +275,7 @@ export function PaneHeader({
           <PaneActionsMenu
             paneNumber={paneNumber}
             historyMenuItems={historyMenuItems}
+            chatMenuItems={chatMenuItems}
             onMoveLeft={onMoveLeft}
             onMoveRight={onMoveRight}
             canMoveLeft={canMoveLeft}

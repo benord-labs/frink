@@ -2,6 +2,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { toast } from 'sonner';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { requestChatDelete } from '../../../lib/hooks/sidebar-delete-confirm/chat-delete-request';
 import { answerConfirm } from '../../../lib/test-utils/sidebar-confirm';
 import { captureChatAction, hoisted, resetHarness, setupHarness } from './sidebar-test-harness';
 
@@ -73,6 +74,20 @@ describe('UnifiedSidebar delete chat (single)', () => {
       await pending;
     });
     expect(hoisted.chatDeleteMutateAsyncMock).toHaveBeenCalledWith({ id: 'chat-named' });
+  });
+
+  it('asks the same of a delete requested from a chat or pane header', async () => {
+    captureChatAction('onChatDelete');
+
+    const asked = await answerConfirm(
+      async () => requestChatDelete({ chatId: 'chat-in-pane', chatName: 'Refactor auth' }),
+      'confirm',
+    );
+
+    expect(asked).toContain('Delete "Refactor auth" permanently?');
+    await waitFor(() =>
+      expect(hoisted.chatDeleteMutateAsyncMock).toHaveBeenCalledWith({ id: 'chat-in-pane' }),
+    );
   });
 
   it.each(['cancel', 'escape'] as const)(
