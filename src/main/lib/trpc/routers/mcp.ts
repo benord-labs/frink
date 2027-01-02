@@ -14,14 +14,11 @@ import {
   type FrinkMcpServerConfig,
   getGlobalMcpServers,
   getMcpCredentials,
-  hasMcpCredentials,
   type McpServerInfo,
   type McpServerStatus,
   normalizeMcpServerConfigForStorage,
   readMcpCredentials,
-  readProjectLocalMcpConfig,
   removeGlobalMcpServer,
-  removeMcpCredentials,
   setGlobalMcpServer,
   setMcpCredentials,
 } from '../../mcp';
@@ -199,15 +196,6 @@ export const mcpRouter = router({
   // ============================================================================
 
   /**
-   * Check if credentials exist for an MCP
-   */
-  hasCredentials: publicProcedure
-    .input(z.object({ serverName: z.string() }))
-    .query(async ({ input }): Promise<boolean> => {
-      return hasMcpCredentials(input.serverName);
-    }),
-
-  /**
    * Set credentials for an MCP (local only)
    */
   setCredentials: publicProcedure
@@ -223,29 +211,6 @@ export const mcpRouter = router({
     .query(async ({ input }): Promise<Pick<FrinkMcpCredentials, 'env' | 'headers'> | null> => {
       const creds = await getMcpCredentials(input.serverName);
       return creds ? { env: creds.env, headers: creds.headers } : null;
-    }),
-
-  /**
-   * Remove credentials for an MCP
-   */
-  removeCredentials: publicProcedure
-    .input(z.object({ serverName: z.string() }))
-    .mutation(async ({ input }): Promise<void> => {
-      await removeMcpCredentials(input.serverName);
-      invalidateMcpToolsCache(input.serverName);
-    }),
-
-  // ============================================================================
-  // Project-Local Config (.mcp.json)
-  // ============================================================================
-
-  /**
-   * Read project-local .mcp.json if it exists
-   */
-  readProjectLocalConfig: publicProcedure
-    .input(z.object({ projectPath: z.string() }))
-    .query(async ({ input }) => {
-      return readProjectLocalMcpConfig(input.projectPath);
     }),
 
   // ============================================================================

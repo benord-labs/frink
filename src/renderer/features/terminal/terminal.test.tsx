@@ -427,24 +427,14 @@ describe('Terminal cwd switch orchestration', () => {
   });
 
   it('resets cwd switch state when session identity changes', () => {
-    const { rerender } = render(
-      <Terminal paneId="p15" cwd="/project-a" workspaceId="ws15" tabId="tab-a" />,
-    );
+    const { rerender } = render(<Terminal paneId="p15" cwd="/project-a" workspaceId="ws15" />);
     createOrAttachMutateMock.mock.calls[0]?.[1]?.onSuccess?.({ serializedState: '' });
 
     onDataHandler?.('partial');
-    rerender(<Terminal paneId="p15" cwd="/project-b" workspaceId="ws15" tabId="tab-a" />);
+    rerender(<Terminal paneId="p15" cwd="/project-b" workspaceId="ws15" />);
     expect(screen.getByText('Switch terminal directory?')).toBeTruthy();
 
-    rerender(
-      <Terminal
-        paneId="p15"
-        cwd="/initial-c"
-        workspaceId="ws15"
-        tabId="tab-b"
-        initialCwd="/initial-c"
-      />,
-    );
+    rerender(<Terminal paneId="p15" cwd="/initial-c" workspaceId="ws16" initialCwd="/initial-c" />);
 
     expect(screen.queryByText('Switch terminal directory?')).toBeNull();
     expect(setGlobalCwdsMock).toHaveBeenCalled();

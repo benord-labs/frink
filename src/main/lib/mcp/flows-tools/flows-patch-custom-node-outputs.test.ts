@@ -51,7 +51,6 @@ const state = vi.hoisted(() => ({
   listPluginNodes: vi.fn((): PluginNodeFixture[] => []),
   invalidateCustomNodesDiscoveryCache: vi.fn(),
   runCustomNodeScript: vi.fn(),
-  getIntegrations: vi.fn(),
   getDatabase: vi.fn(),
   getProjectById: vi.fn(),
   listProjects: vi.fn(),
@@ -100,9 +99,6 @@ vi.mock('../../integrations/plugin-node-derivation', () => ({
 }));
 vi.mock('../../custom-nodes/script-runner', () => ({
   runCustomNodeScript: state.runCustomNodeScript,
-}));
-vi.mock('../../cloud/integrations', () => ({
-  getIntegrations: state.getIntegrations,
 }));
 vi.mock('../../db', () => ({ getDatabase: state.getDatabase }));
 vi.mock('../../db/repos/projects', () => ({

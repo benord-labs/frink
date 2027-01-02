@@ -13,7 +13,7 @@ import {
   MAX_ATTACHMENT_URL_LENGTH,
   type RunAttachment,
 } from '../../../../../shared/types/run-attachment';
-import type { BatchRunRow } from '../../../cloud/flows';
+import type { BatchRunRow } from '../../../flows/adapters';
 import type {
   BatchStageDetail,
   BatchSummary,

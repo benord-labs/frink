@@ -1,7 +1,7 @@
 /**
- * Shared helper for the list procedure pattern used by agents, hooks, and skills routers.
+ * Shared helper for the list procedure pattern used by the agents and skills routers.
  *
- * All three routers follow the same pattern:
+ * Both routers follow the same pattern:
  * 1. Resolve CLI type for the project
  * 2. Get IDE directory priority
  * 3. Scan user-global directories
@@ -26,7 +26,7 @@ type ScanFn<T extends NamedResource> = (dir: string, source: 'user' | 'project')
 /**
  * Generic list-and-dedup pipeline for IDE-directory-based resources.
  *
- * @param dirSuffix - subdirectory name under IDE dirs (e.g. 'agents', 'hooks', 'skills')
+ * @param dirSuffix - subdirectory name under IDE dirs (e.g. 'agents', 'skills')
  * @param scanDirectory - the scan function to read resources from a directory
  * @param cwd - optional project working directory
  * @returns Deduplicated resources with project items first, then user items

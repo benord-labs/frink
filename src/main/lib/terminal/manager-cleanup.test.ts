@@ -17,7 +17,6 @@ vi.mock('./env', () => ({
 
 vi.mock('./session', () => ({
   createSession: vi.fn(),
-  setupInitialCommands: vi.fn(),
 }));
 
 // Helpers
@@ -181,28 +180,6 @@ describe('TerminalManager.cleanup()', () => {
     const killIdx = callOrder.indexOf('kill');
     expect(disposeExitIdx).toBeGreaterThanOrEqual(0);
     expect(disposeExitIdx).toBeLessThan(killIdx);
-  });
-
-  it('disposes initCommandDisposable when present', async () => {
-    const { TerminalManager } = await import('./manager');
-    const manager = new TerminalManager();
-
-    const { session, callOrder } = makeMockSession('pane-1');
-    const initDisposable = {
-      dispose: vi.fn(() => callOrder.push('dispose:initCommand')),
-    };
-    // @ts-expect-error — adding optional field
-    session.initCommandDisposable = initDisposable;
-
-    // @ts-expect-error — accessing private for test
-    manager.sessions.set('pane-1', session);
-
-    await manager.cleanup();
-
-    expect(initDisposable.dispose).toHaveBeenCalledTimes(1);
-    const disposeIdx = callOrder.indexOf('dispose:initCommand');
-    const killIdx = callOrder.indexOf('kill');
-    expect(disposeIdx).toBeLessThan(killIdx);
   });
 
   /**

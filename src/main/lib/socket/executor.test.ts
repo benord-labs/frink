@@ -143,14 +143,6 @@ vi.mock('../claude', () => ({
   clampEffortForBundledBinary: vi.fn((effort?: string) => effort),
   claudeVersionSupportsUltra: vi.fn(() => true),
 }));
-vi.mock('../cloud-client', () => ({
-  denyBashPermission: vi.fn(),
-  grantBashPermissionWithValidation: vi.fn(),
-  isBashCommandApprovedInDb: vi.fn(),
-  isBashCommandDeniedInDb: vi.fn(),
-  recordBashPermissionUse: vi.fn(),
-}));
-
 // Phase 1 tasks migration: failed-task resume reads/writes go through local SQLite
 // repo (db-first-arg), not cloud-client. Source: executor.ts resumeTaskOnFollowUpMessage.
 // Run-liveness half of the signal-disarm check (the task-status half lives in the tasks mock below).

@@ -7,7 +7,7 @@ import { TRPCError } from '@trpc/server';
 import log from 'electron-log';
 import { z } from 'zod';
 import { INTEGRATION_NODES_SUBDIR } from '../../../../shared/integrations/plugin-nodes';
-import type { CloudCustomNodeType } from '../../cloud/custom-node-types';
+import type { ManifestOutputField } from '../../../../shared/lib/output-schemas';
 import {
   clearCredential,
   clearCredentialsForNode,
@@ -19,16 +19,36 @@ import {
   CUSTOM_NODES_DIR,
   type CustomNodeManifest,
   discoverCustomNodes,
-  readCustomNodeEntrypointPreview,
   removeLocalCustomNodeFolder,
 } from '../../custom-nodes/discovery';
-import { findCustomNodeManifest } from '../../custom-nodes/entrypoint-preview';
 import { acquireCustomNodeReadLease } from '../../custom-nodes/installation-coordinator';
 import {
   listPluginNodes,
   type PluginNodeManifest,
 } from '../../integrations/plugin-node-derivation';
 import { listPluginServerTools } from '../../integrations/plugin-node-derivation/server-tools';
+
+type CloudCustomNodeType = {
+  id: string;
+  name: string;
+  displayName: string;
+  description: string;
+  version: string;
+  entrypoint: string;
+  timeout: number;
+  inputs: CustomNodeManifest['inputs'];
+  /** Output field declarations synced from manifest. Used by the UI and MCP for discoverability. */
+  outputs?: Record<string, ManifestOutputField>;
+  /** Curated Lucide icon key (optional). */
+  icon?: string | null;
+  /** Owning plugin for spawned nodes; null/absent for user-authored nodes. */
+  pluginId?: string | null;
+  /** Provider arguments the spawned form cannot render at all (integration-node-field-source). */
+  unsupportedFields?: string[];
+  nodePath: string;
+  createdAt: string;
+  updatedAt: string;
+};
 
 /**
  * Project a local manifest into the cloud `CloudCustomNodeType` shape so the
@@ -82,7 +102,7 @@ const customNodeNameSchema = z
 
 function findLocalManifest(nodeName: string) {
   const { valid } = discoverCustomNodes(CUSTOM_NODES_DIR);
-  const manifest = findCustomNodeManifest(valid, nodeName);
+  const manifest = valid.find((m) => m.name === nodeName);
   if (!manifest) {
     throw new TRPCError({
       code: 'NOT_FOUND',
@@ -175,11 +195,6 @@ export const customNodesRouter = router({
         manifest,
       };
     }),
-
-  /** Bounded UTF-8 preview of the node's entrypoint file for read-only display in the editor. */
-  readEntrypoint: publicProcedure
-    .input(z.object({ nodeName: customNodeNameSchema }))
-    .query(({ input }) => readCustomNodeEntrypointPreview(input.nodeName)),
 
   /**
    * Sync — no-op since the local manifest is the source of truth.

@@ -121,7 +121,6 @@ export async function createSession(
 ): Promise<TerminalSession> {
   const {
     paneId,
-    tabId,
     workspaceId,
     workspaceName,
     workspacePath,
@@ -140,7 +139,6 @@ export async function createSession(
   const env = buildTerminalEnv({
     shell,
     paneId,
-    tabId,
     workspaceId,
     workspaceName,
     workspacePath,
@@ -180,32 +178,4 @@ export async function createSession(
   };
 
   return session;
-}
-
-/**
- * Set up initial commands to run after shell prompt is ready.
- * Commands are only sent for new sessions (not reattachments).
- */
-export function setupInitialCommands(
-  session: TerminalSession,
-  initialCommands: string[] | undefined,
-): void {
-  if (!initialCommands || initialCommands.length === 0) {
-    return;
-  }
-
-  const initialCommandString = `${initialCommands.join(' && ')}\n`;
-
-  const dataHandler = session.pty.onData(() => {
-    dataHandler.dispose();
-    session.initCommandDisposable = undefined;
-
-    setTimeout(() => {
-      if (session.isAlive) {
-        session.pty.write(initialCommandString);
-      }
-    }, 100);
-  });
-
-  session.initCommandDisposable = dataHandler;
 }

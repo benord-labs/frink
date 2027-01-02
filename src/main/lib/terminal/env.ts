@@ -337,13 +337,12 @@ export function buildSafeEnv(
 export function buildTerminalEnv(params: {
   shell: string;
   paneId: string;
-  tabId?: string;
   workspaceId?: string;
   workspaceName?: string;
   workspacePath?: string;
   rootPath?: string;
 }): Record<string, string> {
-  const { shell, paneId, tabId, workspaceId, workspaceName, workspacePath, rootPath } = params;
+  const { shell, paneId, workspaceId, workspaceName, workspacePath, rootPath } = params;
 
   // Get Electron's process.env and filter to only allowlisted safe vars
   const rawBaseEnv = sanitizeEnv(process.env) || {};
@@ -359,7 +358,7 @@ export function buildTerminalEnv(params: {
     COLORTERM: 'truecolor',
     LANG: locale,
     AGENTS_PANE_ID: paneId,
-    AGENTS_TAB_ID: tabId || '',
+    AGENTS_TAB_ID: '',
     AGENTS_WORKSPACE_ID: workspaceId || '',
     AGENTS_WORKSPACE_NAME: workspaceName || '',
     AGENTS_WORKSPACE_PATH: workspacePath || '',

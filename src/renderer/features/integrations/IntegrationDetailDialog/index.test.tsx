@@ -25,12 +25,6 @@ vi.mock('sonner', () => ({
 
 vi.mock('../../../lib/trpc', () => ({
   trpc: {
-    triggerRules: {
-      listByIntegration: { useQuery: vi.fn(() => ({ data: [], refetch: vi.fn() })) },
-      getEventTypes: { useQuery: vi.fn(() => ({ data: [] })) },
-      toggle: { useMutation: vi.fn(() => ({ mutate: vi.fn(), isPending: false })) },
-      delete: { useMutation: vi.fn(() => ({ mutate: vi.fn(), isPending: false })) },
-    },
     plugins: {
       list: {
         useQuery: vi.fn(() => ({ data: undefined, isLoading: false, isError: true })),

@@ -372,16 +372,6 @@ describe('customNodesRouter', () => {
     spy.mockRestore();
   });
 
-  it('readEntrypoint rejects invalid nodeName via Zod', async () => {
-    const caller = customNodesRouter.createCaller({ getWindow: () => null });
-    await expect(caller.readEntrypoint({ nodeName: '' })).rejects.toMatchObject({
-      code: 'BAD_REQUEST',
-    });
-    await expect(caller.readEntrypoint({ nodeName: 'Invalid_Name' })).rejects.toMatchObject({
-      code: 'BAD_REQUEST',
-    });
-  });
-
   it('delete reports NOT_FOUND, not success, when no user node folder was removed', async () => {
     removeLocalCustomNodeFolderMock.mockResolvedValueOnce({ ok: true, removed: false });
     const caller = customNodesRouter.createCaller({ getWindow: () => null });
@@ -404,26 +394,6 @@ describe('customNodesRouter', () => {
     await expect(caller.health({ nodeName: '../x' })).rejects.toMatchObject({
       code: 'BAD_REQUEST',
     });
-  });
-
-  it('readEntrypoint returns preview from readCustomNodeEntrypointPreview', async () => {
-    const spy = vi.spyOn(discovery, 'readCustomNodeEntrypointPreview').mockReturnValueOnce({
-      ok: true,
-      path: '/x/run.js',
-      content: '// hi',
-      truncated: false,
-      language: 'javascript',
-    });
-    const caller = customNodesRouter.createCaller({ getWindow: () => null });
-    await expect(caller.readEntrypoint({ nodeName: 'my-node' })).resolves.toEqual({
-      ok: true,
-      path: '/x/run.js',
-      content: '// hi',
-      truncated: false,
-      language: 'javascript',
-    });
-    expect(spy).toHaveBeenCalledWith('my-node');
-    spy.mockRestore();
   });
 
   it('holds a fresh manifest read lease while running dynamic options', async () => {

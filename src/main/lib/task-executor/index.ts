@@ -5,7 +5,7 @@
  *
  * Architecture:
  * - Listens for 'task:claimed' events from TaskPoller
- * - Creates a chat linked to the task via cloud-client (with taskId)
+ * - Creates a chat linked to the task (with taskId)
  * - Emits IPC event to renderer to open chat and auto-send prompt
  * - Task execution happens through normal chat UI (streaming, tool approval, etc.)
  * - Task status updated when agent done, user marks complete, or agent stuck
@@ -135,7 +135,7 @@ export function buildInitialTaskChatName(taskDescription: string): string {
 /**
  * Picks sub-chat for an existing parent chat (flow `continue_chat` or cross-machine) and
  * the startMode the turn actually opens in. Primary caller: `createChatForTask`.
- * Exported for focused tests with mocked cloud-client.
+ * Exported for focused tests.
  *
  * `resume` is the continuation terminal-resume seed: its clamped startMode applies ONLY
  * when the pick lands on the exact sub-chat the mint-time gate validated — a sub-chat
@@ -347,7 +347,7 @@ export function resolveTaskStartInWorktree(task: DbTask): boolean {
 }
 
 /**
- * Create a chat linked to a task via cloud-client
+ * Create a chat linked to a task
  * Does NOT execute the task - that happens in the renderer
  *
  * Cross-machine support: If task.result already has chatId, use existing chat

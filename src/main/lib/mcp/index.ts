@@ -12,7 +12,6 @@ export {
   normalizeMcpServerConfigForStorage,
   readMcpConfigSync,
   readMcpCredentials,
-  readProjectLocalMcpConfig,
   removeGlobalMcpServer,
   removeMcpCredentials,
   setGlobalMcpServer,

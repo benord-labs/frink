@@ -24,8 +24,6 @@ type TerminalBottomPanelProps = {
   chatId: string;
   cwd: string;
   workspaceId: string;
-  tabId?: string;
-  initialCommands?: string[];
   /** When true, hides the sidebar/bottom mode switcher (e.g. new-chat has no sidebar). */
   hideModeSwitcher?: boolean;
   /** Split-chat: false when this chat column is inactive. Defaults to true. */
@@ -40,8 +38,6 @@ export function TerminalBottomPanel({
   chatId,
   cwd,
   workspaceId,
-  tabId,
-  initialCommands,
   hideModeSwitcher = false,
   isPaneActive = true,
 }: TerminalBottomPanelProps) {
@@ -221,8 +217,6 @@ export function TerminalBottomPanel({
         terminalBg={manager.terminalBg}
         cwd={cwd}
         workspaceId={workspaceId}
-        tabId={tabId}
-        initialCommands={initialCommands}
         surfaceClassName="rounded-b-xl border-t border-border/40"
         isPaneActive={isPaneActive}
       />

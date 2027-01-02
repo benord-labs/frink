@@ -1,13 +1,12 @@
 import { EventEmitter } from 'node:events';
 import { SHELL_CRASH_THRESHOLD_MS } from './env';
-import { createSession, setupInitialCommands } from './session';
+import { createSession } from './session';
 import type { CreateSessionParams, SessionResult, TerminalSession } from './types';
 
 /** Asks the shell to exit. The exit listener stays attached: only it knows the pid is free again. */
 function beginClose(session: TerminalSession): void {
   session.closing = true;
   session.dataDisposable.dispose();
-  session.initCommandDisposable?.dispose();
   session.pty.kill();
 }
 
@@ -51,15 +50,12 @@ export class TerminalManager extends EventEmitter {
   private async doCreateSession(
     params: CreateSessionParams & { useFallbackShell?: boolean },
   ): Promise<SessionResult> {
-    const { paneId, initialCommands } = params;
+    const { paneId } = params;
 
     // Create the session
     const session = await createSession(params, (id, data) => {
       this.emit(`data:${id}`, data);
     });
-
-    // Set up initial commands (only for new sessions)
-    setupInitialCommands(session, initialCommands);
 
     // Set up exit handler with fallback logic
     this.setupExitHandler(session, params);
@@ -288,26 +284,6 @@ export class TerminalManager extends EventEmitter {
     });
   }
 
-  getSessionCountByWorkspaceId(workspaceId: string): number {
-    return Array.from(this.sessions.values()).filter(
-      (session) => session.workspaceId === workspaceId && session.isAlive,
-    ).length;
-  }
-
-  /**
-   * Send a newline to all terminals in a workspace to refresh their prompts.
-   * Useful after switching branches to update the branch name in prompts.
-   */
-  refreshPromptsForWorkspace(workspaceId: string): void {
-    for (const [_paneId, session] of this.sessions.entries()) {
-      if (session.workspaceId === workspaceId && session.isAlive) {
-        try {
-          session.pty.write('\n');
-        } catch (_error) {}
-      }
-    }
-  }
-
   detachAllListeners(): void {
     for (const event of this.eventNames()) {
       const name = String(event);
@@ -324,7 +300,6 @@ export class TerminalManager extends EventEmitter {
         // callbacks firing into a torn-down V8 isolate during shutdown.
         session.dataDisposable.dispose();
         session.exitDisposable?.dispose();
-        session.initCommandDisposable?.dispose();
         session.batcher.dispose();
         session.pty.kill();
       }

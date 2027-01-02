@@ -4,8 +4,6 @@ export type TerminalProps = {
   terminalId?: string;
   cwd: string;
   workspaceId?: string;
-  tabId?: string;
-  initialCommands?: string[];
   initialCwd?: string;
   /** When false, blur xterm so a sibling split pane can receive keys. Defaults to true. */
   isKeyboardTarget?: boolean;

@@ -13,8 +13,6 @@ type TerminalSidebarProps = {
   chatId: string;
   cwd: string;
   workspaceId: string;
-  tabId?: string;
-  initialCommands?: string[];
   /** Mobile fullscreen mode: its own header with a back button */
   isMobileFullscreen?: boolean;
   /** Callback when closing in mobile mode */
@@ -27,8 +25,6 @@ export function TerminalSidebar({
   chatId,
   cwd,
   workspaceId,
-  tabId,
-  initialCommands,
   isMobileFullscreen = false,
   onClose,
   isPaneActive = true,
@@ -76,8 +72,6 @@ export function TerminalSidebar({
     terminalBg,
     cwd,
     workspaceId,
-    tabId,
-    initialCommands,
     isPaneActive,
   };
 

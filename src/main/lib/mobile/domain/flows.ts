@@ -7,7 +7,7 @@ import type {
 } from '../../../../shared/types/remote/mobile';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DbFlowRunWithNodeRuns, DbNodeRun } from '../../../../shared/types/flow-run';
-import type { DbFlow } from '../../cloud/flows';
+import type { DbFlow } from '../../flows/adapters';
 import {
   findUnapprovedPlanPart,
   hasCurrentUnapprovedPlan,

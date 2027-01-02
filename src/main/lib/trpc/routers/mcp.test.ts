@@ -4,12 +4,10 @@ const {
   setGlobalMcpServerMock,
   removeGlobalMcpServerMock,
   setMcpCredentialsMock,
-  removeMcpCredentialsMock,
   toggleGlobalMcpEnabledMock,
   getGlobalMcpServersMock,
   readMcpConfigMock,
   getMcpCredentialsMock,
-  hasMcpCredentialsMock,
   readMcpCredentialsMock,
   fetchMcpToolsMock,
   fetchMcpToolsStdioMock,
@@ -20,12 +18,10 @@ const {
   setGlobalMcpServerMock: vi.fn(),
   removeGlobalMcpServerMock: vi.fn(),
   setMcpCredentialsMock: vi.fn(),
-  removeMcpCredentialsMock: vi.fn(),
   toggleGlobalMcpEnabledMock: vi.fn(),
   getGlobalMcpServersMock: vi.fn(() => ({})),
   readMcpConfigMock: vi.fn(),
   getMcpCredentialsMock: vi.fn(),
-  hasMcpCredentialsMock: vi.fn(),
   readMcpCredentialsMock: vi.fn(),
   fetchMcpToolsMock: vi.fn(),
   fetchMcpToolsStdioMock: vi.fn(),
@@ -48,12 +44,9 @@ const {
 vi.mock('../../mcp', () => ({
   getGlobalMcpServers: getGlobalMcpServersMock,
   getMcpCredentials: getMcpCredentialsMock,
-  hasMcpCredentials: hasMcpCredentialsMock,
   normalizeMcpServerConfigForStorage: normalizeMcpServerConfigForStorageMock,
   readMcpCredentials: readMcpCredentialsMock,
-  readProjectLocalMcpConfig: vi.fn(),
   removeGlobalMcpServer: removeGlobalMcpServerMock,
-  removeMcpCredentials: removeMcpCredentialsMock,
   setGlobalMcpServer: setGlobalMcpServerMock,
   setMcpCredentials: setMcpCredentialsMock,
 }));
@@ -96,14 +89,12 @@ describe('mcpRouter local config', () => {
     setGlobalMcpServerMock.mockReset();
     removeGlobalMcpServerMock.mockReset();
     setMcpCredentialsMock.mockReset();
-    removeMcpCredentialsMock.mockReset();
     toggleGlobalMcpEnabledMock.mockReset();
     getGlobalMcpServersMock.mockReset();
     getGlobalMcpServersMock.mockResolvedValue({});
     readMcpConfigMock.mockReset();
     readMcpConfigMock.mockResolvedValue({ servers: {} });
     getMcpCredentialsMock.mockReset();
-    hasMcpCredentialsMock.mockReset();
     readMcpCredentialsMock.mockReset();
     readMcpCredentialsMock.mockResolvedValue({ servers: {} });
     fetchMcpToolsMock.mockReset();
@@ -123,10 +114,6 @@ describe('mcpRouter local config', () => {
     [
       'disabling a server',
       (caller: Caller) => caller.toggleEnabled({ name: 'linear', enabled: false }),
-    ],
-    [
-      'removing credentials',
-      (caller: Caller) => caller.removeCredentials({ serverName: 'linear' }),
     ],
     [
       'importing new native servers',

@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { TRPCError } from '@trpc/server';
 import { observable } from '@trpc/server/observable';
 import { z } from 'zod';
@@ -19,12 +17,10 @@ export const terminalRouter = router({
     .input(
       z.object({
         paneId: z.string().min(1),
-        tabId: z.string().optional(),
         workspaceId: z.string().optional(),
         cols: z.number().int().positive().optional(),
         rows: z.number().int().positive().optional(),
         cwd: z.string().optional(),
-        initialCommands: z.array(z.string()).optional(),
       }),
     )
     .mutation(async ({ input }) => {
@@ -67,20 +63,6 @@ export const terminalRouter = router({
     }),
 
   /**
-   * Send a signal to the terminal process.
-   */
-  signal: publicProcedure
-    .input(
-      z.object({
-        paneId: z.string().min(1),
-        signal: z.string().optional(),
-      }),
-    )
-    .mutation(({ input }) => {
-      terminalManager.signal(input);
-    }),
-
-  /**
    * Kill terminal session - actually terminate it.
    */
   kill: publicProcedure
@@ -115,72 +97,6 @@ export const terminalRouter = router({
     .input(z.object({ paneId: z.string().min(1) }))
     .mutation(({ input }) => {
       terminalManager.clearScrollback(input);
-    }),
-
-  getSession: publicProcedure.input(z.string().min(1)).query(({ input: paneId }) => {
-    return terminalManager.getSession(paneId);
-  }),
-
-  /**
-   * Get count of active terminal sessions for a workspace
-   */
-  getActiveSessionCount: publicProcedure
-    .input(z.object({ workspaceId: z.string() }))
-    .query(({ input }) => {
-      return terminalManager.getSessionCountByWorkspaceId(input.workspaceId);
-    }),
-
-  /**
-   * Get workspace cwd for terminal initialization
-   */
-  getWorkspaceCwd: publicProcedure.input(z.string()).query(({ input: _workspaceId }) => {
-    // For now, just return null - the workspace path comes from the chat/project
-    // In the future this could look up the workspace's root directory
-    return null;
-  }),
-
-  /**
-   * List directory contents for navigation
-   */
-  listDirectory: publicProcedure
-    .input(z.object({ dirPath: z.string() }))
-    .query(async ({ input }) => {
-      const { dirPath } = input;
-
-      try {
-        const entries = await fs.readdir(dirPath, { withFileTypes: true });
-
-        const items = entries
-          .filter((entry) => !entry.name.startsWith('.'))
-          .map((entry) => ({
-            name: entry.name,
-            path: path.join(dirPath, entry.name),
-            isDirectory: entry.isDirectory(),
-          }))
-          .sort((a, b) => {
-            // Directories first, then alphabetical
-            if (a.isDirectory && !b.isDirectory) return -1;
-            if (!a.isDirectory && b.isDirectory) return 1;
-            return a.name.localeCompare(b.name);
-          });
-
-        // Get parent directory
-        const parentPath = path.dirname(dirPath);
-        const hasParent = parentPath !== dirPath;
-
-        return {
-          currentPath: dirPath,
-          parentPath: hasParent ? parentPath : null,
-          items,
-        };
-      } catch {
-        return {
-          currentPath: dirPath,
-          parentPath: null,
-          items: [],
-          error: 'Unable to read directory',
-        };
-      }
     }),
 
   stream: publicProcedure.input(z.string().min(1)).subscription(({ input: paneId }) => {

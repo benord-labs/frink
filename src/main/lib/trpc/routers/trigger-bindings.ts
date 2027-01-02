@@ -10,7 +10,6 @@ import {
   postTaskBindingConfigSchema,
   scheduleBindingConfigSchema,
 } from '../../../../shared/types/flows/flow-trigger-binding-config';
-import type { DbFlowTriggerBinding } from '../../cloud/trigger-bindings';
 import { getDatabase } from '../../db';
 import * as bindingsRepo from '../../db/repos/flow-trigger-bindings';
 import {
@@ -18,7 +17,7 @@ import {
   TriggerScopeAlreadyActiveError,
   TriggerTypeNotSupportedError,
 } from '../../db/repos/flow-trigger-bindings';
-import { toRawDbFlowTriggerBinding } from '../../integrations/adapters';
+import { type DbFlowTriggerBinding, toRawDbFlowTriggerBinding } from '../../integrations/adapters';
 import { publicProcedure, router } from '../index';
 
 const bindingScope = {

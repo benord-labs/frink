@@ -41,8 +41,6 @@ function TerminalInner({
   terminalId,
   cwd,
   workspaceId,
-  tabId,
-  initialCommands,
   initialCwd,
   isKeyboardTarget = true,
   isPaneActive = true,
@@ -92,7 +90,7 @@ function TerminalInner({
   onTerminalPaneFocusedRef.current = onTerminalPaneFocused;
   const isPaneActiveRef = useRef(isPaneActive);
   isPaneActiveRef.current = isPaneActive;
-  const sessionIdentity = `${workspaceId}:${tabId}:${paneId}`;
+  const sessionIdentity = `${workspaceId}:${paneId}`;
 
   // Reset cwd-related state whenever terminal session identity changes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: paneId changes are encoded in sessionIdentity
@@ -249,7 +247,6 @@ function TerminalInner({
       createOrAttachRef.current(
         {
           paneId,
-          tabId,
           workspaceId,
           cols: xterm.cols,
           rows: xterm.rows,
@@ -304,12 +301,10 @@ function TerminalInner({
     createOrAttachRef.current(
       {
         paneId,
-        tabId,
         workspaceId,
         cols: xterm.cols,
         rows: xterm.rows,
         cwd: initialCwd || mountCwdRef.current,
-        initialCommands,
       },
       {
         onSuccess: (result) => {
@@ -406,7 +401,7 @@ function TerminalInner({
     };
     // Note: terminalCwd is accessed via ref to avoid remounting on cwd changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paneId, workspaceId, tabId, initialCwd, initialCommands]);
+  }, [paneId, workspaceId, initialCwd]);
 
   // Split PTY columns only: depend on `isKeyboardTarget` — not `isPaneActive`. If `isPaneActive`
   // were in this deps array, switching chat panes would re-run and steal focus from the composer.
