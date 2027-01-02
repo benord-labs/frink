@@ -142,7 +142,6 @@ describe('initAutoUpdater', () => {
     expect(ipcHandlers.has('update:check')).toBe(true);
     expect(ipcHandlers.has('update:download')).toBe(true);
     expect(ipcHandlers.has('update:install')).toBe(true);
-    expect(ipcHandlers.has('update:get-state')).toBe(true);
   });
 
   it('update:check IPC handler invokes electron-updater when packaged', async () => {
@@ -155,16 +154,6 @@ describe('initAutoUpdater', () => {
     const result = await handler?.({} as Electron.IpcMainInvokeEvent);
     expect(result).toEqual({ version: '1.0.1' });
     expect(checkForUpdatesMock).toHaveBeenCalled();
-  });
-
-  it('update:get-state IPC handler returns current version regardless of CDN config', async () => {
-    await initAutoUpdater(mockGetWindow);
-
-    const handler = ipcHandlers.get('update:get-state');
-    expect(handler).toBeDefined();
-
-    const state = handler?.({} as Electron.IpcMainInvokeEvent);
-    expect(state).toEqual({ currentVersion: '1.0.0' });
   });
 
   it('update:install does not call quitAndInstall when no download completed', async () => {
@@ -332,12 +321,7 @@ describe('update feed not configured (fork / self-built package)', () => {
     expect(vi.mocked(log.info)).toHaveBeenCalledWith(
       expect.stringContaining('MAIN_VITE_UPDATE_FEED_URL'),
     );
-    for (const channel of [
-      'update:check',
-      'update:download',
-      'update:install',
-      'update:get-state',
-    ]) {
+    for (const channel of ['update:check', 'update:download', 'update:install']) {
       expect(ipcHandlers.has(channel)).toBe(true);
     }
   });
