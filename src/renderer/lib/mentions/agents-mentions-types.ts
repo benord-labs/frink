@@ -7,7 +7,7 @@ export type FileMentionOption = {
   treePath?: string; // a linked project's folder from the project's name, drawn in its tooltip
   additions?: number; // for changed files
   deletions?: number; // for changed files
-  type?: 'file' | 'folder' | 'skill' | 'agent' | 'category' | 'tool' | 'briefing'; // entry type (default: file)
+  type?: 'file' | 'folder' | 'skill' | 'agent' | 'category' | 'tool' | 'chat' | 'briefing'; // entry type (default: file)
   // Extended data for rich tooltips (skills/agents/tools)
   description?: string; // skill/agent/tool description
   tools?: string[]; // agent allowed tools

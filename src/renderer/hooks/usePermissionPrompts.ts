@@ -29,6 +29,7 @@ import { soundNotificationsEnabledAtom } from '../lib/atoms';
 import { shouldAlertOnPermissionRequest } from '../lib/audio/permission-alert-sound';
 import { permissionSubChatIdsAtom } from '../lib/atoms/permission-sub-chats';
 import { playSound } from '../lib/audio/play-chime';
+import { botSendsAtom, isSend } from '../lib/bot/bot-sends';
 import { appStore } from '../lib/jotai-store';
 import { rememberBounded } from '../lib/utils/bounded-set';
 import { isDesktopApp } from '../lib/utils/platform';
@@ -161,6 +162,10 @@ function clampIndex(index: number, length: number): number {
   return length === 0 ? 0 : Math.min(index, length - 1);
 }
 
+/** The ones shown in turn on the permission card. A message to send has its own, in the bot's look. */
+const onCard = (requests: PermissionRequest[]): PermissionRequest[] =>
+  requests.filter((request) => !isSend(request));
+
 export function usePermissionPrompts() {
   const [pendingRequests, setPendingRequests] = useState<PermissionRequest[]>([]);
   // Index of the currently displayed request (supports cycling with "Next")
@@ -200,7 +205,7 @@ export function usePermissionPrompts() {
   const removeRequest = useCallback((id: string) => {
     setPendingRequests((prev) => {
       const next = prev.filter((r) => r.requestId !== id);
-      setCurrentIndex((idx) => clampIndex(idx, next.length));
+      setCurrentIndex((idx) => clampIndex(idx, onCard(next).length));
       return next;
     });
   }, []);
@@ -310,11 +315,12 @@ export function usePermissionPrompts() {
 
   // Clamp currentIndex when requests are added/removed and sync the shared atom
   useEffect(() => {
-    const clamped = clampIndex(currentIndex, pendingRequests.length);
+    const queue = onCard(pendingRequests);
+    const clamped = clampIndex(currentIndex, queue.length);
     if (clamped !== currentIndex) {
       setCurrentIndex(clamped);
     }
-    const chatId = pendingRequests[clamped]?.chatId ?? null;
+    const chatId = queue[clamped]?.chatId ?? null;
     appStore.set(permissionRequestChatIdAtom, chatId);
     appStore.set(
       permissionSubChatIdsAtom,
@@ -334,7 +340,7 @@ export function usePermissionPrompts() {
    *  Reads pendingRequests length via a paired setState to avoid stale ref. */
   const next = useCallback(() => {
     setPendingRequests((current) => {
-      const len = current.length;
+      const len = onCard(current).length;
       setCurrentIndex((prev) => (len <= 1 ? 0 : (prev + 1) % len));
       return current;
     });
@@ -343,7 +349,7 @@ export function usePermissionPrompts() {
   /** Cycle to the previous pending request (wraps around). */
   const previous = useCallback(() => {
     setPendingRequests((current) => {
-      const len = current.length;
+      const len = onCard(current).length;
       setCurrentIndex((prev) => (len <= 1 ? 0 : (prev - 1 + len) % len));
       return current;
     });
@@ -444,7 +450,12 @@ export function usePermissionPrompts() {
 
       const current = pendingRequestsRef.current;
       const orphaned = current.filter(
-        (r) => r.chatId && removedChatIds.includes(r.chatId) && r.operation !== 'move_chat',
+        (r) =>
+          r.chatId &&
+          removedChatIds.includes(r.chatId) &&
+          r.operation !== 'move_chat' &&
+          // It waits for its answer wherever the person goes.
+          !isSend(r),
       );
       if (orphaned.length === 0) return;
 
@@ -455,27 +466,30 @@ export function usePermissionPrompts() {
       }
 
       setPendingRequests((prev) => {
-        const filtered = prev.filter(
-          (r) => r.operation === 'move_chat' || !r.chatId || !removedChatIds.includes(r.chatId),
-        );
+        const filtered = prev.filter((r) => !orphaned.includes(r));
         if (filtered.length === prev.length) return prev;
-        setCurrentIndex((idx) => clampIndex(idx, filtered.length));
+        setCurrentIndex((idx) => clampIndex(idx, onCard(filtered).length));
         return filtered;
       });
     },
     [respond],
   );
 
+  useEffect(() => {
+    appStore.set(botSendsAtom, { waiting: pendingRequests.filter(isSend), approve, deny });
+  }, [pendingRequests, approve, deny]);
+
   // Clamped index for safety (effect may not have fired yet)
-  const safeIndex = clampIndex(currentIndex, pendingRequests.length);
+  const queue = onCard(pendingRequests);
+  const safeIndex = clampIndex(currentIndex, queue.length);
 
   return {
     pendingRequests,
-    currentRequest: pendingRequests[safeIndex] ?? null,
+    currentRequest: queue[safeIndex] ?? null,
     /** 1-indexed position of the currently shown request in the queue */
-    currentPosition: pendingRequests.length === 0 ? 0 : safeIndex + 1,
-    /** Total number of pending permission requests */
-    queueTotal: pendingRequests.length,
+    currentPosition: queue.length === 0 ? 0 : safeIndex + 1,
+    /** How many wait on the permission card */
+    queueTotal: queue.length,
     hasRequests: pendingRequests.length > 0,
     approve,
     deny,

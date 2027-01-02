@@ -32,7 +32,9 @@ import * as FlowPatch from '../../../lib/flows/flow-change-tool';
 import { chatMarkdownModeAtom, showMessageJsonAtom } from '../atoms';
 import { BotReply } from '../bot-chat/BotReply';
 import { ChatArtifactCard } from '../ChatArtifactCard';
+import { TurnPictures } from '../ChatArtifactCard/TurnPictures';
 import { HtmlArtifactCard } from '../HtmlArtifactCard';
+import { LinkedChats } from '../LinkedChats';
 import { cn } from '../../../lib/utils';
 import { useReading } from '../../../lib/voice/read-aloud';
 import { changedFilesLabel } from '../../../../shared/lib/elapsed-time/format-elapsed-time';
@@ -581,6 +583,9 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   );
 
   if (!message) return null;
+  const turnPictures = hoistedCollapsedEntries.flatMap(({ part }) =>
+    isChatArtifactPart(part) ? [part.data] : [],
+  );
   const workLogContext = { chatStatus: status, subChatId, nestedToolIds, renderPart };
 
   return (
@@ -591,7 +596,11 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         className={cn('group/message flow-root w-full', isBotHome ? 'mb-1' : 'mb-4')}
       >
         {peerMessage && <PeerMessageQuote message={peerMessage} />}
-        <div className="flex flex-col gap-1.5">
+        <LinkedChats
+          text={getMessageTextContent(message)}
+          isNewest={isLastMessage}
+          isStreaming={isStreaming && isLastMessage}
+        >
           {shouldCollapse && visibleStepsCount > 0 && !isBotHome && (
             <CollapsibleSteps
               label={
@@ -610,14 +619,19 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
           )}
 
           {/* Durable artifacts remain visible after the turn's generic execution steps collapse. */}
-          {hoistedCollapsedEntries.map(({ index, part }) => (
-            <Fragment key={`hoisted-artifact-${message.id}-${index}`}>
-              {renderPart(part, index)}
-            </Fragment>
-          ))}
+          {hoistedCollapsedEntries.map(({ index, part }) =>
+            isChatArtifactPart(part) ? null : (
+              <Fragment key={`hoisted-artifact-${message.id}-${index}`}>
+                {renderPart(part, index)}
+              </Fragment>
+            ),
+          )}
+          {turnPictures.length > 0 && (
+            <TurnPictures pictures={turnPictures} useReadImage={useReadImageFile} />
+          )}
 
           <WorkLog segments={finalSegments} isLive={isLiveMessage} {...workLogContext} />
-        </div>
+        </LinkedChats>
 
         {/* Survives the reload that caused it — the matching error IPC does not. */}
         {interruptedBy && <AgentTurnInterrupted reason={interruptedBy} />}

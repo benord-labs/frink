@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { expandHomePath as expandTilde } from '../../../../shared/lib/expand-home';
 import { getSkillReadRoots } from '../../frink-skills-dir';
-import { isPathWithinProject, resolveToRealPath } from '../path-check';
+import { isPathWithinProject, realPlaceOf, resolveToRealPath } from '../path-check';
 import { classifyPath, type PathLocation } from './classify-path';
 import {
   type CombinedDecision,
@@ -178,6 +178,12 @@ export function checkEdit(
   const absolute = nodePath.isAbsolute(filePath)
     ? filePath
     : nodePath.resolve(projectRoot, filePath);
+
+  // A link must not open what its target's own path is refused.
+  const real = realPlaceOf(absolute);
+  if (isSystemDeniedPath(real)) {
+    return { decision: 'deny', reason: { kind: 'safety:path', path: real } };
+  }
 
   // Auto-allow: Read tool invocations against this chat's own session dir,
   // scoped to the `isSessionScopedRead` allow-list (paste blobs + CLI

@@ -21,7 +21,7 @@ type QuestionChunk = {
   questions?: Array<{
     question: string;
     header: string;
-    options: Array<{ label: string; description: string }>;
+    options: Array<{ label: string; description: string; preview?: string }>;
     multiSelect: boolean;
   }>;
   result?: string | { answers: unknown };

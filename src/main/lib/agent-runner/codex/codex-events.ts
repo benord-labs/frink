@@ -19,6 +19,7 @@ import { usageLimitErrorChunk } from '../../claude/stream-classifiers';
 import type { UIMessageChunk } from '../../claude/types';
 import { compactionOpened, compactionSettled } from './compaction';
 import { mcpCallError } from './mcp/mcp-call-error';
+import { patchError } from './patch-error';
 
 /** Result of Frink's permission gate, as returned by `validateToolPermission`. */
 export type ApprovalOutcome =
@@ -175,7 +176,7 @@ const ITEM_ADAPTERS: Record<string, ItemAdapter> = {
         ? str(i.aggregatedOutput, 'Command denied by permissions')
         : undefined,
   },
-  fileChange: { name: () => 'Edit', input: (i) => ({ changes: i.changes }) },
+  fileChange: { name: () => 'Edit', input: (i) => ({ changes: i.changes }), error: patchError },
   webSearch: { name: () => 'WebSearch', input: (i) => ({ query: i.query }) },
   mcpToolCall: {
     name: (i) => `mcp__${str(i.server, 'mcp')}__${str(i.tool, 'tool')}`,

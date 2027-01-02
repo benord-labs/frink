@@ -29,6 +29,7 @@ describe('getRuntimeBaseTools', () => {
       'ask_agent',
       'check_agent',
       'stop_agent',
+      'list_chats',
       'requestSwitchProject',
     ]);
   });

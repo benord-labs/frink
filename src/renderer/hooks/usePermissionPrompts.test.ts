@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { botSendsAtom } from '../lib/bot/bot-sends';
 import type { PermissionRequest } from './usePermissionPrompts';
 import { usePermissionPrompts } from './usePermissionPrompts';
 
@@ -16,11 +17,13 @@ const {
   captureExceptionMock,
   listPendingPermissionRequestsQueryMock,
   playSoundMock,
+  appStoreSetMock,
 } = vi.hoisted(() => ({
   appStoreGetMock: vi.fn<() => boolean>(() => false),
   captureExceptionMock: vi.fn(),
   listPendingPermissionRequestsQueryMock: vi.fn(),
   playSoundMock: vi.fn(),
+  appStoreSetMock: vi.fn(),
 }));
 
 vi.mock('@sentry/electron/renderer', () => ({ captureException: captureExceptionMock }));
@@ -30,7 +33,7 @@ vi.mock('../lib/utils/platform', () => ({
 }));
 
 vi.mock('../lib/jotai-store', () => ({
-  appStore: { set: vi.fn(), get: appStoreGetMock },
+  appStore: { set: appStoreSetMock, get: appStoreGetMock },
 }));
 
 vi.mock('../lib/atoms', () => ({
@@ -579,6 +582,27 @@ describe('usePermissionPrompts', () => {
       expect(sendAgentMoveChatResponse).not.toHaveBeenCalledWith(move.requestId, false);
       expect(result.current.pendingRequests).toHaveLength(1);
     });
+  });
+
+  it('keeps messages to send off the permission card, and when their chat is left', () => {
+    const { result } = renderHook(() => usePermissionPrompts());
+    const prompt = { tool: 'BrowserSend', input: {}, reason: 'no-matching-rule' };
+    injectSocketRequest({ requestId: 'letter', chatId: 'bot', prompt });
+    injectSocketRequest({ requestId: 'command', chatId: 'chat-1' });
+    act(() => result.current.next());
+    act(() => result.current.removeOrphanedRequests([], ['bot']));
+    expect(result.current).toMatchObject({
+      currentRequest: { requestId: 'command' },
+      currentPosition: 1,
+      queueTotal: 1,
+    });
+    const sends = () => appStoreSetMock.mock.calls.findLast(([to]) => to === botSendsAtom)?.[1];
+    expect(sends().waiting).toMatchObject([{ requestId: 'letter' }]);
+    act(() => sends().approve('letter'));
+    expect(sends().waiting).toEqual([]);
+    expect(sendSocketPermissionResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: 'letter', approved: true }),
+    );
   });
 
   describe('per-flow agent-run consent', () => {

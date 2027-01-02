@@ -72,6 +72,18 @@ describe('BotWork', () => {
     expect(onDecide).toHaveBeenCalledExactlyOnceWith({ id: 'job-1', say: 'always', shown: ALWAYS });
   });
 
+  it('offers "always" under a message that a page waits to send too', () => {
+    const asks = { state: 'needs_you', ask: 'question', question: 'May I send this?' } as const;
+    const { onDecide } = show({ ...asks, preview: 'To: Ana', always: ALWAYS });
+    press('Yes, always');
+    expect(onDecide).toHaveBeenCalledExactlyOnceWith({
+      id: 'job-1',
+      say: 'always',
+      shown: ALWAYS,
+      words: 'To: Ana',
+    });
+  });
+
   it('never offers "always" without saying what it covers', () => {
     const { onDecide } = show({ always: null });
     expect(screen.queryByRole('button', { name: 'Yes, always' })).toBeNull();

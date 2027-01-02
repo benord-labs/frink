@@ -55,6 +55,46 @@ describe('checkEdit — tier-1c (bypass-immune)', () => {
   });
 });
 
+describe.skipIf(process.platform === 'win32')('checkEdit — links that lead out', () => {
+  let tmp: string;
+  let project: string;
+  beforeEach(() => {
+    const made = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'check-edit-links-'));
+    tmp = nodeFs.realpathSync.native(made);
+    project = nodePath.join(tmp, 'project');
+    for (const dir of ['project', 'agents', '.aws']) nodeFs.mkdirSync(nodePath.join(tmp, dir));
+    nodeFs.symlinkSync(nodePath.join(tmp, 'agents'), nodePath.join(project, 'assets'));
+    nodeFs.symlinkSync(nodePath.join(tmp, '.aws'), nodePath.join(project, 'cfgs'));
+  });
+  afterEach(() => nodeFs.rmSync(tmp, { recursive: true, force: true }));
+  const write = (rel: string) =>
+    checkEdit(
+      { file_path: nodePath.join(project, rel) },
+      { policy: noRules, project: { ...noRules, allow: ['Write'] }, user: noRules },
+      project,
+      'Write',
+    );
+
+  it('asks for a new file behind one, even when Write is allowed for the project', () => {
+    expect(write('src/new.ts')).toEqual({ decision: 'allow' });
+    expect(write('assets/new.plist')).toMatchObject({
+      decision: 'ask',
+      prompt: { pathLocation: 'outside', suggestedRules: [] },
+    });
+  });
+
+  it('denies one into a protected folder, naming the real file', () => {
+    nodeFs.writeFileSync(nodePath.join(tmp, '.aws/credentials'), '');
+    for (const name of ['credentials', 'new']) {
+      const path = nodePath.join(tmp, '.aws', name);
+      expect(write(`cfgs/${name}`)).toEqual({
+        decision: 'deny',
+        reason: { kind: 'safety:path', path },
+      });
+    }
+  });
+});
+
 describe('checkEdit — rule eval', () => {
   it('Edit(src/**) matches absolute path under project', () => {
     const docs = {

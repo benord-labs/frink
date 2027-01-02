@@ -1,4 +1,4 @@
-import type { MobileChatChanges, MobileDiffLine } from '@frink/shared/types/remote/mobile';
+import type { MobileChatChanges, MobileDiffLine } from '@frink/shared/types/remote/mobile-changes';
 
 /** The fixture chat's worktree: 38 lines added and 12 removed across three files. */
 export function chatChangesFixture(): MobileChatChanges {

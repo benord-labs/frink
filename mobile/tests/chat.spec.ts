@@ -190,8 +190,9 @@ test.describe('reading a chat', () => {
     expect(images).toEqual([]);
   });
 
-  test('files, folders and selections read as the desktop’s badges', async ({ page }) => {
-    const sentence = 'Why does checkout.spec.ts wait? Compare frames.ts in helpers';
+  test('files, folders, chats and selections read as the desktop’s badges', async ({ page }) => {
+    const sentence =
+      'Why does checkout.spec.ts wait? Compare frames.ts in helpers, as Lamp photos did';
     await openApp(page, {
       data: {
         chat: conversation({
@@ -213,6 +214,9 @@ test.describe('reading a chat', () => {
                     { text: 'frames.ts', mention: 'file' },
                     { text: ' in ' },
                     { text: 'helpers', mention: 'folder' },
+                    { text: ', as ' },
+                    { text: 'Lamp photos', mention: 'chat' },
+                    { text: ' did' },
                   ],
                 },
               ],
@@ -245,6 +249,7 @@ test.describe('reading a chat', () => {
     // Badges sit inside the sentence, which still reads whole to assistive tech.
     await expect(mine.getByLabel(sentence)).toBeVisible();
     await expect(mine.getByText('helpers', { exact: true })).toBeVisible();
+    await expect(mine.getByText('Lamp photos', { exact: true })).toBeVisible();
     await expect(page.getByText('@[')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/chat-mention-badges.png' });
   });
@@ -364,6 +369,40 @@ test.describe('scrolling', () => {
     await page.screenshot({ path: 'test-results/chat-latest-dark.png' });
     await latest.click();
     await expect(page.getByTestId('message-newest')).toBeInViewport();
+  });
+
+  test('goes up from one of your own messages to the one before it', async ({ page }) => {
+    const messages = longTranscript(30).map((message, index) =>
+      index % 4 ? message : { ...message, role: 'user' },
+    );
+    await openApp(page, { data: { chat: conversation({ messages }) } });
+    await openChat(page);
+    await expect(page.getByTestId('message-m29')).toBeInViewport();
+    const up = page.getByRole('button', { name: 'Go up to your message', exact: true });
+    await expect(up).toHaveCount(0);
+    await scrollTranscript(page, 600);
+    const startsAt = async (id: string) => {
+      const [message, list] = await Promise.all([
+        page.getByTestId(`message-${id}`).boundingBox(),
+        page.getByTestId('chat-transcript').boundingBox(),
+      ]);
+      return Math.round(message!.y - list!.y);
+    };
+    const own = messages.filter(({ role }) => role === 'user').map(({ id }) => id);
+    const above = async () => {
+      const starts = await Promise.all(own.map(startsAt));
+      return own.filter((_id, index) => starts[index]! < 10);
+    };
+    const passed = await above();
+    await up.click();
+    await expect.poll(() => startsAt(passed.at(-1)!)).toBe(12);
+    await page.screenshot({ path: 'test-results/chat-own-message-dark.png' });
+    await up.click();
+    await expect.poll(() => startsAt(passed.at(-2)!)).toBe(12);
+    // At the very top there is no message above to go to.
+    await scrollTranscript(page, 0);
+    await expect(up).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Latest', exact: true })).toBeVisible();
   });
 
   test('loading earlier messages keeps the message being read in place', async ({ page }) => {

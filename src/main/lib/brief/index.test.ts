@@ -86,6 +86,21 @@ it('sends an answer to the chat whose row was answered, and to no other', async 
   expect(notify).not.toHaveBeenCalled();
 });
 
+it('sends an answer given under a link to a chat the brief never listed', async () => {
+  const send = vi.spyOn(mobileChat, 'sendMobileMessage').mockResolvedValue({ ok: true });
+  const fresh = createBriefService({
+    isVisible,
+    changed: vi.fn(),
+    notify,
+    power: { idleSeconds: () => 0, state: () => 'unknown' },
+  });
+  const [peek] = await fresh.peekChats(['b-1', 'gone']);
+  vi.useFakeTimers();
+  await fresh.answerRow({ rowKey: 'ask:b-1', reply: peek?.row?.reply ?? null, text: 'Yes' });
+  await vi.advanceTimersByTimeAsync(BRIEF_UNDO_MS);
+  expect(send.mock.calls[0]?.[0]).toMatchObject({ chatId: 'b', subChatId: 'b-1', text: 'Yes' });
+});
+
 it('says an answer was not sent only while the panel is hidden', async () => {
   const busy = new MobileApiError(409, 'This chat is already running.');
   vi.spyOn(mobileChat, 'sendMobileMessage').mockRejectedValue(busy);

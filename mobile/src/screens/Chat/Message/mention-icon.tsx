@@ -8,6 +8,7 @@ import {
   Bot,
   FolderOpen,
   Image as ImageIcon,
+  MessageSquare,
   SquareDashedText,
   ToolCase,
 } from 'lucide-react-native';
@@ -43,9 +44,10 @@ const KIND_ICONS = new Map<string, typeof Bot>([
   ['folder', FolderOpen],
   ['skill', ToolCase],
   ['agent', Bot],
+  ['chat', MessageSquare],
 ]);
 
-/** A mention's icon, as on the desktop: the file's type, a folder, a skill, an agent or an MCP tool. */
+/** A mention's icon, as on the desktop: the file's type, a folder, a skill, an agent, an MCP tool or a chat. */
 export function MentionIcon({
   kind,
   name,

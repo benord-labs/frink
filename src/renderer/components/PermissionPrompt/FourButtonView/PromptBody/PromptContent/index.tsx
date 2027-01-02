@@ -1,5 +1,4 @@
 import { memo, type ReactElement } from 'react';
-import { writtenSchema, writtenText } from '../../../../../../shared/lib/browser/written';
 import type { QuestionPart } from '../../../../../../shared/lib/permissions/mcp-question';
 import {
   type PermissionKind,
@@ -52,20 +51,9 @@ function Part({
 
 function CommandPrompt({ command }: { command: string }): ReactElement {
   return (
-    <pre className="text-xs font-mono text-foreground bg-muted rounded px-2 py-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap wrap-break-word leading-relaxed">
+    <pre className="mt-1.5 text-xs font-mono text-foreground bg-muted rounded px-2 py-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap wrap-break-word leading-relaxed">
       {command}
     </pre>
-  );
-}
-
-/** The words a yes would send, whole; nothing for any other request. */
-function WrittenWords({ input }: { input: PromptData['input'] }): ReactElement | null {
-  const { data } = writtenSchema.safeParse(input);
-  if (!data) return null;
-  return (
-    <p className="mt-1.5 max-h-60 overflow-y-auto whitespace-pre-wrap wrap-break-word rounded bg-muted px-2 py-1.5 text-xs leading-relaxed text-foreground select-text">
-      {writtenText(data)}
-    </p>
   );
 }
 
@@ -78,7 +66,6 @@ export const PromptContent = memo(function PromptContent({
   paneLinkAccentClass,
 }: Props): ReactElement {
   if (kind === 'flow') return <FlowPatchSummary input={prompt.input} />;
-  if (kind === 'bash' || kind === 'tool') return <CommandPrompt command={requestPath} />;
   const question = permissionQuestion({
     kind,
     tool: prompt.tool,
@@ -87,12 +74,14 @@ export const PromptContent = memo(function PromptContent({
   });
   return (
     <>
-      <span className="text-xs text-foreground leading-relaxed">
+      <p className="text-sm text-foreground leading-snug">
         {question.map((part) => (
           <Part key={part.text} part={part} projectClass={paneLinkAccentClass ?? 'text-primary'} />
         ))}
-      </span>
-      {kind === 'browser' && <WrittenWords input={prompt.input} />}
+      </p>
+      {(kind === 'bash' || kind === 'tool') && requestPath && (
+        <CommandPrompt command={requestPath} />
+      )}
       {kind === 'file' && <RequestPath value={requestPath} />}
     </>
   );

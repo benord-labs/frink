@@ -41,6 +41,7 @@ import * as taskSignal from '../trpc/routers/frink-task-signal';
 import { handleRequestSecretToolCall as handleRequestSecret } from './secret-request';
 import * as subAgentTools from './ask-agent';
 import * as subAgentAccess from './ask-agent/access';
+import * as otherChats from './list-chats';
 import * as pictures from './show-pictures';
 import * as browser from './browser-tools';
 import * as toolCatalog from './dynamic-chat-tool-catalog';
@@ -839,6 +840,7 @@ async function handleToolsCall(
   }
 
   if (subAgentTools.isAgentTool(name)) return subAgentTools.callAgentTool(name, a, browserCtx);
+  if (name === otherChats.LIST_CHATS) return otherChats.listChats(a, browserCtx);
   if (name === pictures.SHOW_PICTURES) return pictures.showPictures(a, browserCtx);
   const browserResult = browse();
   if (browserResult) return browserResult;

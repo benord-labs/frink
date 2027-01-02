@@ -29,6 +29,8 @@ export const RENDERER_LIB_DOMAINS = [
   'browser',
   // Chat artifacts in the renderer: browser images and picked elements bound for the composer.
   'chat-artifacts',
+  // Links from a reply to another chat: what they lead to and how that chat stands.
+  'chat-links',
   // The signed-in Codex account as the chat composer and Flows both read it (models, paid speeds).
   'codex',
   'code-editor',

@@ -1,6 +1,6 @@
 import { dayAndClock } from '../clock';
 import { repliesAt } from '../replies';
-import type { BotItem } from '../../../types/bot';
+import type { AppBotRequest, BotItem } from '../../../types/bot';
 
 type Job = Pick<BotItem, 'id' | 'state' | 'title'> &
   Partial<Pick<BotItem, 'beginsAt' | 'heldUntil'>> & { app: { name: string } | null };
@@ -69,6 +69,12 @@ export const skippedWords = ({ question, title }: Pick<Ask, 'question' | 'title'
 
 /** The button under a message that waits to be sent, and what it answers. */
 export const SEND_IT = 'Yes, send it';
+
+/** What "Yes, always" under such a message is a yes to. */
+export const alwaysSend = (site: string): AppBotRequest => ({
+  sites: [site],
+  why: 'after “always”, messages go without showing you first.',
+});
 
 /** On a question while the bot reads what the owner wrote after it, which may be its answer. */
 export const READING_REPLY = 'Got it, reading your reply…';

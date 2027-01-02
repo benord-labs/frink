@@ -19,6 +19,7 @@ const TOOLS = new Map<string, string>([
   ['check_agent', 'Checking on the helper'],
   ['stop_agent', 'Stopping the helper'],
   ['show_pictures', 'Getting the picture'],
+  ['list_chats', 'Looking at your other chats'],
   ['change_look', 'Getting changed'],
   ['sleep', 'Getting sleepy'],
   ['remember', NOTING],

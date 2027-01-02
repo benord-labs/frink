@@ -7,6 +7,21 @@ export function getCodebaseKey(codebase: Pick<CodebaseGroup, 'gitRemote' | 'disp
   return codebase.gitRemote ?? codebase.displayName;
 }
 
+/** A chat folder's expansion-state key, also its tree row's `data-item-id`. */
+export function getChatFolderKey(folderId: string): string {
+  return `folder:${folderId}`;
+}
+
+/** The text a search matches a chat of this project by: its name, its branch and its chat folder. */
+export function chatSearchText(
+  codebase: Pick<CodebaseGroup, 'folders'>,
+): (chat: Pick<ChatItem, 'id' | 'name' | 'branch'>) => string {
+  const folderNames = new Map(
+    codebase.folders.flatMap((folder) => folder.chatIds.map((id) => [id, folder.name])),
+  );
+  return ({ id, name, branch }) => [name, branch, folderNames.get(id)].filter(Boolean).join(' ');
+}
+
 export type SidebarChatListItem = {
   id: string;
   name: string | null;
@@ -141,13 +156,15 @@ export type SidebarPolledTask = ActiveTaskLite & {
 export type ChatReason = { summary?: string };
 
 /**
- * Chat ids with a live held question, keyed by each atom entry's `parentChatId` (the sidebar row).
+ * Chat ids with a live held question, keyed by each atom entry's `parentChatId` (the sidebar row),
+ * and those whose last reply asks something.
  * Shared by UnifiedSidebar and BatchGroup so both derive `hasPendingQuestion` identically.
  */
 export function buildPendingQuestionChatIds(
   pendingQuestions: ReadonlyMap<string, { parentChatId: string }>,
+  asks: ReadonlyMap<string, string> = new Map(),
 ): Set<string> {
-  const ids = new Set<string>();
+  const ids = new Set(asks.keys());
   for (const q of pendingQuestions.values()) ids.add(q.parentChatId);
   return ids;
 }

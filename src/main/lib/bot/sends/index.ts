@@ -275,6 +275,14 @@ async function askInJob(sender: Sender, written: Written, key: string): Promise<
   return ASK_IN_JOB;
 }
 
+/** The site of the message a task's question is about; null for words that no page waits to send. */
+export function siteOfHeld(subChatId: string | null, preview: string): string | null {
+  const held = [...asked.values()].findLast(
+    (entry) => entry.subChatId === subChatId && wordsShown(entry.written) === preview,
+  );
+  return held ? new URL(held.written.url).origin : null;
+}
+
 /** The owner answered a task's question. It can be a while until the task goes on, and only what they
  * type from now on can take that answer back. */
 export function markAnswered(subChatId: string): void {

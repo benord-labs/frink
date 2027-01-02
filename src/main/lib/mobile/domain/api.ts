@@ -23,6 +23,7 @@ import {
 } from './composer';
 import { MobileApiError, mobileCallers, requireChat, requireExecutionReady } from './context';
 import { readMobileFlow, readMobileFlows, readMobileRun, resumeMobileNode } from './flows';
+import { answerPeekRequest, isPeekRequest } from './peeks';
 import { approveMobilePlan } from './plan';
 import { readChatChanges } from './projections';
 import { readMobileChats, readMobileOverview, readMobileProjects } from './read';
@@ -31,9 +32,31 @@ import { runMobileTaskAction } from './tasks';
 import { readMobileAppIcon } from '../apps';
 import { unwatchMobileChat, watchMobileChat, type MobileWatchContext } from '../stream/watch';
 import { botScope } from '../../bot/scope';
+import { readNeeds } from '../../brief';
 import { captureContained } from '../../sentry';
 import { ownerWrote, waitOver } from '../../socket/streaming/live-stream/events';
 import { PhoneSafeRefusal } from '../../trpc/routers/task-refusals';
+
+/** The chats, each with what it waits on the person for, from the list the computer itself shows. */
+async function readChats(request: Parameters<typeof readMobileChats>[0]) {
+  const [page, needs] = await Promise.all([
+    readMobileChats(request),
+    readNeeds().catch((error) => {
+      // The list of chats is worth more than its order.
+      captureContained(error, { surface: 'mobile-chats' });
+      return [];
+    }),
+  ]);
+  // Newest first, so a chat's latest wait is the one that stays.
+  const waits = new Map(needs.toReversed().map(({ chatId, title }) => [chatId, title]));
+  return {
+    ...page,
+    items: page.items.map((chat) => {
+      const asks = waits.get(chat.id);
+      return asks ? { ...chat, waits: asks } : chat;
+    }),
+  };
+}
 
 // Reason: An exhaustive command switch keeps this transport boundary explicit.
 // fallow-ignore-next-line complexity
@@ -42,6 +65,7 @@ async function dispatch(
   watching: MobileWatchContext | undefined,
 ): Promise<MobileResponses[MobileRequest['type']]> {
   if (isBotRequest(request)) return answerBotRequest(request);
+  if (isPeekRequest(request)) return answerPeekRequest(request);
   switch (request.type) {
     case 'overview':
       return readMobileOverview(request);
@@ -52,7 +76,7 @@ async function dispatch(
     case 'run':
       return readMobileRun(request.id);
     case 'chats':
-      return readMobileChats(request);
+      return readChats(request);
     case 'projects':
       return readMobileProjects();
     case 'chat':

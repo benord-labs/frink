@@ -2,6 +2,7 @@ import type { CallToolRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { BOT_ASK_KINDS } from '../../../shared/types/bot';
 import { frinkToolPartName } from '../../../shared/lib/mcp-tool-name';
+import { LIST_CHATS } from '../mcp/list-chats/definition';
 import { type McpToolResult, toolResult } from '../mcp/tool-result';
 import { homeTools } from './home/registry';
 import {
@@ -186,6 +187,8 @@ const LOOKS_ASK_NOBODY =
 
 /** The bot's chat with its owner stays where it is. */
 const MOVE_CHAT = 'requestSwitchProject';
+/** What it leaves out: it also has a list of its own. */
+const NOT_FOR_HOME: ReadonlySet<string> = new Set([MOVE_CHAT, LIST_CHATS]);
 
 /** What a job that may only look can do on a page. */
 const LOOKS: ReadonlySet<unknown> = new Set(['scroll', 'hover', 'wait_for']);
@@ -193,7 +196,7 @@ const LOOKS: ReadonlySet<unknown> = new Set(['scroll', 'hover', 'wait_for']);
 /** The tools Frink's server lists for a chat: the bot's own few in place of `all` for its chats. */
 export function botToolList<T extends { name: string }>(subChatId: string | undefined, all: T[]) {
   const home = homeTools(subChatId);
-  if (home) return [...all.filter(({ name }) => name !== MOVE_CHAT), ...home.tools];
+  if (home) return [...all.filter(({ name }) => !NOT_FOR_HOME.has(name)), ...home.tools];
   const scope = subChatId ? botScope(subChatId) : undefined;
   if (!scope) return all;
   const has = ({ name }: { name: string }) =>

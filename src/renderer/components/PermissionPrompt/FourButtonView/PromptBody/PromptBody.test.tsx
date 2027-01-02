@@ -30,7 +30,7 @@ function makeRegistrationPresentation(): PermissionPresentation {
 }
 
 describe('PromptBody — Bash branch', () => {
-  it('renders Bash header label + path as code', () => {
+  it('asks whether to run the command, and shows it', () => {
     render(
       <PromptBody
         prompt={makePrompt({ tool: 'Bash' })}
@@ -40,7 +40,7 @@ describe('PromptBody — Bash branch', () => {
         requestPath="npm test"
       />,
     );
-    expect(screen.getByText('Bash')).toBeTruthy();
+    expect(screen.getByText('Run this command?')).toBeTruthy();
     expect(screen.getByText('npm test')).toBeTruthy();
   });
 
@@ -72,7 +72,6 @@ describe('PromptBody — file-op branch', () => {
         requestPath="/proj/src/foo.ts"
       />,
     );
-    expect(screen.getByText('File')).toBeTruthy();
     expect(screen.getByText('edit')).toBeTruthy();
     expect(screen.getByText('frink')).toBeTruthy();
     expect(screen.getByText('/proj/src/foo.ts')).toBeTruthy();
@@ -103,7 +102,6 @@ describe('PromptBody — MCP branch', () => {
         requestPath=""
       />,
     );
-    expect(screen.getByText('MCP')).toBeTruthy();
     expect(screen.getByText('Stories List')).toBeTruthy();
     expect(screen.getByText('(shortcut-frink)')).toBeTruthy();
   });
@@ -176,7 +174,6 @@ describe('PromptBody — MCP branch', () => {
       />,
     );
 
-    expect(screen.getByText('MCP')).toBeTruthy();
     expect(screen.queryByText('Custom node')).toBeNull();
     expect(screen.queryByText('Register “actual-node-name”?')).toBeNull();
   });
@@ -200,7 +197,6 @@ describe('PromptBody — MCP branch', () => {
       />,
     );
 
-    expect(screen.getByText('MCP')).toBeTruthy();
     expect(screen.queryByText('Custom node')).toBeNull();
   });
 
@@ -326,7 +322,6 @@ describe('PromptBody — browser grant branch', () => {
 
   it('asks in plain words to use the site, naming its host', () => {
     const { container } = renderGrant('BrowserOrigin', 'https://github.com');
-    expect(screen.getByText('Browser')).toBeTruthy();
     expect(container.textContent).toContain(
       'Let the agent use github.com in the browser? It can read and click there, signed in as you if you are.',
     );

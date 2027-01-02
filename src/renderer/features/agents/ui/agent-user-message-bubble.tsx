@@ -262,8 +262,9 @@ export const AgentUserMessageBubble = memo(function AgentUserMessageBubble({
         )}
         {/* Task bubble - show attached task metadata */}
         {taskData && (
-          <div className="w-full">
+          <div className="relative w-full">
             <TaskBubble data={taskData} />
+            {!hasText && imageParts.length === 0 && cardAction}
           </div>
         )}
         {/* Text bubble with inline expand/collapse */}

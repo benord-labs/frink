@@ -25,6 +25,7 @@ import {
 import { AgentFileItem } from '../ui/agent-file-item';
 import { PagePartChip } from '../ui/PagePartChip';
 import { getFileIconByExtension } from './agents-file-mention';
+import { ChatMentionChip } from './ChatMentionChip';
 
 const OriginalMCPIcon = iconifyComponent(mcpLogo);
 
@@ -50,6 +51,7 @@ export function MentionChip({
   focusable?: boolean;
 }) {
   if (isTextMention(mention)) return <TextMentionChip mention={mention} />;
+  if (mention.type === 'chat') return <ChatMentionChip mention={mention} focusable={focusable} />;
 
   // biome-ignore lint/style/useNamingConvention: component type variable
   const Icon =

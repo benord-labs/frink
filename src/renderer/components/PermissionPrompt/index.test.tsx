@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseRule } from '../../../shared/lib/rule-parser';
 import type { PermissionRequest } from '../../hooks/usePermissionPrompts';
+import { renderWithTrpc } from '../../lib/test-utils/render-with-trpc';
 import { PermissionPrompt } from './index';
 import { buildFallbackRule } from './RuleStringDropdown';
 
@@ -11,6 +13,17 @@ await vi.hoisted(async () => {
   const { installFakeMain } = await import('@/lib/test-utils/fake-main');
   installFakeMain();
 });
+
+/** What the card asked the main process. */
+const asked = vi.fn();
+
+/** Draws a card where the main process knows one chat by name: `elsewhere`. */
+function render(ui: ReactElement) {
+  return renderWithTrpc(ui, async ({ path, input }) => {
+    asked(path, input);
+    return JSON.stringify(input) === '{"id":"elsewhere"}' ? { name: 'Voucher balance' } : null;
+  });
+}
 
 function makeMoveChatRequest(): PermissionRequest {
   return {
@@ -124,45 +137,32 @@ describe('PermissionPrompt — a card that has only just come up', () => {
 });
 
 describe('PermissionPrompt — who asks', () => {
-  it('names the sub-agent that asks, and nobody for an ordinary chat', () => {
-    const props = { request: makeBashRequest(), onApprove: vi.fn(), onDeny: vi.fn() };
-    const { rerender } = render(<PermissionPrompt {...props} subAgentTitle="Clean desk photo" />);
-    expect(screen.getByText('Sub-agent: Clean desk photo')).toBeTruthy();
+  it('names a chat that is not on screen, and opens it without answering', async () => {
+    const answers = { onApprove: vi.fn(), onDeny: vi.fn() };
+    render(<PermissionPrompt request={makeBashRequest({ chatId: 'elsewhere' })} {...answers} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Voucher balance' }));
+    await waitFor(() =>
+      expect(asked).toHaveBeenCalledWith('brief.openTarget', { chatId: 'elsewhere' }),
+    );
+    expect(answers.onApprove).not.toHaveBeenCalled();
+    expect(answers.onDeny).not.toHaveBeenCalled();
+  });
 
-    rerender(<PermissionPrompt {...props} />);
+  it('names the sub-agent that asks, and nobody for an ordinary chat', () => {
+    const answers = { onApprove: vi.fn(), onDeny: vi.fn() };
+    const fromElsewhere = makeBashRequest({ chatId: 'elsewhere' });
+    const { rerender } = render(
+      <PermissionPrompt request={fromElsewhere} {...answers} subAgentTitle="Clean desk photo" />,
+    );
+    expect(screen.getByText('Sub-agent: Clean desk photo')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Voucher balance' })).toBeNull();
+
+    rerender(<PermissionPrompt request={makeBashRequest()} {...answers} />);
     expect(screen.queryByText(/^Sub-agent/)).toBeNull();
   });
 });
 
-describe("PermissionPrompt — a message in the owner's name", () => {
-  const letter = makeBashRequest({
-    path: 'https://mail.example.com',
-    operation: 'write',
-    prompt: {
-      tool: 'BrowserSend',
-      input: {
-        url: 'https://mail.example.com/inbox',
-        title: 'Mail',
-        button: 'Send',
-        fields: [{ name: 'To', value: 'desk@example.com' }],
-        messages: [{ name: 'Message Body', value: 'Hello,\n\nCould we do Friday?' }],
-      },
-      reason: 'no-matching-rule',
-      suggestedRules: ['BrowserSend(https://mail.example.com)'],
-    },
-  });
-
-  it('shows the whole text and goes only on its own button, not on Enter', () => {
-    const onApprove = vi.fn();
-    render(<PermissionPrompt request={letter} onApprove={onApprove} onDeny={vi.fn()} />);
-    expect(document.body.textContent).toContain('Could we do Friday?');
-    expect(document.body.textContent).toContain('desk@example.com');
-    fireEvent.keyDown(window, { key: 'Enter' });
-    expect(onApprove).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /this time/i }));
-    expect(onApprove).toHaveBeenCalledOnce();
-  });
-
+describe('PermissionPrompt — the keyboard', () => {
   it('leaves Enter to a chat box that is being written in', () => {
     const onApprove = vi.fn();
     render(
@@ -265,7 +265,7 @@ describe('PermissionPrompt — FourButtonView responses', () => {
   it('MCP "In this project" emits suggestedRules[0] as ruleString (locks persistence path)', () => {
     const onApprove = vi.fn();
     render(<PermissionPrompt request={makeMcpRequest()} onApprove={onApprove} onDeny={vi.fn()} />);
-    expect(screen.getByRole('combobox').textContent).toBe('mcp__shortcut-frink__stories-list');
+    expect(screen.getByRole('combobox').textContent).toBe('shortcut-frink · Stories List');
     fireEvent.click(screen.getByRole('button', { name: /In this project/i }));
     expect(onApprove).toHaveBeenCalledWith('mcp-1', {
       scope: 'project',
@@ -371,8 +371,8 @@ describe('PermissionPrompt — DenyReasonBanner', () => {
     });
     render(<PermissionPrompt request={req} onApprove={vi.fn()} onDeny={vi.fn()} />);
     expect(screen.getByText(/Asking because of rule/i)).toBeTruthy();
-    // `Bash(npm:*)` appears both in banner + dropdown (suggestedRules) — assert count.
-    expect(screen.getAllByText('Bash(npm:*)').length).toBeGreaterThan(0);
+    expect(screen.getByText('Bash(npm:*)')).toBeTruthy();
+    expect(screen.getByRole('combobox').textContent).toBe('any npm command');
     expect(screen.getByText('project')).toBeTruthy();
   });
 

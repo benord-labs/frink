@@ -1,4 +1,5 @@
 import { AGENT_TOOLS } from './ask-agent/definition';
+import { LIST_CHATS, LIST_CHATS_TOOL } from './list-chats/definition';
 import { REQUEST_SECRET_TOOL } from './secret-request';
 import { SHOW_PICTURES_TOOL } from './show-pictures/definition';
 import { TASK_SIGNAL_TOOL } from '../trpc/routers/frink-task-signal';
@@ -27,6 +28,7 @@ const BASE_TOOLS = [
   REQUEST_SECRET_TOOL,
   ...AGENT_TOOLS,
   SHOW_PICTURES_TOOL,
+  LIST_CHATS_TOOL,
   {
     name: 'requestSwitchProject',
     description:
@@ -56,10 +58,11 @@ const BASE_TOOLS = [
 ];
 
 /** What a sub-agent never gets: it starts no others, stays where it was put, and its owner may not be
- * looking at its chat to fill in a form. */
+ * looking at its chat to fill in a form. The owner's other chats are not its business. */
 const NOT_FOR_SUB_AGENTS: ReadonlySet<string> = new Set([
   ...AGENT_TOOLS.map(({ name }) => name),
   REQUEST_SECRET_TOOL.name,
+  LIST_CHATS,
   'requestSwitchProject',
 ]);
 

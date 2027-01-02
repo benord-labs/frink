@@ -4,6 +4,8 @@ import type { AppBotRequest } from '../../../../../shared/types/bot';
 import { BotChip } from '../BotChip';
 
 type Props = {
+  /** What the first button says. */
+  yes?: string;
   /** What "always" is a yes to. It is shown in full, and without it "always" is not offered. */
   always: AppBotRequest | null;
   isBusy?: boolean;
@@ -13,8 +15,9 @@ type Props = {
   onNo: () => void;
 };
 
-/** Yes, Yes always, or Not now, to an app that wants the bot. */
+/** Yes, Yes always, or Not now, to an app that wants the bot or a message that waits to be sent. */
 export function BotPermission({
+  yes = 'Yes',
   always,
   isBusy = false,
   onYes,
@@ -26,7 +29,7 @@ export function BotPermission({
     <div className="max-w-full">
       <div className="flex flex-wrap gap-2 py-1.5">
         <BotChip isFirst disabled={isBusy} onClick={onYes}>
-          Yes
+          {yes}
         </BotChip>
         {always && (
           <BotChip disabled={isBusy} aria-describedby={noteId} onClick={() => onAlways(always)}>

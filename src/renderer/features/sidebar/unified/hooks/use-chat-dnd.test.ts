@@ -47,7 +47,7 @@ describe('useChatDnd', () => {
     });
 
     expect(onMoveChat).toHaveBeenCalledTimes(1);
-    expect(onMoveChat).toHaveBeenCalledWith('chat-1', 'project-b', 'project-a');
+    expect(onMoveChat).toHaveBeenCalledWith('chat-1', 'project-b', 'project-a', null);
   });
 
   // The rest of a multi-selection may live elsewhere; moveChats skips chats already in the target.
@@ -72,7 +72,7 @@ describe('useChatDnd', () => {
       } as never);
     });
 
-    expect(onMoveChat).toHaveBeenCalledWith('chat-1', 'project-a', 'project-a');
+    expect(onMoveChat).toHaveBeenCalledWith('chat-1', 'project-a', 'project-a', null);
   });
 
   it('uses last valid folder target when drag-end over is undefined', () => {
@@ -92,7 +92,7 @@ describe('useChatDnd', () => {
     });
 
     expect(onMoveChat).toHaveBeenCalledTimes(1);
-    expect(onMoveChat).toHaveBeenCalledWith('chat-1', null, 'project-a');
+    expect(onMoveChat).toHaveBeenCalledWith('chat-1', null, 'project-a', null);
   });
 
   it('does not move when drop target is not a folder', () => {
@@ -158,7 +158,32 @@ describe('useChatDnd', () => {
     });
 
     expect(onMoveChat).toHaveBeenCalledTimes(2);
-    expect(onMoveChat).toHaveBeenNthCalledWith(1, 'chat-1', 'project-b', 'project-a');
-    expect(onMoveChat).toHaveBeenNthCalledWith(2, 'chat-1', 'project-c', 'project-b');
+    expect(onMoveChat).toHaveBeenNthCalledWith(1, 'chat-1', 'project-b', 'project-a', null);
+    expect(onMoveChat).toHaveBeenNthCalledWith(2, 'chat-1', 'project-c', 'project-b', null);
+  });
+
+  it('hands over the chat folder it was dropped in, which lights up in place of its project', () => {
+    const onMoveChat = vi.fn();
+    const { result } = renderHook(() => useChatDnd({ onMoveChat }));
+    const { handleDragStart, handleDragOver, handleDragEnd } = result.current;
+    const chat = { id: 'chat-1', name: 'Chat', sourceProjectId: 'project-a' };
+    const target = { type: 'folder', projectId: 'project-a', folderId: 'f' };
+    const overFolder = { over: { id: 'folder:f', data: { current: target } } };
+    const drag = makeDragStartEvent(chat);
+    const overProject = makeDragOverEvent('project-a');
+
+    // SAFETY: the hook reads only the `data.current` of the dragged row and of the target.
+    act(() => handleDragStart(drag as never));
+    // SAFETY: as above.
+    act(() => handleDragOver(overProject as never));
+    expect(result.current.overProjectId).toBe('project-a');
+    // SAFETY: as above.
+    act(() => handleDragOver(overFolder as never));
+    expect(result.current.overProjectId).toBeUndefined();
+    // Released with nothing under the pointer: the last target counts, its chat folder too.
+    // SAFETY: as above.
+    act(() => handleDragEnd({ over: null } as never));
+
+    expect(onMoveChat).toHaveBeenCalledWith('chat-1', 'project-a', 'project-a', 'f');
   });
 });

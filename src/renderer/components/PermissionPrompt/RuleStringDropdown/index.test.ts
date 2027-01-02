@@ -19,4 +19,24 @@ describe('ruleLabel', () => {
       'Run scripts on github.com',
     );
   });
+
+  it.each([
+    ['Bash(rm:*)', 'any rm command'],
+    ['Bash(npm run *)', 'any npm run command'],
+    ['Bash(npm run build:*)', 'any npm run command'],
+    ['Bash(sudo rm /tmp/x:*)', 'any sudo rm command'],
+    ['Bash(echo $\\(date\\))', 'only echo $(date)'],
+    ['Bash(*)', 'any command'],
+  ])('says which commands %s lets through', (rule, label) => {
+    const prompt: PromptData = { tool: 'Bash', input: {}, reason: 'no-matching-rule' };
+    expect(ruleLabel(prompt, rule)).toBe(label);
+  });
+
+  it.each([
+    ['mcp__shortcut-frink__stories-list', 'shortcut-frink · Stories List'],
+    ['mcp__shortcut-frink__*', 'shortcut-frink · All tools'],
+  ])('names the server and the tool instead of %s', (rule, label) => {
+    const prompt: PromptData = { tool: rule, input: {}, reason: 'no-matching-rule' };
+    expect(ruleLabel(prompt, rule)).toBe(label);
+  });
 });
