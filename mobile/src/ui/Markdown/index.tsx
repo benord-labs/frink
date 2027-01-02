@@ -1,9 +1,16 @@
-import { useMemo, useState } from 'react';
+import { createContext, useContext, useMemo, useState } from 'react';
 import { Linking, Platform, View } from 'react-native';
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
+import { chatLinkId } from '@frink/shared/lib/chat-links';
 import { Text } from '../text';
 import { useTheme, type Theme } from '../theme';
-import { safeWebLink, sanitizeMarkdown } from './sanitize';
+import { type CanOpen, safeWebLink, sanitizeMarkdown } from './sanitize';
+
+/** The chats the words here may link to. Without it, such a link is its words. */
+export const ChatLinks = createContext<{
+  canOpen: CanOpen;
+  open: (subChatId: string) => void;
+} | null>(null);
 
 const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
@@ -85,8 +92,12 @@ function markdownStyle(t: Theme) {
 export function Markdown({ content }: { content: string }) {
   const t = useTheme();
   const [error, setError] = useState<string | null>(null);
-  const markdown = useMemo(() => sanitizeMarkdown(content), [content]);
+  const chats = useContext(ChatLinks);
+  const canOpen = chats?.canOpen;
+  const markdown = useMemo(() => sanitizeMarkdown(content, canOpen), [content, canOpen]);
   async function openLink({ url }: { url: string }) {
+    const chat = chatLinkId(url);
+    if (chat) return chats?.open(chat);
     if (!safeWebLink(url)) return;
     try {
       await Linking.openURL(url);

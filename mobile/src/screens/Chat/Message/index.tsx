@@ -9,6 +9,7 @@ import { GlassSurface } from '../../../ui/material';
 import { Markdown } from '../../../ui/Markdown';
 import { Text } from '../../../ui/text';
 import { radius, space, useTheme } from '../../../ui/theme';
+import { LinkedChats } from '../LinkedChats';
 import { Note } from '../note';
 import { PlanCard, type PendingPlan } from '../plan';
 import { AgentRow } from './agent-row';
@@ -200,6 +201,8 @@ type MessageProps = {
   /** What the chat does with this message now: idle for any but the newest reply. */
   activity?: MobileActivity;
   latest?: boolean;
+  /** Nothing has been said since, by the person either. */
+  isNewest?: boolean;
   plan?: PendingPlan;
   pictures: ChatPictures;
   onRetry?: (id: string) => void;
@@ -292,5 +295,16 @@ function Reply({ message, activity = 'idle', latest = false, plan, pictures }: M
 /** One message. Only the newest reply (`latest`) carries a Copy button, so a long chat isn't a
  *  column of repeated icons; earlier replies stay selectable. `plan` is the one awaiting review. */
 export function Message(props: MessageProps) {
-  return props.message.role === 'user' ? <OwnMessage {...props} /> : <Reply {...props} />;
+  if (props.message.role === 'user') return <OwnMessage {...props} />;
+  return (
+    <View style={{ gap: 10 }}>
+      <LinkedChats
+        text={props.message.text}
+        isNewest={!!props.isNewest}
+        isRunning={props.activity === 'running'}
+      >
+        <Reply {...props} />
+      </LinkedChats>
+    </View>
+  );
 }

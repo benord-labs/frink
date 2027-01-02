@@ -6,6 +6,7 @@ import type { AgentUserQuestion } from '../task-signal';
 import type { MobileAnswered, MobileAttachmentPart, MobileToolPart } from './mobile-agent';
 import type { MobileApp } from './mobile-app';
 import { type MobileBot, mobileBotRequests, type MobileBotResponses } from './mobile-bot';
+import { mobilePeekRequests, type MobilePeekResponses } from './mobile-peeks';
 import type { MobilePickerModel } from './mobile-picker';
 
 const id = z.string().min(1).max(200);
@@ -139,6 +140,7 @@ export const mobileRequestSchema = z.discriminatedUnion('type', [
   // The phone could not serve an app to its own web view, and has no error reports of its own.
   z.object({ type: z.literal('appUnopened') }),
   ...mobileBotRequests,
+  ...mobilePeekRequests,
 ]);
 
 export type MobileRequest = z.infer<typeof mobileRequestSchema>;
@@ -445,6 +447,9 @@ export type MobileResponses = MobileBotResponses & {
   /** A data URL, or null when the app has no icon. */
   appIcon: { image: string | null };
   appUnopened: { ok: true };
+  chatPeeks: MobilePeekResponses['chatPeeks'];
+  answerPeek: MobilePeekResponses['answerPeek'];
+  undoPeek: MobilePeekResponses['undoPeek'];
 };
 
 export const MOBILE_API_VERSION = 3;

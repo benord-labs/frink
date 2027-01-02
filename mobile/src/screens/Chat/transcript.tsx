@@ -152,6 +152,7 @@ export function Transcript({
               message={message}
               activity={activityOf(message)}
               latest={message.id === latestReply}
+              isNewest={message.id === messages.at(-1)?.id}
               plan={plan}
               pictures={pictures}
               onRetry={onRetry}

@@ -1,5 +1,13 @@
 /** What a reply asks of the person: the ask in the agent's own words, and answers it offers. */
-export type Ask = { title: string; why: string | null; options: string[] };
+export type Ask = {
+  title: string;
+  /** The words right before the ask, which often say what its "they" or "the old ones" are. */
+  before?: string;
+  /** The rest of its paragraph, which often says what a yes costs. */
+  after?: string;
+  why: string | null;
+  options: string[];
+};
 
 /** The end of a reply: older prose may ask things the turn then settled itself. */
 const TAIL_CHARS = 1_500;
@@ -70,6 +78,25 @@ function requestIn(block: string): string | undefined {
   });
 }
 
+type Around = Pick<Ask, 'before' | 'after'>;
+
+/** What was said right before a sentence (at the end of the paragraph above when it opens its own)
+ * and after it. Another question or a heading like "Two things:" explains nothing. */
+function around(blocks: string[], index: number, sentence: string): Around {
+  const said = (block: string) => sentencesIn(block).filter((line) => !line.endsWith(':'));
+  const own = said(blocks[index] ?? '');
+  const at = own.indexOf(sentence);
+  const above = (blocks[index - 1] ?? '').trimEnd().split('\n');
+  const items = LIST_ITEM.test(above.at(-1) ?? '') ? above.filter((l) => LIST_ITEM.test(l)) : [];
+  const before = own[at - 1] ?? (items.map(plainLine).join('; ') || said(above.join('\n')).at(-1));
+  const after = at === -1 ? [] : own.slice(at + 1);
+  return {
+    ...(before && !before.endsWith('?') && { before: clip(before, TITLE_CHARS) }),
+    ...(after.length > 0 &&
+      !after.some((line) => line.endsWith('?')) && { after: clip(after.join(' '), TITLE_CHARS) }),
+  };
+}
+
 function titled(sentence: string): string {
   const words = sentence.replace(LABEL, '');
   return clip(words.charAt(0).toUpperCase() + words.slice(1), TITLE_CHARS);
@@ -95,7 +122,7 @@ function waitingAsk(blocks: string[], index: number, sentence: string): Ask {
   return { title: titled(first), why, options: [] };
 }
 
-function questionAsk(sentences: string[]): Ask | null {
+function questionAsk(sentences: string[], context: (sentence: string) => Around): Ask | null {
   // One with words after its question still asks only when it speaks to the reader.
   const closing = sentences.at(-1)?.endsWith('?') ?? false;
   const questions = sentences.filter((line) => line.endsWith('?') && (closing || OFFER.test(line)));
@@ -104,6 +131,7 @@ function questionAsk(sentences: string[]): Ask | null {
   const more = questions.length - 1;
   return {
     title: titled(first),
+    ...context(first),
     why: more > 0 ? `And ${more} more question${more > 1 ? 's' : ''}` : null,
     options: more > 0 ? [] : offeredAnswers(first),
   };
@@ -119,10 +147,17 @@ export function findAsk(reply: string): Ask | null {
   for (let index = blocks.length - 1; index >= from; index--) {
     const sentences = sentencesIn(blocks[index] ?? '');
     const last = index === blocks.length - 1;
-    const question = questionAsk(last ? sentences : [...sentences, '']);
+    const context = (sentence: string) => around(blocks, index, sentence);
+    const question = questionAsk(last ? sentences : [...sentences, ''], context);
     if (question) return question;
     const request = requestIn(blocks[index] ?? '');
-    if (request) return { title: titled(request), why: null, options: offeredAnswers(request) };
+    if (request)
+      return {
+        title: titled(request),
+        ...context(request),
+        why: null,
+        options: offeredAnswers(request),
+      };
     const waiting = sentences.find((line) => WAITING.test(line) && !NOTHING.test(line));
     if (waiting) return waitingAsk(blocks, index, waiting);
   }

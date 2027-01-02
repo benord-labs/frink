@@ -241,6 +241,15 @@ it('always shows what a long question asks, and the rest on a press', async () =
   expect(screen.getByText(`${start} Should I delete them?`)).toBeTruthy();
 });
 
+it('shows the words a short question leans on, before and after it', async () => {
+  show({
+    row: { before: 'They take 11 minutes to send.', after: 'The old ones stay as they are.' },
+  });
+  const question = await screen.findByText('Should I make them smaller?');
+  expect(question.previousElementSibling?.textContent).toBe('They take 11 minutes to send.');
+  expect(question.nextElementSibling?.textContent).toBe('The old ones stay as they are.');
+});
+
 it('opens a chat that wants to run something, and does not answer it here', async () => {
   const asked = show({ row: { kind: 'review', title: 'Wants to run a command', options: [] } });
   fireEvent.click(await screen.findByRole('button', { name: 'Open chat' }));
