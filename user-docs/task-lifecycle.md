@@ -123,6 +123,12 @@ A flow's task is stopped with its flow run, as before: archiving a chat stops th
 
 Flow chats follow the Flow lifecycle instead. Permanently deleting a flow chat stops its linked run and removes that chat's work-queue tasks, including Needs Attention rows. Archiving keeps parked work available so you can restore the chat and continue.
 
+### Temporary chats
+
+For a quick question you won't need later, click the timer at the top of the new-chat screen before you send. The chat then says **Temporary** at the top, and Frink deletes it a day after its last message, in the same way as **Delete**.
+
+Frink keeps a temporary chat while it is pinned or archived, and while its worktree has changes you haven't committed or commits you haven't pushed or merged. Frink has to be open to delete a chat.
+
 ## How runtime errors map to status
 
 Frink classifies runtime errors into two buckets:

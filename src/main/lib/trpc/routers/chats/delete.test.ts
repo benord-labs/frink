@@ -51,6 +51,7 @@ import {
   collectLiveSubChatIdsForChat,
 } from '../../../socket/executor';
 import { deleteRouter } from './delete';
+import * as teardown from './teardown-worktree';
 
 const GRAPH = { nodes: [{ id: 'st', blockType: 'start_task' }], edges: [] };
 
@@ -135,6 +136,18 @@ describe('deleteRouter (local-first)', () => {
       { state: 'stopped', endedAt: expect.any(Number) },
       { state: 'done', toldAt: expect.any(Number) },
     ]);
+  });
+
+  it('leaves the worktree of a chat on disk when asked to', async () => {
+    const tearDown = vi.spyOn(teardown, 'tearDownChatWorktree').mockResolvedValue(true);
+    const kept = await createChat(db, { name: 'kept' });
+    const removed = await createChat(db, { name: 'removed' });
+
+    await caller().delete({ id: kept.id, keepWorktree: true });
+    await caller().delete({ id: removed.id });
+
+    await vi.waitFor(() => expect(tearDown).toHaveBeenCalled());
+    expect(tearDown.mock.calls.map(([, chat]) => chat.id)).toEqual([removed.id]);
   });
 
   it('returns null when the chat is missing', async () => {

@@ -9,6 +9,7 @@ export type DesktopBroadcastChannel =
   | 'socket:error'
   | 'git:status-changed'
   | 'chats:name-updated'
+  | 'chats:deleted'
   | 'chats:linked-projects-changed'
   | 'pr-watch:changed'
   | 'projects:name-updated'

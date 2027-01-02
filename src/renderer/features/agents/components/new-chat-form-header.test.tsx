@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render } from '@testing-library/react';
 import { createStore, Provider } from 'jotai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { NewChatFormHeader } from './new-chat-form-header';
 
 const agentsHeaderControlsSpy = vi.fn((_props: Record<string, unknown>) => null);
@@ -56,9 +57,12 @@ describe('NewChatFormHeader', () => {
           isSidebarOpen={false}
           hasUnseenChanges={false}
           onToggleSidebar={vi.fn()}
+          isTemporary={false}
+          onTemporaryChange={vi.fn()}
           splitPaneIndex={3}
         />
       </Provider>,
+      { wrapper: TooltipProvider },
     );
 
     expect(agentsHeaderControlsSpy).toHaveBeenCalledWith(
@@ -80,8 +84,11 @@ describe('NewChatFormHeader', () => {
           isSidebarOpen={false}
           hasUnseenChanges={false}
           onToggleSidebar={vi.fn()}
+          isTemporary={false}
+          onTemporaryChange={vi.fn()}
         />
       </Provider>,
+      { wrapper: TooltipProvider },
     );
 
     expect(agentsHeaderControlsSpy).toHaveBeenCalledWith(
@@ -99,9 +106,12 @@ describe('NewChatFormHeader', () => {
           isSidebarOpen={false}
           hasUnseenChanges={false}
           onToggleSidebar={vi.fn()}
+          isTemporary={false}
+          onTemporaryChange={vi.fn()}
           splitPaneIndex={0}
         />
       </Provider>,
+      { wrapper: TooltipProvider },
     );
 
     const outer = container.firstElementChild;
@@ -127,8 +137,11 @@ describe('NewChatFormHeader', () => {
             isSidebarOpen={false}
             hasUnseenChanges={false}
             onToggleSidebar={vi.fn()}
+            isTemporary={false}
+            onTemporaryChange={vi.fn()}
           />
         </Provider>,
+        { wrapper: TooltipProvider },
       );
 
       expect(container.firstElementChild).toHaveClass('pt-7');
@@ -141,6 +154,8 @@ describe('NewChatFormHeader', () => {
             isSidebarOpen={false}
             hasUnseenChanges={false}
             onToggleSidebar={vi.fn()}
+            isTemporary={false}
+            onTemporaryChange={vi.fn()}
             splitPaneIndex={0}
           />
         </Provider>,

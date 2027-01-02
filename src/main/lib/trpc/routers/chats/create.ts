@@ -171,6 +171,8 @@ export const createRouter = router({
         subChatId: z.string().optional(),
         /** Id for the chat, minted by the composer so the CLI it pre-warmed can serve. */
         chatId: z.string().optional(),
+        /** Delete the chat a day after its last message. */
+        isTemporary: z.boolean().optional(),
       }),
     )
     .mutation(async ({ input }) => {
@@ -243,6 +245,7 @@ export const createRouter = router({
           mode: input.mode,
           taskId: input.taskId ?? null,
           accountId: input.accountId,
+          isTemporary: input.isTemporary,
         });
 
         // Initial message parts → wrapped as a single user message in the sub-chat's messages array.

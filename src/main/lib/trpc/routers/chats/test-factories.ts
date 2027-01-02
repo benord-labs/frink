@@ -34,6 +34,7 @@ export function makeLocalChat(overrides: Partial<Chat> = {}): Chat {
     composerCodexSpeed: null,
     accountId: null,
     provider: 'claude-code',
+    isTemporary: false,
     ...overrides,
   };
 }

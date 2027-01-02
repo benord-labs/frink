@@ -128,6 +128,8 @@ export const MAIN_LIB_DOMAINS = [
   'sub-agents',
   'task-executor',
   'tasks',
+  // Deletes temporary chats a day after their last message.
+  'temporary-chats',
   'terminal',
   'test-utils',
   'trpc',

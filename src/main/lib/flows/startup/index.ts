@@ -189,6 +189,12 @@ export async function runStartupRecoveryAndLoops(): Promise<void> {
     startLooseEnds();
   });
 
+  // Deletes temporary chats a day after their last message.
+  await step('temporary chats start', async () => {
+    const { startTemporaryChats } = await import('../../temporary-chats');
+    startTemporaryChats();
+  });
+
   // Follows what the person has read, to tell them what finished while they were away.
   await step('catch-ups start', async () => {
     const { startCatchUps } = await import('../../brief');

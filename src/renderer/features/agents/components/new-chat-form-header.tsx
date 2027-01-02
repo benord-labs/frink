@@ -1,6 +1,7 @@
 import { Button } from '@benord-labs/frink-primitives';
-import { AlignJustify } from 'lucide-react';
+import { AlignJustify, Timer } from 'lucide-react';
 import { memo } from 'react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { newChatTerminalId } from '@/lib/agent-chat/sentinel-ids';
 import { cn } from '@/lib/utils';
 import { isMacOS } from '@/lib/utils/platform';
@@ -22,7 +23,34 @@ type NewChatFormHeaderProps = {
   splitPaneIndex?: number;
   /** Local project path — enables terminal + file tree buttons. */
   projectPath?: string;
+  isTemporary: boolean;
+  onTemporaryChange: (isTemporary: boolean) => void;
 };
+
+type TemporaryToggleProps = Pick<NewChatFormHeaderProps, 'isTemporary' | 'onTemporaryChange'>;
+
+function TemporaryToggle({ isTemporary, onTemporaryChange }: TemporaryToggleProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          aria-label="Temporary chat"
+          aria-pressed={isTemporary}
+          onClick={() => onTemporaryChange(!isTemporary)}
+          className="h-6 shrink-0 gap-1.5 rounded-md px-1.5 text-xs"
+        >
+          <Timer className="size-4" aria-hidden />
+          {isTemporary && STRINGS.TEMPORARY_LABEL}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="max-w-64 text-xs">
+        <div className="font-medium">Temporary chat</div>
+        {STRINGS.TEMPORARY_HINT}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 /**
  * Header for NewChatForm
@@ -37,6 +65,8 @@ export const NewChatFormHeader = memo(function NewChatFormHeader({
   projectId,
   splitPaneIndex,
   projectPath,
+  isTemporary,
+  onTemporaryChange,
 }: NewChatFormHeaderProps) {
   // File tree toggle — shared hook with ChatHeader
   const { isInSplitView, hasProject, fileTreeOpen, toggleFileTree } = useFileTreeToggle({
@@ -80,6 +110,7 @@ export const NewChatFormHeader = memo(function NewChatFormHeader({
             {/* Spacer to push utility buttons to the right */}
             <div className="flex-1" />
 
+            <TemporaryToggle isTemporary={isTemporary} onTemporaryChange={onTemporaryChange} />
             {/* Keyed by the pane's sentinel id until a chat exists */}
             <PaneUtilityButtons
               panelKey={newChatTerminalId(splitPaneIndex)}

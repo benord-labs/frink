@@ -253,3 +253,25 @@ describe('NewChatForm slash-menu picks', () => {
     expect(screen.getByLabelText('Command: review')).toHaveTextContent('Please review the code');
   });
 });
+
+it('starts a temporary chat only when its header is set to', async () => {
+  const compose = () => {
+    const { container, unmount } = renderNewChat(appStore);
+    const editor = container.querySelector<HTMLElement>('[contenteditable="true"]');
+    if (!editor) throw new Error('composer editor not found');
+    editor.textContent = 'a quick question';
+    fireEvent.input(editor);
+    return { unmount, enter: () => fireEvent.keyDown(editor, { key: 'Enter' }) };
+  };
+  const first = compose();
+  fireEvent.click(screen.getByRole('button', { name: 'Temporary chat', pressed: false }));
+  expect(screen.getByRole('button', { name: 'Temporary chat', pressed: true })).toBeVisible();
+  first.enter();
+  await waitFor(() => expect(createChat).toHaveBeenCalledOnce());
+  expect(createChat.mock.calls[0][0].isTemporary).toBe(true);
+
+  first.unmount();
+  compose().enter();
+  await waitFor(() => expect(createChat).toHaveBeenCalledTimes(2));
+  expect(createChat.mock.calls[1][0].isTemporary).toBe(false);
+});

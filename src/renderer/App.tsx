@@ -33,6 +33,7 @@ import { usePrWatchesSync } from './lib/agent-chat/pr-watch/use-pr-watches-sync'
 import { useLeaveGuard } from './lib/code-editor/leave-guard/use-leave-guard';
 import { appStore } from './lib/jotai-store';
 import { useAgentActivitySync } from './lib/stores/use-agent-activity-sync';
+import { useDeletedChatsSync } from './lib/agent-chat/deleted-chats/use-deleted-chats-sync';
 import { useLimitWaitsSync } from './lib/agent-chat/limit-wait/use-limit-waits-sync';
 import { useSubAgentTitle } from './lib/agent-chat/sub-agents/use-sub-agent-title';
 import { isSubAgentChat } from './lib/agent-chat/sub-agents/sub-agent-chats';
@@ -221,6 +222,12 @@ const ThemedToaster = memo(function ThemedToaster() {
   );
 });
 
+/** Follows what main, or another window, changes about a chat. */
+function useChatChangesSync() {
+  useLinkedProjectsSync();
+  useDeletedChatsSync();
+}
+
 /** Mounts global event listeners: flow execution, chat reply sync, and MCP sync. */
 function GlobalEventListeners() {
   useLiveRunSync();
@@ -228,7 +235,7 @@ function GlobalEventListeners() {
   useFlowChatReplySync();
   useSubChatModeSync();
   useComposerSettingsSync();
-  useLinkedProjectsSync();
+  useChatChangesSync();
   usePrWatchesSync();
   useTurnEndAnnouncements();
   useLimitWaitsSync();

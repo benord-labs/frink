@@ -1,6 +1,6 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { useAtomValue } from 'jotai';
-import { ListTodo, Undo2 } from 'lucide-react';
+import { ListTodo, type LucideIcon, Timer, Undo2 } from 'lucide-react';
 import { memo } from 'react';
 import { Kbd } from '../../../../../components/ui/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../../../components/ui/tooltip';
@@ -18,6 +18,7 @@ import { AccountIndicator } from '../../../ui/account-indicator';
 import { AgentsHeaderControls } from '../../../ui/agents-header-controls';
 import { HeaderBadge } from '../../../ui/header-badge';
 import { MobileChatHeader } from '../../../ui/mobile-chat-header';
+import { STRINGS } from '../../new-chat-form-constants';
 
 type DiffStatsType = { isLoading: boolean; hasChanges: boolean };
 
@@ -39,6 +40,7 @@ type ChatHeaderProps = {
   diffStats: DiffStatsType;
   isArchived: boolean;
   taskId: string | null; // Link to work queue task (null for regular chats)
+  isTemporary: boolean;
 
   // Callbacks
   onBackToChats: () => void;
@@ -47,6 +49,35 @@ type ChatHeaderProps = {
   handleRestoreWorkspace: () => void;
   restoreWorkspaceMutationIsPending: boolean;
 };
+
+type ChatBadgeProps = { icon: LucideIcon; label: string; title: string };
+
+/** Styled like the icon buttons beside it; its word goes with the account's provider. */
+function ChatBadge({ icon: Icon, label, title }: ChatBadgeProps) {
+  return (
+    <HeaderBadge
+      title={title}
+      className="h-6 gap-1.5 rounded-md bg-transparent px-1.5 text-foreground shrink-0 @max-[26rem]/pane-header:w-6 @max-[26rem]/pane-header:justify-center @max-[26rem]/pane-header:px-0"
+    >
+      <Icon
+        className="h-3 w-3 shrink-0 @max-[26rem]/pane-header:h-4 @max-[26rem]/pane-header:w-4"
+        aria-hidden
+      />
+      <span className="@max-[26rem]/pane-header:sr-only">{label}</span>
+    </HeaderBadge>
+  );
+}
+
+function ChatBadges({ taskId, isTemporary }: Pick<ChatHeaderProps, 'taskId' | 'isTemporary'>) {
+  return (
+    <>
+      {taskId && <ChatBadge icon={ListTodo} label="Task" title="Work Queue task" />}
+      {isTemporary && (
+        <ChatBadge icon={Timer} label={STRINGS.TEMPORARY_LABEL} title={STRINGS.TEMPORARY_HINT} />
+      )}
+    </>
+  );
+}
 
 type RestoreButtonProps = { onRestore: () => void; isPending: boolean };
 
@@ -151,6 +182,7 @@ export const ChatHeader = memo(function ChatHeader({
   diffStats,
   isArchived,
   taskId,
+  isTemporary,
   onBackToChats,
   onOpenDiff,
   onOpenTerminal,
@@ -200,19 +232,7 @@ export const ChatHeader = memo(function ChatHeader({
               />
               {/* Account badge - which Claude account is used */}
               {!isBotHome && <AccountIndicator chatId={chatId} />}
-              {/* Styled like the icon buttons beside it; its word goes with the account's provider. */}
-              {taskId && (
-                <HeaderBadge
-                  title="Work Queue task"
-                  className="h-6 gap-1.5 rounded-md bg-transparent px-1.5 text-foreground shrink-0 @max-[26rem]/pane-header:w-6 @max-[26rem]/pane-header:justify-center @max-[26rem]/pane-header:px-0"
-                >
-                  <ListTodo
-                    className="h-3 w-3 shrink-0 @max-[26rem]/pane-header:h-4 @max-[26rem]/pane-header:w-4"
-                    aria-hidden
-                  />
-                  <span className="@max-[26rem]/pane-header:sr-only">Task</span>
-                </HeaderBadge>
-              )}
+              <ChatBadges taskId={taskId} isTemporary={isTemporary} />
 
               {/* Empty header space doubles as the frameless window's drag handle. Drag regions
                   swallow mouse events, so an inactive split pane leaves it clickable to activate. */}
