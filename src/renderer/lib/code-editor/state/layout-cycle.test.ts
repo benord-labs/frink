@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  getNextCodeEditorLayout,
-  getNextCodeEditorLayoutFromUnknown,
-  normalizeCodeEditorLayout,
-} from './layout-cycle';
+import { getNextCodeEditorLayout, normalizeCodeEditorLayout } from './layout-cycle';
 
 describe('layout-cycle', () => {
   describe('normalizeCodeEditorLayout', () => {
@@ -34,13 +30,6 @@ describe('layout-cycle', () => {
       expect(getNextCodeEditorLayout('top')).toBe('left');
       expect(getNextCodeEditorLayout('left')).toBe('right');
       expect(getNextCodeEditorLayout('right')).toBe('top');
-    });
-  });
-
-  describe('getNextCodeEditorLayoutFromUnknown', () => {
-    it('supports cycle from legacy persisted values', () => {
-      expect(getNextCodeEditorLayoutFromUnknown('vertical')).toBe('left');
-      expect(getNextCodeEditorLayoutFromUnknown('horizontal')).toBe('right');
     });
   });
 });

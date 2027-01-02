@@ -100,14 +100,6 @@ describe('FlowStepNodeView Fan Out', () => {
     expect(resizer).toHaveAttribute('data-min-height', '456');
   });
 
-  it('hides resize controls when read-only', () => {
-    const { container } = renderCard('fan_out', undefined, {
-      readOnly: true,
-      fanOutMinSize: minSize,
-    });
-    expect(container.querySelector('[data-resize]')).toBeNull();
-  });
-
   it('never offers resize controls on an ordinary step', () => {
     const { container } = renderCard('agent', undefined, { isSelected: true });
     expect(container.querySelector('[data-resize]')).toBeNull();

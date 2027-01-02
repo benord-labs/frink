@@ -10,8 +10,6 @@ import {
 } from '../../../../shared/lib/chat-status';
 
 export const STRINGS = {
-  /** Sidebar header wordmark: keyboard/tap target for logo easter-egg and bounce. */
-  FRINK_LOGO_INTERACTIVE: 'Frink, tap for effects',
   SEARCH_PLACEHOLDER: 'Search...',
   /** Archive mode narrows search to the archived list — the placeholder states the scope. */
   SEARCH_ARCHIVED_PLACEHOLDER: 'Search archived...',

@@ -19,12 +19,6 @@ import { flowEventSound } from '../lib/flow-completion-chime';
 import { appStore } from '../lib/jotai-store';
 import { isDesktopApp } from '../lib/utils/platform';
 
-/** Programmatically navigate to a flow in the editor (usable outside React). */
-export function navigateToFlow(flowId: string): void {
-  appStore.set(flowsSelectedFlowIdAtom, flowId);
-  appStore.set(activeOverlayAtom, 'flows');
-}
-
 export function useFlowExecutionEvents(): void {
   const setSelectedFlowId = useSetAtom(flowsSelectedFlowIdAtom);
   const setOverlay = useSetAtom(activeOverlayAtom);

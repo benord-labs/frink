@@ -11,37 +11,10 @@
 
 import type { Node, NodeProps } from '@xyflow/react';
 import { memo, type ReactElement } from 'react';
-import type { FlowNode as FlowNodeDef } from '../../../../../../shared/lib/validate-flow-graph';
-import type { FlowNodeCanvasContext } from '../../nodeSummary';
-import { FlowStepNodeView } from '../FlowStepNodeView';
+import { FlowStepNodeView, type FlowStepNodeViewProps } from '../FlowStepNodeView';
 import type { FlowStepNodeData } from '../useFlowLayout';
 
-export type FlowStepRfData = FlowStepNodeData & {
-  node: FlowNodeDef;
-  isTrigger: boolean;
-  isCondition: boolean;
-  isEnd: boolean;
-  graphLength: number;
-  isSelected: boolean;
-  showAppendStubDefault: boolean;
-  showAppendStubTrue: boolean;
-  showAppendStubFalse: boolean;
-  customBlockIcon?: string;
-  customFlowCanvasContext?: FlowNodeCanvasContext;
-  flowDefaultProjectId: string | undefined;
-  /** Canvas execution overlay scope — compared in memo so atom subscriptions stay aligned with flowId. */
-  flowId?: string;
-  /** Historical run inspection: muted borders, no live pulse. */
-  canvasHistoricalInspection?: boolean;
-  onSelect: () => void;
-  onDelete: () => void;
-  onRequestAddStep: (sourceHandle: string | undefined) => void;
-  /** Deep-link from the missing-project warning to the flow settings Project field. */
-  onRequestOpenFlowSettings?: () => void;
-  readOnly?: boolean;
-  /** Fan Out only: smallest container that still fits its children (resize floor). */
-  fanOutMinSize?: { width: number; height: number };
-};
+export type FlowStepRfData = FlowStepNodeData & FlowStepNodeViewProps;
 
 type FlowStepRfNode = Node<FlowStepRfData, 'flowStep'>;
 
@@ -62,7 +35,6 @@ const VISIBLE_KEYS = [
   'flowDefaultProjectId',
   'flowId',
   'canvasHistoricalInspection',
-  'readOnly',
 ] as const satisfies ReadonlyArray<keyof FlowStepRfData>;
 
 function sameVisibleData(a: FlowStepRfData, b: FlowStepRfData): boolean {
@@ -77,31 +49,7 @@ function sameVisibleData(a: FlowStepRfData, b: FlowStepRfData): boolean {
 
 export const FlowStepRf = memo(
   function FlowStepRf({ data }: NodeProps<FlowStepRfNode>): ReactElement {
-    return (
-      <FlowStepNodeView
-        node={data.node}
-        index={data.index}
-        isTrigger={data.isTrigger}
-        isCondition={data.isCondition}
-        isEnd={data.isEnd}
-        graphLength={data.graphLength}
-        isSelected={data.isSelected}
-        showAppendStubDefault={data.showAppendStubDefault}
-        showAppendStubTrue={data.showAppendStubTrue}
-        showAppendStubFalse={data.showAppendStubFalse}
-        customBlockIcon={data.customBlockIcon}
-        customFlowCanvasContext={data.customFlowCanvasContext}
-        flowDefaultProjectId={data.flowDefaultProjectId}
-        flowId={data.flowId}
-        canvasHistoricalInspection={data.canvasHistoricalInspection}
-        onSelect={data.onSelect}
-        onDelete={data.onDelete}
-        onRequestAddStep={data.onRequestAddStep}
-        onRequestOpenFlowSettings={data.onRequestOpenFlowSettings}
-        readOnly={data.readOnly}
-        fanOutMinSize={data.fanOutMinSize}
-      />
-    );
+    return <FlowStepNodeView {...data} />;
   },
   (prev, next) => sameVisibleData(prev.data, next.data),
 );

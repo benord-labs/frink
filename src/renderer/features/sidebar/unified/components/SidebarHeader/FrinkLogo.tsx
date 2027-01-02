@@ -1,48 +1,20 @@
-import type { KeyboardEvent } from 'react';
 import { cn } from '@/lib/utils';
-import { STRINGS } from '../../constants';
 
 type FrinkLogoProps = {
   className?: string;
-  onClick?: () => void;
-  /**
-   * When `onClick` is set, `role` is `button` and this name should describe
-   * the action (defaults to a short action-oriented label). When not interactive,
-   * `role` is `img` and this overrides the default wordmark label ("Frink").
-   */
-  ariaLabel?: string;
 };
-
-const DEFAULT_FRINK_LOGO_DECORATIVE_LABEL = 'Frink';
 
 /**
  * Frink wordmark (icon + text). Text paths extracted from the designer's
  * embedded TT Firs Neue font via fontTools — no runtime font dependency.
  * Icon fill uses CSS --primary; text uses currentColor.
  */
-export function FrinkLogo({ className, onClick, ariaLabel }: FrinkLogoProps) {
-  const isInteractive = onClick !== undefined;
-  const handleKeyDown = !isInteractive
-    ? undefined
-    : (e: KeyboardEvent<SVGSVGElement>) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onClick();
-        }
-      };
-
+export function FrinkLogo({ className }: FrinkLogoProps) {
   return (
     <svg
-      role={isInteractive ? 'button' : 'img'}
-      aria-label={
-        isInteractive
-          ? (ariaLabel ?? STRINGS.FRINK_LOGO_INTERACTIVE)
-          : (ariaLabel ?? DEFAULT_FRINK_LOGO_DECORATIVE_LABEL)
-      }
-      onClick={onClick}
-      onKeyDown={handleKeyDown}
-      tabIndex={isInteractive ? 0 : undefined}
-      className={cn('select-none', isInteractive && 'cursor-pointer', className)}
+      role="img"
+      aria-label="Frink"
+      className={cn('select-none', className)}
       viewBox="47 174 389 134"
       xmlns="http://www.w3.org/2000/svg"
     >

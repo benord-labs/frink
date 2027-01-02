@@ -274,7 +274,7 @@ const newAgentSplitAction: AgentActionDefinition = {
   category: 'chat',
   hotkey: 'cmd+shift+t',
   handler: async (context) => {
-    // addEmptyPane (from useSplitView) handles all cases:
+    // addEmptyPane (from useSplitViewActions) handles all cases:
     // - Single view → split: uses selectedChatId or NEW_CHAT_PANE as fallback
     // - Already split → adds another pane (up to max)
     context.addEmptyPane?.();

@@ -1,5 +1,5 @@
 /**
- * Worktree teardown + recovery — shared by chats.delete / chats.archive(Batch) / projects.delete.
+ * Worktree teardown + recovery — shared by chats.delete / chats.archive / projects.delete.
  *
  * Lives here (not in git/worktree.ts) so the pure-git layer stays db-free: this orchestration is
  * db-aware (sibling check + project lookup + active-chat references). git ops are delegated to

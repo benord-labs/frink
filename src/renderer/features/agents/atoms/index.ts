@@ -839,7 +839,7 @@ export const splitViewPaneZoomFactorsAtom = selectAtom(
 );
 
 /** True when linear/grid pane sizing differs from equal split (for QuickActions reset button). */
-export function splitViewHasNonDefaultPaneSizing(sv: SplitViewState): boolean {
+function splitViewHasNonDefaultPaneSizing(sv: SplitViewState): boolean {
   const n = sv.chatIds.length;
   if (n < 2) return false;
   const isGridLayout =
@@ -857,7 +857,7 @@ export function splitViewHasNonDefaultPaneSizing(sv: SplitViewState): boolean {
   return !splitViewNumberArraysNearlyEqual(currentRatios, defaultRatios);
 }
 
-export function splitViewHasNonDefaultPaneZoom(sv: SplitViewState): boolean {
+function splitViewHasNonDefaultPaneZoom(sv: SplitViewState): boolean {
   const z = sv.paneZoomFactors;
   return (z?.length ?? 0) > 0 && (z ?? []).some((factor) => factor !== 1);
 }
