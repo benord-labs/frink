@@ -57,6 +57,16 @@ describe('stripInlineImageData', () => {
     );
   });
 
+  it('replaces an image file that Claude read', () => {
+    const chunk = output({
+      type: 'image',
+      file: { base64: 'BASE64', type: 'image/png', originalSize: 9 },
+    });
+    expect(stripInlineImageData(chunk)).toEqual(
+      output({ type: 'image', mimeType: 'image/png', omitted: true }),
+    );
+  });
+
   it('returns the very same chunk when there is no image to strip', () => {
     const textOnly = output({ content: [{ type: 'text', text: 'done' }] });
     expect(stripInlineImageData(textOnly)).toBe(textOnly);

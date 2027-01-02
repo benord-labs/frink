@@ -25,7 +25,8 @@ export async function peekTabs(ids: string[]): Promise<{ peeks: ChatPeek[]; rows
     if (wait?.entry) return 'needs_you';
     if (subChatActivity(id) !== 'idle') return 'working';
     if (wait?.isCarryingOn) return 'paused';
-    return reply?.failed ? 'stopped' : 'done';
+    // The person's own message comes last when it stopped before it answered.
+    return reply?.failed || reply?.role === 'user' ? 'stopped' : 'done';
   }
 
   const rows: GatheredRow[] = [];

@@ -7,6 +7,21 @@ export function getCodebaseKey(codebase: Pick<CodebaseGroup, 'gitRemote' | 'disp
   return codebase.gitRemote ?? codebase.displayName;
 }
 
+/** A chat folder's expansion-state key, also its tree row's `data-item-id`. */
+export function getChatFolderKey(folderId: string): string {
+  return `folder:${folderId}`;
+}
+
+/** The text a search matches a chat of this project by: its name, its branch and its chat folder. */
+export function chatSearchText(
+  codebase: Pick<CodebaseGroup, 'folders'>,
+): (chat: Pick<ChatItem, 'id' | 'name' | 'branch'>) => string {
+  const folderNames = new Map(
+    codebase.folders.flatMap((folder) => folder.chatIds.map((id) => [id, folder.name])),
+  );
+  return ({ id, name, branch }) => [name, branch, folderNames.get(id)].filter(Boolean).join(' ');
+}
+
 export type SidebarChatListItem = {
   id: string;
   name: string | null;

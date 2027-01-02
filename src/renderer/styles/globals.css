@@ -1,4 +1,5 @@
 @import './agents-styles.css' layer(base);
+@import './chat-markdown.css';
 
 @import 'tailwindcss';
 @import 'tw-animate-css';

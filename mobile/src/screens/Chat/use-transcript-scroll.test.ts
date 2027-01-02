@@ -114,6 +114,38 @@ describe('native transcript measurement ordering', () => {
     },
   );
 
+  it('goes up to a message that starts above, and then to the top', async () => {
+    const transcript = nativeTranscript();
+    const at = (y: number) =>
+      // SAFETY: the handler reads only these three of the event.
+      transcript.hook.scrollProps.onScroll!({
+        nativeEvent: {
+          contentOffset: { y },
+          contentSize: { height: 2_000 },
+          layoutMeasurement: { height: 600 },
+        },
+      } as never);
+    transcript.hook.scrollRef.current!.scrollTo({ y: 500 });
+    at(500);
+    const up = transcript.hook.toMessageAbove(['message', 'gone']);
+    transcript.flush();
+    await up;
+    expect(transcript.scrollTo).toHaveBeenLastCalledWith({ y: 88, animated: false });
+    const again = transcript.hook.toMessageAbove(['message']);
+    transcript.flush();
+    await again;
+    expect(transcript.scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
+  });
+
+  it('leaves the chat where a touch put it while it measures', async () => {
+    const transcript = nativeTranscript();
+    const up = transcript.hook.toMessageAbove(['message']);
+    transcript.hook.scrollProps.onScrollBeginDrag!(NO_EVENT);
+    transcript.flush();
+    await up;
+    expect(transcript.scrollTo).not.toHaveBeenCalled();
+  });
+
   it('does not restore an earlier conversation anchor captured before a reset', async () => {
     const transcript = nativeTranscript();
     const capturing = transcript.hook.captureHistory();

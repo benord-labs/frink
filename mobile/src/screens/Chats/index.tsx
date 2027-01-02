@@ -31,8 +31,14 @@ import { NOT_READY } from '../NewChat/new-chat-options';
 import { AppsRow, CAN_OPEN } from './apps-row';
 import { BotRow } from './bot-row';
 import { ChatRow } from './chat-row';
-import { listSections, nameMatcher } from './chat-sections';
-import { chatSignals, chatStatus } from './chat-status';
+import {
+  type ChatSection,
+  listSections,
+  nameMatcher,
+  shownAtFirst,
+  WAITING_KEY,
+} from './chat-sections';
+import { chatSignals, chatStatus, waitRank } from './chat-status';
 import { ProjectHeader } from './project-header';
 import { tell } from '../../ui/tell';
 import { useClosedProjects } from './use-closed-projects';
@@ -146,10 +152,22 @@ function ChatList({
   const showsBot = !!bot && matches(bot.profile.name);
   const shownApps = CAN_OPEN ? apps.filter((app) => matches(app.name)) : [];
   const sections = useMemo(
-    () => listSections(chats.data?.items, { byProject, botChatId, projects, search }),
-    [chats.data, projects, byProject, botChatId, search],
+    () =>
+      listSections(chats.data?.items, {
+        byProject,
+        botChatId,
+        projects,
+        search,
+        waits: (chat) => waitRank(chat, signals),
+      }),
+    [chats.data, projects, byProject, botChatId, search, signals],
   );
   const { closed, toggle } = useClosedProjects();
+  const [isAllWaiting, setIsAllWaiting] = useState(false);
+  const rowsOf = ({ key, data }: ChatSection) =>
+    key === WAITING_KEY && !isAllWaiting && !search
+      ? data.slice(0, shownAtFirst(data.length))
+      : data;
   // A search looks inside closed projects too.
   const isClosed = (key: string) => byProject && !search && closed.includes(key);
   // An empty project may still have chats older than the list goes.
@@ -222,15 +240,27 @@ function ChatList({
             </Text>
           )}
           {!isClosed(section.key) &&
-            section.data.map((chat) => (
+            rowsOf(section).map((chat) => (
               <ChatRow
                 key={chat.id}
                 chat={chat}
-                status={chatStatus(chat, signals)}
+                status={chatStatus(chat, signals, !chats.error)}
+                asks={signals.waiting.get(chat.id) ?? chat.waits}
+                isUnderWaiting={section.key === WAITING_KEY}
+                showsProject={!byProject}
                 onOpen={open}
                 onDelete={(chat) => void remove(chat)}
               />
             ))}
+          {rowsOf(section).length < section.data.length && (
+            <Button
+              variant="plain"
+              onPress={() => setIsAllWaiting(true)}
+              style={{ alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 10 }}
+            >
+              {`Show ${section.data.length - rowsOf(section).length} more`}
+            </Button>
+          )}
         </View>
       ))}
       {!chats.data && !chats.error && <ActivityIndicator style={{ padding: 48 }} />}

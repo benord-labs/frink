@@ -272,6 +272,10 @@ export type MobileChatSummary = MobileChat & {
   projectName: string | null;
   /** A plan in it waits for the user's Approve. Older computers omit it. */
   planOpen?: boolean;
+  /** What it asks or said last, in one line. Older computers omit it, as do chats with no reply since. */
+  says?: string;
+  /** What it waits on the person for, when it does. Older computers omit it. */
+  waits?: string;
 };
 export type MobileProject = { id: string; name: string; lastActiveAt: string | null };
 export type MobilePage<T> = { items: T[]; hasMore: boolean };

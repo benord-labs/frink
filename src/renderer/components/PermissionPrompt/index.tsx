@@ -11,6 +11,7 @@ import { Button } from '@benord-labs/frink-primitives';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { memo, useCallback, useLayoutEffect, useRef } from 'react';
 import type { ApprovalDecision, PermissionRequest } from '../../hooks/usePermissionPrompts';
+import { useUnseenAskingChat } from '../../lib/agent-chat/asking-chat/use-unseen-asking-chat';
 import { getPaneColor, getPanePermissionChrome } from '../../lib/pane-colors';
 import { cn } from '../../lib/utils';
 import { FlowConsentView } from './FlowConsentView';
@@ -127,6 +128,25 @@ function SubAgentLine({ title }: { title: string | undefined }) {
   );
 }
 
+/** Which chat asks, and the way to it; nothing when it is already on screen. */
+function AskingChatLine({ chatId }: { chatId: string | undefined }) {
+  const chat = useUnseenAskingChat(chatId);
+  if (!chat) return null;
+  return (
+    <p className="truncate text-xs text-muted-foreground">
+      In{' '}
+      <button
+        type="button"
+        className="cursor-pointer underline decoration-foreground/25 underline-offset-2 hover:text-foreground"
+        title={`Open ${chat.name}`}
+        onClick={chat.onOpen}
+      >
+        {chat.name}
+      </button>
+    </p>
+  );
+}
+
 /** How long a new card takes no answer. The next card comes up in the same place as the one just
  * answered, so the second half of a double click would answer a question nobody has read. */
 const UNREAD_MS = 500;
@@ -192,6 +212,7 @@ export const PermissionPrompt = memo(function PermissionPrompt({
         onPrevious={onPrevious}
       />
       <SubAgentLine title={subAgentTitle} />
+      <AskingChatLine chatId={subAgentTitle ? undefined : request.chatId} />
       {request.flowConsent ? (
         <FlowConsentView
           flowConsent={request.flowConsent}

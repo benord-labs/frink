@@ -135,7 +135,7 @@ describe.each<Mode>(['streaming', 'static'])('mention tokens in %s markdown', (m
       <MentionChipContext.Provider value={renderTestChip}>
         <Streamdown
           mode={mode}
-          components={getStreamdownComponents('sm', 'remark-mentions-test', false)}
+          components={getStreamdownComponents('sm', false)}
           remarkPlugins={REMARK_PLUGINS}
           controls={false}
           skipHtml

@@ -21,6 +21,10 @@ export function currentAnswers(
   return current;
 }
 
+/** Typed words belong to one question: a chat asks its next one under the same row key. */
+export const draftKey = ({ key, reply }: BriefRow): string =>
+  `${key}:${reply?.messageId ?? ''}:${reply?.textHash ?? ''}`;
+
 type InHand = {
   /** The person is still dealing with this row, so it stays after it leaves the brief. */
   isKept: (key: string) => boolean;

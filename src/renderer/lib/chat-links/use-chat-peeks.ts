@@ -23,7 +23,7 @@ export function useChatPeeks(ids: string[], isLive: boolean): ReadonlyMap<string
   );
   useEffect(() => {
     if (!enabled) return;
-    return window.desktopApi?.on(BRIEF_CHANGED, () => void utils.brief.peek.invalidate());
-  }, [utils, enabled]);
+    return window.desktopApi?.on(BRIEF_CHANGED, () => void utils.brief.peek.invalidate({ ids }));
+  }, [utils, enabled, ids]);
   return useMemo(() => new Map(data?.map((peek) => [peek.id, peek])), [data]);
 }

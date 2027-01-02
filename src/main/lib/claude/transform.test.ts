@@ -135,6 +135,22 @@ describe('createTransformer', () => {
       }
     });
 
+    it('leaves the pixels out of an image a tool read', () => {
+      const chunks = collect(
+        createTransformer()({
+          type: 'user',
+          message: { content: [{ type: 'tool_result', tool_use_id: 'tool-1', content: [] }] },
+          tool_use_result: { type: 'image', file: { base64: 'BASE64', type: 'image/png' } },
+        }),
+      );
+
+      expect(chunks).toContainEqual({
+        type: 'tool-output-available',
+        toolCallId: 'tool-1',
+        output: { type: 'image', mimeType: 'image/png', omitted: true },
+      });
+    });
+
     it('handles tool_result with is_error flag', () => {
       const transform = createTransformer();
       collect(transform({ type: 'system', subtype: 'init' }));

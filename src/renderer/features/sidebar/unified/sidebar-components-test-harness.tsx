@@ -37,6 +37,7 @@ export function makeSidebarComponentsMock(captured: CapturedComponentProps) {
       captured.capturedChatSelectionChipProps = props;
       return null;
     },
+    ChatFoldersProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
     ProjectsTree: (props: Record<string, unknown>) => {
       captured.capturedProjectsTreeProps = props;
       return <div data-testid="projects-tree" />;

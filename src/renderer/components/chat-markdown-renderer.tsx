@@ -2,7 +2,16 @@
 
 import { Button } from '@benord-labs/frink-primitives';
 import { Check, Copy } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Children,
+  createElement,
+  isValidElement,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { parseMarkdownIntoBlocks, Streamdown, type StreamdownProps } from 'streamdown';
@@ -45,26 +54,10 @@ export const ALLOWED_TAGS = {
 
 // Wrapper classes shared by ChatMarkdownRenderer and MemoizedMarkdown.
 const PROSE_CLASSES = [
-  'prose prose-sm max-w-none dark:prose-invert prose-code:before:content-none prose-code:after:content-none',
-  // Reset prose margins - we use our own compact Notion-like spacing
-  'prose-p:my-0 prose-ul:my-0 prose-ol:my-0 prose-li:my-0',
-  'prose-ul:pl-0 prose-ol:pl-0 prose-li:pl-0',
-  // Reset prose hr margins - we use our own
-  'prose-hr:my-0',
-  // Reset prose table margins - we use our own wrapper with margins
-  'prose-table:my-0',
-  // Fix for p inside li - make it inline so numbered list items don't break
-  '[&_li>p]:inline [&_li>p]:mb-0',
+  // The space between blocks is set by styles/chat-markdown.css.
+  'chat-markdown prose prose-sm max-w-none dark:prose-invert prose-code:before:content-none prose-code:after:content-none',
   // Prevent horizontal overflow on mobile
   'overflow-hidden wrap-break-word',
-  // Global spacing: elements before hr get extra bottom margin (for spacing above divider)
-  '[&_p:has(+hr)]:mb-6 [&_ul:has(+hr)]:mb-6 [&_ol:has(+hr)]:mb-6 [&_div:has(+hr)]:mb-6 [&_table:has(+hr)]:mb-6 [&_h1:has(+hr)]:mb-6 [&_h2:has(+hr)]:mb-6 [&_h3:has(+hr)]:mb-6 [&_blockquote:has(+hr)]:mb-6',
-  // Global spacing: elements after hr get extra top margin
-  '[&_hr+p]:mt-4 [&_hr+ul]:mt-4 [&_hr+ol]:mt-4',
-  // Global spacing: elements after code blocks get extra top margin
-  '[&_div+p]:mt-2 [&_div+ul]:mt-2 [&_div+ol]:mt-2',
-  // Global spacing: elements after tables get extra top margin
-  '[&_table+p]:mt-4 [&_table+ul]:mt-4 [&_table+ol]:mt-4',
 ];
 
 // Regex patterns for emoji stripping - hoisted to module level for performance
@@ -121,14 +114,14 @@ const codeBlockTextSize = {
 function CodeBlock({
   language,
   children,
-  themeId,
   size = 'md',
 }: {
   language?: string;
   children: string;
-  themeId: string;
   size?: 'sm' | 'md' | 'lg';
 }) {
+  // Read here and not passed down: Streamdown skips a render when only `components` changed.
+  const themeId = useCodeTheme();
   const [copied, setCopied] = useState(false);
   const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
 
@@ -171,13 +164,13 @@ function CodeBlock({
     : escapeHtml(children);
 
   return (
-    <div className="relative mt-2 mb-4 rounded-[10px] bg-muted/50 overflow-hidden">
+    <div className="group/code chat-markdown-block relative rounded-[10px] bg-muted/50 overflow-hidden">
       <Button
         variant="ghost"
         size="icon"
         onClick={handleCopy}
-        tabIndex={-1}
-        className="absolute top-[6px] right-[6px] p-1 z-2 hover:bg-transparent"
+        // Solid, and only there when reached for: a long first line runs underneath it.
+        className="absolute top-[6px] right-[6px] p-1 z-2 bg-muted hover:bg-muted opacity-0 transition-opacity duration-150 group-hover/code:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
         title={copied ? 'Copied!' : 'Copy code'}
       >
         <div className="relative w-3.5 h-3.5">
@@ -242,106 +235,61 @@ type ChatMarkdownRendererProps = {
   stripEmojis?: boolean;
 };
 
-// Size-based styles inspired by Notion's spacing
-const sizeStyles: Record<
-  MarkdownSize,
-  {
-    h1: string;
-    h2: string;
-    h3: string;
-    h4: string;
-    h5: string;
-    h6: string;
-    p: string;
-    ul: string;
-    ol: string;
-    li: string;
-    inlineCode: string;
-    blockquote: string;
-    hr: string;
-    table: string;
-    thead: string;
-    tbody: string;
-    tr: string;
-    th: string;
-    td: string;
-  }
-> = {
+type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+
+const smallHeading = 'text-sm font-semibold text-foreground leading-snug';
+
+/** Headings grow with the surface; everything else reads the same at every size. */
+const headingStyles: Record<MarkdownSize, Record<HeadingLevel, string>> = {
   sm: {
-    h1: 'text-base font-semibold text-foreground mt-[1.4em] mb-px first:mt-0 leading-[1.3]',
-    h2: 'text-base font-semibold text-foreground mt-[1.4em] mb-px first:mt-0 leading-[1.3]',
-    h3: 'text-sm font-semibold text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    h4: 'text-sm font-medium text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    h5: 'text-sm font-medium text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    h6: 'text-sm font-medium text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    p: 'text-sm text-foreground/80 my-px leading-normal py-[3px]',
-    ul: 'list-disc list-inside text-sm text-foreground/80 mb-px marker:text-foreground/60',
-    ol: 'list-decimal list-inside text-sm text-foreground/80 mb-px marker:text-foreground/60',
-    li: 'text-sm text-foreground/80 py-[3px]',
-    inlineCode:
-      'bg-foreground/6 dark:bg-foreground/10 font-mono text-[85%] rounded px-[0.4em] py-[0.2em] break-all',
-    blockquote: 'border-l-2 border-foreground/20 pl-3 text-foreground/70 mb-px text-sm',
-    hr: 'mt-8 mb-4 border-t border-border',
-    table: 'w-full text-sm',
-    thead: 'border-b border-border',
-    tbody: '',
-    tr: 'not-last:border-b not-last:border-border',
-    th: 'text-left text-sm font-medium text-foreground px-3 py-2 bg-muted/50 border-r border-border last:border-r-0',
-    td: 'text-sm text-foreground/80 px-3 py-2 border-r border-border last:border-r-0',
+    h1: 'text-base font-semibold text-foreground leading-snug',
+    h2: 'text-base font-semibold text-foreground leading-snug',
+    h3: smallHeading,
+    h4: smallHeading,
+    h5: smallHeading,
+    h6: smallHeading,
   },
   md: {
-    h1: 'text-[1.5em] font-semibold text-foreground mt-[1.4em] mb-px first:mt-0 leading-[1.3]',
-    h2: 'text-[1.5em] font-semibold text-foreground mt-[1.4em] mb-px first:mt-0 leading-[1.3]',
-    h3: 'text-[1.25em] font-semibold text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    h4: 'text-base font-semibold text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    h5: 'text-sm font-medium text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    h6: 'text-sm font-medium text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    p: 'text-sm text-foreground/80 my-px leading-normal py-[3px]',
-    ul: 'list-disc list-inside text-sm text-foreground/80 mb-px marker:text-foreground/60',
-    ol: 'list-decimal list-inside text-sm text-foreground/80 mb-px marker:text-foreground/60',
-    li: 'text-sm text-foreground/80 py-[3px]',
-    inlineCode:
-      'bg-foreground/6 dark:bg-foreground/10 font-mono text-[85%] rounded px-[0.4em] py-[0.2em] break-all',
-    blockquote: 'border-l-2 border-foreground/20 pl-4 text-foreground/70 mb-px',
-    hr: 'mt-8 mb-4 border-t border-border',
-    table: 'w-full text-sm',
-    thead: 'border-b border-border',
-    tbody: '',
-    tr: 'not-last:border-b not-last:border-border',
-    th: 'text-left text-sm font-medium text-foreground px-3 py-2 bg-muted/50 border-r border-border last:border-r-0',
-    td: 'text-sm text-foreground/80 px-3 py-2 border-r border-border last:border-r-0',
+    h1: 'text-[1.5em] font-semibold text-foreground leading-[1.3]',
+    h2: 'text-[1.5em] font-semibold text-foreground leading-[1.3]',
+    h3: 'text-[1.25em] font-semibold text-foreground leading-[1.3]',
+    h4: 'text-base font-semibold text-foreground leading-[1.3]',
+    h5: smallHeading,
+    h6: smallHeading,
   },
   lg: {
-    h1: 'text-[1.875em] font-semibold text-foreground mt-[1.4em] mb-px first:mt-0 leading-[1.3]',
-    h2: 'text-[1.5em] font-semibold text-foreground mt-[1.4em] mb-px first:mt-0 leading-[1.3]',
-    h3: 'text-[1.25em] font-semibold text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    h4: 'text-base font-semibold text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    h5: 'text-sm font-medium text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    h6: 'text-sm font-medium text-foreground mt-[1em] mb-px first:mt-0 leading-[1.3]',
-    p: 'text-sm text-foreground/80 my-px leading-normal py-[3px]',
-    ul: 'list-disc list-inside text-sm text-foreground/80 mb-px marker:text-foreground/60',
-    ol: 'list-decimal list-inside text-sm text-foreground/80 mb-px marker:text-foreground/60',
-    li: 'text-sm text-foreground/80 py-[3px]',
-    inlineCode:
-      'bg-foreground/6 dark:bg-foreground/10 font-mono text-[85%] rounded px-[0.4em] py-[0.2em] break-all',
-    blockquote: 'border-l-2 border-foreground/20 pl-4 text-foreground/70 mb-px',
-    hr: 'mt-8 mb-4 border-t border-border',
-    table: 'w-full text-sm',
-    thead: 'border-b border-border',
-    tbody: '',
-    tr: 'not-last:border-b not-last:border-border',
-    th: 'text-left text-sm font-medium text-foreground px-3 py-2 bg-muted/50 border-r border-border last:border-r-0',
-    td: 'text-sm text-foreground/80 px-3 py-2 border-r border-border last:border-r-0',
+    h1: 'text-[1.875em] font-semibold text-foreground leading-[1.3]',
+    h2: 'text-[1.5em] font-semibold text-foreground leading-[1.3]',
+    h3: 'text-[1.25em] font-semibold text-foreground leading-[1.3]',
+    h4: 'text-base font-semibold text-foreground leading-[1.3]',
+    h5: smallHeading,
+    h6: smallHeading,
   },
 };
 
+const BODY = 'text-sm leading-[1.6] text-foreground/90';
+
+const textStyles = {
+  p: BODY,
+  // The marker hangs outside, so a wrapped line starts under the words and not under the bullet.
+  ul: `list-disc list-outside pl-4.5 ${BODY} marker:text-foreground/40`,
+  ol: `list-decimal list-outside pl-6 ${BODY} marker:text-muted-foreground marker:tabular-nums`,
+  li: 'pl-0.5',
+  inlineCode:
+    'bg-foreground/6 dark:bg-foreground/10 font-mono text-[85%] rounded px-[0.4em] py-[0.2em] break-all',
+  blockquote:
+    'border-l-2 border-foreground/15 pl-4 font-normal not-italic [&_p]:text-muted-foreground [&_li]:text-muted-foreground [&_p]:before:content-none [&_p]:after:content-none',
+  hr: 'border-t border-border',
+  table: 'w-full border-collapse text-sm',
+  thead: 'border-b border-border',
+  tbody: '',
+  tr: 'not-last:border-b not-last:border-border/60',
+  th: 'py-2 pr-6 pl-0 last:pr-0 text-left align-bottom text-xs font-medium text-muted-foreground',
+  td: 'py-2 pr-6 pl-0 last:pr-0 align-top leading-normal text-foreground/90',
+};
+
 // Custom code component that uses our theme system
-function createCodeComponent(
-  codeTheme: string,
-  size: MarkdownSize,
-  styles: typeof sizeStyles.md,
-  isStreaming: boolean = false,
-) {
+function createCodeComponent(size: MarkdownSize, isStreaming: boolean = false) {
   return function CodeComponent({
     className,
     children,
@@ -369,136 +317,75 @@ function createCodeComponent(
       }
 
       return (
-        <CodeBlock language={language} themeId={codeTheme} size={size}>
+        <CodeBlock language={language} size={size}>
           {codeContent.replace(TRAILING_NEWLINE_REGEX, '')}
         </CodeBlock>
       );
     }
 
     // Inline code
-    return <span className={styles.inlineCode}>{children}</span>;
+    return <span className={textStyles.inlineCode}>{children}</span>;
   };
 }
 
-// Build the Streamdown `components` object for a given (size, codeTheme, isStreaming).
+type ElementProps = { children?: React.ReactNode; className?: string; [key: string]: unknown };
+
+/** A markdown element in the chat's own type, beside any class Streamdown gives it. */
+function styled(tag: string, style: string) {
+  return function StyledElement({ children, className, ...props }: ElementProps) {
+    return createElement(tag, { ...props, className: cn(style, className) }, children);
+  };
+}
+
+const List = styled('ol', textStyles.ol);
+const Table = styled('table', textStyles.table);
+
+function OrderedList(props: ElementProps) {
+  const items = Children.toArray(props.children).filter((child) => isValidElement(child));
+  const last = Number(props.start ?? 1) + items.length - 1;
+  // Room for three digits, which would otherwise be cut off at the edge.
+  return <List {...props} className={cn(last >= 100 && 'pl-8.5', props.className)} />;
+}
+
+function MarkdownTable(props: ElementProps) {
+  return (
+    <div className="chat-markdown-block overflow-x-auto">
+      <Table {...props} />
+    </div>
+  );
+}
+
+// Build the Streamdown `components` object for a given (size, isStreaming).
 // Pure and deterministic — safe to cache by a composite key so every block/renderer
 // shares the same reference (and react-markdown's internal memoization can bail out).
-function buildStreamdownComponents(
-  size: MarkdownSize,
-  codeTheme: string,
-  isStreaming: boolean,
-): StreamdownComponents {
-  const styles = sizeStyles[size];
+function buildStreamdownComponents(size: MarkdownSize, isStreaming: boolean): StreamdownComponents {
+  const styles = { ...textStyles, ...headingStyles[size] };
   // Cast mirrors the previous inline usage (`components={components as StreamdownComponents}`).
   // Streamdown's component typings use strict per-tag HTMLAttributes; our loose
   // `[key: string]: unknown` prop shape matches at runtime but not structurally.
   const builtComponents = {
-    h1: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <h1 className={styles.h1} {...props}>
-        {children}
-      </h1>
-    ),
-    h2: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <h2 className={styles.h2} {...props}>
-        {children}
-      </h2>
-    ),
-    h3: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <h3 className={styles.h3} {...props}>
-        {children}
-      </h3>
-    ),
-    h4: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <h4 className={styles.h4} {...props}>
-        {children}
-      </h4>
-    ),
-    h5: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <h5 className={styles.h5} {...props}>
-        {children}
-      </h5>
-    ),
-    h6: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <h6 className={styles.h6} {...props}>
-        {children}
-      </h6>
-    ),
-    p: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <p className={styles.p} {...props}>
-        {children}
-      </p>
-    ),
-    ul: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <ul className={styles.ul} {...props}>
-        {children}
-      </ul>
-    ),
-    ol: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <ol className={styles.ol} {...props}>
-        {children}
-      </ol>
-    ),
-    li: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <li className={styles.li} {...props}>
-        {children}
-      </li>
-    ),
-    strong: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <strong className="font-medium text-foreground" {...props}>
-        {children}
-      </strong>
-    ),
-    em: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <em className="italic" {...props}>
-        {children}
-      </em>
-    ),
-    blockquote: ({
-      children,
-      ...props
-    }: {
-      children?: React.ReactNode;
-      [key: string]: unknown;
-    }) => (
-      <blockquote className={styles.blockquote} {...props}>
-        {children}
-      </blockquote>
-    ),
-    hr: ({ ...props }: { [key: string]: unknown }) => <hr className={styles.hr} {...props} />,
-    table: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <div className="overflow-x-auto my-3 rounded-lg border border-border overflow-hidden">
-        <table className={cn(styles.table, 'border-collapse')} {...props}>
-          {children}
-        </table>
-      </div>
-    ),
-    thead: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <thead className={styles.thead} {...props}>
-        {children}
-      </thead>
-    ),
-    tbody: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <tbody className={styles.tbody} {...props}>
-        {children}
-      </tbody>
-    ),
-    tr: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <tr className={styles.tr} {...props}>
-        {children}
-      </tr>
-    ),
-    th: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <th className={styles.th} {...props}>
-        {children}
-      </th>
-    ),
-    td: ({ children, ...props }: { children?: React.ReactNode; [key: string]: unknown }) => (
-      <td className={styles.td} {...props}>
-        {children}
-      </td>
-    ),
+    h1: styled('h1', styles.h1),
+    h2: styled('h2', styles.h2),
+    h3: styled('h3', styles.h3),
+    h4: styled('h4', styles.h4),
+    h5: styled('h5', styles.h5),
+    h6: styled('h6', styles.h6),
+    p: styled('p', styles.p),
+    ul: styled('ul', styles.ul),
+    ol: OrderedList,
+    li: styled('li', styles.li),
+    strong: styled('strong', 'font-semibold text-foreground'),
+    em: styled('em', 'italic'),
+    blockquote: styled('blockquote', styles.blockquote),
+    hr: styled('hr', styles.hr),
+    table: MarkdownTable,
+    thead: styled('thead', styles.thead),
+    tbody: styled('tbody', styles.tbody),
+    tr: styled('tr', styles.tr),
+    th: styled('th', styles.th),
+    td: styled('td', styles.td),
     pre: ({ children }: { children?: React.ReactNode; [key: string]: unknown }) => <>{children}</>,
-    code: createCodeComponent(codeTheme, size, sizeStyles[size], isStreaming),
+    code: createCodeComponent(size, isStreaming),
     a: MarkdownLink,
     img: MarkdownImage,
     // A <picture> source loads its address with no click. The image inside still asks.
@@ -510,28 +397,27 @@ function buildStreamdownComponents(
   return builtComponents as unknown as StreamdownComponents;
 }
 
-// Module-level cache so every renderer/block with the same (size, codeTheme, isStreaming)
+// Module-level cache so every renderer/block with the same (size, isStreaming)
 // shares ONE components reference. Without this, 120 MemoizedMarkdownBlock instances each
 // built their own useMemo'd object (same shape, different refs) — defeating Streamdown's
 // internal memo and forcing react-markdown (`Ct`) to re-render on every parent update.
 const componentsCache = new Map<string, StreamdownComponents>();
 
 /**
- * Returns a cached Streamdown `components` object for the given (size, codeTheme,
- * isStreaming) tuple. The cache is module-level so every block/renderer with the
+ * Returns a cached Streamdown `components` object for the given
+ * (size, isStreaming) pair. The cache is module-level so every block/renderer with the
  * same inputs shares ONE reference — this is what lets Streamdown's internal
  * memoization skip re-rendering `Ct` (react-markdown) when only siblings updated.
  * @internal exported for unit tests that verify the cache contract
  */
 export function getStreamdownComponents(
   size: MarkdownSize,
-  codeTheme: string,
   isStreaming: boolean,
 ): StreamdownComponents {
-  const key = `${size}|${codeTheme}|${isStreaming ? 1 : 0}`;
+  const key = `${size}|${isStreaming ? 1 : 0}`;
   let components = componentsCache.get(key);
   if (!components) {
-    components = buildStreamdownComponents(size, codeTheme, isStreaming);
+    components = buildStreamdownComponents(size, isStreaming);
     componentsCache.set(key, components);
   }
   return components;
@@ -544,14 +430,12 @@ export const ChatMarkdownRenderer = memo(function ChatMarkdownRenderer({
   isStreaming = false,
   stripEmojis: shouldStripEmojis = false,
 }: ChatMarkdownRendererProps) {
-  const codeTheme = useCodeTheme();
-
   const processedContent = useMemo(
     () => (shouldStripEmojis ? stripEmojis(content) : content),
     [content, shouldStripEmojis],
   );
 
-  const components = getStreamdownComponents(size, codeTheme, isStreaming);
+  const components = getStreamdownComponents(size, isStreaming);
 
   return (
     <div className={cn(PROSE_CLASSES, className)}>
@@ -579,19 +463,11 @@ export const ChatMarkdownRenderer = memo(function ChatMarkdownRenderer({
 
 // Individual block - only re-renders when its content changes
 const MemoizedMarkdownBlock = memo(
-  function MemoizedMarkdownBlock({
-    content,
-    size,
-    codeTheme,
-  }: {
-    content: string;
-    size: MarkdownSize;
-    codeTheme: string;
-  }) {
-    // Shared across all blocks with the same (size, codeTheme) — module-level cache
+  function MemoizedMarkdownBlock({ content, size }: { content: string; size: MarkdownSize }) {
+    // Shared across all blocks of the same size — module-level cache
     // keeps the reference stable so Streamdown/react-markdown can skip re-renders
     // when only unrelated siblings updated.
-    const components = getStreamdownComponents(size, codeTheme, false);
+    const components = getStreamdownComponents(size, false);
 
     // Don't render empty blocks
     if (!content.trim()) return null;
@@ -611,11 +487,7 @@ const MemoizedMarkdownBlock = memo(
   },
   (prevProps, nextProps) => {
     // Only re-render if content or styling actually changed
-    return (
-      prevProps.content === nextProps.content &&
-      prevProps.size === nextProps.size &&
-      prevProps.codeTheme === nextProps.codeTheme
-    );
+    return prevProps.content === nextProps.content && prevProps.size === nextProps.size;
   },
 );
 
@@ -640,8 +512,6 @@ export const MemoizedMarkdown = memo(
      */
     stripEmojis?: boolean;
   }) {
-    const codeTheme = useCodeTheme();
-
     const processedContent = useMemo(
       () => (shouldStripEmojis ? stripEmojis(content) : content),
       [content, shouldStripEmojis],
@@ -659,12 +529,7 @@ export const MemoizedMarkdown = memo(
     return (
       <div className={cn(PROSE_CLASSES, className)}>
         {blocks.map((block, index) => (
-          <MemoizedMarkdownBlock
-            key={`${id}-${index}`}
-            content={block}
-            size={size}
-            codeTheme={codeTheme}
-          />
+          <MemoizedMarkdownBlock key={`${id}-${index}`} content={block} size={size} />
         ))}
       </div>
     );

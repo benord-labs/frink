@@ -13,6 +13,7 @@ function makeParams(overrides: Partial<Parameters<typeof useGroupedProjects>[0]>
   return {
     projects: [],
     chats: [],
+    folders: [],
     unseenChanges: EMPTY_SET,
     loadingChats: EMPTY_SET,
     pendingPlans: EMPTY_SET,
@@ -244,5 +245,31 @@ describe('useGroupedProjects', () => {
     expect(result.current[0].projects.map((p) => p.id)).toEqual(['p-alpha-1', 'p-alpha-2']);
     expect(result.current[0].chats.map((c) => c.id)).toEqual(['c1', 'c2']);
     expect(result.current[2].projects).toEqual([]);
+  });
+
+  it('puts a folder under every clone of its repository, and keeps General Chats for an empty one', () => {
+    const clone = (id: string) => ({
+      id,
+      name: id,
+      path: `/${id}`,
+      gitRemoteUrl: 'https://github.com/user/repo',
+      gitOwner: 'user',
+      gitRepo: 'repo',
+    });
+    const folder = (id: string, projectId: string | null) => ({
+      id,
+      projectId,
+      name: id,
+      chatIds: [],
+    });
+    const params = makeParams({
+      projects: [clone('one'), clone('two')],
+      folders: [folder('in-two', 'two'), folder('general', null)],
+    });
+    const { result } = renderHook(() => useGroupedProjects(params));
+    expect(result.current.map((group) => group.folders.map((f) => f.id))).toEqual([
+      ['in-two'],
+      ['general'],
+    ]);
   });
 });

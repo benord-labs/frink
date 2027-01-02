@@ -371,6 +371,40 @@ test.describe('scrolling', () => {
     await expect(page.getByTestId('message-newest')).toBeInViewport();
   });
 
+  test('goes up from one of your own messages to the one before it', async ({ page }) => {
+    const messages = longTranscript(30).map((message, index) =>
+      index % 4 ? message : { ...message, role: 'user' },
+    );
+    await openApp(page, { data: { chat: conversation({ messages }) } });
+    await openChat(page);
+    await expect(page.getByTestId('message-m29')).toBeInViewport();
+    const up = page.getByRole('button', { name: 'Go up to your message', exact: true });
+    await expect(up).toHaveCount(0);
+    await scrollTranscript(page, 600);
+    const startsAt = async (id: string) => {
+      const [message, list] = await Promise.all([
+        page.getByTestId(`message-${id}`).boundingBox(),
+        page.getByTestId('chat-transcript').boundingBox(),
+      ]);
+      return Math.round(message!.y - list!.y);
+    };
+    const own = messages.filter(({ role }) => role === 'user').map(({ id }) => id);
+    const above = async () => {
+      const starts = await Promise.all(own.map(startsAt));
+      return own.filter((_id, index) => starts[index]! < 10);
+    };
+    const passed = await above();
+    await up.click();
+    await expect.poll(() => startsAt(passed.at(-1)!)).toBe(12);
+    await page.screenshot({ path: 'test-results/chat-own-message-dark.png' });
+    await up.click();
+    await expect.poll(() => startsAt(passed.at(-2)!)).toBe(12);
+    // At the very top there is no message above to go to.
+    await scrollTranscript(page, 0);
+    await expect(up).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Latest', exact: true })).toBeVisible();
+  });
+
   test('loading earlier messages keeps the message being read in place', async ({ page }) => {
     await openApp(page, {
       data: { chat: conversation({ messages: longTranscript(20), hasMore: true }) },

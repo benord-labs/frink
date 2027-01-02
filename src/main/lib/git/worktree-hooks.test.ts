@@ -20,9 +20,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as loginShellEnv from '../platform/login-shell-env';
 import { canInitGit } from '../test-utils';
 
-import { configureWorktreeHooks, createWorktree, isFrinkManagedWorktree } from './worktree';
+import {
+  configureWorktreeHooks,
+  createWorktree,
+  isFrinkManagedWorktree,
+  pruneWorktrees,
+} from './worktree';
 import { addWorktree, rollbackCreatedWorktree } from './worktree/add';
 
 // Real git + multiple createWorktree calls (each spawns a login shell for env) run well
@@ -222,6 +228,46 @@ describe.skipIf(!canInitGit)('createWorktree hook wiring (git integration)', () 
     expect(() => git(wt, 'config --worktree --get core.hooksPath')).toThrow();
     commitInWorktree(wt);
     expect(hookFired(wt)).toBe(true);
+  });
+
+  // The app window opens only after these, and a login shell can take seconds to answer.
+  it('checks, repairs and prunes worktrees at launch without waiting for the login shell', async () => {
+    const repo = initRepo();
+    addHusky(repo);
+    const wt = join(tmp('frink-wt-hooks-out-'), 'wt');
+    await createWorktree(repo, 'feat-launch', wt, 'main');
+    rmSync(join(wt, '.husky/_'), { recursive: true });
+    const shell = vi
+      .spyOn(loginShellEnv, 'resolveLoginShellEnv')
+      .mockReturnValue(new Promise(() => undefined));
+
+    expect(await isFrinkManagedWorktree(wt)).toBe(true);
+    await configureWorktreeHooks(repo, wt);
+    expect(await pruneWorktrees(repo)).toEqual({ success: true });
+
+    expect(existsSync(join(wt, '.husky/_/pre-commit'))).toBe(true);
+    expect(shell).not.toHaveBeenCalled();
+  });
+
+  it('checks, repairs and prunes with the login shell PATH when the app PATH has no git', async () => {
+    const repo = initRepo();
+    addHusky(repo);
+    const wt = join(tmp('frink-wt-hooks-out-'), 'wt');
+    await createWorktree(repo, 'feat-no-git', wt, 'main');
+    rmSync(join(wt, '.husky/_'), { recursive: true });
+    const shellPath = process.env.PATH ?? '';
+    vi.spyOn(loginShellEnv, 'resolveLoginShellEnv').mockResolvedValue({ PATH: shellPath });
+    vi.stubEnv('PATH', tmp('frink-empty-path-'));
+
+    try {
+      expect(await isFrinkManagedWorktree(wt)).toBe(true);
+      await configureWorktreeHooks(repo, wt);
+      expect(await pruneWorktrees(repo)).toEqual({ success: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(existsSync(join(wt, '.husky/_/pre-commit'))).toBe(true);
   });
 
   it('preserves a user-defined worktree-local hooksPath', async () => {

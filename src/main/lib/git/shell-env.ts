@@ -62,6 +62,19 @@ export async function getGitEnv(): Promise<ShellEnv> {
   return result;
 }
 
+/** Runs git at once, and waits for {@link getGitEnv} only when git is not on the app's own PATH. */
+export async function execGit(
+  args: string[],
+  options: { env?: ShellEnv; timeout?: number } = {},
+): Promise<{ stdout: string }> {
+  try {
+    return await execFileAsync('git', args, options);
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+    return execFileAsync('git', args, { ...options, env: await getGitEnv() });
+  }
+}
+
 /**
  * Checks if git-lfs is available in the given environment.
  */
