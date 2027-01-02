@@ -32,10 +32,11 @@ export function useChatFolders({
   );
 
   const change = {
-    // A poll already on its way would put the old list back.
-    onMutate: () => query.current.cancel(),
-    onSuccess: (next: FolderList) =>
-      query.current.setData(undefined, { folders: next.folders, chats: next.chats }),
+    onSuccess: async (next: FolderList) => {
+      // A poll that left before the change would put the old list back.
+      await query.current.cancel();
+      query.current.setData(undefined, { folders: next.folders, chats: next.chats });
+    },
     onError: (error: { message: string }) =>
       toast.error("Couldn't change the folder", { description: error.message }),
   };
@@ -58,14 +59,11 @@ export function useChatFolders({
   /** Puts chats in a folder, or takes them out of theirs (null). Never rejects. */
   const file = useCallback(
     async (chatIds: string[], folderId: string | null) => {
+      if (chatIds.length === 0) return;
       const before = query.current.getData() ?? NO_FOLDERS;
-      const folderOf = (chatId: string) =>
-        before.folders.find((folder) => folder.chatIds.includes(chatId))?.id ?? null;
-      const moving = chatIds.filter((chatId) => folderOf(chatId) !== folderId);
-      if (moving.length === 0) return;
-      const filed = await fileInFolder({ chatIds: moving, folderId }).catch(() => null);
+      const filed = await fileInFolder({ chatIds, folderId }).catch(() => null);
       if (filed && folderId === null) {
-        showLoose(before.chats.filter((chat) => moving.includes(chat.id)));
+        showLoose(before.chats.filter((chat) => chatIds.includes(chat.id)));
       }
     },
     [fileInFolder, showLoose],

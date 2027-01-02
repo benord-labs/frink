@@ -13,7 +13,7 @@ import type { ChatFolder } from '../../../../../../shared/types/sidebar/chat-fol
 import { TooltipProvider } from '../../../../../components/ui/tooltip';
 import { selectedAgentChatIdAtom } from '../../../../../lib/atoms/agent-navigation-atoms';
 import { useChatFolders } from '../../../../../lib/hooks/sidebar-chat-folders/use-chat-folders';
-import { renderWithTrpc } from '../../../../../lib/test-utils/render-with-trpc';
+import { newTestQueryClient, renderWithTrpc } from '../../../../../lib/test-utils/render-with-trpc';
 import { useExpansionState } from '../../hooks/use-expansion-state';
 import { useGroupedProjects } from '../../hooks/use-grouped-projects';
 import { getCodebaseKey } from '../../utils';
@@ -195,6 +195,31 @@ it('moves a chat into a folder from its menu, then out again with its row kept',
   await pick(await treeRow('a'), 'Move to folder', 'Remove from folder');
   await waitFor(() => expect(chatsIn('Working on')).toEqual([]));
   expect(showLoose).toHaveBeenCalledWith([expect.objectContaining({ id: 'a' })]);
+});
+
+it('keeps a change when a poll that left before it answers after it', async () => {
+  folders = [{ id: 'f', projectId: 'p1', name: 'Working on', chatIds: [] }];
+  const client = newTestQueryClient();
+  const heldPolls: Array<() => void> = [];
+  let holdPolls = false;
+  const answerPollsLate = async (op: Operation) => {
+    const result = await answer(op);
+    if (holdPolls && op.path === 'chatFolders.list') {
+      await new Promise<void>((resolve) => heldPolls.push(resolve));
+    }
+    return result;
+  };
+  renderWithTrpc(<Project />, answerPollsLate, client);
+  await treeRow('folder:f');
+
+  holdPolls = true;
+  void client.refetchQueries();
+  await waitFor(() => expect(heldPolls).toHaveLength(1));
+  await pick(await treeRow('a'), 'Move to folder', 'Working on');
+  await waitFor(() => expect(chatsIn('Working on')).toEqual(['a']));
+  for (const answerPoll of heldPolls) answerPoll();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(chatsIn('Working on')).toEqual(['a']);
 });
 
 it('makes a folder around a chat, and renames it', async () => {
