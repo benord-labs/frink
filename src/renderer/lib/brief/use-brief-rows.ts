@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Brief, BriefAnswer, BriefRow } from '../../../shared/types/brief';
-import { currentAnswers, keepRows } from './brief-rows';
+import { currentAnswers, keepRows } from '../../../shared/lib/brief/rows';
 import { briefHeadline } from './brief-text';
 
 type SeenRows = {

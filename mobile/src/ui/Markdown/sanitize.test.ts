@@ -32,6 +32,15 @@ describe('mobile transcript Markdown boundary', () => {
     expect(result).not.toContain('](javascript:');
     expect(sanitizeMarkdown(result)).toBe(result);
   });
+  it('keeps a link to a chat only when that chat can be opened, and nothing else of Frink’s', () => {
+    const canOpen = (id: string) => id === 'sub-1';
+    const link = '[Fix the tests](frink://chat/sub-1)';
+    expect(sanitizeMarkdown(`See ${link}.`, canOpen)).toBe(`See ${link}.`);
+    expect(sanitizeMarkdown(`See ${link}.`)).toBe('See Fix the tests.');
+    expect(sanitizeMarkdown('[Gone](frink://chat/sub-2)', canOpen)).toBe('Gone');
+    for (const url of ['frink://chat/sub-1?send=yes', 'frink://chat/sub-1/x', 'frink://pair/sub-1'])
+      expect(sanitizeMarkdown(`[Go](${url})`, canOpen)).toBe('Go');
+  });
   it('resolves a repeated reference label to its first definition', () => {
     const result = sanitizeMarkdown('[go][d]\n\n[d]: javascript:alert(1)\n[d]: https://ok.example');
     expect(result).not.toContain('[go][d]');

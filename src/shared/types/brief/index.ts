@@ -18,6 +18,9 @@ export type BriefRow = {
   project: string | null;
   /** What it needs, in one line. */
   title: string;
+  /** What the chat said right before and after it, when `title` is the chat's own words. */
+  before?: string;
+  after?: string;
   /** The chat's own words, when a model wrote `title`, so nobody answers a paraphrase unseen. */
   asked?: string;
   why: string | null;

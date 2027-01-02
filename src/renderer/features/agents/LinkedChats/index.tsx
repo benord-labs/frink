@@ -1,10 +1,10 @@
 import { type ReactElement, type ReactNode, useMemo, useRef, useState } from 'react';
 import { BotChip, BotWaitingChat } from '@/features/bot';
-import { currentAnswers, draftKey, keepRows } from '@/lib/brief/brief-rows';
 import { useBriefAnswers } from '@/lib/brief/use-brief-answers';
 import { ChatPeeksContext } from '@/lib/chat-links/chat-peeks-context';
 import { useChatPeeks } from '@/lib/chat-links/use-chat-peeks';
 import { trpc } from '@/lib/trpc';
+import { draftKey, waitingRows } from '../../../../shared/lib/brief/rows';
 import { chatLinksIn } from '../../../../shared/lib/chat-links';
 import type { BriefRow } from '../../../../shared/types/brief';
 import type { ChatPeek } from '../../../../shared/types/brief/peek';
@@ -35,21 +35,8 @@ function WaitingChats({ peeks, onOpen }: WaitingProps): ReactElement | null {
   const sending = useRef<string | null>(null);
 
   const fresh = [...peeks.values()].flatMap(({ row }) => row ?? []);
-  const answerOf = currentAnswers(answers, fresh, 0);
   const draftOf = (row: BriefRow) => drafts[draftKey(row)] ?? '';
-  // Words stay until they are sent, so refused ones come back. Left as they were, they hold nothing.
-  const isTyping = (key: string) => {
-    const row = seen.rows.find((one) => one.key === key);
-    const words = row && draftOf(row).trim();
-    const given = answerOf.get(key);
-    return (
-      !!words && given?.state !== 'sent' && !(given?.state === 'refused' && given.text === words)
-    );
-  };
-  const rows = keepRows(seen.rows, fresh, {
-    isKept: (key) => answerOf.has(key) || isTyping(key),
-    isTyping,
-  });
+  const { rows, answerOf } = waitingRows(seen.rows, fresh, answers, draftOf);
   if (peeks !== seen.peeks) setSeen({ peeks, rows });
   if (rows.length === 0) return null;
 

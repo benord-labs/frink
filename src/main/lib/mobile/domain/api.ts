@@ -23,6 +23,7 @@ import {
 } from './composer';
 import { MobileApiError, mobileCallers, requireChat, requireExecutionReady } from './context';
 import { readMobileFlow, readMobileFlows, readMobileRun, resumeMobileNode } from './flows';
+import { answerPeekRequest, isPeekRequest } from './peeks';
 import { approveMobilePlan } from './plan';
 import { readChatChanges } from './projections';
 import { readMobileChats, readMobileOverview, readMobileProjects } from './read';
@@ -64,6 +65,7 @@ async function dispatch(
   watching: MobileWatchContext | undefined,
 ): Promise<MobileResponses[MobileRequest['type']]> {
   if (isBotRequest(request)) return answerBotRequest(request);
+  if (isPeekRequest(request)) return answerPeekRequest(request);
   switch (request.type) {
     case 'overview':
       return readMobileOverview(request);
