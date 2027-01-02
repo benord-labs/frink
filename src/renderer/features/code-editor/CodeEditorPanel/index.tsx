@@ -1,7 +1,7 @@
 /* eslint-disable max-lines, max-lines-per-function */
 
 import { Button } from '@benord-labs/frink-primitives';
-import MonacoEditor, { type EditorProps } from '@monaco-editor/react';
+import type { EditorProps } from '@monaco-editor/react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
   BookOpen,
@@ -64,7 +64,6 @@ import {
   limitTsDiagnosticsToSyntax,
   loadProjectTypes,
   registerCodeNavigationOpener,
-  useMonacoTheme,
 } from '@/lib/code-editor/monaco';
 import {
   activeFileAtom,
@@ -118,6 +117,7 @@ import { appStore } from '@/lib/jotai-store';
 import { getPaneColor } from '@/lib/pane-colors';
 import { trpc, trpcClient } from '@/lib/trpc';
 import { cn, isMac } from '@/lib/utils';
+import { EditorLoading, LazyEditor } from './LazyEditor';
 import { OtherProjectNotice } from './OtherProjectNotice';
 import { ProjectGroupSeparator } from './ProjectGroupSeparator';
 import { SymlinkEscapeNotice } from './SymlinkEscapeNotice';
@@ -371,7 +371,7 @@ function ToolbarIconButton({
 // Main CodeEditorPanel component
 /** `Editor` is the Monaco editor; tests pass a stand-in, since Monaco needs a canvas and workers. */
 export function CodeEditorPanel({
-  Editor = MonacoEditor,
+  Editor = LazyEditor,
 }: { Editor?: ComponentType<EditorProps> } = {}) {
   const [isOpen, setIsOpen] = useAtom(codeEditorOpenAtom);
   const [files, setFiles] = useAtom(openFilesAtom);
@@ -388,7 +388,6 @@ export function CodeEditorPanel({
   const selectedProject = useAtomValue(selectedProjectAtom);
   const saveOpenFile = useSaveOpenFile(selectedProject?.path, triggerFileTreeRefresh);
   const customHotkeys = useAtomValue(customHotkeysAtom);
-  const monacoTheme = useMonacoTheme();
   const utils = trpc.useUtils();
   const clearResolverCacheMutation = trpc.files.clearResolverCache.useMutation();
   const clearResolverCacheMutateRef = useRef(clearResolverCacheMutation.mutate);
@@ -2023,7 +2022,6 @@ export function CodeEditorPanel({
                         revealLineInEditor,
                       );
                     }}
-                    theme={monacoTheme}
                     options={{
                       readOnly: false,
                       minimap: { enabled: false },
@@ -2042,9 +2040,7 @@ export function CodeEditorPanel({
                   />
                 )
               ) : (
-                <div className="flex items-center justify-center h-full text-muted-foreground">
-                  {LOADING_MESSAGE}
-                </div>
+                <EditorLoading />
               )
             ) : (
               <div className="flex items-center justify-center h-full text-muted-foreground">

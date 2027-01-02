@@ -6,7 +6,6 @@ import { appStore } from './lib/jotai-store';
 import { startUserTimingBound } from './lib/perf/bound-user-timing';
 import { paintStoredTheme } from './lib/themes/paint-theme';
 import './styles/globals.css';
-import '@/lib/code-editor/monaco/monaco-loader-config';
 
 // Retired storage keys: the custom model profiles, and the panel state the side-panel dock replaced.
 // Window-scoped keys carry a `<windowId>:` prefix.
