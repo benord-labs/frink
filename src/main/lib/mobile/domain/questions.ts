@@ -5,6 +5,7 @@ import {
   permissionKind,
   permissionQuestion,
 } from '../../../../shared/lib/permissions/question';
+import { BROWSER_GRANT_TOOLS } from '../../../../shared/types/browser';
 import type { PromptData, SocketPermissionProjection } from '../../../../shared/types/permissions';
 import type { MobilePermission, MobileQuestion } from '../../../../shared/types/remote/mobile';
 import { agentUserQuestionsSchema } from '../../trpc/routers/frink-task-signal';
@@ -69,6 +70,7 @@ function mobilePermission(permission: SocketPermissionProjection): MobilePermiss
       : 'This request is too large to review on mobile. Open Frink on your computer.',
     // Rich registration and persistent Flow grants are reviewed on desktop in this MVP.
     supported: fits && !prompt?.presentation && type !== 'flow_consent',
+    ...(prompt?.tool === BROWSER_GRANT_TOOLS.send && { isSend: true }),
   };
 }
 

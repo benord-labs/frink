@@ -36,7 +36,7 @@ const byId = z.object({ id: z.string().min(1).max(64) });
 
 const decision = z.discriminatedUnion('say', [
   byId.extend({ say: z.enum(['yes', 'no']) }),
-  byId.extend({ say: z.literal('always'), shown: appBotSchema }),
+  byId.extend({ say: z.literal('always'), shown: appBotSchema, words: z.string().optional() }),
 ]);
 
 const profile = z

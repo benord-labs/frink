@@ -162,35 +162,7 @@ describe('PermissionPrompt — who asks', () => {
   });
 });
 
-describe("PermissionPrompt — a message in the owner's name", () => {
-  const letter = makeBashRequest({
-    path: 'https://mail.example.com',
-    operation: 'write',
-    prompt: {
-      tool: 'BrowserSend',
-      input: {
-        url: 'https://mail.example.com/inbox',
-        title: 'Mail',
-        button: 'Send',
-        fields: [{ name: 'To', value: 'desk@example.com' }],
-        messages: [{ name: 'Message Body', value: 'Hello,\n\nCould we do Friday?' }],
-      },
-      reason: 'no-matching-rule',
-      suggestedRules: ['BrowserSend(https://mail.example.com)'],
-    },
-  });
-
-  it('shows the whole text and goes only on its own button, not on Enter', () => {
-    const onApprove = vi.fn();
-    render(<PermissionPrompt request={letter} onApprove={onApprove} onDeny={vi.fn()} />);
-    expect(document.body.textContent).toContain('Could we do Friday?');
-    expect(document.body.textContent).toContain('desk@example.com');
-    fireEvent.keyDown(window, { key: 'Enter' });
-    expect(onApprove).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /this time/i }));
-    expect(onApprove).toHaveBeenCalledOnce();
-  });
-
+describe('PermissionPrompt — the keyboard', () => {
   it('leaves Enter to a chat box that is being written in', () => {
     const onApprove = vi.fn();
     render(

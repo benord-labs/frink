@@ -5,6 +5,7 @@ import type { BotRoutineInput } from '../../../../shared/types/bot';
 import * as database from '../../db';
 import { resetDocsLoader, setDocsLoader } from '../../permissions/v2/check';
 import { resolveScopes } from '../../permissions/v2/scope-resolver';
+import * as rules from '../../permissions/v2/store-local';
 import {
   emitLiveChatEvent,
   OWNER_WROTE,
@@ -12,6 +13,7 @@ import {
   TURN_STEERED,
   WAIT_OVER,
 } from '../../socket/streaming/live-stream/events';
+import { ruleForSend } from '../../socket/streaming/pending-permission/validate-tool-permission';
 import { botRouter } from '../../trpc/routers/bot';
 import { startBot, stopBot } from '..';
 import { botHost } from '../host';
@@ -151,6 +153,50 @@ describe('a yes', () => {
     await caller.answer({ id, text: 'yes' });
     await over();
     expect(seen).toEqual([false]);
+  });
+
+  it('always, to a site, lets this message and every later one there go unasked', async () => {
+    host.agent = async (turn) => {
+      const words = letter(host.sent.length > 2 ? 'Monday?' : 'Friday?');
+      if (await press(turn, words)) return finishes(turn);
+      await asksForIt(turn);
+    };
+    starts();
+    const { id } = await question(1);
+    const item = (await caller.home()).items.find((each) => each.id === id);
+    if (!item?.always) throw new Error('The question offers no always.');
+    expect(item.always.sites).toEqual([SHOP]);
+    const wrongSite = { ...item.always, sites: ['https://else.example'] };
+    const words = item.preview ?? '';
+    await expect(caller.decide({ id, say: 'always', shown: wrongSite, words })).rejects.toThrow();
+    // A screen that lags behind shows other words than those that wait.
+    const old = { id, say: 'always', shown: item.always, words: 'Thursday?' } as const;
+    await expect(caller.decide(old)).rejects.toThrow();
+    expect(
+      await ruleForSend({ chatId: '', subChatId: '', projectPath: '/home' }, letter('x')),
+    ).toBe(null);
+    await caller.decide({ id, say: 'always', shown: item.always, words });
+    await over();
+    pass(DAY_MS);
+    checkRoutines();
+    await vi.waitFor(() => expect(sent).toEqual(['Friday?', 'Monday?']));
+  });
+
+  it('always, that could not be saved, still sends this message and says so', async () => {
+    host.agent = async (turn) => {
+      if (await press(turn, letter('Friday?'))) return finishes(turn);
+      await asksForIt(turn);
+    };
+    starts();
+    const { id } = await question(1);
+    const item = (await caller.home()).items.find((each) => each.id === id);
+    if (!item?.always || !item.preview) throw new Error('The question offers no always.');
+    vi.spyOn(rules, 'addUserRule').mockRejectedValueOnce(new Error('disk full'));
+    await expect(
+      caller.decide({ id, say: 'always', shown: item.always, words: item.preview }),
+    ).rejects.toThrow('You will be asked again');
+    await over();
+    expect(sent).toEqual(['Friday?']);
   });
 
   it('that was not used is taken back by the next answer', async () => {
