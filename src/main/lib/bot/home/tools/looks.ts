@@ -12,9 +12,9 @@ const asked = new Map<string, Words>();
 
 /** The bot looks at something again by itself. It only reads, so it takes no yes where the owner wrote
  * of the site or the app; anywhere else it could read what they never spoke of. */
-export function lookLater(input: Input<'look_later'>): string {
+export async function lookLater(input: Input<'look_later'>): Promise<string> {
   const { at } = input;
-  const sites = sitesFor({ sites: input.sites, instructions: input.what });
+  const sites = await sitesFor({ sites: input.sites, instructions: input.what });
   const appIds = input.apps.map((app) => findAppCalled(app).id);
   let words: Words = input;
   // Before the owner is asked for a yes, which is for one time.

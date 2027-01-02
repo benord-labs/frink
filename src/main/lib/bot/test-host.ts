@@ -18,6 +18,7 @@ import { homeHost } from './home/host';
 import { readHome } from './home/store';
 import type { MessageSendPayload } from '../socket/client';
 import { botHost } from './host';
+import { readerHost } from './reader';
 
 export const SHOP = 'https://shop.example';
 
@@ -45,6 +46,10 @@ export class TestHost {
   shots = '/nowhere';
   /** Reads pages for apps in place of the browser. */
   reader: typeof botHost.readPage = async ({ url }) => ({ end: 'read', url, json: '[]' });
+  /** What the separate reader of the owner's words answers; null for none, as without a login. */
+  means: (input: string) => string | null | Promise<string | null> = () => null;
+  /** Everything that reader was given, in order. */
+  readonly readings: string[] = [];
   /** Every page kept open for apps, in order. */
   readonly keptPages: Array<{ isOpen: boolean }> = [];
   /** The computer goes to sleep. */
@@ -127,6 +132,10 @@ export class TestHost {
       notify: (title: string, body: string) => this.notified.push(`${title}: ${body}`),
       briefChanged: () => undefined,
     } satisfies Partial<typeof botHost>);
+    readerHost.ask = async (_question, input) => {
+      this.readings.push(input);
+      return this.means(input);
+    };
     forgetShown();
     forgetLimit();
     Object.assign(homeHost, {

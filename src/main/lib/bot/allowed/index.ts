@@ -1,8 +1,8 @@
 import { findApp } from '../../apps/installed';
-import { rulesOut } from '../home/avoid';
+import { knowRules, rulesOut } from '../home/avoid';
 import { botHost } from '../host';
 import type { BotScope } from '../scope';
-import { type BotJobRow, isSignedOut, lookNumber, readMemory } from '../store';
+import { type BotJobRow, isSignedOut, lookNumber } from '../store';
 
 /** The owner may have changed the app's sites, or turned it off, since the job was asked for. */
 export function stillAllowed({ sourceKind, sourceId, sites }: BotJobRow): boolean {
@@ -14,7 +14,7 @@ export function stillAllowed({ sourceKind, sourceId, sites }: BotJobRow): boolea
 
 /** What a job may do. One that only reads just gets the app tools that say they do. */
 export async function limitsOf(
-  job: BotJobRow,
+  job: Pick<BotJobRow, 'apps' | 'sites' | 'sourceKind' | 'key'>,
 ): Promise<Pick<BotScope, 'apps' | 'sites' | 'isLook' | 'isSignedOut'>> {
   const { apps, sites } = job;
   const ways = { isLook: lookNumber(job) > 0, isSignedOut: isSignedOut(job) };
@@ -23,7 +23,7 @@ export async function limitsOf(
     appId,
     tools: await botHost.readOnlyTools(appId),
   }));
-  const except = (origin: string) => rulesOut(readMemory(botHost.getDatabase()), origin);
+  if (sites === 'any') await knowRules();
   const read = await Promise.all(reading);
-  return { ...ways, apps: read, sites: sites === 'any' ? { except } : new Set(sites) };
+  return { ...ways, apps: read, sites: sites === 'any' ? { except: rulesOut } : new Set(sites) };
 }
