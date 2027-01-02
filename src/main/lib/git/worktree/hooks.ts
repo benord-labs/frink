@@ -1,27 +1,14 @@
-import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { cp, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { promisify } from 'node:util';
 import log from 'electron-log';
-import { getGitEnv } from '../shell-env';
-
-const execFileAsync = promisify(execFile);
+import { execGit } from '../shell-env';
 
 /** Keep hook dispatch on the checked-out hook body; runner installation is fail-closed. */
 export async function configureWorktreeHooks(
   mainRepoPath: string,
   worktreePath: string,
-  providedEnv?: Record<string, string>,
-): Promise<void> {
-  const env = providedEnv ?? (await getGitEnv());
-  await synchronizeCheckoutRunner(mainRepoPath, worktreePath, env);
-}
-
-async function synchronizeCheckoutRunner(
-  mainRepoPath: string,
-  worktreePath: string,
-  env: Record<string, string>,
+  env?: Record<string, string>,
 ): Promise<void> {
   const hooksPath = await readHooksPath(mainRepoPath, env);
   // Unset/empty → default `.git/hooks`, shared with worktrees via the common dir.
@@ -37,13 +24,11 @@ async function synchronizeCheckoutRunner(
   await clearLegacyOverride(worktreePath, sourceHooksPath, env);
 }
 
-async function readHooksPath(repoPath: string, env: Record<string, string>): Promise<string> {
+async function readHooksPath(repoPath: string, env?: Record<string, string>): Promise<string> {
   try {
-    const { stdout } = await execFileAsync(
-      'git',
-      ['-C', repoPath, 'config', '--get', 'core.hooksPath'],
-      { env },
-    );
+    const { stdout } = await execGit(['-C', repoPath, 'config', '--get', 'core.hooksPath'], {
+      env,
+    });
     return stdout.trim();
   } catch {
     // `git config --get` exits non-zero when the key is unset.
@@ -89,14 +74,13 @@ async function discardTemporaryRunner(path: string): Promise<void> {
 async function clearLegacyOverride(
   worktreePath: string,
   sourceHooksPath: string,
-  env: Record<string, string>,
+  env?: Record<string, string>,
 ): Promise<void> {
   const localHooksPath = await readWorktreeHooksOverride(worktreePath, env);
   if (!localHooksPath) return;
   if (!isAbsolute(localHooksPath) || localHooksPath !== sourceHooksPath) return;
   try {
-    await execFileAsync(
-      'git',
+    await execGit(
       [
         '-C',
         worktreePath,
@@ -118,13 +102,9 @@ async function clearLegacyOverride(
 
 async function readWorktreeHooksOverride(
   worktreePath: string,
-  env: Record<string, string>,
+  env?: Record<string, string>,
 ): Promise<string | null> {
-  return execFileAsync(
-    'git',
-    ['-C', worktreePath, 'config', '--worktree', '--get', 'core.hooksPath'],
-    { env },
-  )
+  return execGit(['-C', worktreePath, 'config', '--worktree', '--get', 'core.hooksPath'], { env })
     .then(({ stdout }) => stdout.trim() || null)
     .catch(() => null);
 }

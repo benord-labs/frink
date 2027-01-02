@@ -449,6 +449,21 @@ export function applyChatRestoreToSidebarMaps(
   });
 }
 
+/** Gives chats that just left a chat folder, or came from one in another project, a loose row: an old
+ * chat was known only through its folder, and no loaded page holds it. */
+export function insertLooseChatRows(
+  setFolderChatsByKey: Dispatch<SetStateAction<Record<string, SidebarChatListItem[]>>>,
+  setPinnedChatsByKey: Dispatch<SetStateAction<Record<string, SidebarChatListItem[]>>>,
+  rows: readonly SidebarChatListItem[],
+  projects: SidebarProjectForFolderKey[],
+  generalFolderKey: string,
+): void {
+  for (const row of rows) {
+    const key = resolveSidebarFolderKeyForProjectId(row.projectId, projects, generalFolderKey);
+    applyChatRestoreToSidebarMaps(setFolderChatsByKey, setPinnedChatsByKey, key, row);
+  }
+}
+
 export function removeChatIdsFromSidebarMaps(
   setFolderChatsByKey: Dispatch<SetStateAction<Record<string, SidebarChatListItem[]>>>,
   setPinnedChatsByKey: Dispatch<SetStateAction<Record<string, SidebarChatListItem[]>>>,

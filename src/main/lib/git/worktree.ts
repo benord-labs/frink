@@ -25,7 +25,7 @@ import { awaitWorktreeSetup, detectWorktreeConfig, startWorktreeSetup } from './
 import { copyWorktreeIncludes } from './worktree/include';
 import { generateWorktreeFolderName } from './worktree-naming';
 
-export { configureWorktreeHooks, isFrinkManagedWorktree } from './worktree/index';
+export { configureWorktreeHooks, isFrinkManagedWorktree, pruneWorktrees } from './worktree/index';
 
 const execFileAsync = promisify(execFile);
 
@@ -330,24 +330,6 @@ export async function removeWorktree(
   }
 
   return { success: false, error: lastError };
-}
-
-/**
- * `git worktree prune` — clears administrative entries for worktrees whose directories no longer
- * exist on disk (stale registrations). Repo-wide by design, so only call it from the boot sweep
- * (no chat teardown in-flight) — never per-teardown, where a sibling's momentarily-missing dir
- * could be pruned out from under a live fork.
- */
-export async function pruneWorktrees(
-  mainRepoPath: string,
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const env = await getGitEnv();
-    await execFileAsync('git', ['-C', mainRepoPath, 'worktree', 'prune'], { env, timeout: 60_000 });
-    return { success: true };
-  } catch (error) {
-    return { success: false, error: error instanceof Error ? error.message : String(error) };
-  }
 }
 
 export type WorktreeInfo = {

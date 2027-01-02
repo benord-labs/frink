@@ -14,7 +14,6 @@ import { ChatMarkdownRenderer } from '../../../components/chat-markdown-renderer
 import { combineAnswer, hasOwnOtherOption } from '../../../lib/agent-chat/questions/answer-utils';
 import { useQuestionKeyboard } from '../../../lib/agent-chat/questions/use-question-keyboard';
 import { cn } from '../../../lib/utils';
-import { chatOwnsKeyboardShortcuts } from '../../../lib/work-queue/chat-owns-keyboard-shortcuts';
 import type { PendingUserQuestions } from '../atoms';
 import { agentsChatComposerShellClass } from '../main/chat-composer-shell-classes';
 import { OptionRow } from './OptionRow';
@@ -104,10 +103,20 @@ export const AgentUserQuestion = memo(
 
     const currentQuestion = questions[currentQuestionIndex];
     const currentOptions = currentQuestion?.options || [];
+    const hasPictures = currentOptions.some((option) => option.preview);
 
     const isOptionSelected = (questionText: string, optionLabel: string) => {
       return answers[questionText]?.includes(optionLabel) || false;
     };
+
+    const clearOther = useCallback((questionText: string) => {
+      setOtherText((prev) => {
+        if (!(questionText in prev)) return prev;
+        const next = { ...prev };
+        delete next[questionText];
+        return next;
+      });
+    }, []);
 
     // Handle option click - auto-advance for single-select questions
     const handleOptionClick = useCallback(
@@ -117,14 +126,7 @@ export const AgentUserQuestion = memo(
         const isLastQuestion = questionIndex === questions.length - 1;
 
         // Single-select: a real pick is mutually exclusive with "Other" — deselect it.
-        if (!allowMultiple) {
-          setOtherText((prev) => {
-            if (!(questionText in prev)) return prev;
-            const next = { ...prev };
-            delete next[questionText];
-            return next;
-          });
-        }
+        if (!allowMultiple) clearOther(questionText);
 
         setAnswers((prev) => {
           const currentAnswers = prev[questionText] || [];
@@ -157,7 +159,7 @@ export const AgentUserQuestion = memo(
           }, 150);
         }
       },
-      [questions],
+      [questions, clearOther],
     );
 
     // Toggle/activate the inline "Other" free-text row. Single-select: clears picked options (mutual
@@ -182,15 +184,6 @@ export const AgentUserQuestion = memo(
       },
       [questions],
     );
-
-    const clearOther = useCallback((questionText: string) => {
-      setOtherText((prev) => {
-        if (!(questionText in prev)) return prev;
-        const next = { ...prev };
-        delete next[questionText];
-        return next;
-      });
-    }, []);
 
     const handlePrevious = () => {
       if (currentQuestionIndex > 0) {
@@ -270,7 +263,7 @@ export const AgentUserQuestion = memo(
       focusedOptionIndex,
       currentQuestionHasAnswer,
       isSubmitting,
-      ownsShortcuts: () => chatOwnsKeyboardShortcuts(questionScrollRef.current),
+      card: questionScrollRef,
       setCurrentQuestionIndex,
       setFocusedOptionIndex,
       onPickOption: handleOptionClick,
@@ -339,7 +332,7 @@ export const AgentUserQuestion = memo(
             above. */}
         <div
           className={cn(
-            'flex min-h-0 flex-col pb-2 transition-opacity duration-150 ease-out',
+            '@container/question flex min-h-0 flex-col pb-2 transition-opacity duration-150 ease-out',
             isVisible ? 'opacity-100' : 'opacity-0',
           )}
         >
@@ -365,7 +358,12 @@ export const AgentUserQuestion = memo(
             // previous scroll offset and an already-true `isFocused`, leaving the focused first
             // option of the new question scrolled out of sight.
             key={currentQuestionIndex}
-            className="min-h-0 max-h-[30vh] overflow-y-auto space-y-1"
+            className={cn(
+              'min-h-0 overflow-y-auto',
+              hasPictures
+                ? 'grid max-h-[50vh] items-start gap-1 @md/question:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]'
+                : 'max-h-[30vh] space-y-1',
+            )}
             role="listbox"
             aria-label={currentQuestion?.question}
             aria-multiselectable={currentQuestion?.multiSelect || undefined}
@@ -382,6 +380,7 @@ export const AgentUserQuestion = memo(
                   isSelected={isSelected}
                   isFocused={isFocused}
                   isSubmitting={isSubmitting}
+                  picture={option.preview}
                   onSelect={() => {
                     handleOptionClick(currentQuestion.question, option.label, currentQuestionIndex);
                     setFocusedOptionIndex(optIndex);
@@ -412,6 +411,7 @@ export const AgentUserQuestion = memo(
                   isSelected={currentQuestion.question in otherText}
                   isFocused={focusedOptionIndex === currentOptions.length}
                   isSubmitting={isSubmitting}
+                  className="col-span-full"
                   onSelect={() => {
                     handleOtherClick(currentQuestion.question, currentQuestionIndex);
                     setFocusedOptionIndex(currentOptions.length);
@@ -449,7 +449,7 @@ export const AgentUserQuestion = memo(
                     }}
                     disabled={isSubmitting}
                     placeholder="Type your answer…"
-                    className="mt-1 text-sm"
+                    className="col-span-full mt-1 text-sm"
                   />
                 )}
               </>

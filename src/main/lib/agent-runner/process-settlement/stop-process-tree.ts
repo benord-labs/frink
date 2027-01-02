@@ -30,7 +30,8 @@ export async function stopProcessTree(
   graceMs: number,
 ): Promise<void> {
   // A command started since the last note would otherwise end unlinked to the agent.
-  await Promise.race([noteTaskGroupsNow({ teardown: true }), sleep(PRE_STOP_NOTE_MS)]);
+  const noted = noteTaskGroupsNow({ teardown: true, closing: child.pid });
+  await Promise.race([noted, sleep(PRE_STOP_NOTE_MS)]);
   signalProcessTree(child, 'SIGTERM');
   await treeGoneWithin(child, graceMs);
   killProcessTree(child);

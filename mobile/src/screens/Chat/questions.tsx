@@ -23,6 +23,7 @@ import { bareInput } from './Composer';
 import { Fold } from './Decision/fold';
 import { InlineMarkdown } from './Decision/inline-markdown';
 import { Note } from './note';
+import { OptionPicture } from './OptionPicture';
 
 /** "#RRGGBB" at an opacity, so a state colour can tint a rim without a second palette entry. */
 function withAlpha(hex: string, alpha: number): string {
@@ -152,6 +153,7 @@ function OptionRow({
         backgroundColor: selected ? t.accentSoft : pressed ? t.pressed : 'transparent',
       })}
     >
+      {option.preview && <OptionPicture html={option.preview} dark={t.dark} />}
       <View style={{ paddingTop: 1 }}>
         <Icon size={18} color={selected ? t.accent : t.muted} strokeWidth={2} />
       </View>

@@ -1,13 +1,17 @@
 // @vitest-environment happy-dom
-import { cleanup, render } from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createStore, Provider } from 'jotai';
 import { createElement } from 'react';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { remarkChatLinks } from '../lib/chat-links/remark-chat-links';
 import { FILE_LINK_ELEMENT, remarkFileLinks } from '../lib/file-links/remark-file-links';
+import { activePaletteAtom } from '../lib/themes/palette/theme-atoms';
 import { MENTION_ELEMENT, MENTION_REMARK_PLUGINS } from '../lib/mentions/remark-mentions';
 import {
+  ChatMarkdownRenderer,
   getStreamdownComponents,
   MemoizedMarkdown,
   REMARK_PLUGINS,
@@ -67,47 +71,39 @@ describe('REMARK_PLUGINS', () => {
 });
 
 describe('getStreamdownComponents cache', () => {
-  // Unique theme strings per test to avoid cross-test cache coupling for the
-  // distinctness checks (same-input calls still need to hit the real cache).
-  it('returns the same reference for identical (size, codeTheme, isStreaming) — core perf contract', () => {
-    const a = getStreamdownComponents('sm', 'cache-test-same-1', false);
-    const b = getStreamdownComponents('sm', 'cache-test-same-1', false);
+  it('returns the same reference for identical (size, isStreaming) — core perf contract', () => {
+    const a = getStreamdownComponents('sm', false);
+    const b = getStreamdownComponents('sm', false);
     expect(a).toBe(b);
   });
 
   it('returns the same reference across many repeated calls (no unbounded rebuild)', () => {
-    const first = getStreamdownComponents('md', 'cache-test-repeat', true);
+    const first = getStreamdownComponents('md', true);
     for (let i = 0; i < 50; i++) {
-      expect(getStreamdownComponents('md', 'cache-test-repeat', true)).toBe(first);
+      expect(getStreamdownComponents('md', true)).toBe(first);
     }
   });
 
   it('returns a different reference when size changes', () => {
-    const sm = getStreamdownComponents('sm', 'cache-test-size', false);
-    const md = getStreamdownComponents('md', 'cache-test-size', false);
-    const lg = getStreamdownComponents('lg', 'cache-test-size', false);
+    const sm = getStreamdownComponents('sm', false);
+    const md = getStreamdownComponents('md', false);
+    const lg = getStreamdownComponents('lg', false);
     expect(sm).not.toBe(md);
     expect(md).not.toBe(lg);
     expect(sm).not.toBe(lg);
-  });
-
-  it('returns a different reference when codeTheme changes', () => {
-    const dark = getStreamdownComponents('sm', 'cache-test-theme-dark', false);
-    const light = getStreamdownComponents('sm', 'cache-test-theme-light', false);
-    expect(dark).not.toBe(light);
   });
 
   it('returns a different reference when isStreaming toggles (streaming and static need distinct code handlers)', () => {
     // MermaidBlock renders a placeholder while streaming vs. real diagram when
     // static — this distinction is wired through the `code` component, so the
     // cache MUST key on isStreaming.
-    const streaming = getStreamdownComponents('sm', 'cache-test-streaming', true);
-    const staticMode = getStreamdownComponents('sm', 'cache-test-streaming', false);
+    const streaming = getStreamdownComponents('sm', true);
+    const staticMode = getStreamdownComponents('sm', false);
     expect(streaming).not.toBe(staticMode);
   });
 
   it('exposes the full set of markdown tag components (regression guard if someone drops a tag)', () => {
-    const components = getStreamdownComponents('sm', 'cache-test-shape', false);
+    const components = getStreamdownComponents('sm', false);
     // The tags the renderer visibly styles — drop-outs cause unstyled prose.
     const expectedTags = [
       'h1',
@@ -157,5 +153,79 @@ describe('MemoizedMarkdown streaming', () => {
     expect(container.querySelector('pre')).toBe(pre);
     expect(container.querySelector('p')).toBe(intro);
     expect(pre?.textContent).toContain('const b = 2;');
+  });
+});
+
+describe('switching between light and dark', () => {
+  afterEach(cleanup);
+
+  const palette = (syntax: 'github-light' | 'github-dark') =>
+    // SAFETY: the renderer reads only the palette's syntax theme.
+    ({ syntax }) as NonNullable<ReturnType<(typeof activePaletteAtom)['read']>>;
+
+  it.each([
+    [
+      'a finished reply',
+      createElement(MemoizedMarkdown, { id: 'm', content: '```ts\nlet a;\n```' }),
+    ],
+    ['a plan', createElement(ChatMarkdownRenderer, { content: '```ts\nlet a;\n```' })],
+  ])('recolours the code of %s already on screen', async (_, markdown) => {
+    const store = createStore();
+    store.set(activePaletteAtom, palette('github-dark'));
+    const { container } = render(createElement(Provider, { store }, markdown));
+    const colour = () => container.querySelector('code span span')?.getAttribute('style');
+    await waitFor(() => expect(colour()).toBeTruthy());
+    const dark = colour();
+
+    store.set(activePaletteAtom, palette('github-light'));
+
+    await waitFor(() => {
+      expect(colour()).toBeTruthy();
+      expect(colour()).not.toBe(dark);
+    });
+  });
+
+  it('keeps a picture that was loaded', () => {
+    const store = createStore();
+    store.set(activePaletteAtom, palette('github-dark'));
+    const content = '![Photo](https://example.org/photo.png)';
+    const { container } = render(
+      createElement(Provider, { store }, createElement(MemoizedMarkdown, { id: 'm', content })),
+    );
+    fireEvent.click(screen.getByRole('button'));
+    const picture = container.querySelector('img');
+    expect(picture).not.toBeNull();
+
+    act(() => store.set(activePaletteAtom, palette('github-light')));
+
+    expect(container.querySelector('img')).toBe(picture);
+  });
+});
+
+describe('a numbered list', () => {
+  afterEach(cleanup);
+
+  it.each([
+    ['ends at 99', 90, 10, false],
+    ['reaches 100 from a later start', 90, 11, true],
+    ['has a hundred items', 1, 100, true],
+  ])('has room for its numbers when it %s', (_, start, count, isWide) => {
+    const content = Array.from({ length: count }, (_item, i) => `${start + i}. Step`).join('\n');
+    const { container } = render(createElement(MemoizedMarkdown, { id: 'm', content }));
+    expect(container.querySelectorAll('li')).toHaveLength(count);
+    expect(container.querySelector('ol')?.classList.contains('pl-8.5')).toBe(isWide);
+  });
+});
+
+describe('a checklist', () => {
+  afterEach(cleanup);
+
+  it('is written in the same text as any other list', () => {
+    const { container } = render(
+      createElement(MemoizedMarkdown, { id: 'm', content: '- [x] Photos\n- [ ] Prices' }),
+    );
+    const item = container.querySelector('.task-list-item');
+    expect(item?.querySelector('input')).toBeTruthy();
+    expect(item?.parentElement).toHaveClass('contains-task-list', 'text-sm');
   });
 });

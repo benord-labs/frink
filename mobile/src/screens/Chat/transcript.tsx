@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
-import { ArrowDown, History, MessageSquare } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, History, MessageSquare, type LucideIcon } from 'lucide-react-native';
 import type { MobileActivity, MobileChatDetail } from '@frink/shared/types/remote/mobile';
 import type { PendingMessage } from '../../lib/chat/pending';
 import { EmptyState } from '../../ui/list';
@@ -167,34 +167,61 @@ export function Transcript({
   );
 }
 
-/** Floats above the composer once the reader has scrolled away from the newest message.
- *  The arrow sits in a View: a bare svg paints under the web preview's blur layer. */
-export function LatestChip({ onPress }: { onPress: () => void }) {
+function JumpPart({
+  label,
+  accessibilityLabel = label,
+  icon: Icon,
+  onPress,
+}: {
+  label: string;
+  accessibilityLabel?: string;
+  icon: LucideIcon;
+  onPress: () => void;
+}) {
   const t = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Latest"
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
-      style={({ pressed }) => ({ alignSelf: 'center', opacity: pressed ? 0.8 : 1 })}
+      hitSlop={{ top: 6, bottom: 6 }}
+      style={({ pressed }) => ({
+        minHeight: 36,
+        paddingHorizontal: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        opacity: pressed ? 0.6 : 1,
+      })}
     >
-      <GlassSurface
-        style={{
-          height: 36,
-          paddingHorizontal: 14,
-          borderRadius: radius.pill,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 6,
-        }}
-      >
-        <View>
-          <ArrowDown size={15} color={t.text} strokeWidth={2.2} />
-        </View>
-        <Text variant="secondary" style={{ fontWeight: '600' }}>
-          Latest
-        </Text>
-      </GlassSurface>
+      {/* A bare svg paints under the web preview's blur layer. */}
+      <View>
+        <Icon size={15} color={t.text} strokeWidth={2.2} />
+      </View>
+      <Text variant="secondary" style={{ fontWeight: '600' }}>
+        {label}
+      </Text>
     </Pressable>
+  );
+}
+
+/** Floats above the composer once the reader has scrolled away from the newest message. */
+export function JumpBar({ onOwn, onLatest }: { onOwn?: () => void; onLatest: () => void }) {
+  const t = useTheme();
+  return (
+    <GlassSurface style={{ alignSelf: 'center', borderRadius: radius.pill, flexDirection: 'row' }}>
+      {onOwn && (
+        <>
+          <JumpPart
+            label="Your message"
+            accessibilityLabel="Go up to your message"
+            icon={ArrowUp}
+            onPress={onOwn}
+          />
+          <View style={{ width: 1, marginVertical: 10, backgroundColor: t.border }} />
+        </>
+      )}
+      <JumpPart label="Latest" icon={ArrowDown} onPress={onLatest} />
+    </GlassSurface>
   );
 }

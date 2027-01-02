@@ -274,6 +274,10 @@ export type MobileChatSummary = MobileChat & {
   projectName: string | null;
   /** A plan in it waits for the user's Approve. Older computers omit it. */
   planOpen?: boolean;
+  /** What it asks or said last, in one line. Older computers omit it, as do chats with no reply since. */
+  says?: string;
+  /** What it waits on the person for, when it does. Older computers omit it. */
+  waits?: string;
 };
 export type MobileProject = { id: string; name: string; lastActiveAt: string | null };
 export type MobilePage<T> = { items: T[]; hasMore: boolean };
@@ -281,7 +285,7 @@ export type MobilePage<T> = { items: T[]; hasMore: boolean };
  * join to its `text`, which a phone without badges shows as it is. */
 export type MobileTextRun = {
   text: string;
-  mention?: 'file' | 'folder' | 'skill' | 'agent' | 'tool';
+  mention?: 'file' | 'folder' | 'skill' | 'agent' | 'tool' | 'chat';
 };
 export type MobileMessagePart =
   | { type: 'text'; text: string; runs?: MobileTextRun[] }
@@ -406,7 +410,8 @@ export type MobileChatChanges = {
   files: MobileChangedFile[];
   truncated: boolean;
 };
-export type MobileResponses = MobileBotResponses & {
+type BotAndPeekResponses = MobileBotResponses & MobilePeekResponses;
+export type MobileResponses = BotAndPeekResponses & {
   overview: MobileOverview;
   flows: MobileFlow[];
   flow: {
@@ -447,9 +452,6 @@ export type MobileResponses = MobileBotResponses & {
   /** A data URL, or null when the app has no icon. */
   appIcon: { image: string | null };
   appUnopened: { ok: true };
-  chatPeeks: MobilePeekResponses['chatPeeks'];
-  answerPeek: MobilePeekResponses['answerPeek'];
-  undoPeek: MobilePeekResponses['undoPeek'];
 };
 
 export const MOBILE_API_VERSION = 3;

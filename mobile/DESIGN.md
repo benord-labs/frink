@@ -44,9 +44,10 @@ claims. Measurements are visual estimates at a 390 by 844 logical viewport.
    The bot's own chat is the exception: both sides speak in bubbles, yours in its colour.
    Your apps are one row of buttons under the bot's, scrolling sideways, and no row when
    there are none. An app fills the screen under a header with close, back and reload.
-   A chat's line ends in one state, in the desktop sidebar's words and colours: Waiting, Plan,
-   Running, Background, then its task's; its age when there is none. Projects are A to Z, chats
-   without one last, and closed projects stay closed.
+   A chat is its name over what it said last, or what it asks you. Its name's line ends in one
+   state, in the desktop sidebar's words and colours: Waiting, Plan, Running, Background, then its
+   task's; its age when there is none. Recent opens with the chats that wait for you. Projects are
+   A to Z, chats without one last, and closed projects stay closed.
 3. The composer uses Frink glass, a 25pt radius, a small send button and a compact
    tools row. Project, mode and Auto sit above it, also while Frink works. Picked photos
    show as small squares. Root launch leaves the keyboard closed. Drafts, attachment

@@ -335,6 +335,8 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
       return { effort: effort as import('@anthropic-ai/claude-agent-sdk').Options['effort'] };
     })(),
     settings: flagSettings,
+    // Claude may draw the choices of a question about looks; `safePicture` checks each drawing.
+    toolConfig: { askUserQuestion: { previewFormat: 'html' as const } },
     // SDK betas (e.g. 1M context window: 'context-1m-2025-08-07')
     ...(settings?.betas?.length && {
       betas: settings.betas as import('@anthropic-ai/claude-agent-sdk').SdkBeta[],
@@ -344,15 +346,12 @@ export async function buildClaudeSessionSpec(inputs: ClaudeSessionSpecInputs) {
     ...homeSpawn(subChatId),
   };
   // Log the resolved SDK configuration before calling Claude
-  const resolvedModel = (sdkOptions as Record<string, unknown>).model ?? 'sonnet';
-  const thinkingOpt = (sdkOptions as Record<string, unknown>).thinking;
+  const { model, thinking, maxThinkingTokens, betas } = sdkOptions as Record<string, unknown>;
   const resolvedThinking =
-    thinkingOpt !== undefined
-      ? JSON.stringify(thinkingOpt)
-      : String((sdkOptions as Record<string, unknown>).maxThinkingTokens ?? 'off');
-  const resolvedBetas = ((sdkOptions as Record<string, unknown>).betas as string[]) ?? [];
+    thinking !== undefined ? JSON.stringify(thinking) : String(maxThinkingTokens ?? 'off');
+  const resolvedBetas = (betas as string[]) ?? [];
   log.info(
-    `[Socket Executor] SDK call: model=${resolvedModel}, thinking=${resolvedThinking}, effort=${settings?.effort ?? 'default'}, betas=[${resolvedBetas.join(',')}], resume=${shouldResumeClaudeSession}, mode=${mode}, permissionMode=${resolvePermissionMode(mode, nativeAutoReview)}`,
+    `[Socket Executor] SDK call: model=${model ?? 'sonnet'}, thinking=${resolvedThinking}, effort=${settings?.effort ?? 'default'}, betas=[${resolvedBetas.join(',')}], resume=${shouldResumeClaudeSession}, mode=${mode}, permissionMode=${resolvePermissionMode(mode, nativeAutoReview)}`,
   );
   return {
     options: sdkOptions,

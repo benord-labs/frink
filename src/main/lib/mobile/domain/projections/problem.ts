@@ -6,7 +6,7 @@ import {
 import { CUT_OFF, NO_ANSWER, TOO_LONG } from '../../../sub-agents/problems';
 
 /** Stands for an error in a provider's own words, which may name files or quote what a command said. */
-export const RESPONSE_FAILED = 'The response failed. Open Frink on your computer to see why.';
+const RESPONSE_FAILED = 'The response failed. Open Frink on your computer to see why.';
 
 const FRINKS_OWN: ReadonlySet<string> = new Set([NO_ANSWER, TOO_LONG, CUT_OFF]);
 /** How a limit that ends a turn with an error starts, beside the notices a reply itself holds. */

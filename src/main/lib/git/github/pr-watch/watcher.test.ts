@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 import { setPreference } from '../../../db/repos/composer-settings';
 import { getPrWatchRow, insertPrWatch, listPrWatchRows } from '../../../db/repos/pr-watches';
 import { seedParent, seedSubAgent } from '../../../db/repos/sub-agents/test-fixtures';
+import * as subChatMessages from '../../../db/repos/sub-chat-messages';
 import * as schema from '../../../db/schema';
 import { freshDb, type TestDb } from '../../../db/test-utils/fresh-db';
 import { ChatBusyError, DuplicateMessageError } from '../../../socket/execution/send-admission';
@@ -466,6 +467,17 @@ describe('PrWatcher after a merge', () => {
     current = merged();
     watcher.noteFocus();
     await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it('reads a chat once on window focus, however many of its pull requests are watched', () => {
+    const readTail = vi.spyOn(subChatMessages, 'readTranscriptTail');
+    for (const number of [7, 8, 9]) watch({ prUrl: `https://github.com/o/r/pull/${number}` });
+    promise();
+
+    watcher.noteFocus();
+
+    expect(readTail).toHaveBeenCalledTimes(1);
+    readTail.mockRestore();
   });
 });
 

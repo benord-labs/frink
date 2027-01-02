@@ -32,6 +32,7 @@ import * as FlowPatch from '../../../lib/flows/flow-change-tool';
 import { chatMarkdownModeAtom, showMessageJsonAtom } from '../atoms';
 import { BotReply } from '../bot-chat/BotReply';
 import { ChatArtifactCard } from '../ChatArtifactCard';
+import { TurnPictures } from '../ChatArtifactCard/TurnPictures';
 import { HtmlArtifactCard } from '../HtmlArtifactCard';
 import { LinkedChats } from '../LinkedChats';
 import { cn } from '../../../lib/utils';
@@ -566,6 +567,9 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
   );
 
   if (!message) return null;
+  const turnPictures = hoistedCollapsedEntries.flatMap(({ part }) =>
+    isChatArtifactPart(part) ? [part.data] : [],
+  );
   const workLogContext = { chatStatus: status, subChatId, nestedToolIds, renderPart };
 
   return (
@@ -598,11 +602,16 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
           )}
 
           {/* Durable artifacts remain visible after the turn's generic execution steps collapse. */}
-          {hoistedCollapsedEntries.map(({ index, part }) => (
-            <Fragment key={`hoisted-artifact-${message.id}-${index}`}>
-              {renderPart(part, index)}
-            </Fragment>
-          ))}
+          {hoistedCollapsedEntries.map(({ index, part }) =>
+            isChatArtifactPart(part) ? null : (
+              <Fragment key={`hoisted-artifact-${message.id}-${index}`}>
+                {renderPart(part, index)}
+              </Fragment>
+            ),
+          )}
+          {turnPictures.length > 0 && (
+            <TurnPictures pictures={turnPictures} useReadImage={useReadImageFile} />
+          )}
 
           <WorkLog segments={finalSegments} isLive={isLiveMessage} {...workLogContext} />
         </LinkedChats>

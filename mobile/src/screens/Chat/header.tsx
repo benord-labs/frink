@@ -100,7 +100,12 @@ function ChatSubtitle({ kind, project, ...live }: Omit<TitleInfo, 'name' | 'bot'
       {words.length > 0 && state && <Dot />}
       {state?.color === 'accent' && <PulseDot color={t.accent} size={6} />}
       {state && (
-        <Text variant="label" color={state.color} style={{ fontWeight: '500' }}>
+        <Text
+          variant="label"
+          color={state.color}
+          numberOfLines={1}
+          style={{ fontWeight: '500', flexShrink: 1 }}
+        >
           {state.words}
         </Text>
       )}

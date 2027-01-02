@@ -15,6 +15,9 @@ const anthropicImage = z.object({
   source: z.object({ data: z.string() }),
 });
 
+/** What Claude's Read tool returns for an image file. */
+const readImage = z.object({ type: z.literal('image'), file: z.object({ base64: z.string() }) });
+
 /** Objects and arrays visited so far. */
 type Walk = { nodes: number };
 
@@ -26,11 +29,13 @@ function placeholder(mimeType: Json | undefined): ImagePlaceholder {
   return block;
 }
 
-/** The placeholder for an image block: MCP `{type, data, mimeType}` or Anthropic `{type, source: {data}}`. */
+/** The placeholder for an image block: MCP `{type, data, mimeType}`, Anthropic
+ * `{type, source: {data}}` or Claude Read `{type, file: {base64, type}}`. */
 function omittedImage(block: JsonObject): ImagePlaceholder | null {
   if (block.type !== 'image') return null;
   if (mcpImage.safeParse(block).success) return placeholder(block.mimeType);
-  const { source } = block;
+  const { source, file } = block;
+  if (readImage.safeParse(block).success && isJsonObject(file)) return placeholder(file.type);
   if (!anthropicImage.safeParse(block).success || !isJsonObject(source)) return null;
   return placeholder(source.media_type);
 }
