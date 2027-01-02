@@ -327,6 +327,18 @@ describe('AgentUserMessageBubble', () => {
     expect(bubble?.previousElementSibling).toBe(screen.getByRole('button', { name: 'Revert' }));
   });
 
+  it('keeps its action on a task sent without any words', () => {
+    extractTaskBubbleDataMock.mockReturnValue({
+      taskData: { taskTitle: 'Task A' },
+      fullPrompt: '',
+    });
+    render(
+      <AgentUserMessageBubble messageId="g2" textContent="task" action={<button>Revert</button>} />,
+    );
+    expect(screen.getByTestId('task-bubble')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Revert' })).toHaveLength(1);
+  });
+
   it('shows a picture sent on its own as the message, with its action and no label', () => {
     render(
       <AgentUserMessageBubble

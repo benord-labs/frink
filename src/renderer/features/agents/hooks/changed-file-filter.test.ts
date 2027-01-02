@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shouldSkipChangedFilePart } from './changed-file-filter';
+import { changedPaths, shouldSkipChangedFilePart } from './changed-file-filter';
 
 describe('shouldSkipChangedFilePart', () => {
   it('skips permission-denied writes', () => {
@@ -55,5 +55,18 @@ describe('shouldSkipChangedFilePart', () => {
     );
     expect(shouldSkipChangedFilePart({ type: 'tool-Write' })).toBe(false);
     expect(shouldSkipChangedFilePart({ type: 'tool-Unknown' })).toBe(false);
+  });
+});
+
+describe('changedPaths', () => {
+  it('names a notebook that was edited, and no file of an edit that failed', () => {
+    const done = { state: 'output-available', output: {} } as const;
+    const failed = { state: 'output-error', output: {} } as const;
+    expect(
+      changedPaths([
+        { type: 'tool-NotebookEdit', input: { notebook_path: '/shop/sales.ipynb' }, ...done },
+        { type: 'tool-Edit', input: { changes: [{ path: '/shop/total.ts' }] }, ...failed },
+      ]),
+    ).toEqual(['/shop/sales.ipynb']);
   });
 });
