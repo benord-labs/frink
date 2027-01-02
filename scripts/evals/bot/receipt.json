@@ -1,6 +1,6 @@
 {
   "chat": {
-    "hash": "c393a808fa2ea353",
+    "hash": "a9520aaa4e687464",
     "shownBy": "app-may-always"
   },
   "job": {
@@ -9,6 +9,10 @@
   },
   "tool answer": {
     "hash": "f7a4e934945994f9",
+    "shownBy": "app-may-always"
+  },
+  "tool schedule": {
+    "hash": "d9bdd5afac06d07d",
     "shownBy": "app-may-always"
   }
 }

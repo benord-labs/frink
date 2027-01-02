@@ -120,12 +120,12 @@ describe('a look the bot sets for itself', () => {
     ]);
   });
 
-  it('is signed in nowhere when it may go to any site', async () => {
+  it('is signed in nowhere when it may go to any site, as the task before it', async () => {
     host.agent = looksOn;
     await runTask({ sites: 'any' });
     await goOn();
     expect(host.sent.map(({ chatId }) => store.isSignedOutChat(host.db, chatId))).toEqual([
-      false,
+      true,
       true,
     ]);
   });

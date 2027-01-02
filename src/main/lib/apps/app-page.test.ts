@@ -314,15 +314,14 @@ describe('a page of a job the bot does', () => {
     return partition;
   }
 
-  it('is signed in nowhere when an app’s news may send it to any site', async () => {
-    const partition = await partitionOf('news:1', 'any');
+  it.each(['news:1', 'due:1'])('is signed in nowhere when %s may go to any site', async (key) => {
+    const partition = await partitionOf(key, 'any');
     expect(partition).toBe('frink-signed-out');
     // Electron keeps on disk only what begins with this.
     expect(partition).not.toMatch(/^persist:/);
   });
 
-  it('is signed in as the owner for a set time, and on the sites the owner agreed to', async () => {
-    expect(await partitionOf('due:1', 'any')).toBe('persist:frink-browser');
+  it('is signed in as the owner on the sites the owner agreed to', async () => {
     expect(await partitionOf('news:1', [SITE])).toBe('persist:frink-browser');
   });
 });

@@ -103,10 +103,9 @@ export const isUnasked = ({ own }: Pick<StoredRoutine, 'own'>): boolean => !!own
 export const lookNumber = ({ sourceKind, key }: Pick<BotJobRow, 'sourceKind' | 'key'>): number =>
   sourceKind === 'routine' && key.startsWith(LOOK_KEY) ? parseInt(key.slice(LOOK_KEY.length)) : 0;
 
-/** Whether a job browses signed in nowhere. What an app says may be a stranger's words, and one that
- * may go to any site could take there what it saw in the owner's accounts. */
-export const isSignedOut = (job: Pick<BotJobRow, 'sourceKind' | 'key' | 'sites'>): boolean =>
-  (isNewsRun(job) || lookNumber(job) > 0) && job.sites === 'any';
+/** Whether a job browses signed in nowhere. One that may go to any site could take there what it saw in
+ * the owner's accounts, and it is set up without a yes. */
+export const isSignedOut = ({ sites }: Pick<BotJobRow, 'sites'>): boolean => sites === 'any';
 
 /** States a job can still leave. */
 export const OPEN_STATES: BotJobState[] = ['waiting', 'queued', 'running', 'needs_you'];
