@@ -15,6 +15,7 @@ import type {
 } from '../../../../shared/types/browser';
 import { noteSiteRead } from '../../bot/site-turns';
 import { chooseDevServer } from '../../browser/dev-servers';
+import { turnsSoFar } from '../../browser/hand-over';
 import { cleanPageText, wrapPageText } from '../../browser/safety';
 import type { BrowserPage, BrowserSession } from '../../browser/types';
 import { artifactToolResult, type McpContentBlock, type McpToolResult } from '../tool-result';
@@ -315,6 +316,7 @@ export async function browserOpen(
   ctx: BrowserToolContext,
   deps: BrowserToolDeps,
 ): Promise<McpToolResult> {
+  const turns = turnsSoFar(ctx.chatId);
   const target = await openTarget(input, ctx, deps);
   if (isResult(target)) return target;
   const decision = target.origin ? await deps.gate(ctx, 'site', target.origin) : null;
@@ -325,7 +327,8 @@ export async function browserOpen(
   if (refused) return refused;
   // Shown only once awake: showing a sleeping page loads the site it was on.
   if (input.show) session.selectPage(page.id);
-  const env: PageEnv = { ctx, deps, session, page, origin: target.origin, navGen: page.cdp.navGen };
+  const { navGen } = page.cdp;
+  const env: PageEnv = { ctx, deps, session, page, origin: target.origin, navGen, turns };
   return goTo(env, target.url, 'load', decision?.via);
 }
 
@@ -372,6 +375,7 @@ export async function browserNavigate(
   deps: BrowserToolDeps,
 ): Promise<McpToolResult> {
   if (!input.url) return navigateHistory(input, ctx, deps);
+  const turns = turnsSoFar(ctx.chatId);
   const url = normalizeAgentUrl(input.url).href;
   const origin = toOrigin(url);
   const decision = origin ? await deps.gate(ctx, 'site', origin) : null;
@@ -380,7 +384,7 @@ export async function browserNavigate(
   if (isResult(found)) return found;
   const refused = await claimForLoad(ctx, deps, found.session, found.page);
   if (refused) return refused;
-  const env: PageEnv = { ctx, deps, ...found, origin, navGen: found.page.cdp.navGen };
+  const env: PageEnv = { ctx, deps, ...found, origin, navGen: found.page.cdp.navGen, turns };
   return goTo(env, url, input.waitUntil ?? 'load', decision?.via);
 }
 

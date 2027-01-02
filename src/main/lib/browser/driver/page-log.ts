@@ -250,6 +250,11 @@ export class PageLog {
     for (const listener of this.listeners) listener();
   }
 
+  /** Drops what was logged while no agent may see the page. */
+  forget(): void {
+    this.entries = [];
+  }
+
   /** Entries newer than `cursor`, newest `max` kept; repeats collapse into one item. */
   drainSince(cursor: number, max = 40): PageLogDrain {
     const oldestSeq = this.entries[0]?.seq ?? this.seq + 1;

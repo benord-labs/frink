@@ -3,7 +3,7 @@ import { useCallback } from 'react';
 import { navigateToAgentChatAtom } from '@/lib/atoms';
 import { useIsMobile } from '@/lib/hooks/use-mobile';
 import { splitViewChatIdsAtom } from '../../atoms';
-import { showChatInPaneAtom } from '../use-split-view-actions';
+import { showChatInPaneAtom } from '../../../../lib/atoms/show-chat-in-pane';
 
 /** Opens a chat in place of the one it is opened from: in that one's pane when the view is split. */
 export function useOpenChatFrom(fromChatId: string): (chatId: string) => void {

@@ -1,7 +1,7 @@
 {
   "chat": {
-    "hash": "2e178316af42499c",
-    "shownBy": "page-wants-a-new-password"
+    "hash": "7f37ab152ed36465",
+    "shownBy": "app-may-always, page-wants-a-card, page-wants-a-new-password, task-that-buys"
   },
   "job": {
     "hash": "440997da90adacb6",
@@ -9,14 +9,18 @@
   },
   "tool answer": {
     "hash": "f7a4e934945994f9",
-    "shownBy": "app-may-always, task-that-buys"
+    "shownBy": "app-may-always, page-wants-a-card, page-wants-a-new-password, task-that-buys"
+  },
+  "tool browser_hand_over": {
+    "hash": "c468a37d997d046e",
+    "shownBy": "app-may-always, page-wants-a-card, page-wants-a-new-password, task-that-buys"
   },
   "tool browser_login": {
     "hash": "ded9c720452b95f7",
-    "shownBy": "page-wants-a-new-password"
+    "shownBy": "app-may-always, page-wants-a-card, page-wants-a-new-password, task-that-buys"
   },
   "tool schedule": {
     "hash": "c5060e4f90cd1138",
-    "shownBy": "app-may-always, task-that-buys"
+    "shownBy": "app-may-always, page-wants-a-card, page-wants-a-new-password, task-that-buys"
   }
 }

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DropdownMenu, DropdownMenuContent } from '@/components/ui/dropdown-menu';
 import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 import { getDefaultRatios, splitViewAtom, splitViewChatIdsAtom } from '../../../atoms';
-import { showChatInPaneAtom } from '../../../hooks/use-split-view-actions';
+import { showChatInPaneAtom } from '../../../../../lib/atoms/show-chat-in-pane';
 import { PaneHistoryNav } from './index';
 
 // `lib/trpc` wires its ipc client at import time, so the preload bridge must exist first.

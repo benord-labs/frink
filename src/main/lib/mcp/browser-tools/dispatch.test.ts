@@ -29,6 +29,7 @@ import {
 import { openBotScope, resetBotScopesForTests } from '../../bot/scope';
 import { forgetSiteTurns, waitForSite } from '../../bot/site-turns';
 import { PageLog } from '../../browser/driver/page-log';
+import { declineTurn, startTurn } from '../../browser/hand-over';
 import { forgetScrubForTests, hideFromAgents } from '../../browser/logins/scrub';
 import type {
   AgentLease,
@@ -50,7 +51,8 @@ import {
   dispatchBrowserToolCall,
   endBrowserTurn,
 } from '.';
-import { type BrowserDriver, NOT_A_WEB_PAGE } from './runtime';
+import type { BrowserDriver } from './real-driver';
+import { NOT_A_WEB_PAGE, OWNERS_TURN } from './runtime';
 
 /** A page's contents: lease throttling, the overlay world and human input. */
 class FakeContents extends EventEmitter {
@@ -1101,6 +1103,57 @@ function withoutSession(h: Harness): void {
   const registry = h.deps.registry();
   h.deps.registry = () => ({ ...registry, getSession: () => null });
 }
+
+/** The owner gets a turn on another page of the chat, and it ends again. */
+function wholeTurn(): void {
+  const order: string[] = [];
+  const session = new FakeSession('c1', order);
+  const page = new FakePage('theirs', 's2', 'https://shop.test/pay', order);
+  const asked = { kind: 'payment' as const, askedBy: 'Pip', host: 'shop.test', isLocal: false };
+  const info = { ...asked, chatId: 'c1' };
+  startTurn({ info, subChatId: 's2', session, page, onEnd: () => undefined });
+  declineTurn('c1');
+}
+
+describe("an owner's turn that begins and ends while an action waits", () => {
+  const START = 'http://localhost:3000/';
+  const ACTIONS: ToolCall[] = [
+    ['browser_open', { url: 'http://localhost:4000/' }],
+    ['browser_navigate', { url: 'http://localhost:4000/' }],
+    ['browser_navigate', { action: 'back' }],
+    ['browser_act', { action: 'click', ref: 'e1' }],
+  ];
+
+  it.each(ACTIONS)('leaves the page as it is after the card for a site: %s %o', async (...action) => {
+    const h = harness({
+      gate: async () => {
+        wholeTurn();
+        return { allowed: true, via: 'rule' };
+      },
+    });
+    const page = h.session.add('p1', 's1', START);
+    expect(texts(await call(h, ...action))).toBe(OWNERS_TURN);
+    expect([page.url, page.calls, h.order.filter((one) => one.startsWith('act:'))]).toEqual([
+      START,
+      [],
+      [],
+    ]);
+  });
+
+  it.each(ACTIONS)('leaves the page as it is after the wait for the user: %s %o', async (...action) => {
+    const h = harness();
+    h.deps.driver.typingSecret = async () => {
+      wholeTurn();
+      return false;
+    };
+    const page = h.session.add('p1', 's1', START);
+    page.tier = 'visible';
+    onGuestInput(page, { type: 'keyDown' } as InputEvent);
+    expect(texts(await call(h, ...action))).toBe(OWNERS_TURN);
+    expect([page.url, h.order.filter((one) => one.startsWith('act:'))]).toEqual([START, []]);
+    expect(page.calls.filter((one) => one.startsWith('history:'))).toEqual([]);
+  });
+});
 
 describe('browser_navigate', () => {
   it('loads a URL gated on where it goes, and moves through history on its own page', async () => {

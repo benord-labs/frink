@@ -7,6 +7,7 @@ export const BROWSER_TOOL_NAMES = [
   'browser_navigate',
   'browser_snapshot',
   'browser_act',
+  'browser_hand_over',
   'browser_login',
   'browser_screenshot',
   'browser_evaluate',

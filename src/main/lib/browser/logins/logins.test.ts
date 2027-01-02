@@ -148,7 +148,7 @@ describe('code an agent runs in a page', () => {
   it('may not run where a login was typed, until the page shows something else', () => {
     const page = fakePage();
     noteTyped(page);
-    expect(refusePageCode(page)).toMatch('typed a login into this page');
+    expect(refusePageCode(page)).toMatch('typed into this page');
     page.cdp.navGen += 1;
     expect(refusePageCode(page)).toBeNull();
   });

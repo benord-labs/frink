@@ -9,7 +9,7 @@ import {
   splitViewAtom,
   swapAllPaneStateAtom,
 } from '../atoms';
-import { showChatInPaneAtom } from './use-split-view-actions';
+import { showChatInPaneAtom } from '../../../lib/atoms/show-chat-in-pane';
 
 function split(chatIds: (string | null)[], activePaneIndex = 0): SplitViewState {
   return {

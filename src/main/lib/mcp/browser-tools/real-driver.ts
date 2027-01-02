@@ -1,8 +1,60 @@
-import { BrowserCdp, resolvePoint, runBrowserAction, runGuarded, snapshotPage, writtenOn } from '../../browser/driver';
+import type { Written } from '../../../../shared/lib/browser/written';
+import {
+  type ActTarget,
+  BrowserCdp,
+  type BrowserActResult,
+  type MaySend,
+  type PageBinding,
+  type ResolvedPoint,
+  resolvePoint,
+  runBrowserAction,
+  runGuarded,
+  type SnapshotOptions,
+  snapshotPage,
+  writtenOn,
+} from '../../browser/driver';
 import { fieldState } from '../../browser/driver/input';
 import { settle } from '../../browser/driver/settle';
 import type { BrowserPage } from '../../browser/types';
-import type { BrowserDriver, EvaluateOutcome } from './runtime';
+import type { WatchedLog } from '../../browser/watch';
+import type { BrowserActInput, BrowserEvaluateInput } from './schemas';
+
+type EvaluateOutcome =
+  | { ok: true; json: string; held?: undefined }
+  /** `hasRun` when the script did everything up to the press that was stopped. */
+  | { ok: false; error: string; held?: Written; hasRun?: boolean };
+
+/** Everything the tools do to a page's contents; tests replace it with a fake. Reads and input are
+ * bound to the checked document and throw PageNavigatedError once the page shows another. */
+export type BrowserDriver = {
+  snapshot(
+    page: BrowserPage,
+    opts: SnapshotOptions,
+    binding: PageBinding,
+  ): Promise<{ text: string; truncated: boolean }>;
+  act(
+    page: BrowserPage,
+    input: BrowserActInput,
+    signal: AbortSignal,
+    binding: PageBinding,
+    /** Asked before a step that could send a message; without it none is held. */
+    maySend?: MaySend,
+  ): Promise<BrowserActResult>;
+  evaluate(
+    page: BrowserPage,
+    script: Omit<BrowserEvaluateInput, 'pageId'>,
+    signal: AbortSignal,
+    binding: PageBinding,
+    maySend?: MaySend,
+  ): Promise<EvaluateOutcome>;
+  /** Where a target is, without acting on it; null when it cannot be found right now. */
+  point(page: BrowserPage, target: ActTarget): Promise<ResolvedPoint | null>;
+  /** Whether the focused element is a password or another secret field. */
+  typingSecret(page: BrowserPage): Promise<boolean>;
+  /** Waits for a history move or reload the page just started. */
+  settle(page: BrowserPage): Promise<void>;
+  log(page: BrowserPage): WatchedLog;
+};
 
 const EVALUATE_TIMEOUT_MS = 10_000;
 const WOULD_SEND = 'It would send a message.';

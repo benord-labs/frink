@@ -20,15 +20,14 @@ import { listDevServers } from '../../browser/dev-servers';
 import {
   type ActTarget,
   agentLease,
-  type BrowserActResult,
   mainFrameOrigin,
   type MaySend,
   PAGE_NAVIGATED,
   type PageBinding,
   type ResolvedPoint,
-  type SnapshotOptions,
 } from '../../browser/driver';
 import { syncEmulation } from '../../browser/emulation';
+import { turnsSoFar } from '../../browser/hand-over';
 import {
   type BrowserGrantDecision,
   type BrowserToolClass,
@@ -39,14 +38,13 @@ import {
   wrapPageText,
 } from '../../browser/safety';
 import type { AgentLease, BrowserPage, BrowserRegistry, BrowserSession } from '../../browser/types';
-import { takeAgentProblems, takeDownloadLines, type WatchedLog } from '../../browser/watch';
+import { takeAgentProblems, takeDownloadLines } from '../../browser/watch';
 import { publishChatArtifact, saveScreenshotArtifact } from '../../chat-artifacts';
 import { subChatArtifactsDir } from '../../chat-artifacts/store';
 import { pastedDirFor } from '../../claude/pasted-files';
 import { type McpContentBlock, type McpToolResult, toolResult } from '../tool-result';
-import { REAL_DRIVER } from './real-driver';
+import { type BrowserDriver, REAL_DRIVER } from './real-driver';
 import { trackTurnPage } from './turn';
-import type { BrowserActInput, BrowserEvaluateInput } from './schemas';
 
 /** The slice of the MCP server's execution context the browser tools read. */
 export type BrowserToolContext = {
@@ -61,43 +59,6 @@ export type BrowserToolContext = {
   isFlowDrivenTurn?: boolean;
   autoReviewTools?: boolean;
   abortSignal?: AbortSignal;
-};
-
-export type EvaluateOutcome =
-  | { ok: true; json: string; held?: undefined }
-  /** `hasRun` when the script did everything up to the press that was stopped. */
-  | { ok: false; error: string; held?: Written; hasRun?: boolean };
-
-/** Everything the tools do to a page's contents; tests replace it with a fake. Reads and input are
- * bound to the checked document and throw PageNavigatedError once the page shows another. */
-export type BrowserDriver = {
-  snapshot(
-    page: BrowserPage,
-    opts: SnapshotOptions,
-    binding: PageBinding,
-  ): Promise<{ text: string; truncated: boolean }>;
-  act(
-    page: BrowserPage,
-    input: BrowserActInput,
-    signal: AbortSignal,
-    binding: PageBinding,
-    /** Asked before a step that could send a message; without it none is held. */
-    maySend?: MaySend,
-  ): Promise<BrowserActResult>;
-  evaluate(
-    page: BrowserPage,
-    script: Omit<BrowserEvaluateInput, 'pageId'>,
-    signal: AbortSignal,
-    binding: PageBinding,
-    maySend?: MaySend,
-  ): Promise<EvaluateOutcome>;
-  /** Where a target is, without acting on it; null when it cannot be found right now. */
-  point(page: BrowserPage, target: ActTarget): Promise<ResolvedPoint | null>;
-  /** Whether the focused element is a password or another secret field. */
-  typingSecret(page: BrowserPage): Promise<boolean>;
-  /** Waits for a history move or reload the page just started. */
-  settle(page: BrowserPage): Promise<void>;
-  log(page: BrowserPage): WatchedLog;
 };
 
 export type BrowserToolDeps = {
@@ -198,6 +159,8 @@ export type PageEnv = {
   origin: string | null;
   /** The page's document generation when `origin` was checked. */
   navGen: number;
+  /** How many turns the owner had in this chat by then. */
+  turns: number;
 };
 
 /** The document a driver call may touch: the one `env` was checked on, plus frames of sites with
@@ -321,19 +284,20 @@ export function findPage(
 }
 
 /** The document an origin check is made on; a discarded page has none until it wakes. */
-type CheckedDocument = { origin: string | null; navGen: number | null };
+type CheckedDocument = { origin: string | null; navGen: number | null; turns: number };
 
-function checkedDocument(page: BrowserPage): CheckedDocument {
-  return { origin: pageOrigin(page), navGen: page.tier === 'discarded' ? null : page.cdp.navGen };
+function checkedDocument({ chatId }: BrowserToolContext, page: BrowserPage): CheckedDocument {
+  const navGen = page.tier === 'discarded' ? null : page.cdp.navGen;
+  return { origin: pageOrigin(page), navGen, turns: turnsSoFar(chatId) };
 }
 
 /** The env bound to the checked document (a woken page's first one), or the refusal once the page
  * shows another, even of the same site. */
 function boundEnv(
-  env: Omit<PageEnv, 'origin' | 'navGen'>,
+  env: Omit<PageEnv, keyof CheckedDocument>,
   checked: CheckedDocument,
 ): PageEnv | McpToolResult {
-  const bound = { ...env, origin: checked.origin, navGen: checked.navGen ?? env.page.cdp.navGen };
+  const bound = { ...env, ...checked, navGen: checked.navGen ?? env.page.cdp.navGen };
   return navigatedSince(bound) ?? bound;
 }
 
@@ -347,7 +311,7 @@ export async function openPageEnv(
   const found = findPage(ctx, deps, pageId);
   if (isResult(found)) return found;
   const { session, page } = found;
-  const checked = checkedDocument(page);
+  const checked = checkedDocument(ctx, page);
   const refused = await gateOrigin(ctx, deps, checked.origin, kind);
   if (refused) return refused;
   await claimPage(ctx, deps, session, page);
@@ -375,9 +339,14 @@ function stillShows(env: PageEnv): boolean {
   );
 }
 
-/** A refusal when the page shows another document than the one `env` was checked on, even of the
- * same site; null otherwise. */
+/** Said for every page of a chat while its owner types what no agent may see. */
+export const OWNERS_TURN =
+  'It is the user\'s turn on a page of this browser, so you can neither see nor use any page here until they press "I\'m done". Go on with what needs no browser, or end your turn.';
+
+/** A refusal once the owner got a turn, also when that is over again, or when the page shows another document than the one
+ * `env` was checked on, even of the same site; null otherwise. */
 export function navigatedSince(env: PageEnv): McpToolResult | null {
+  if (turnsSoFar(env.ctx.chatId) !== env.turns) return failure(OWNERS_TURN);
   return stillShows(env) ? null : failure(PAGE_NAVIGATED);
 }
 
@@ -485,6 +454,8 @@ export async function runAgentAction<T>(
     if (point) await showAgentPointer(page.webContents, point, point.box, caption);
     // The user may have stopped the action or taken the page while it was being shown.
     action.signal.throwIfAborted();
+    // A turn is for every page of the chat, and this was decided on before it.
+    if (turnsSoFar(ctx.chatId) !== env.turns) return { ok: false, message: OWNERS_TURN };
     const value = await fn(action.signal);
     return action.stoppedByUser() ? { ok: false, message: STOPPED_BY_USER } : { ok: true, value };
   } catch (error) {

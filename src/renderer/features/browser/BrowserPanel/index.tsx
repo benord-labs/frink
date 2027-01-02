@@ -1,5 +1,5 @@
 import { useAtomValue } from 'jotai';
-import { type RefObject, useCallback, useMemo, useRef } from 'react';
+import { type ComponentProps, type RefObject, useCallback, useMemo, useRef } from 'react';
 import { activeOverlayAtom } from '@/lib/atoms';
 import { activeBrowserPage, useBrowserState } from '@/lib/browser/browser-state';
 import { type BrowserActions, createBrowserActions } from '@/lib/browser/browser-actions';
@@ -13,6 +13,7 @@ import { useDevServers } from '@/lib/browser/dev-servers';
 import { hasPageProblem } from '@/lib/browser/page-labels';
 import { useRecentBrowserUrls } from '@/lib/browser/recent-urls';
 import { useBrowserFullScreen } from '@/lib/browser/full-screen/use-browser-full-screen';
+import { useHandOvers } from '@/lib/browser/hand-over/use-hand-overs';
 import { type ElementPicker, useElementPicker } from '@/lib/browser/use-element-picker';
 import { usePageEditor } from '@/lib/browser/use-page-editor';
 import { BrowserAgentStrip } from '../BrowserAgentStrip';
@@ -26,6 +27,7 @@ import { BrowserPanelFrame } from '../BrowserPanelFrame';
 import { BrowserPickStrip } from '../BrowserPickStrip';
 import { BrowserSurfaceSlot } from '../BrowserSurfaceSlot';
 import { BrowserToolbar } from '../BrowserToolbar';
+import { BrowserTurnStrip } from '../BrowserTurnStrip';
 import { DevicePicker } from '../DevicePicker';
 
 type BrowserPanelProps = {
@@ -68,6 +70,14 @@ const takesEscape = (
   { busy, pick }: Pick<ElementPicker, 'busy' | 'pick'>,
   { sending }: { sending: boolean },
 ): boolean => busy || pick !== null || sending;
+
+type WhoseTurnProps = { chatId: string } & ComponentProps<typeof BrowserAgentStrip>;
+
+/** Under the page: what an agent does on it, or that it is the owner's turn. */
+export function WhoseTurnStrip({ chatId, ...strip }: WhoseTurnProps) {
+  const turn = useHandOvers().find((one) => one.chatId === chatId);
+  return turn ? <BrowserTurnStrip key={turn.id} turn={turn} /> : <BrowserAgentStrip {...strip} />;
+}
 
 /** The Browser tab: toolbar, page tabs, the page itself and the agent strip. */
 export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelProps) {
@@ -136,7 +146,7 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
         />
       )}
       <BrowserEditInspector editor={editor} />
-      <BrowserAgentStrip page={page} actions={actions} />
+      <WhoseTurnStrip chatId={chatId} page={page} actions={actions} />
     </BrowserPanelFrame>
   );
 }

@@ -140,6 +140,9 @@ const BROWSER_TOOL_SPECS: Record<BrowserToolName, EntrySpec> = {
     detail: actDetail,
   },
   browser_login: { verb: fixed(tense('Sign in', 'Signing in', 'Tried to sign in')) },
+  browser_hand_over: {
+    verb: fixed(tense('Hand you the page', 'Waiting for you', 'Handed you the page')),
+  },
   browser_screenshot: {
     verb: fixed(tense('Take screenshot', 'Taking screenshot', 'Took screenshot')),
     detail: (input) => (input.fullPage === true ? 'full page' : ''),

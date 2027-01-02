@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOT_PROFILE } from '../../../../shared/types/bot';
 import { MarkdownLink } from '../../../components/MarkdownLink';
+import { splitViewAtom } from '../../atoms';
 import { chatPanelsAtomFamily } from '../../atoms/side-panel-dock';
 import { botChatAtom, botPageAtom } from '../../bot/bot-chat';
 import { appStore } from '../../jotai-store';
@@ -92,6 +93,19 @@ describe('openInChatBrowser', () => {
     });
     expect(appStore.get(botPageAtom)).toBeNull();
     expect(openPage).toHaveBeenCalledWith(SITE);
+  });
+
+  it('brings the chat into view when the view is split over others', async () => {
+    const chatIds = ['one', 'two'];
+    appStore.set(splitViewAtom, { ...appStore.get(splitViewAtom), chatIds, activePaneIndex: 1 });
+    chatBrowser.showChatBrowser('chat-1');
+    expect(appStore.get(splitViewAtom)).toMatchObject({ chatIds: ['one', 'chat-1'] });
+    chatBrowser.showChatBrowser('one');
+    expect(appStore.get(splitViewAtom)).toMatchObject({
+      chatIds: ['one', 'chat-1'],
+      activePaneIndex: 0,
+    });
+    appStore.set(splitViewAtom, { ...appStore.get(splitViewAtom), chatIds: [] });
   });
 
   it('shows the page in place of the side pane in the bot’s chat', async () => {

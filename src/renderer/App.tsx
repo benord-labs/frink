@@ -19,6 +19,7 @@ import { TRPCProvider } from './contexts/TRPCProvider';
 import { splitViewChatIdsAtom } from './features/agents/atoms';
 import { useLiveRunSync } from './features/agents/hooks/use-live-run-sync';
 import { useTurnEndAnnouncements } from './features/agents/hooks/use-turn-end-announcements';
+import { HandOverPrompt } from './components/HandOverPrompt';
 import { LoginPrompt } from './components/LoginPrompt';
 import { CopyAcrossPrompt } from './features/provider-config/CopyAcrossPrompt';
 import { useFlowChatReplySync } from './hooks/use-flow-chat-reply-sync';
@@ -297,6 +298,7 @@ export function App() {
               <ThemedToaster />
               <GlobalPermissionPrompt />
               <LoginPrompt />
+              <HandOverPrompt />
               <Suspense fallback={null}>
                 <UnsavedChangesPrompt />
               </Suspense>

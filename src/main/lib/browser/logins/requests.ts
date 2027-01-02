@@ -33,9 +33,7 @@ const changed = () => listeners.forEach((listener) => listener());
 
 /** What the popup has to ask, oldest first; at once and after every change. */
 export function watchRequests(listener: (requests: LoginRequest[]) => void): () => void {
-  const tell = () => listener([...open.values()].map(({ request }) => request));
-  tell();
-  return listeners.subscribe(tell);
+  return listeners.watch(() => [...open.values()].map(({ request }) => request), listener);
 }
 
 type NewRequest = {
@@ -77,22 +75,8 @@ export function closeRequest(asker: Asker): void {
 }
 
 /** Settles once the owner answered or the request is gone, or after `ms`. */
-export function untilAnswered(asker: Asker, ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const finish = () => {
-      stop();
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', finish);
-      resolve();
-    };
-    const timer = setTimeout(finish, ms);
-    const stop = listeners.subscribe(() => {
-      if (!isOpen(asker)) finish();
-    });
-    signal?.addEventListener('abort', finish, { once: true });
-    if (!isOpen(asker) || signal?.aborted) finish();
-  });
-}
+export const untilAnswered = (asker: Asker, ms: number, signal?: AbortSignal): Promise<void> =>
+  listeners.until(() => !isOpen(asker), ms, signal);
 
 type Answer = Pick<GivenLogin, 'username' | 'password' | 'save'> | null;
 
