@@ -31,8 +31,15 @@ function setup({
     setSelectedChatId: vi.fn(),
     setShowArchived: vi.fn(),
     openTaskAwareDialog: vi.fn(),
+    fileChats: vi.fn(async () => {}),
     deleteMutateAsync: vi.fn(async () => ({})),
   };
+  const loadedChats: Array<{ id: string; projectId: string | null; taskId: string | null }> = [
+    { id: 'a', projectId: 'p1', taskId: null },
+    { id: 'b', projectId: 'p1', taskId: null },
+    { id: 'task', projectId: 'p1', taskId: 't1' },
+    { id: 'there', projectId: 'p2', taskId: null },
+  ];
   const { result } = renderHook(() =>
     useBulkChatActions({
       selection,
@@ -46,12 +53,7 @@ function setup({
         },
       },
       invalidateBatchViews,
-      loadedChats: [
-        { id: 'a', projectId: 'p1', taskId: null },
-        { id: 'b', projectId: 'p1', taskId: null },
-        { id: 'task', projectId: 'p1', taskId: 't1' },
-        { id: 'there', projectId: 'p2', taskId: null },
-      ],
+      loadedChats,
       // Chat 'a' is open in split pane 1.
       clearPanesForChat: (chatId) => (chatId === 'a' ? [1] : []),
       restorePaneAt: deps.restorePaneAt,
@@ -62,11 +64,14 @@ function setup({
       deleteMutRef: { current: { mutateAsync: deps.deleteMutateAsync } },
       archiveMutRef: { current: { mutateAsync: archiveMutateAsync } },
       moveOne,
+      // 'p1-clone' is a second clone of p1's repository, under the same sidebar row.
+      isSameProject: (a, b) => a?.split('-')[0] === b?.split('-')[0],
+      fileChats: deps.fileChats,
       getActiveLinkedTasks,
       openTaskAwareDialog: deps.openTaskAwareDialog,
     }),
   );
-  return { selection, result, invalidate, deps };
+  return { selection, result, invalidate, deps, loadedChats };
 }
 
 describe('useBulkChatActions moveChats', () => {
@@ -165,6 +170,59 @@ describe('useBulkChatActions moveChats', () => {
     expect(moveOne).toHaveBeenCalledTimes(2);
     expect(toastError).toHaveBeenCalledTimes(1);
     expect(toastError).toHaveBeenCalledWith('Moved 1 of 2 chats', expect.anything());
+    toastError.mockRestore();
+  });
+});
+
+describe('useBulkChatActions chat folders', () => {
+  it('only files a chat dropped under its own project, whichever clone or Flow it is from', async () => {
+    const moveOne = vi.fn(async () => {});
+    const { selection, result, deps } = setup({ moveOne });
+    selection.toggle('a');
+    selection.toggle('task');
+
+    await act(() => result.current.moveChats('a', 'p1-clone', 'p1', 'folder'));
+    await act(() => result.current.moveChats('b', 'p1-clone', 'p1'));
+
+    expect(moveOne).not.toHaveBeenCalled();
+    expect(deps.fileChats.mock.calls).toEqual([
+      [['a', 'task'], 'folder'],
+      [['b'], null],
+    ]);
+  });
+
+  it('moves a chat back when it is dropped on a folder it was just being moved away from', async () => {
+    const moveOne = vi.fn(async (_id: string, target: string | null) => {
+      await Promise.resolve();
+      loadedChats[0].projectId = target;
+    });
+    const { result, deps, loadedChats } = setup({ moveOne });
+
+    await act(() =>
+      Promise.all([
+        result.current.moveChats('a', 'p2', 'p1'),
+        result.current.moveChats('a', 'p1', 'p1', 'folder'),
+      ]),
+    );
+
+    expect(moveOne.mock.calls).toEqual([
+      ['a', 'p2'],
+      ['a', 'p1'],
+    ]);
+    expect(deps.fileChats).toHaveBeenLastCalledWith(['a'], 'folder');
+  });
+
+  it('moves a chat to the folder’s project before filing it, and files none that failed to move', async () => {
+    const toastError = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    const moveOne = vi.fn(async (id: string) => {
+      if (id === 'b') throw new Error('boom');
+    });
+    const { selection, result, deps } = setup({ moveOne });
+    for (const id of ['a', 'b', 'there']) selection.toggle(id);
+
+    await act(() => result.current.moveChats('a', 'p2', 'p1', 'folder'));
+
+    expect(deps.fileChats.mock.calls).toEqual([[['there', 'a'], 'folder']]);
     toastError.mockRestore();
   });
 });

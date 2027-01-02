@@ -3,6 +3,8 @@
  * Single-panel tree structure: Codebases → Chats
  */
 
+import type { ChatFolder } from '../../../../shared/types/sidebar/chat-folder';
+
 export type SidebarProject = {
   id: string;
   name: string;
@@ -42,6 +44,8 @@ export type CodebaseGroup = {
   gitRepo: string | null;
   projects: SidebarProject[];
   chats: ChatItem[];
+  /** The owner's folders in this group, A to Z. Each groups some of `chats`. */
+  folders: ChatFolder[];
 };
 
 /**
