@@ -48,6 +48,7 @@ function Pane(props: Partial<PaneProps>) {
         files={[]}
         customize={null}
         instructions=""
+        staysOff={[]}
         replyTimes={BOT_REPLY_TIMES}
         onReplyTimes={() => {}}
         asksToSend={false}
@@ -276,6 +277,14 @@ describe('BotPane', () => {
     unmount();
     render(<Pane customize={NOTHING_YET} />);
     expect(document.activeElement).toBe(row('Browser'));
+  });
+
+  it('says in Instructions which sites it keeps off, once it knows', () => {
+    appStore.set(botPaneViewAtom, { tab: 'customize', slide: 'instructions', row: null });
+    const { rerender } = render(<Pane />);
+    expect(screen.queryByText(/stays off/)).toBeNull();
+    rerender(<Pane staysOff={['shop.example', 'bazaar.example']} />);
+    expect(screen.getByText(/stays off shop.example, bazaar.example/)).toBeTruthy();
   });
 
   it('says in Instructions what needs no yes, and takes it back', () => {

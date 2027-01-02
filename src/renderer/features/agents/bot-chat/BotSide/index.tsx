@@ -100,6 +100,7 @@ function Pane({ chatId, profile, className, onClose }: PaneProps) {
         onOpenPlace={openPlace}
         instructions={settings.instructions}
         onInstructions={settings.changeInstructions}
+        staysOff={settings.staysOff}
         replyTimes={settings.replyTimes}
         onReplyTimes={settings.changeReplyTimes}
         asksToSend={settings.asksToSend}
