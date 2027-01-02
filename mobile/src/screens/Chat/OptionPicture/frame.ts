@@ -26,6 +26,8 @@ export function closedPage(html: string) {
   return {
     source: { html: pictureDocument(html) },
     injectedJavaScript: FIT_PICTURE,
+    // On an iPhone the web view runs that script only when messages are listened for.
+    onMessage: () => {},
     onShouldStartLoadWithRequest: ({ url }: { url: string }) => url === 'about:blank',
   };
 }

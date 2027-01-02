@@ -34,7 +34,12 @@ export function OptionRow({
   // The listbox scrolls; arrow-key focus must pull an off-screen row into view.
   const rowRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (isFocused) rowRef.current?.scrollIntoView?.({ block: 'nearest' });
+    const row = rowRef.current;
+    if (!isFocused || !row) return;
+    row.scrollIntoView?.({ block: 'nearest' });
+    // Enter picks the row the browser has in focus, so that has to follow the highlight.
+    const rowInFocus = row.closest('[role="listbox"]')?.querySelector('[role="option"]:focus');
+    if (rowInFocus) row.focus({ preventScroll: true });
   }, [isFocused]);
 
   return (

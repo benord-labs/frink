@@ -307,6 +307,18 @@ describe('AgentUserQuestion — keyboard & navigation', () => {
     expect(onAnswer).not.toHaveBeenCalled();
   });
 
+  it('picks the highlighted row on Enter after the arrows leave a clicked one', () => {
+    renderCard([makeMultiQ('Q1', ['A', 'B'], true)]);
+
+    const options = within(screen.getByRole('listbox')).getAllByRole('option');
+    options[0].focus();
+    fireEvent.keyDown(options[0], { key: 'ArrowDown' });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter' });
+
+    expect(options[0]).toHaveAttribute('aria-selected', 'false');
+    expect(options[1]).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('selects a focused row on Space like the native button it replaced', () => {
     renderCard([makeMultiQ('Q1', ['A', 'B'], true)]);
 

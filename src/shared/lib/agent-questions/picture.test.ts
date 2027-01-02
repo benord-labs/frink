@@ -48,7 +48,7 @@ function page(drawn: [number, number], room: [number, number]) {
   const picture = {
     offsetWidth: drawn[0],
     offsetHeight: drawn[1],
-    style: { zoom: '', visibility: 'hidden' },
+    style: { transform: '', visibility: 'hidden' },
   };
   return {
     picture,
@@ -66,10 +66,10 @@ describe('fitting a drawing', () => {
     ['small', [50, 50], [224, 176], 1],
     ['empty', [0, 0], [224, 176], 1],
     ['in no room', [400, 400], [0, 0], 0.1],
-  ] as const)('scales one that is %s, the same in both apps', (_, drawn, room, zoom) => {
+  ] as const)('scales one that is %s, the same in both apps', (_, drawn, room, scale) => {
     const desktop = page([...drawn], [...room]);
     fitPicture(desktop.document);
-    expect(desktop.picture.style).toEqual({ zoom: String(zoom), visibility: 'visible' });
+    expect(desktop.picture.style).toEqual({ transform: `scale(${scale})`, visibility: 'visible' });
 
     const phone = page([...drawn], [...room]);
     new Function('document', 'window', FIT_PICTURE)(phone.document, { addEventListener() {} });

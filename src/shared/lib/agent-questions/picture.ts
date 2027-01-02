@@ -33,10 +33,10 @@ export const safePicture = z
   .optional()
   .catch(undefined);
 
-/** The page a frame shows it in; the frame scales `#picture` to fit. The page is clear, so the frame
- *  gives light paper, in dark mode too: a drawing with no ground of its own expects a white page. */
+/** The page a frame shows it in, clear so the frame gives the light paper a drawing expects. Long
+ *  text wraps at 640 px; a wider drawing keeps its width, so the fitting of `#picture` sees it all. */
 export function pictureDocument(html: string): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden;color:#18181b;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}body{display:grid;place-content:center}#picture{width:max-content;max-width:640px;visibility:hidden}</style></head><body><div id="picture">${html}</div></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;overflow:hidden;color:#18181b;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}body{display:flex;align-items:center;justify-content:center}#picture{flex:none;width:max-content;min-width:min-content;max-width:640px;visibility:hidden}</style></head><body><div id="picture">${html}</div></body></html>`;
 }
 
 /** As much of a page as fitting a drawing reads and writes. */
@@ -44,21 +44,20 @@ type PicturePage = {
   getElementById(id: string): {
     offsetWidth: number;
     offsetHeight: number;
-    style: { zoom: string; visibility: string };
+    style: { transform: string; visibility: string };
   } | null;
   documentElement: { clientWidth: number; clientHeight: number };
 };
 
 /** Scale the drawing so all of it shows, 12 px from the edges and never larger than it was drawn,
- *  then let it be seen. */
+ *  then let it be seen. Not by `zoom`: iPhones keep zoomed text at 9 px, and it spills out. */
 export function fitPicture(page: PicturePage) {
   const picture = page.getElementById('picture');
   if (!picture) return;
   const { clientWidth, clientHeight } = page.documentElement;
-  picture.style.zoom = '1';
   const across = (clientWidth - 24) / Math.max(picture.offsetWidth, 1);
   const down = (clientHeight - 24) / Math.max(picture.offsetHeight, 1);
-  picture.style.zoom = String(Math.max(0.1, Math.min(1, across, down)));
+  picture.style.transform = `scale(${Math.max(0.1, Math.min(1, across, down))})`;
   picture.style.visibility = 'visible';
 }
 
@@ -69,10 +68,9 @@ export const FIT_PICTURE = `(function () {
     var picture = document.getElementById('picture');
     if (!picture) return;
     var room = document.documentElement;
-    picture.style.zoom = '1';
     var across = (room.clientWidth - 24) / Math.max(picture.offsetWidth, 1);
     var down = (room.clientHeight - 24) / Math.max(picture.offsetHeight, 1);
-    picture.style.zoom = String(Math.max(0.1, Math.min(1, across, down)));
+    picture.style.transform = 'scale(' + Math.max(0.1, Math.min(1, across, down)) + ')';
     picture.style.visibility = 'visible';
   }
   fit();
