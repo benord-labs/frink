@@ -1,6 +1,9 @@
 import type { TalkAsk, TalkCaption, TalkPhase } from '../../../../../shared/types/talk';
 import type { Asking, Sounding } from '../sound';
 
+/** `read` is what came of it, kept while the person makes a sound: that may take it back. */
+type Reading = { text: string; read?: { yes: boolean | null } };
+
 /** What the conversation is doing. `asked` is what the brain is answering now. */
 export type Turn = {
   phase: TalkPhase;
@@ -26,6 +29,8 @@ export type Turn = {
   recent: string[];
   saidAt: number;
   ask: Asking | null;
+  /** What they said to the open ask that is no plain yes or no, while it is being read. */
+  reading: Reading | null;
   /** Something can still be taken back. */
   held: boolean;
   tookBack: boolean;
@@ -52,6 +57,8 @@ export type TurnEvent =
   /** A line written by Frink itself. */
   | { kind: 'line'; text: string }
   | { kind: 'ask'; ask: TalkAsk['kind']; question: string }
+  /** What these words say to the open ask; null when they are no answer, or nobody could tell. */
+  | { kind: 'read'; text: string; yes: boolean | null }
   /** An ask was answered on the panel. */
   | { kind: 'settled' }
   | { kind: 'held'; held: boolean };
@@ -60,6 +67,8 @@ export type TurnEffect =
   | { kind: 'hurry' | 'drop' | 'hush' | 'takeBack' | 'tellNews' | 'deaf' | 'end' }
   | { kind: 'think'; text: string; unsure: boolean }
   | { kind: 'say'; text: string }
+  /** Find out what these words say to the open ask. */
+  | { kind: 'readAnswer'; text: string }
   /** Null when the ask was passed over; `lapsed` when nobody answered it. */
   | { kind: 'answer'; yes: boolean | null; lapsed: boolean };
 
@@ -80,6 +89,7 @@ export const startTurn = (now: number): Turn => ({
   recent: [],
   saidAt: 0,
   ask: null,
+  reading: null,
   held: false,
   tookBack: false,
   news: false,

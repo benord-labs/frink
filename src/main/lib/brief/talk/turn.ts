@@ -1,7 +1,7 @@
 import type { TalkPhase } from '../../../../shared/types/talk';
 import type { Turn, TurnEffect, TurnEvent } from './line/turn-state';
 import { mayAnswer, type Sound, soundOf, TAIL_MS } from './sound';
-import { isEnd, isHush, isNo, isUndo, isYes } from './words';
+import { isEcho, isEnd, isHush, isNo, isUndo, isYes } from './words';
 
 export { startTurn, type TurnEffect, type TurnEvent } from './line/turn-state';
 
@@ -99,6 +99,7 @@ function finishSentence(turn: Turn): void {
 function takeBack(step: Step, settled: boolean): void {
   const { turn, effects } = step;
   turn.tookBack = !settled;
+  turn.reading = null;
   turn.next = '';
   if (isSpeaking(turn)) effects.push({ kind: 'hush' });
   drop(step);
@@ -106,25 +107,69 @@ function takeBack(step: Step, settled: boolean): void {
   effects.push({ kind: 'takeBack' });
 }
 
-/** A yes or no to the open ask. Anything else passes it over. True when it was an answer. */
-function answerAsk({ turn, effects }: Step, text: string): boolean {
-  if (!turn.ask) return false;
-  const yes = isYes(text, turn.ask.kind);
-  const answered = yes || isNo(text);
+function settleAsk({ turn, effects }: Step, yes: boolean | null): void {
   turn.ask = null;
-  effects.push({ kind: 'answer', yes: answered ? yes : null, lapsed: false });
-  return answered;
+  turn.reading = null;
+  effects.push({ kind: 'answer', yes, lapsed: false });
 }
 
-/** `over`: said while Frink was speaking, or just after. */
-type Told = { over: boolean; unsure: boolean };
+/** Waits for someone to read what they said to the open ask. */
+function readAnswer(step: Step, text: string): void {
+  const { turn, now, effects } = step;
+  turn.reading = { text };
+  turn.askedAt = now;
+  turn.outputAt = now;
+  turn.tool = null;
+  turn.slow = false;
+  enter(step, 'thinking');
+  effects.push({ kind: 'readAnswer', text });
+}
+
+/** Acts on what came of it. Words that are no answer pass the ask over, and are answered instead. */
+function finishReading(step: Step, yes: boolean | null): void {
+  const { turn, effects } = step;
+  if (!turn.reading) return;
+  const { text } = turn.reading;
+  settleAsk(step, yes);
+  if (yes !== null) return turn.phase === 'thinking' ? listen(step) : undefined;
+  if (isSpeaking(turn)) effects.push({ kind: 'hush' });
+  turn.unsure &&= turn.next !== '';
+  think(step, `${turn.next}\n${text}`.trim());
+}
+
+function onRead(step: Step, { text, yes }: Extract<TurnEvent, { kind: 'read' }>): void {
+  const { turn } = step;
+  // They have said more since, which is read with it.
+  if (turn.reading?.text !== text) return;
+  if (turn.person) turn.reading = { text, read: { yes } };
+  else finishReading(step, yes);
+}
+
+/** What they said to the open ask. False when there is none, or this passes it over. */
+function answerAsk(step: Step, text: string, canAnswer: boolean): boolean {
+  const { ask, reading } = step.turn;
+  if (!ask) return false;
+  const isPlainYes = !reading && isYes(text, ask.kind);
+  if (isPlainYes || isNo(text)) settleAsk(step, isPlainYes);
+  // The question itself, heard late through a slow speaker, reads like a yes.
+  else if (canAnswer && !isEcho(text, ask.question))
+    readAnswer(step, reading ? `${reading.text}\n${text}` : text);
+  else {
+    settleAsk(step, null);
+    return false;
+  }
+  return true;
+}
+
+/** `over`: said while Frink was speaking, or just after. `canAnswer`: begun after the ask was heard. */
+type Told = { over: boolean; unsure: boolean; canAnswer: boolean };
 
 /** A whole thought from the person. One added to another keeps to its own line, so that no order is
  * ever put together from two. */
-function onThought(step: Step, text: string, { over, unsure }: Told): void {
+function onThought(step: Step, text: string, { over, unsure, canAnswer }: Told): void {
   const { turn } = step;
   if (isEnd(text)) return end(step);
-  if (answerAsk(step, text)) return;
+  if (answerAsk(step, text, canAnswer)) return;
   if (over && isHush(text)) return;
   turn.unsure = unsure || ((turn.phase === 'thinking' || turn.next !== '') && turn.unsure);
   if (turn.phase !== 'thinking') return think(step, `${turn.next}\n${text}`.trim());
@@ -173,7 +218,7 @@ function tookBack(step: Step, sound: Sound, text: string, settled: boolean): boo
 
 function onWords(step: Step, text: string, settled: boolean, isOption = false): void {
   const { turn, now } = step;
-  const over = turn.person?.over ?? null;
+  const { over = null, canAnswer = false } = turn.person ?? {};
   const heard = soundOf(turn, text);
   const unsure = settled && heard === 'echo' && mayAnswer(turn, isOption);
   const sound = unsure ? 'words' : heard;
@@ -185,9 +230,13 @@ function onWords(step: Step, text: string, settled: boolean, isOption = false): 
   if (sound !== 'none') turn.activeAt = now;
   if (tookBack(step, sound, text, settled)) return;
   if (isSpeaking(turn) && !gaveWay(step, sound, text, settled)) return;
-  if (sound !== 'words') return;
+  if (sound !== 'words') {
+    // The sound was nothing, so what they said before it stands.
+    if (settled && turn.reading?.read) finishReading(step, turn.reading.read.yes);
+    return;
+  }
   turn.caption = { who: 'you', text };
-  if (settled) onThought(step, text, { over: over !== null, unsure });
+  if (settled) onThought(step, text, { over: over !== null, unsure, canAnswer });
 }
 
 /** The brain has finished with what it was asked. */
@@ -224,6 +273,7 @@ function onSaid(step: Step): void {
 function onPress(step: Step): void {
   const { turn } = step;
   turn.next = '';
+  turn.reading = null;
   if (isSpeaking(turn) || turn.phase === 'thinking') giveWay(step);
 }
 
@@ -238,6 +288,7 @@ function thinkingWaits(turn: Turn): Wait[] {
   const giveUp: Wait = {
     at: late,
     run(step) {
+      if (step.turn.reading) return finishReading(step, null);
       if (step.turn.next) return think(step, step.turn.next);
       drop(step);
       say(step, TOO_LONG);
@@ -273,6 +324,7 @@ function listeningWaits(turn: Turn): Wait[] {
       at: quietAt + ASK_MS,
       run({ turn, effects }) {
         turn.ask = null;
+        turn.reading = null;
         effects.push({ kind: 'answer', yes: null, lapsed: true });
       },
     });
@@ -335,14 +387,17 @@ function onAsk(step: Step, { ask, question }: Extract<TurnEvent, { kind: 'ask' }
   if (turn.brain === 'running') turn.brain = 'muted';
   turn.answered = true;
   turn.ask = { kind: ask, question, heard: false };
+  turn.reading = null;
   say(step, question);
 }
 
 function onSettled(step: Step): void {
   const { turn, effects } = step;
+  const wasReading = turn.reading !== null;
   turn.ask = null;
-  if (!isSpeaking(turn)) return;
-  effects.push({ kind: 'hush' });
+  turn.reading = null;
+  if (isSpeaking(turn)) effects.push({ kind: 'hush' });
+  else if (!wasReading) return;
   listen(step);
 }
 
@@ -370,6 +425,8 @@ function handle(step: Step, event: TurnEvent): void {
       return say(step, event.text);
     case 'ask':
       return onAsk(step, event);
+    case 'read':
+      return onRead(step, event);
     case 'settled':
       return onSettled(step);
     case 'held':

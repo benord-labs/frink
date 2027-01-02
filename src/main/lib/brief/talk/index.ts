@@ -25,7 +25,7 @@ import { createHeld } from './acts';
 import { createBrain } from './brain';
 import { type Conversation, type ConversationDeps, openConversation } from './conversation';
 import { isTalking, setTalk } from './current';
-import { createHands, liveChats, liveNews, openClaude } from './live';
+import { createHands, liveChats, liveNews, openClaude, readAnswer } from './live';
 
 /** The panel that asked. */
 export type TalkWindow = {
@@ -120,6 +120,7 @@ export const talk = createTalk({
   hands: createHands(openInFrink),
   news: liveNews,
   rowOfTab,
+  readAnswer,
   open: openInFrink,
   isPanelShown: isTalkVisible,
   hide: hideTalk,

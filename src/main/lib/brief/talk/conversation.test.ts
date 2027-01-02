@@ -99,6 +99,7 @@ async function setup({ hasVoice = true, started = 'started', allowed }: SetupOpt
       waitOf: async (id: string) => world.waits.get(id) ?? null,
     },
     rowOfTab: vi.fn<ConversationDeps['rowOfTab']>(async () => null),
+    readAnswer: vi.fn<ConversationDeps['readAnswer']>(async () => null),
     open: vi.fn(),
     isShown: () => true,
     show: (state: TalkState) => states.push(state),
@@ -272,6 +273,68 @@ describe('acting', () => {
     await talk.plays();
     await talk.soon(BRIEF_UNDO_MS);
     expect(talk.hands.answer).toHaveBeenCalledOnce();
+  });
+
+  /** Frink has just asked whether it may send this to payments. */
+  const asked = async () => {
+    const talk = await setup();
+    await talk.says('Tell payments what you think.');
+    await talk.acts.send(1, 'Use SQLite for now');
+    await talk.replies();
+    await talk.plays();
+    await talk.soon(1_000);
+    return talk;
+  };
+  const works = 'Yes, that works for me.';
+
+  it('sends on a yes in other words, read against what would be sent', async () => {
+    const talk = await asked();
+    talk.deps.readAnswer.mockResolvedValueOnce(true);
+    await talk.says(works);
+    expect(talk.deps.readAnswer).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: 'send', chat: PAYMENTS.chat, text: 'Use SQLite for now' }),
+      works,
+    );
+    await talk.plays();
+    await talk.soon(BRIEF_UNDO_MS);
+    expect(talk.hands.answer).toHaveBeenCalledOnce();
+  });
+
+  it('sends nothing when the words could not be read, and answers them', async () => {
+    const talk = await asked();
+    talk.deps.readAnswer.mockRejectedValueOnce(new Error('offline'));
+    await talk.says(works);
+    await talk.soon(BRIEF_UNDO_MS + 1_000);
+    expect(talk.hands.answer).not.toHaveBeenCalled();
+    expect(talk.asked.at(-1)).toContain(`<person>${works}</person>`);
+  });
+
+  it('does not take a late reading for an answer to the next question', async () => {
+    const talk = await asked();
+    await talk.acts.send(2, 'Ship it');
+    let finish = (_yes: boolean): void => undefined;
+    talk.deps.readAnswer.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    await talk.says(works);
+    talk.talk.confirm(talk.last().ask?.id ?? '', false);
+    await talk.soon();
+    await talk.plays();
+    await talk.soon(1_000);
+    const next = talk.last().ask;
+    expect(next).toMatchObject({ text: 'Ship it' });
+    talk.deps.readAnswer.mockReturnValueOnce(new Promise(() => undefined));
+    await talk.says(works);
+    finish(true);
+    await talk.soon();
+    expect(talk.last().ask).toEqual(next);
+  });
+
+  it('asks for no reading of a plain yes, or when nothing is asked', async () => {
+    const talk = await asked();
+    await talk.says('Yes.');
+    await talk.plays();
+    await talk.soon(1_000);
+    await talk.says(works);
+    expect(talk.deps.readAnswer).not.toHaveBeenCalled();
   });
 
   it('sends nothing on a no, and tells Claude so', async () => {

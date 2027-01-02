@@ -116,7 +116,7 @@ Every message waits five seconds before it goes, and longer while you are still 
 - A word that Frink heard wrong and put right, such as "SQ Lite" for SQLite.
 - Words that may have been Frink's own voice, and anything after Frink has looked up what a chat said, until you speak again.
 
-Say yes after the question has been read out; one said before that does not count. Say no, talk about something else, or stay silent for half a minute, and nothing is sent. You can also use the buttons.
+Say yes after the question has been read out; one said before that does not count. A plain "yes" or "no" counts at once. Anything else, such as "that works for me", is first read by Claude, in any language, which takes a few seconds. It counts only when it clearly agrees to what was read out, so "yes, but say Postgres" sends nothing. Say no, talk about something else, or stay silent for half a minute, and nothing is sent. You can also use the buttons.
 
 **What it cannot do.** Talk never approves a plan or a permission, and never answers several questions at once. It offers to open those chats instead. It can answer a single question from a Flow, but cannot send a Flow anything else, or stop one.
 

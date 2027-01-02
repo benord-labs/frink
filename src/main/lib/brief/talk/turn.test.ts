@@ -303,20 +303,133 @@ describe('an open question', () => {
     talk.effects();
     return talk;
   };
+  /** The same, once they have heard it. */
+  const heard = () => {
+    const talk = asking();
+    talk.send({ kind: 'said' });
+    talk.pass(1_000);
+    return talk;
+  };
 
   it.each([
     ['Yes, please.', true],
     ["No, don't.", false],
-    ['What does search say?', null],
-  ])('hears %j as %s', (text, yes) => {
-    const talk = asking();
+  ])('hears %j as %s at once', (text, yes) => {
+    const talk = heard();
+    talk.says(text);
+    expect(talk.effects()).toEqual([{ kind: 'answer', yes, lapsed: false }]);
+  });
+
+  const works = 'Yes, that works for me.';
+  const toRead = (text: string): TurnEffect => ({ kind: 'readAnswer', text });
+  const answer = (yes: boolean | null): TurnEffect => ({ kind: 'answer', yes, lapsed: false });
+
+  it.each([true, false])('waits for other words to be read, then takes them as %s', (yes) => {
+    const talk = heard();
+    talk.says(works);
+    expect(talk.effects()).toEqual([toRead(works)]);
+    expect(talk.turn()).toMatchObject({ phase: 'thinking', ask: { kind: 'send' } });
+    talk.send({ kind: 'read', text: works, yes });
+    expect(talk.effects()).toEqual([answer(yes)]);
+    expect(talk.turn()).toMatchObject({ phase: 'listening', ask: null, reading: null });
+  });
+
+  it('answers words that were read as no answer, and passes the question over', () => {
+    const talk = heard();
+    talk.says('What does search say?');
+    talk.send({ kind: 'read', text: 'What does search say?', yes: null });
+    expect(talk.effects()).toEqual([
+      toRead('What does search say?'),
+      answer(null),
+      think('What does search say?'),
+    ]);
+  });
+
+  it('reads again with what they add, and lets go of the first reading', () => {
+    const talk = heard();
+    talk.says(works);
+    talk.says('But only on Monday.');
+    talk.effects();
+    talk.send({ kind: 'read', text: works, yes: true });
+    expect(talk.effects()).toEqual([]);
+    const both = `${works}\nBut only on Monday.`;
+    talk.send({ kind: 'read', text: both, yes: null });
+    expect(talk.effects()).toEqual([answer(null), think(both)]);
+  });
+
+  it('is not sent on a yes while they are speaking again', () => {
+    const talk = heard();
+    talk.says(works);
+    talk.send({ kind: 'speech' });
+    talk.send({ kind: 'read', text: works, yes: true });
+    expect(talk.effects()).toEqual([toRead(works)]);
+    talk.send({ kind: 'heard', text: 'No, wait.' });
+    expect(talk.effects()).toEqual([answer(false)]);
+    talk.pass(60_000);
+    expect(kinds(talk.effects())).not.toContain('answer');
+  });
+
+  it('goes by the reading after all when that sound had no words in it', () => {
+    const talk = heard();
+    talk.says(works);
+    talk.send({ kind: 'speech' });
+    talk.send({ kind: 'read', text: works, yes: true });
+    talk.send({ kind: 'heard', text: '' });
+    expect(talk.effects()).toEqual([toRead(works), answer(true)]);
+  });
+
+  it('reads a plain yes together with what came before it', () => {
+    const talk = heard();
+    talk.says('Not to search, only to payments.');
+    talk.says('Yes.');
+    expect(talk.effects().at(-1)).toEqual(toRead('Not to search, only to payments.\nYes.'));
+  });
+
+  it.each(['settled', 'press'] as const)('drops the reading on %s', (kind) => {
+    const talk = heard();
+    talk.says(works);
+    talk.send({ kind });
+    talk.effects();
+    talk.send({ kind: 'read', text: works, yes: true });
+    expect(talk.effects()).toEqual([]);
+    expect(talk.turn().phase).toBe('listening');
+  });
+
+  it('takes nothing said to one question for an answer to the next', () => {
+    const talk = heard();
+    talk.says(works);
+    talk.send({ kind: 'ask', ask: 'send', question: 'To Search: Ship it. Send it?' });
     talk.send({ kind: 'said' });
     talk.pass(1_000);
-    talk.says(text);
-    const effects = talk.effects();
-    expect(effects).toContainEqual({ kind: 'answer', yes, lapsed: false });
-    // Anything that is not an answer is still something they said.
-    expect(kinds(effects).includes('think')).toBe(yes === null);
+    talk.effects();
+    talk.send({ kind: 'read', text: works, yes: true });
+    expect(talk.effects()).toEqual([]);
+    talk.says('Yes.');
+    expect(talk.effects()).toEqual([answer(true)]);
+  });
+
+  it('passes the question over when no reading ever comes', () => {
+    const talk = heard();
+    talk.says(works);
+    talk.effects();
+    talk.pass(20_000);
+    expect(talk.effects()).toEqual([answer(null), think(works)]);
+  });
+
+  it('never takes its own question, heard late, for an answer', () => {
+    const talk = heard();
+    const { question = '' } = talk.turn().ask ?? {};
+    talk.says(question.replace(/ Send it\?$/, ''));
+    expect(kinds(talk.effects())).toEqual(['answer', 'think']);
+    expect(talk.turn().ask).toBeNull();
+  });
+
+  it('does not read words begun before the question was heard', () => {
+    const talk = asking();
+    talk.send({ kind: 'speech' });
+    talk.send({ kind: 'said' });
+    talk.send({ kind: 'heard', text: 'And look at billing as well.' });
+    expect(kinds(talk.effects())).not.toContain('readAnswer');
   });
 
   it.each(['No.', 'Don’t send it.', 'No, wait.'])(
