@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Pressable, useWindowDimensions, View } from 'react-native';
-import { Map as MapIcon, Trash2 } from 'lucide-react-native';
+import { Trash2 } from 'lucide-react-native';
 import type { MobileChatSummary } from '@frink/shared/types/remote/mobile';
 import { shortAge } from '../../lib/status';
 import { SwipeAction } from '../../ui/swipe-action';
@@ -8,53 +8,63 @@ import { Text } from '../../ui/text';
 import { radius, toneColors, useTheme } from '../../ui/theme';
 import type { ChatStatus } from './chat-status';
 
-/** The state's dot, or the plan's icon. */
-function Mark({ mark, color }: { mark: ChatStatus['mark']; color: string }) {
-  if (mark === 'plan') return <MapIcon size={14} color={color} strokeWidth={2.2} />;
-  if (mark !== 'dot') return null;
-  return <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: color }} />;
+/** Its state in that state's colour, or a quiet age when it has none. */
+function State({ chat, status }: { chat: MobileChatSummary; status: ChatStatus | null }) {
+  const t = useTheme();
+  const { word, tone } = status ?? { word: shortAge(chat.lastActiveAt), tone: 'neutral' };
+  return (
+    <Text
+      variant="secondary"
+      style={{ color: tone === 'neutral' ? t.muted : toneColors(t, tone).fg, lineHeight: 21 }}
+    >
+      {word}
+    </Text>
+  );
 }
 
-/** The chat's project, then its state in that state's colour, or a quiet age when it has none. */
-function Trailing({ chat, status }: { chat: MobileChatSummary; status: ChatStatus | null }) {
-  const t = useTheme();
-  const place = [chat.projectName, chat.kind === 'flow' && 'Flow'].filter(Boolean).join(' · ');
-  if (!status)
-    return (
-      <Text variant="secondary" color="muted">
-        {[place, shortAge(chat.lastActiveAt)].filter(Boolean).join(' · ')}
-      </Text>
-    );
-  const color = status.tone === 'neutral' ? t.muted : toneColors(t, status.tone).fg;
+/** Where the chat belongs, then what it asks or last said. */
+function Says({ place, words, isAsked }: { place: string; words?: string; isAsked: boolean }) {
+  const line = [place, words].filter(Boolean).join(' · ');
+  const lines = useLines(isAsked ? 2 : 1);
+  if (!line) return null;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      {!!place && (
-        <Text variant="secondary" color="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
-          {`${place} ·`}
-        </Text>
-      )}
-      <Mark mark={status.mark} color={color} />
-      <Text variant="secondary" style={{ color }}>
-        {status.word}
-      </Text>
-    </View>
+    <Text variant="secondary" color={isAsked ? 'secondary' : 'muted'} numberOfLines={lines}>
+      {line}
+    </Text>
   );
+}
+
+/** Large text needs its lines, so nothing is cut above the usual sizes. */
+function useLines(usual: number) {
+  return useWindowDimensions().fontScale > 1.2 ? undefined : usual;
 }
 
 export const ChatRow = memo(function ChatRow({
   chat,
   status,
+  asks,
+  isUnderWaiting,
+  showsProject,
   onOpen,
   onDelete,
 }: {
   chat: MobileChatSummary;
   status: ChatStatus | null;
+  /** What it waits for, in its own words. */
+  asks?: string;
+  /** The heading above it says that it waits, so its line ends in how long it has. */
+  isUnderWaiting: boolean;
+  /** Off where the list already groups by project. */
+  showsProject: boolean;
   onOpen: (chat: MobileChatSummary) => void;
   onDelete: (chat: MobileChatSummary) => void;
 }) {
   const t = useTheme();
-  const { fontScale } = useWindowDimensions();
+  const titleLines = useLines(1);
   const title = chat.name || 'Untitled chat';
+  const place = [showsProject && chat.projectName, chat.kind === 'flow' && 'Flow']
+    .filter(Boolean)
+    .join(' · ');
   return (
     <SwipeAction
       actions={[
@@ -83,10 +93,13 @@ export const ChatRow = memo(function ChatRow({
           backgroundColor: pressed ? t.pressed : 'transparent',
         })}
       >
-        <Text variant="row" numberOfLines={fontScale > 1.2 ? undefined : 2}>
-          {title}
-        </Text>
-        <Trailing chat={chat} status={status} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Text variant="row" numberOfLines={titleLines} style={{ flex: 1 }}>
+            {title}
+          </Text>
+          <State chat={chat} status={isUnderWaiting && asks ? null : status} />
+        </View>
+        <Says place={place} words={asks ?? chat.says} isAsked={!!asks} />
       </Pressable>
     </SwipeAction>
   );

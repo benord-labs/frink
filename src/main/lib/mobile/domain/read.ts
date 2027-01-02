@@ -12,8 +12,10 @@ import type {
   MobileRequest,
 } from '../../../../shared/types/remote/mobile';
 import { listPendingQuestionSubChatIds } from '../../claude/ask-user-question-approval';
+import { findAsk, openingLine } from '../../brief/asks';
 import { getDatabase } from '../../db';
 import { listProjectsByRecentActivity } from '../../db/repos/projects';
+import { newestReplies } from '../../db/repos/sub-chat-messages';
 import { chats, projects, subChats, tasks } from '../../db/schema';
 import { notASubAgent } from '../../db/schema/sub-agents';
 import { getBatteryPercent } from '../../power';
@@ -159,7 +161,7 @@ export async function readMobileChats({
     .orderBy(({ lastActiveAt }) => [desc(lastActiveAt), desc(chats.id)])
     .limit(limit + 1);
   const page = rows.slice(0, limit);
-  const { activity, openPlans } = await chatStates(page.map((chat) => chat.id));
+  const { activity, openPlans, says } = await chatStates(page.map((chat) => chat.id));
   return {
     items: page.map((chat) => ({
       id: chat.id,
@@ -171,6 +173,7 @@ export async function readMobileChats({
       kind: chat.flowRunId ? 'flow' : 'chat',
       // A Flow run approves its own plan.
       ...(!chat.flowRunId && openPlans.has(chat.id) && { planOpen: true }),
+      ...(says.has(chat.id) && { says: says.get(chat.id) }),
     })),
     hasMore: rows.length > limit,
   };
@@ -178,12 +181,13 @@ export async function readMobileChats({
 
 const activityRank: Record<MobileActivity, number> = { idle: 0, background: 1, running: 2 };
 
-/** Each chat's busiest conversation, from the in-memory execution and stream registries, and the
- * chats where a plan waits for Approve. */
+/** Each chat's busiest conversation, from the in-memory execution and stream registries, the chats
+ * where a plan waits for Approve, and what each said last. */
 async function chatStates(chatIds: string[]) {
   const activity = new Map<string, MobileActivity>();
   const openPlans = new Set<string>();
-  if (!chatIds.length) return { activity, openPlans };
+  const says = new Map<string, string>();
+  if (!chatIds.length) return { activity, openPlans, says };
   const db = getDatabase();
   const rows = await db
     .select({
@@ -193,7 +197,16 @@ async function chatStates(chatIds: string[]) {
       updatedAt: subChats.updatedAt,
     })
     .from(subChats)
-    .where(inArray(subChats.chatId, chatIds));
+    .where(inArray(subChats.chatId, chatIds))
+    .orderBy(subChats.updatedAt);
+  const newest = new Map(rows.map(({ id, chatId }) => [chatId, id]));
+  const replies = newestReplies(db, [...newest.values()]);
+  for (const [chatId, id] of newest) {
+    const reply = replies.get(id);
+    if (reply?.role !== 'assistant' || !reply.text) continue;
+    // What it asks counts for more than how it began, and is often its last line.
+    says.set(chatId, findAsk(reply.text)?.title ?? openingLine(reply.text));
+  }
   for (const { id, chatId, mode, updatedAt } of rows) {
     const current = subChatActivity(id);
     if (activityRank[current] > activityRank[activity.get(chatId) ?? 'idle'])
@@ -201,7 +214,7 @@ async function chatStates(chatIds: string[]) {
     if (mode === 'plan' && isPlanOpen(db, id, updatedAt?.getTime() ?? Date.now()))
       openPlans.add(chatId);
   }
-  return { activity, openPlans };
+  return { activity, openPlans, says };
 }
 
 export async function readMobileProjects(): Promise<MobileProject[]> {

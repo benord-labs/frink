@@ -73,16 +73,34 @@ type ListView = {
   botChatId: string | null | undefined;
   projects: Pick<MobileProject, 'id' | 'name'>[] | undefined;
   search: string;
+  /** How much a chat waits for the person, 0 when it does not. */
+  waits: (chat: MobileChatSummary) => number;
 };
+
+/** The section of the chats that wait for the person. */
+export const WAITING_KEY = 'waiting';
+const WAITING_SHOWN = 5;
+
+/** How many waiting chats show at first, so that they never push the day's own chats far down. One
+ * more than that shows too, as its row takes no more room than a button for it. */
+export const shownAtFirst = (count: number) => (count > WAITING_SHOWN + 1 ? WAITING_SHOWN : count);
 
 /** The list as it is shown. The chats are the computer's answer to the search; the projects are all
  * there are, and wait for the chats, which say whether one is empty. */
 export function listSections(
   chats: MobileChatSummary[] | undefined,
-  { byProject, botChatId, projects, search }: ListView,
+  { byProject, botChatId, projects, search, waits }: ListView,
 ): ChatSection[] {
   const items = (chats ?? []).filter(({ id }) => id !== botChatId);
-  if (!byProject) return recentSections(items);
+  if (!byProject) {
+    const waiting = items.filter(waits).sort((a, b) => waits(b) - waits(a));
+    const rest = recentSections(items.filter((chat) => !waits(chat)));
+    if (!waiting.length) return rest;
+    return [
+      { key: WAITING_KEY, title: 'Waiting for you', projectId: null, data: waiting },
+      ...rest,
+    ];
+  }
   const matches = nameMatcher(search);
   return chatSections(items, chats && projects?.filter(({ name }) => matches(name)));
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MobileChatSummary } from '@frink/shared/types/remote/mobile';
-import { chatSections, listSections, recentSections } from './chat-sections';
+import { chatSections, listSections, recentSections, shownAtFirst } from './chat-sections';
 
 const chat = (id: string, projectId: string | null, projectName = 'frink'): MobileChatSummary => ({
   id,
@@ -98,7 +98,7 @@ describe('listSections', () => {
     { id: 'p1', name: 'Stockroom' },
     { id: 'p2', name: 'Site' },
   ];
-  const view = { byProject: true, botChatId: 'bot', projects, search: '' };
+  const view = { byProject: true, botChatId: 'bot', projects, search: '', waits: () => 0 };
   const outline = (...args: Parameters<typeof listSections>) =>
     listSections(...args).map(({ title, data }) => [title, data.map(({ id }) => id)]);
 
@@ -121,5 +121,26 @@ describe('listSections', () => {
 
   it('calls no project empty before the chats are there', () => {
     expect(listSections(undefined, view)).toEqual([]);
+  });
+});
+
+describe('what waits for the person', () => {
+  const view = { byProject: false, botChatId: null, projects: [], search: '' };
+
+  it('comes first and only once, with what stopped halfway on top', () => {
+    const chats = [chat('a', 'p1'), chat('b', 'p1'), chat('c', 'p1'), chat('d', 'p1')];
+    const ranks = new Map([
+      ['b', 1],
+      ['d', 2],
+    ]);
+    const sections = listSections(chats, { ...view, waits: ({ id }) => ranks.get(id) ?? 0 });
+    expect(sections.map(({ title, data }) => [title, data.map(({ id }) => id)])).toEqual([
+      ['Waiting for you', ['d', 'b']],
+      ['Today', ['a', 'c']],
+    ]);
+  });
+
+  it('shows five of many, and never hides just one', () => {
+    expect([3, 6, 7, 40].map(shownAtFirst)).toEqual([3, 6, 5, 5]);
   });
 });
