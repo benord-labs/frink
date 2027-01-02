@@ -16,13 +16,13 @@ async function ask(question: string, input: string): Promise<string | null> {
   try {
     const login = await claudeLoginFor(home ? [home.chatId] : []);
     const reply = await askClaudeOnce(login, input, {
+      use: 'bot',
       // The smallest model is quicker, but missed one yes in four: "sim", "bet", "tes".
       model: 'sonnet',
       thinking: { type: 'disabled' },
       systemPrompt: question,
       timeoutMs: TIMEOUT_MS,
     });
-    // Each one is a use of the owner's Claude plan, so they can be counted. Not what was read.
     log.info(`[bot] read the owner's words in ${Math.round(performance.now() - from)} ms`);
     return reply?.text ?? null;
   } catch (error) {

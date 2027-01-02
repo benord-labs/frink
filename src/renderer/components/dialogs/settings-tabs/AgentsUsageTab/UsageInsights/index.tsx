@@ -12,7 +12,7 @@ function hourRange(hour: number): string {
   return `${at(hour)} – ${at((hour + 1) % 24)}`;
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }): ReactElement {
+export function Row({ label, children }: { label: string; children: ReactNode }): ReactElement {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b border-border/30 py-2 text-sm last:border-b-0">
       <span className="text-muted-foreground">{label}</span>
@@ -21,7 +21,7 @@ function Row({ label, children }: { label: string; children: ReactNode }): React
   );
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }): ReactElement {
+export function Panel({ title, children }: { title: string; children: ReactNode }): ReactElement {
   return (
     <section className={cn(SETTINGS_PANEL_CLASS, 'flex flex-col gap-1')}>
       <h2 className="mb-1 text-sm font-semibold text-foreground">{title}</h2>

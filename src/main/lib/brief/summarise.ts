@@ -58,6 +58,7 @@ export async function askForLines(accountId: string, rows: GatheredRow[]): Promi
     await getClaudeCodeTokenById(accountId),
     JSON.stringify(replies),
     {
+      use: 'lines',
       model: 'haiku',
       systemPrompt: SYSTEM_PROMPT,
       outputFormat: LINES_FORMAT,

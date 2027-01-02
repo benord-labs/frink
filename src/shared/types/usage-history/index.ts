@@ -39,3 +39,15 @@ export type UsageActivity = {
   tasksFinished: number;
   topFlows: Array<{ name: string; runs: number }>;
 };
+
+/** What Frink asks Claude by itself, one short question at a time, outside any chat. */
+export const SMALL_CALL_USES = ['bot', 'explain', 'lines', 'names', 'recap', 'route'] as const;
+export type SmallCallUse = (typeof SMALL_CALL_USES)[number];
+
+/** Those calls in the last 30 days. Dollars are at Claude's API prices, which a plan doesn't bill. */
+export type SmallCalls = {
+  uses: Array<{ use: SmallCallUse; calls: number; usd: number }>;
+  calls: number;
+  usd: number;
+  todayUsd: number;
+};

@@ -8,7 +8,7 @@ type Event =
 type Frame =
   | { type: 'stream_event'; event: Event }
   | { type: 'assistant'; error?: string; message: { content: { text: string }[] } }
-  | { type: 'result'; subtype: string; is_error: boolean };
+  | { type: 'result'; subtype: string; is_error: boolean; total_cost_usd?: number };
 
 async function* framesOf(...frames: Frame[]): AsyncGenerator<SDKMessage> {
   for (const frame of frames) {
@@ -75,5 +75,17 @@ describe('readAnswer', () => {
 
   it('has none when Claude stopped halfway', async () => {
     expect(await readAnswer(framesOf(start, words('It is '), whole('It is ')))).toBeNull();
+  });
+
+  it('reports what a call cost, also when it failed', async () => {
+    const onCost = vi.fn();
+    const failed: Frame = {
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      total_cost_usd: 0.02,
+    };
+    expect(await readAnswer(framesOf(whole('It is'), failed), undefined, onCost)).toBeNull();
+    expect(onCost).toHaveBeenCalledExactlyOnceWith(0.02);
   });
 });
