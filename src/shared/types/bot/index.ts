@@ -48,6 +48,9 @@ export type BotRoutineInput = {
   instructions: string;
   when: BotRoutineWhen;
   sites: BotSites;
+  /** Whether it may change something on sites with a name; false only lets it read there. Left out by
+   * tasks from before this was asked, which may. */
+  acts?: boolean;
   appIds: string[];
   /** A plain reminder: the owner is told the words, and nothing is looked up or done. */
   isReminder: boolean;

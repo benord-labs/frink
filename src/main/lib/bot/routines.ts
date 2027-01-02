@@ -13,7 +13,7 @@ import { mayFollowUp, noteDropped } from './follow-ups/limits';
 import { isNight, LOOK } from './follow-ups/rules';
 import { botHost } from './host';
 import { dropQueued, dropWaiting, eachUntouched, openRuns } from './let-go';
-import { isGivenBy, mayTell, listedWords, whenSays } from './news/told';
+import { isGivenBy, isSameNews, mayTell, listedWords, whenSays } from './news/told';
 import { lookEnds, ON_NEWS, REPEATS } from './prompt';
 import { askedBy, holdsUp, isHeld } from './questions';
 import { paceOf } from './repeat';
@@ -73,7 +73,8 @@ export function comingUp(): BotTask[] {
   const isPaused = readPaused(db);
   const tasks = readRoutines(db).map((routine): BotTask => {
     const { id, name: title, instructions, when, sites, appIds, isReminder, lastRunAt } = routine;
-    const task = { id, title, instructions, when, sites, appIds, isReminder, lastRunAt };
+    const { acts } = routine;
+    const task = { id, title, instructions, when, sites, acts, appIds, isReminder, lastRunAt };
     const isOwn = isUnasked(routine);
     if (when.kind === 'event') return { ...task, isOwn, whenSays: whenSays(when), nextAt: null };
     const due = nextTime(routine, botHost.now());
@@ -111,6 +112,7 @@ function jobOf(routine: StoredRoutine, key: string): Omit<NewBotJob, 'createdAt'
     // One of its apps may have been removed since.
     apps: routine.appIds.flatMap((appId) => (findApp(appId) ? [{ appId, tools: null }] : [])),
     sites: routine.sites,
+    onlyReads: routine.acts === false,
     files: [],
     state: 'queued',
   };
@@ -430,12 +432,6 @@ export function assertFits(routine: BotRoutineInput): void {
     : 'There is no room for this one: ask the owner which task to drop or run less often.';
   throw new Error(`${limit} ${next}`);
 }
-
-const isSameNews = (one: BotRoutineWhen | undefined, other: BotNewsWhen): boolean =>
-  one?.kind === 'event' &&
-  one.appId === other.appId &&
-  one.event === other.event &&
-  one.words === other.words;
 
 /** Adds a routine, or changes the one it names; returns its id. Without `own` it is the owner's; the
  * bot's own keep the id they come with. */

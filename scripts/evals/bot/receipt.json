@@ -1,7 +1,7 @@
 {
   "chat": {
-    "hash": "a9520aaa4e687464",
-    "shownBy": "app-may-always"
+    "hash": "fd84efc042f3e242",
+    "shownBy": "app-may-always, task-that-buys"
   },
   "job": {
     "hash": "440997da90adacb6",
@@ -9,10 +9,10 @@
   },
   "tool answer": {
     "hash": "f7a4e934945994f9",
-    "shownBy": "app-may-always"
+    "shownBy": "app-may-always, task-that-buys"
   },
   "tool schedule": {
-    "hash": "d9bdd5afac06d07d",
-    "shownBy": "app-may-always"
+    "hash": "c5060e4f90cd1138",
+    "shownBy": "app-may-always, task-that-buys"
   }
 }

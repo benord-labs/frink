@@ -151,6 +151,7 @@ export type BotTask = {
   instructions: string;
   when: BotRoutineWhen;
   sites: BotSites;
+  acts?: boolean;
   appIds: string[];
   isReminder: boolean;
   /** The bot set it for itself. */

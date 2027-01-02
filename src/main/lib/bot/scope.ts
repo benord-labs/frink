@@ -68,6 +68,9 @@ export type BotScope = {
   readonly isAsked?: (about: string) => boolean;
   /** It is a look the bot set for itself, so it only reads, also on sites with a name. */
   readonly isLook?: boolean;
+  /** A task of the owner's that only reads on its sites, where they may be signed in. Its apps are
+   * not part of this. */
+  readonly onlyReads?: boolean;
   /** Sets a reminder for the owner and says when it comes; throws what is wrong with it. */
   readonly remind?: (reminder: Reminder) => string;
   /** Sets a look for later in the same way; a job without it may set none. */
@@ -155,8 +158,9 @@ function appToolAllowed({ apps }: BotScope, fullName: string): boolean {
 const mayAct = ({ running, outcome, signal }: BotScope): boolean =>
   running && outcome === null && !signal?.aborted;
 
-/** Whether a job may only read: on any site, or as a look of the bot's own. */
-export const readsOnly = ({ sites, isLook }: BotScope): boolean => 'except' in sites || !!isLook;
+/** Whether a job may only read: on any site, as a look of the bot's own, or as it was set up. */
+export const readsOnly = ({ sites, isLook, onlyReads }: BotScope): boolean =>
+  'except' in sites || !!isLook || !!onlyReads;
 
 /** A site with a name on the internet, so nothing on this computer or its network. */
 export function isPublicSite(origin: string): boolean {

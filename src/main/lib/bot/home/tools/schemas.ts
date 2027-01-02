@@ -74,8 +74,14 @@ export const schemas = {
         'True for a one-time reminder the owner did not ask for: you set it by yourself, for between 8:00 and 22:00.',
       ),
     sites: sitesSchema.describe(
-      "'any' to look at any public site, signed in nowhere, and change nothing; or the exact sites it may use as the owner and act on.",
+      "'any' to look at any public site, signed in nowhere, and change nothing; or the exact sites it uses as the owner.",
     ),
+    acts: z
+      .boolean()
+      .optional()
+      .describe(
+        'True if it has to press, fill in, post, send, book, buy or change something on a site it names. Left out of a new task, it can only read there, whatever its instructions say; left out of a change, it stays as it was. The owner sees which.',
+      ),
     apps: appsSchema.describe(
       "Names of the owner's apps whose tools it needs. A run that starts on an app's news is given the news and its details: leave that app out unless the owner asked you to look something up in it.",
     ),

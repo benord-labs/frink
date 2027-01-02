@@ -34,7 +34,8 @@ type Db = ReturnType<typeof getDatabase>;
 /** A chat of the bot's, and its one tab. */
 export type BotChat = { chatId: string; subChatId: string };
 export type BotJobRow = typeof botJobs.$inferSelect;
-export type StoredRoutine = Required<BotRoutineInput> & {
+export type StoredRoutine = Required<Omit<BotRoutineInput, 'acts'>> & {
+  acts?: BotRoutineInput['acts'];
   /** When it was last saved. Its times count from there, and so do its failures. */
   since: number;
   /** News told from then on starts it, for one that starts on news. A change of its work leaves it. */
@@ -162,7 +163,8 @@ export type NewBotJob = Pick<
   'sourceKind' | 'sourceId' | 'sourceName' | 'key' | 'title' | 'instructions'
 > &
   Pick<BotJobRow, 'data' | 'apps' | 'sites' | 'files' | 'createdAt'> &
-  Partial<Pick<BotJobRow, 'says' | 'preview' | 'summary' | 'endedAt' | 'waitMs' | 'dismissed'>> & {
+  Partial<Pick<BotJobRow, 'says' | 'preview' | 'summary' | 'endedAt' | 'waitMs' | 'dismissed'>> &
+  Partial<Pick<BotJobRow, 'onlyReads'>> & {
     state: 'waiting' | 'queued' | 'done' | 'failed';
   };
 

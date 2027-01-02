@@ -119,11 +119,17 @@ function startWords(when: BotRoutineWhen): string {
   }
 }
 
+/** The sites of a task and what it can do there, which its own words can't change. */
+function whereText(sites: BotSites, acts?: boolean): string {
+  if (sites === 'any') return 'any public site, only to read and signed in nowhere';
+  if (sites.length === 0) return '';
+  return `${sitesText(sites)} (${acts === false ? 'I only read there' : 'I can act there as you'})`;
+}
+
 /** What a task will do, as it is stored. */
-function taskCard({ name, instructions, when, sites, appIds }: BotRoutineInput) {
-  const where =
-    sites === 'any' ? ['any public site, only to read and signed in nowhere'] : [sitesText(sites)];
-  const uses = [...where, ...appIds.map(appName)].filter(Boolean).join(', ') || 'nothing';
+function taskCard({ name, instructions, when, sites, acts, appIds }: BotRoutineInput) {
+  const uses =
+    [whereText(sites, acts), ...appIds.map(appName)].filter(Boolean).join(', ') || 'nothing';
   return {
     title: `Set up “${name}”`,
     words: `When: ${startWords(when)}\nUses: ${uses}\nWhat I do: ${instructions}`,
@@ -143,8 +149,8 @@ function daysOf(when: BotRoutineWhen) {
 }
 
 /** All a task does, but for the hour it starts at. */
-const workOf = ({ name, instructions, when, sites, appIds }: BotRoutineInput): string =>
-  JSON.stringify([name, instructions, daysOf(when), sites, appIds]);
+const workOf = ({ name, instructions, when, sites, acts, appIds }: BotRoutineInput): string =>
+  JSON.stringify([name, instructions, daysOf(when), sites, acts ?? true, appIds]);
 
 /** An address in a task's words, as in shop.example or http://shop. Bare numbers are refused before. */
 const NAMES_ADDRESS = /:\/\/|[\p{L}\p{N}]\.\p{L}{2}/u;
@@ -169,18 +175,28 @@ async function wantedTask(task: BotRoutineInput): Promise<BotRoutineInput> {
   // What it can do decides, and never whether the owner seems to have asked for it: a page could have
   // made the bot believe that.
   if (task.isReminder || isLookUp(task) || isOnlyMoved(task)) return task;
-  const { id, name, instructions, when, sites, appIds, isReminder } = task;
+  const { id, name, instructions, when, sites, acts, appIds, isReminder } = task;
   const starts =
     when.kind === 'event'
       ? `It starts each time ${appName(when.appId)} says this, so tell them that too:\n${asData(when.words ?? '')}\n`
       : '';
-  const key = `task:${JSON.stringify([id, name, when, sites, appIds, isReminder])}`;
+  const key = `task:${JSON.stringify([id, name, when, sites, acts, appIds, isReminder])}`;
   await needsYes(key, {
     ...taskCard(task),
-    ask: `A task that can act on a site, use an app or go to an address takes the owner's yes, also when they asked for it. All of it:\n${instructions}\n${starts}`,
+    ask: `A task that uses a site by name or an app, or goes to an address, takes the owner's yes, also when they asked for it. All of it:\n${instructions}\n${starts}`,
     onAsk: () => asked.set(key, task),
   });
   return asked.get(key) ?? task;
+}
+
+const hasNames = (sites: BotSites): boolean => sites !== 'any' && sites.length > 0;
+
+/** Whether a task may change something on its sites; undefined where it has none with a name, and for
+ * a task from before this was asked, which goes on as it was. */
+function mayAct(sites: BotSites, { id, acts }: Input<'schedule'>): boolean | undefined {
+  if (!hasNames(sites)) return undefined;
+  const was = readRoutines(botHost.getDatabase()).find((task) => task.id === id);
+  return acts ?? (was && hasNames(was.sites) ? was.acts : false);
 }
 
 function whenFor(when: Input<'schedule'>['when']): BotRoutineWhen {
@@ -229,7 +245,8 @@ export async function schedule(input: Input<'schedule'>): Promise<string> {
   // After the wait for the sites: meanwhile the time can pass, and the owner can drop it.
   assertThere(id);
   const when = whenFor(input.when);
-  const task = { id, name, instructions, when, isReminder, ...uses };
+  const acts = mayAct(uses.sites, input);
+  const task = { id, name, instructions, when, acts, isReminder, ...uses };
   // Before the owner is asked for a yes, which is for one time.
   assertFits(task);
   const isNewLookUp = isLookUp(task) && !isOnlyMoved(task);

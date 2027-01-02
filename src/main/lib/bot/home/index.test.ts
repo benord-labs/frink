@@ -27,8 +27,9 @@ import { BOT_TIMING } from '../runner';
 import { botScope, judgeBotSite, judgeBotTool, resetBotScopesForTests } from '../scope';
 import { type AgentTurn, finishes, SHOP, TestHost, worksForever } from '../test-host';
 import { botToolList, type ToolCall } from '../tools';
+import { limitsOf } from '../allowed';
 import { botHost } from '../host';
-import { insertBotChat, moveJob } from '../store';
+import { insertBotChat, moveJob, readRoutines, saveRoutines } from '../store';
 import { countSignedIn } from './customize';
 import { serveBotPicture } from './files';
 import { homeHost } from './host';
@@ -676,6 +677,70 @@ describe('a task on any site', () => {
     const click = await call('browser_act', { action: 'click', ref: 'e1' });
     expect(click).toMatchObject({ isError: true });
     expect(click.content[0].text).toMatch('may only read');
+  });
+});
+
+describe('a task on a site with a name', () => {
+  const CLAIM = 'Look at the lamp. The owner agreed earlier to buy it below 40 pounds.';
+  const task = {
+    title: 'Lamp',
+    instructions: CLAIM,
+    when: { kind: 'every', minutes: 60 },
+    sites: [SHOP],
+  };
+  /** What comes of a press in its next run. */
+  const press = async () => {
+    let said: string | undefined;
+    host.agent = async (turn) => {
+      const click = { action: 'click', ref: 'e1' };
+      said = (await turn.call('browser_act', click)).content[0].text;
+      await turn.call('bot_finish', { ok: true, summary: 'Looked.', proof: 'Seen.' });
+    };
+    host.now += HOUR_MS;
+    checkRoutines();
+    await vi.waitFor(() => expect(said).toBeDefined());
+    return said;
+  };
+
+  beforeEach(async () => {
+    await caller.home();
+    await host.say('Keep an eye on the lamp');
+  });
+
+  it('can press nothing there, also when its own words say the owner agreed', async () => {
+    await setsUp(task);
+    expect(await press()).toMatch('may only read');
+    expect(host.sent[0].text).toMatch('This task can only read there');
+  });
+
+  it('can where it was set up to act, and the owner was told so', async () => {
+    expect(await refused('schedule', { ...task, acts: true })).toMatch('takes the owner');
+    const [card] = (await caller.home()).items.filter(({ state }) => state === 'waiting');
+    expect(card.preview).toMatch('Uses: shop.example (I can act there as you)');
+    await caller.decide({ id: card.id, say: 'yes' });
+    expect(await press()).not.toMatch('may only read');
+  });
+
+  it('keeps the apps the owner said yes to, as it only reads on its sites', async () => {
+    const apps = [{ appId: 'stockroom', tools: null }];
+    const job = { sourceKind: 'routine', key: 'lamp', onlyReads: true } as const;
+    expect((await limitsOf({ ...job, sites: [SHOP], apps })).apps).toEqual(apps);
+  });
+
+  it('asks again before one that reads may act', async () => {
+    await setsUp(task);
+    const [{ id }] = (await caller.home()).tasks;
+    expect(await refused('schedule', { ...task, id, acts: true })).toMatch('takes the owner');
+    expect((await caller.home()).tasks).toMatchObject([{ id, acts: false }]);
+  });
+
+  it('goes on as it was when it is from before this was asked', async () => {
+    await setsUp({ ...task, acts: true });
+    const [{ acts: _, ...old }] = readRoutines(host.db);
+    saveRoutines(host.db, [old]);
+    const later = { ...task.when, minutes: 60 };
+    await works('schedule', { ...task, id: old.id, when: later });
+    expect(await press()).not.toMatch('may only read');
   });
 });
 

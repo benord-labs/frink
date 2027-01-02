@@ -49,7 +49,7 @@ describe('a card of the bot’s own', () => {
     const [card] = await cards();
     expect(card).toMatchObject({ title: 'Set up “Watch lamps”', ask: 'permission', always: null });
     expect(card.preview).toBe(
-      'When: every day at 08:00\nUses: shop.example\nWhat I do: Look for a lamp under 40 pounds.',
+      'When: every day at 08:00\nUses: shop.example (I only read there)\nWhat I do: Look for a lamp under 40 pounds.',
     );
     await caller.decide({ id: card.id, say: 'yes' });
     expect(names()).toEqual(['Watch lamps']);

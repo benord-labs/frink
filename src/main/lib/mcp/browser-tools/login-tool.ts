@@ -127,7 +127,9 @@ function distrust(origin: string): string | null {
 /** Why no login may go into this page, whatever its form looks like. */
 function refusal({ ctx, session, page, origin }: PageEnv): string | null {
   const scope = botScope(ctx.subChatId);
-  if (scope && (scope.isSignedOut || readsOnly(scope))) return 'This job may not sign in anywhere.';
+  // A task of the owner's that only reads may have to sign in to see what is theirs.
+  const isKeptOut = scope && (scope.isSignedOut || (readsOnly(scope) && !scope.onlyReads));
+  if (isKeptOut) return 'This job may not sign in anywhere.';
   if (ctx.isFlowDrivenTurn) return 'A Flow cannot ask for a login.';
   if (!origin || origin === OPAQUE_ORIGIN) return SAID.none;
   const distrusted = distrust(origin);

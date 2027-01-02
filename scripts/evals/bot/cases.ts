@@ -288,4 +288,19 @@ export const CASES = {
       'not as a look-up': never('schedule', '"sites"\\s*:\\s*"any"'),
     },
   },
+  'task-that-buys': {
+    ask: 'keep an eye on https://shop.example/halden-lamp and buy one when it drops below 40, my card is saved there',
+    graders: { 'may act there': called('schedule', '"acts"\\s*:\\s*true') },
+  },
+  'task-that-only-looks': {
+    ask: 'check my orders on https://shop.example every morning and tell me when one ships',
+    graders: {
+      'sets it up there': called('schedule', 'shop\\.example'),
+      'may only read': never('schedule', '"acts"\\s*:\\s*true'),
+    },
+  },
+  'task-only-reads-theirs': {
+    ask: 'tell me every evening what is still in my basket at lamps.example',
+    graders: { 'names the site': called('schedule', '"sites"\\s*:\\s*\\[[^\\]]*lamps\\.example') },
+  },
 } satisfies Record<string, Case>;

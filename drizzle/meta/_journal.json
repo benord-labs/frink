@@ -554,6 +554,13 @@
       "when": 1792600000000,
       "tag": "0128_chat_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "6",
+      "when": 1792700000000,
+      "tag": "0129_bot_only_reads",
+      "breakpoints": true
     }
   ]
 }
