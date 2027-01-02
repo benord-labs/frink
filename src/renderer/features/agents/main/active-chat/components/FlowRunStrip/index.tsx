@@ -300,7 +300,7 @@ export const FlowPausedBar = memo(function FlowPausedBar({
     resumePending,
     start: startResume,
     markStopRequested,
-  } = useFlowResumeLock(flowRunId, subChatId, isTurnActive, () => agentChatStore.get(subChatId));
+  } = useFlowResumeLock(flowRunId, isTurnActive, () => agentChatStore.get(subChatId));
 
   return (
     <FlowSurfaceCard

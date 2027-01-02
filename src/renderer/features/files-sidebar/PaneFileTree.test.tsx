@@ -359,12 +359,13 @@ describe('PaneFileTree footer rendering', () => {
   });
 
   it('keeps copy buffer scoped per pane instance', () => {
-    const { getAllByRole } = render(
+    const panes = () => (
       <>
         <PaneFileTree projectPath="/tmp/proj-a" isWorktree={false} />
         <PaneFileTree projectPath="/tmp/proj-b" isWorktree={false} />
-      </>,
+      </>
     );
+    const { getAllByRole, rerender } = render(panes());
 
     const trees = getAllByRole('tree');
     const firstTree = trees[0];
@@ -375,6 +376,7 @@ describe('PaneFileTree footer rendering', () => {
 
     // Copy in first pane
     mockState.primary = { path: '.cursor/rules', name: 'rules', type: 'folder' };
+    rerender(panes());
     fireEvent.keyDown(firstTree, { key: 'c', metaKey: true });
 
     // Paste in second pane without copying there should no-op
@@ -438,12 +440,13 @@ describe('PaneFileTree footer rendering', () => {
   });
 
   it('supports independent copy/paste flows in parallel split panes', () => {
-    const { getAllByRole } = render(
+    const panes = () => (
       <>
         <PaneFileTree projectPath="/tmp/proj-a" isWorktree={false} />
         <PaneFileTree projectPath="/tmp/proj-b" isWorktree={false} />
-      </>,
+      </>
     );
+    const { getAllByRole, rerender } = render(panes());
 
     const trees = getAllByRole('tree');
     const firstTree = trees[0];
@@ -451,11 +454,13 @@ describe('PaneFileTree footer rendering', () => {
     if (!firstTree || !secondTree) return;
 
     mockState.primary = { path: '.cursor/rules-a', name: 'rules-a', type: 'folder' };
+    rerender(panes());
     fireEvent.keyDown(firstTree, { key: 'c', metaKey: true });
     mockState.primary = { path: '.claude-a', name: '.claude-a', type: 'folder' };
     fireEvent.paste(firstTree);
 
     mockState.primary = { path: '.cursor/rules-b', name: 'rules-b', type: 'folder' };
+    rerender(panes());
     fireEvent.keyDown(secondTree, { key: 'c', metaKey: true });
     mockState.primary = { path: '.claude-b', name: '.claude-b', type: 'folder' };
     fireEvent.paste(secondTree);

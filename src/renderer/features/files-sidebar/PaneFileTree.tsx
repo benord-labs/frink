@@ -40,34 +40,24 @@ import { InlineInput } from './FileTree/InlineInput';
 import { ModifiedFilterContext } from './FileTree/modified-filter-context';
 import { RefreshContext } from './FileTree/RefreshContext';
 import type { TreeNodeDropData } from './FileTree/TreeNode';
-import { useMultiSelect } from './FileTree/use-multi-select';
 import { LoadingState } from './LoadingState';
 import { ModifiedOnlyToggle } from './ModifiedOnlyToggle';
 import { RootCreateContextMenu } from './RootCreateContextMenu';
-import {
-  triggerFileTreeRefresh,
-  triggerFileTreeReveal,
-  useFileTreeRefreshListeners,
-} from './refresh-trigger';
+import { triggerFileTreeRefresh, useFileTreeRefreshListeners } from './refresh-trigger';
+import { useFileTreeEditing } from './tree-editing/use-file-tree-editing';
 import { AddProjectButton } from './tree-roots/AddProjectButton';
 import { SearchRootsLayout } from './tree-roots/SearchRootsLayout';
 import { TreeRootsLayout } from './tree-roots/TreeRootsLayout';
 import { useChatContextFile } from './use-chat-context-file';
 import { useContentSearchTab } from './use-content-search-tab';
-import { useExternalFileDrop } from './use-external-file-drop';
+import { useFileTreeNavigation } from './use-file-tree-navigation';
 import { useSearchDebounce } from './use-search-debounce';
-import { mutateWithLoadingToast, showMoveToast, showTrashToast } from './utils/batch-result-toasts';
 import { useFileTreeNodes } from './utils/build-file-tree';
 import {
   activateSearchTabAndFocus,
   openContentSearchMatchInEditor,
   shouldHandlePaneSearchActivation,
 } from './utils/content-search-actions';
-import { createCopyExternalFilesHandlers } from './utils/file-mutation-handlers';
-import { getVisiblePaths } from './utils/get-visible-paths';
-import { duplicateFileToDestination, pasteCopiedPath } from './utils/internal-copy-paste';
-import { createMetaLookupFromDOM } from './utils/meta-lookup-from-dom';
-import { scrollTreeNodeIntoView } from './utils/scroll-tree-node-into-view';
 
 /**
  * Tree-container wrapper that owns the root `useDroppable` + `useDndContext` subscriptions so the
@@ -211,7 +201,7 @@ export const PaneFileTree = forwardRef<PaneFileTreeHandle, PaneFileTreeProps>(fu
     showModifiedOnly,
   });
 
-  // ---- Mutations ----
+  // ---- Editing ----
 
   // Broadcast a forced refresh so every pane on this project (including this one, via its
   // own FILE_TREE_REFRESH_EVENT listener) re-fetches root + expanded subfolders. `force`
@@ -221,165 +211,26 @@ export const PaneFileTree = forwardRef<PaneFileTreeHandle, PaneFileTreeProps>(fu
     [projectPath],
   );
 
-  const copyExternalFilesHandlers = useMemo(
-    () => createCopyExternalFilesHandlers(invalidateTree),
-    [invalidateTree],
-  );
-
-  const moveFileMutation = trpc.files.moveFile.useMutation({ onSuccess: invalidateTree });
-  const createFileMutation = trpc.files.createFile.useMutation({ onSuccess: invalidateTree });
-  const createFolderMutation = trpc.files.createFolder.useMutation({ onSuccess: invalidateTree });
-  const deleteFileMutation = trpc.files.deleteFile.useMutation({ onSuccess: invalidateTree });
-  const renameFileMutation = trpc.files.renameFile.useMutation({ onSuccess: invalidateTree });
-  const duplicateFileMutation = trpc.files.duplicateFile.useMutation({ onSuccess: invalidateTree });
-  const copyExternalFilesMutation =
-    trpc.files.copyExternalFiles.useMutation(copyExternalFilesHandlers);
-
-  // Batch delete with per-item error feedback (fix #8)
-  const batchDeleteMutation = trpc.files.batchDeleteFiles.useMutation({
-    onSuccess: (result) => {
-      invalidateTree();
-      showTrashToast(result.results);
-    },
-  });
-
-  const moveFileMutate = moveFileMutation.mutate;
-  const handleMoveFile = useCallback(
-    (sourcePath: string, destinationFolder: string) => {
-      moveFileMutate(
-        { projectPath, sourcePath, destinationFolder },
-        {
-          onSuccess: () => {
-            if (destinationFolder) {
-              triggerFileTreeReveal(projectPath, destinationFolder);
-            }
-          },
-        },
-      );
-    },
-    [projectPath, moveFileMutate],
-  );
-
-  // Batch move mutation — consolidated feedback for multi-select drag
-  const batchMoveMutation = trpc.files.batchMoveFiles.useMutation({
-    onSuccess: (data, variables) => {
-      invalidateTree();
-      showMoveToast(variables.projectPath, data.results, invalidateTree);
-    },
-  });
-  const batchMoveMutate = batchMoveMutation.mutate;
-  const handleBatchMoveFiles = useCallback(
-    (sourcePaths: string[], destinationFolder: string) => {
-      batchMoveMutate(
-        { projectPath, sourcePaths, destinationFolder },
-        {
-          onSuccess: () => {
-            if (destinationFolder) {
-              triggerFileTreeReveal(projectPath, destinationFolder);
-            }
-          },
-        },
-      );
-    },
-    [projectPath, batchMoveMutate],
-  );
-
-  const handleCreateFile = useCallback(
-    (relativePath: string) => {
-      createFileMutation.mutate({ projectPath, relativePath });
-    },
-    [projectPath, createFileMutation],
-  );
-
-  const handleCreateFolder = useCallback(
-    (relativePath: string) => {
-      createFolderMutation.mutate({ projectPath, relativePath });
-    },
-    [projectPath, createFolderMutation],
-  );
-
-  const handleDeleteFile = useCallback(
-    (relativePath: string) => {
-      const name = relativePath.split('/').pop() ?? relativePath;
-      if (window.confirm(`Move "${name}" to Trash?`)) {
-        deleteFileMutation.mutate({ projectPath, relativePath });
-      }
-    },
-    [projectPath, deleteFileMutation],
-  );
-
-  const handleRenameFile = useCallback(
-    (relativePath: string, newName: string) => {
-      renameFileMutation.mutate({ projectPath, relativePath, newName });
-    },
-    [projectPath, renameFileMutation],
-  );
-
-  const handleDuplicateFile = useCallback(
-    (relativePath: string, destinationFolder?: string) => {
-      duplicateFileToDestination({
-        mutate: duplicateFileMutation.mutate,
-        projectPath,
-        relativePath,
-        destinationFolder,
-      });
-    },
-    [projectPath, duplicateFileMutation],
-  );
-
-  // ---- Selection / rename ----
-
-  const multiSelect = useMultiSelect();
-
-  // Reset filter when projectPath changes (e.g., switching projects without unmount)
-  const prevProjectPath = useRef(projectPath);
-  useEffect(() => {
-    if (projectPath !== prevProjectPath.current) {
-      setShowModifiedOnly(false);
-      multiSelect.clearSelection();
-      prevProjectPath.current = projectPath;
-    }
-  }, [projectPath, multiSelect.clearSelection]);
-
-  useEffect(() => {
-    if (!hasGitDiff) {
-      if (showModifiedOnly) {
-        setShowModifiedOnly(false);
-        multiSelect.clearSelection();
-      }
-    }
-  }, [hasGitDiff, showModifiedOnly, multiSelect.clearSelection]);
-
-  const handleBatchDelete = useCallback(
-    (paths: string[]) => {
-      const count = paths.length;
-      if (window.confirm(`Move ${count} items to Trash?`)) {
-        mutateWithLoadingToast({
-          mutate: batchDeleteMutation.mutate,
-          input: { projectPath, relativePaths: paths },
-          loadingMessage: `Moving ${count} items to Trash...`,
-          errorMessage: 'Batch delete failed',
-        });
-        multiSelect.clearSelection();
-      }
-    },
-    [projectPath, batchDeleteMutation.mutate, multiSelect.clearSelection],
-  );
-
-  const [renamingPath, setRenamingPath] = useState<string | null>(null);
-  const copiedPathRef = useRef<string | null>(null);
-  const [hasCopiedItem, setHasCopiedItem] = useState(false);
-  const [rootCreating, setRootCreating] = useState<'file' | 'folder' | null>(null);
   const treeContainerRef = useRef<HTMLDivElement>(null);
-  const previousProjectPathRef = useRef(projectPath);
-
-  // Clear copy buffer when pane project changes to prevent stale cross-project paste attempts.
-  useEffect(() => {
-    if (projectPath === previousProjectPathRef.current) return;
-    copiedPathRef.current = null;
-    setHasCopiedItem(false);
-    previousProjectPathRef.current = projectPath;
-  }, [projectPath]);
+  const editing = useFileTreeEditing({
+    projectPath,
+    invalidateTree,
+    treeContainerRef,
+    setPathToExpandAfterDrop,
+    hasGitDiff,
+    showModifiedOnly,
+    setShowModifiedOnly,
+    acceptsExternalFiles: !!projectPath && !isSearching,
+  });
+  const {
+    multiSelect,
+    rootCreating,
+    setRootCreating,
+    isInlineActive,
+    externalFileDrop,
+    handleDeleteFile,
+    batchDeleteFiles,
+  } = editing;
 
   // Make the tree scroll container a root drop target so dropping on empty
   // space moves items to project root (no need to scroll to the bottom).
@@ -389,65 +240,13 @@ export const PaneFileTree = forwardRef<PaneFileTreeHandle, PaneFileTreeProps>(fu
   );
   const rootDropId = `pane-tree-root-${projectPath}`;
 
-  const getDestinationFolderForPaste = useCallback(() => {
-    const primary = multiSelect.getPrimary();
-    if (!primary) return '';
-    return primary.type === 'folder'
-      ? primary.path
-      : primary.path.includes('/')
-        ? primary.path.slice(0, primary.path.lastIndexOf('/'))
-        : '';
-  }, [multiSelect]);
-
-  const externalFileDrop = useExternalFileDrop({
-    projectPath,
-    treeContainerRef,
-    enabled: !!projectPath && !isSearching,
-    copyExternalFilesMutate: copyExternalFilesMutation.mutate,
-    getDestinationFolder: getDestinationFolderForPaste,
-  });
-
-  const handlePaste = useCallback(
-    (targetFolder: string) => {
-      if (targetFolder) {
-        setPathToExpandAfterDrop(targetFolder);
-      }
-      pasteCopiedPath({
-        copiedPath: copiedPathRef.current,
-        targetFolder,
-        onDuplicate: handleDuplicateFile,
-        clearCopiedPath: () => {
-          copiedPathRef.current = null;
-          setHasCopiedItem(false);
-        },
-      });
-    },
-    [handleDuplicateFile],
-  );
-
-  const handleInternalCopy = useCallback((path: string) => {
-    copiedPathRef.current = path;
-    setHasCopiedItem(true);
-  }, []);
-
-  const handlePasteEvent = useCallback(
-    (e: React.ClipboardEvent) => {
-      externalFileDrop.onPaste(e);
-      if (!e.defaultPrevented && copiedPathRef.current) {
-        handlePaste(getDestinationFolderForPaste());
-        e.preventDefault();
-      }
-    },
-    [externalFileDrop.onPaste, handlePaste, getDestinationFolderForPaste],
-  );
-
   // Expose imperative API for shortcut integration from SplitViewContainer
   useImperativeHandle(
     ref,
     () => ({
       setRootCreating,
       getSelectedNodePath: () => multiSelect.getPrimary()?.path ?? null,
-      getIsInlineActive: () => !!rootCreating || !!renamingPath,
+      getIsInlineActive: () => isInlineActive,
       focusTree: () => treeContainerRef.current?.focus(),
       deleteSelectedNode: () => {
         const primary = multiSelect.getPrimary();
@@ -456,7 +255,7 @@ export const PaneFileTree = forwardRef<PaneFileTreeHandle, PaneFileTreeProps>(fu
       getSelectedPaths: () => Array.from(multiSelect.selection.paths),
       getSelectedItems: () => multiSelect.getSelectedItems(),
       batchDelete: (paths: string[]) => {
-        batchDeleteMutation.mutate({ projectPath, relativePaths: paths });
+        batchDeleteFiles({ projectPath, relativePaths: paths });
         multiSelect.clearSelection();
       },
       clearSelection: multiSelect.clearSelection,
@@ -468,10 +267,10 @@ export const PaneFileTree = forwardRef<PaneFileTreeHandle, PaneFileTreeProps>(fu
     }),
     [
       multiSelect,
-      rootCreating,
-      renamingPath,
+      setRootCreating,
+      isInlineActive,
       handleDeleteFile,
-      batchDeleteMutation,
+      batchDeleteFiles,
       projectPath,
       mainRoot.isHidden,
     ],
@@ -508,206 +307,8 @@ export const PaneFileTree = forwardRef<PaneFileTreeHandle, PaneFileTreeProps>(fu
     [handleFileClick, projectPath],
   );
 
-  const handleSelect = useCallback(
-    (path: string, name: string, type: 'file' | 'folder') => {
-      multiSelect.selectOne(path, { name, type });
-    },
-    [multiSelect.selectOne],
-  );
-
-  const handleRenameConfirm = useCallback(
-    (newName: string) => {
-      if (!renamingPath) return;
-      handleRenameFile(renamingPath, newName);
-      setRenamingPath(null);
-    },
-    [renamingPath, handleRenameFile],
-  );
-
-  const handleRenameCancel = useCallback(() => setRenamingPath(null), []);
-
-  /** Helper: look up node metadata from the DOM */
-  const metaLookupFromDOM = useCallback(
-    (p: string) => createMetaLookupFromDOM(treeContainerRef.current)(p),
-    [],
-  );
-
-  /** Select a single path by looking up its metadata from the DOM */
-  const selectByPath = useCallback(
-    (path: string) => {
-      multiSelect.selectOne(path, metaLookupFromDOM(path));
-    },
-    [multiSelect.selectOne, metaLookupFromDOM],
-  );
-
-  /** Extend selection range to a path (for Shift+Arrow) */
-  const extendSelectionTo = useCallback(
-    (toPath: string) => {
-      const paths = getVisiblePaths(treeContainerRef.current);
-      multiSelect.selectRange(toPath, paths, metaLookupFromDOM);
-    },
-    [multiSelect.selectRange, metaLookupFromDOM],
-  );
-
-  /** Handle modifier clicks (Cmd+Click, Shift+Click) */
-  const handleModifiedClick = useCallback(
-    (
-      path: string,
-      name: string,
-      type: 'file' | 'folder',
-      modifiers: { shift: boolean; meta: boolean },
-    ) => {
-      if (modifiers.shift) {
-        extendSelectionTo(path);
-      } else if (modifiers.meta) {
-        multiSelect.toggleItem(path, { name, type });
-      }
-    },
-    [extendSelectionTo, multiSelect.toggleItem],
-  );
-
-  /**
-   * Keyboard handler for the tree container.
-   * Attached via native addEventListener to bypass Radix ContextMenuTrigger's
-   * asChild prop composition which can interfere with React onKeyDown.
-   *
-   * Handles: Enter/F2 (rename), Arrow navigation, Shift+Arrow (multi-select),
-   * Cmd+A (select all), Escape (clear selection), Space (open/toggle).
-   */
-  const handleTreeKeyDown = useCallback(
-    (e: KeyboardEvent) => {
-      // Don't handle when inline input is active
-      if (rootCreating || renamingPath) return;
-      // Don't handle if target is an input (e.g. search bar)
-      const tag = (e.target as HTMLElement).tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-
-      const isMeta = e.metaKey || e.ctrlKey;
-      const isShift = e.shiftKey;
-      const isAlt = e.altKey;
-      const primary = multiSelect.getPrimary();
-
-      // --- Enter / F2: Rename ---
-      if ((e.key === 'Enter' || e.key === 'F2') && !isMeta && !isShift) {
-        if (primary) {
-          e.preventDefault();
-          e.stopPropagation();
-          setRenamingPath(primary.path);
-        }
-        return;
-      }
-
-      // --- Cmd+D: Duplicate ---
-      if (isMeta && !isShift && e.key.toLowerCase() === 'd' && primary) {
-        e.preventDefault();
-        e.stopPropagation();
-        handleDuplicateFile(primary.path);
-        return;
-      }
-
-      // --- Cmd+C: Copy ---
-      if (isMeta && !isShift && e.key.toLowerCase() === 'c' && primary) {
-        e.preventDefault();
-        e.stopPropagation();
-        handleInternalCopy(primary.path);
-        return;
-      }
-
-      // --- Cmd+A: Select all ---
-      if (isMeta && !isShift && e.key.toLowerCase() === 'a') {
-        e.preventDefault();
-        e.stopPropagation();
-        const paths = getVisiblePaths(treeContainerRef.current);
-        multiSelect.selectAll(paths, metaLookupFromDOM);
-        return;
-      }
-
-      // --- Escape: Clear selection ---
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        multiSelect.clearSelection();
-        return;
-      }
-
-      // --- Arrow key navigation (with optional Shift for multi-select) ---
-      if (!isMeta && !isAlt) {
-        const visiblePaths = getVisiblePaths(treeContainerRef.current);
-        const currentIndex = primary ? visiblePaths.indexOf(primary.path) : -1;
-
-        const container = treeContainerRef.current;
-
-        switch (e.key) {
-          case 'ArrowDown': {
-            e.preventDefault();
-            e.stopPropagation();
-            const nextIndex = currentIndex + 1;
-            if (nextIndex < visiblePaths.length) {
-              const nextPath = visiblePaths[nextIndex];
-              if (isShift) {
-                extendSelectionTo(nextPath);
-              } else {
-                selectByPath(nextPath);
-              }
-              scrollTreeNodeIntoView(container, nextPath);
-            } else if (visiblePaths.length > 0 && currentIndex === -1) {
-              selectByPath(visiblePaths[0]);
-              scrollTreeNodeIntoView(container, visiblePaths[0]);
-            }
-            return;
-          }
-          case 'ArrowUp': {
-            e.preventDefault();
-            e.stopPropagation();
-            const prevIndex = currentIndex - 1;
-            if (prevIndex >= 0) {
-              const prevPath = visiblePaths[prevIndex];
-              if (isShift) {
-                extendSelectionTo(prevPath);
-              } else {
-                selectByPath(prevPath);
-              }
-              scrollTreeNodeIntoView(container, prevPath);
-            } else if (visiblePaths.length > 0 && currentIndex === -1) {
-              const lastPath = visiblePaths[visiblePaths.length - 1];
-              selectByPath(lastPath);
-              scrollTreeNodeIntoView(container, lastPath);
-            }
-            return;
-          }
-          case ' ': {
-            if (isShift || !primary) return;
-            e.preventDefault();
-            e.stopPropagation();
-            if (primary.type === 'file') {
-              handleFileClick(primary.path);
-            }
-            // Folder expand/collapse is handled by TreeNode's own click
-            return;
-          }
-        }
-      }
-    },
-    [
-      rootCreating,
-      renamingPath,
-      multiSelect,
-      metaLookupFromDOM,
-      selectByPath,
-      extendSelectionTo,
-      handleFileClick,
-      handleDuplicateFile,
-      handleInternalCopy,
-    ],
-  );
-
-  // Attach keydown handler natively to bypass Radix ContextMenuTrigger asChild composition
-  useEffect(() => {
-    const el = treeContainerRef.current;
-    if (!el) return;
-    el.addEventListener('keydown', handleTreeKeyDown);
-    return () => el.removeEventListener('keydown', handleTreeKeyDown);
-  }, [handleTreeKeyDown]);
+  // No expand callbacks: in a pane the arrow keys and Space leave folders as they are.
+  useFileTreeNavigation(treeContainerRef, { ...editing.navigation, onOpenFile: handleFileClick });
 
   useEffect(() => {
     const handleActivateSearch = (event: Event) => {
@@ -835,7 +436,7 @@ export const PaneFileTree = forwardRef<PaneFileTreeHandle, PaneFileTreeProps>(fu
                 onDragOver={externalFileDrop.onDragOver}
                 onDragLeave={externalFileDrop.onDragLeave}
                 onDrop={externalFileDrop.onDrop}
-                onPaste={handlePasteEvent}
+                onPaste={editing.handlePasteEvent}
               >
                 {/* Announces drop acceptance to screen readers during external file drag-over */}
                 <span className="sr-only" role="status" aria-live="polite">
@@ -848,11 +449,7 @@ export const PaneFileTree = forwardRef<PaneFileTreeHandle, PaneFileTreeProps>(fu
                     <InlineInput
                       type={rootCreating}
                       level={0}
-                      onConfirm={(name) => {
-                        if (rootCreating === 'file') handleCreateFile(name);
-                        else handleCreateFolder(name);
-                        setRootCreating(null);
-                      }}
+                      onConfirm={editing.handleRootCreateConfirm}
                       onCancel={() => setRootCreating(null)}
                     />
                   </div>
@@ -870,25 +467,7 @@ export const PaneFileTree = forwardRef<PaneFileTreeHandle, PaneFileTreeProps>(fu
                         manageDnd={false}
                         onFileClick={handleFileClick}
                         searchQuery={fileDebouncedQuery}
-                        onMoveFile={isSearching ? undefined : handleMoveFile}
-                        onBatchMoveFiles={isSearching ? undefined : handleBatchMoveFiles}
-                        onCreateFile={isSearching ? undefined : handleCreateFile}
-                        onCreateFolder={isSearching ? undefined : handleCreateFolder}
-                        onDeleteFile={isSearching ? undefined : handleDeleteFile}
-                        onSelect={isSearching ? undefined : handleSelect}
-                        renamingPath={isSearching ? undefined : renamingPath}
-                        onRenameConfirm={isSearching ? undefined : handleRenameConfirm}
-                        onRenameCancel={isSearching ? undefined : handleRenameCancel}
-                        onStartRename={isSearching ? undefined : setRenamingPath}
-                        onCopyItem={isSearching ? undefined : handleInternalCopy}
-                        onPasteIntoFolder={isSearching ? undefined : handlePaste}
-                        hasCopiedItem={isSearching ? undefined : hasCopiedItem}
-                        selectionStore={isSearching ? undefined : multiSelect.selectionStore}
-                        onModifiedClick={isSearching ? undefined : handleModifiedClick}
-                        onBatchDelete={isSearching ? undefined : handleBatchDelete}
-                        deselectDescendants={
-                          isSearching ? undefined : multiSelect.deselectDescendants
-                        }
+                        {...(isSearching ? undefined : editing.treeProps)}
                         pathToExpandAfterDrop={isSearching ? undefined : pathToExpandAfterDrop}
                       />
                     </RefreshContext.Provider>

@@ -60,34 +60,10 @@ const PROSE_CLASSES = [
   'overflow-hidden wrap-break-word',
 ];
 
-// Regex patterns for emoji stripping - hoisted to module level for performance
-const EMOJI_EMOTICONS_REGEX = /[\u{1F600}-\u{1F64F}]/gu;
-const EMOJI_SYMBOLS_REGEX = /[\u{1F300}-\u{1F5FF}]/gu;
-const EMOJI_TRANSPORT_REGEX = /[\u{1F680}-\u{1F6FF}]/gu;
-const EMOJI_FLAGS_REGEX = /[\u{1F1E0}-\u{1F1FF}]/gu;
-const EMOJI_SUPPLEMENTAL_REGEX = /[\u{1F900}-\u{1F9FF}]/gu;
-const EMOJI_EXTENDED_REGEX = /[\u{1FA00}-\u{1FAFF}]/gu;
-const EMOJI_DINGBATS_REGEX = /[\u{2700}-\u{27BF}]/gu;
-
 // Regex patterns for HTML escaping - hoisted to module level for performance
 const HTML_AMPERSAND_REGEX = /&/g;
 const HTML_LESS_THAN_REGEX = /</g;
 const HTML_GREATER_THAN_REGEX = />/g;
-
-/**
- * Aggressive Unicode block cleanup (emoji ranges, dingbats, flags, etc.) — not exact
- * "emoji only." Prefer leaving this off; use when a legacy view needs stripped output.
- */
-export function stripEmojis(text: string): string {
-  return text
-    .replace(EMOJI_EMOTICONS_REGEX, '') // Emoticons
-    .replace(EMOJI_SYMBOLS_REGEX, '') // Misc Symbols and Pictographs
-    .replace(EMOJI_TRANSPORT_REGEX, '') // Transport and Map
-    .replace(EMOJI_FLAGS_REGEX, '') // Flags
-    .replace(EMOJI_SUPPLEMENTAL_REGEX, '') // Supplemental Symbols
-    .replace(EMOJI_EXTENDED_REGEX, '') // Extended-A
-    .replace(EMOJI_DINGBATS_REGEX, ''); // Dingbats
-}
 
 // Regex to extract language from className
 const LANGUAGE_REGEX = /language-(\w+)/;
@@ -224,15 +200,8 @@ type ChatMarkdownRendererProps = {
   size?: MarkdownSize;
   /** Additional className for the wrapper */
   className?: string;
-  /** Whether to enable syntax highlighting (default: true) */
-  syntaxHighlight?: boolean;
   /** Whether content is being streamed */
   isStreaming?: boolean;
-  /**
-   * When true, applies {@link stripEmojis} before render (legacy / aggressive cleanup).
-   * Default false preserves Unicode emoji in chat and tool panels.
-   */
-  stripEmojis?: boolean;
 };
 
 type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
@@ -428,13 +397,7 @@ export const ChatMarkdownRenderer = memo(function ChatMarkdownRenderer({
   size = 'md',
   className,
   isStreaming = false,
-  stripEmojis: shouldStripEmojis = false,
 }: ChatMarkdownRendererProps) {
-  const processedContent = useMemo(
-    () => (shouldStripEmojis ? stripEmojis(content) : content),
-    [content, shouldStripEmojis],
-  );
-
   const components = getStreamdownComponents(size, isStreaming);
 
   return (
@@ -449,7 +412,7 @@ export const ChatMarkdownRenderer = memo(function ChatMarkdownRenderer({
         controls={false}
         skipHtml
       >
-        {processedContent}
+        {content}
       </Streamdown>
     </div>
   );
@@ -500,30 +463,19 @@ export const MemoizedMarkdown = memo(
     id,
     size = 'sm',
     className,
-    stripEmojis: shouldStripEmojis = false,
   }: {
     content: string;
     id: string;
     size?: MarkdownSize;
     className?: string;
-    /**
-     * When true, applies {@link stripEmojis} before parsing (legacy / aggressive cleanup).
-     * Default false matches user bubbles and shows emoji in assistant markdown.
-     */
-    stripEmojis?: boolean;
   }) {
-    const processedContent = useMemo(
-      () => (shouldStripEmojis ? stripEmojis(content) : content),
-      [content, shouldStripEmojis],
-    );
-
     const blocks = useMemo(() => {
       try {
-        return parseMarkdownIntoBlocks(processedContent);
+        return parseMarkdownIntoBlocks(content);
       } catch {
-        return [processedContent];
+        return [content];
       }
-    }, [processedContent]);
+    }, [content]);
 
     // Index keys keep the streaming trailing block (and its code highlight) mounted across chunks.
     return (
@@ -538,8 +490,7 @@ export const MemoizedMarkdown = memo(
     prev.content === next.content &&
     prev.id === next.id &&
     prev.size === next.size &&
-    prev.className === next.className &&
-    prev.stripEmojis === next.stripEmojis,
+    prev.className === next.className,
 );
 
 MemoizedMarkdown.displayName = 'MemoizedMarkdown';

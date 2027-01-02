@@ -14,8 +14,6 @@ type AgentSendButtonProps = {
   onClick: () => void;
   onStop?: () => void;
   className?: string;
-  size?: 'sm' | 'default' | 'lg';
-  ariaLabel?: string;
   chatMode?: ChatMode;
   hasContent?: boolean;
   /** The turn runs on an adopted wake hold, so stopping it also ends its background work. */
@@ -42,13 +40,11 @@ function getButtonIcon({ isStreaming, isSubmitting, hasContent }: ButtonVisualSt
 }
 
 function getButtonAriaLabel({
-  ariaLabel,
   isStreaming,
   isSubmitting,
   hasContent,
   stopEndsBackgroundWork,
-}: ButtonVisualState & { ariaLabel?: string }) {
-  if (ariaLabel) return ariaLabel;
+}: ButtonVisualState) {
   if (isStreaming && !hasContent) {
     return stopEndsBackgroundWork ? STOP_ENDS_BACKGROUND_WORK : 'Stop generation';
   }
@@ -115,8 +111,6 @@ export function AgentSendButton({
   onClick,
   onStop,
   className = '',
-  size = 'sm',
-  ariaLabel,
   chatMode = 'agent',
   hasContent = false,
   stopEndsBackgroundWork = false,
@@ -163,7 +157,7 @@ export function AgentSendButton({
       <TooltipTrigger asChild>
         <Button
           variant="ghost"
-          size={size === 'default' ? 'sm' : size}
+          size="sm"
           iconOnly
           className={cn(
             'h-7 w-7 rounded-full transition-[background-color,transform,opacity] duration-150 ease-out active:scale-[0.97] flex',
@@ -174,7 +168,7 @@ export function AgentSendButton({
           disabled={isDisabled}
           type="button"
           onClick={handleClick}
-          aria-label={getButtonAriaLabel({ ...visualState, ariaLabel })}
+          aria-label={getButtonAriaLabel(visualState)}
         >
           {getButtonIcon(visualState)}
         </Button>

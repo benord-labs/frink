@@ -58,7 +58,6 @@ export type AgentsMentionsEditorHandle = {
 
 type AgentsMentionsEditorProps = {
   // UNCONTROLLED: no value/onChange - use ref methods instead
-  initialValue?: string; // optional initial content
   onTrigger: (payload: TriggerPayload) => void;
   onCloseTrigger: () => void;
   /** Enter sends when the @ menu has no match to take it. Only for a menu that never waits for its
@@ -508,11 +507,48 @@ function walkTreeOnce(root: HTMLElement, range: Range | null): TreeWalkResult {
   };
 }
 
+/** Where the menus open: the caret itself, not the start of the text. */
+function caretRect(range: Range): DOMRect {
+  const caret = document.createRange();
+  caret.setStart(range.endContainer, range.endOffset);
+  caret.setEnd(range.endContainer, range.endOffset);
+  const { left, top, height } = caret.getBoundingClientRect();
+  return new DOMRect(left, top, 0, height);
+}
+
+/** Where a place in the serialized text falls inside one text node, or null if the node isn't there. */
+function offsetInTextNode(editor: Node, node: Node, serializedIndex: number): number | null {
+  let serializedCharCount = 0;
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let walkNode: Node | null = walker.nextNode();
+
+  while (walkNode) {
+    if (walkNode === node) return serializedIndex - serializedCharCount;
+
+    if (walkNode.nodeType === Node.TEXT_NODE) {
+      serializedCharCount += (walkNode.textContent || '').length;
+    } else if (walkNode.nodeType === Node.ELEMENT_NODE) {
+      const el = walkNode as HTMLElement;
+      if (el.hasAttribute('data-mention-id')) {
+        const id = el.getAttribute('data-mention-id') || '';
+        serializedCharCount += `@[${id}]`.length;
+        const next: Node | null = el.nextSibling;
+        if (next) {
+          walker.currentNode = next;
+          walkNode = next;
+          continue;
+        }
+      }
+    }
+    walkNode = walker.nextNode();
+  }
+  return null;
+}
+
 // Memoized to prevent re-renders when parent re-renders
 export const AgentsMentionsEditor = memo(
   forwardRef<AgentsMentionsEditorHandle, AgentsMentionsEditorProps>(function AgentsMentionsEditor(
     {
-      initialValue,
       onTrigger,
       onCloseTrigger,
       sendsPastTrigger = false,
@@ -567,14 +603,6 @@ export const AgentsMentionsEditor = memo(
       }
       return null;
     }, []);
-
-    // Initialize editor with initialValue on mount
-    useEffect(() => {
-      if (editorRef.current && initialValue) {
-        buildContentFromSerialized(editorRef.current, initialValue, resolveMention);
-        setHasContent(!!initialValue);
-      }
-    }, [initialValue, resolveMention]); // Only on mount
 
     // Handle selection changes to highlight mention chips
     // Throttled to avoid performance issues during rapid typing
@@ -721,23 +749,8 @@ export const AgentsMentionsEditor = memo(
 
           const afterAt = textBeforeCursor.slice(atIndex + 1);
 
-          // Get position for dropdown
-          // Use cursor position for vertical, parent container left edge for horizontal alignment
           if (range && editorRef.current) {
-            const tempRange = document.createRange();
-            tempRange.setStart(range.endContainer, range.endOffset);
-            tempRange.setEnd(range.endContainer, range.endOffset);
-            const cursorRect = tempRange.getBoundingClientRect();
-
-            // Use CURSOR position - menu should appear under cursor, not at text start
-            const rect = new DOMRect(
-              cursorRect.left, // Use actual cursor position for horizontal
-              cursorRect.top, // Use cursor top for vertical position
-              0,
-              cursorRect.height,
-            );
-
-            onTrigger({ searchText: afterAt, rect });
+            onTrigger({ searchText: afterAt, rect: caretRect(range) });
             return;
           }
         }
@@ -756,23 +769,8 @@ export const AgentsMentionsEditor = memo(
 
           const afterSlash = textBeforeCursor.slice(slashIndex + 1);
 
-          // Get position for dropdown
-          // Use cursor position for vertical, parent container left edge for horizontal alignment
           if (range && editorRef.current) {
-            const tempRange = document.createRange();
-            tempRange.setStart(range.endContainer, range.endOffset);
-            tempRange.setEnd(range.endContainer, range.endOffset);
-            const cursorRect = tempRange.getBoundingClientRect();
-
-            // Use CURSOR position - menu should appear under cursor, not at text start
-            const rect = new DOMRect(
-              cursorRect.left, // Use actual cursor position for horizontal
-              cursorRect.top, // Use cursor top for vertical position
-              0,
-              cursorRect.height,
-            );
-
-            onSlashTrigger({ searchText: afterSlash, rect });
+            onSlashTrigger({ searchText: afterSlash, rect: caretRect(range) });
             return;
           }
         }
@@ -982,39 +980,11 @@ export const AgentsMentionsEditor = memo(
 
           if (node.nodeType === Node.TEXT_NODE) {
             const text = node.textContent || '';
-            // Find local position of / within this text node
-            let localSlashPosition: number | null = null;
-            let serializedCharCount: number = 0;
-
-            const walker = document.createTreeWalker(
+            const localSlashPosition = offsetInTextNode(
               editorRef.current,
-              NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+              node,
+              slashTriggerStartIndex.current,
             );
-            let walkNode: Node | null = walker.nextNode();
-
-            while (walkNode) {
-              if (walkNode === node) {
-                localSlashPosition = (slashTriggerStartIndex.current ?? 0) - serializedCharCount;
-                break;
-              }
-
-              if (walkNode.nodeType === Node.TEXT_NODE) {
-                serializedCharCount += (walkNode.textContent || '').length;
-              } else if (walkNode.nodeType === Node.ELEMENT_NODE) {
-                const el = walkNode as HTMLElement;
-                if (el.hasAttribute('data-mention-id')) {
-                  const id = el.getAttribute('data-mention-id') || '';
-                  serializedCharCount += `@[${id}]`.length;
-                  const next: Node | null = el.nextSibling;
-                  if (next) {
-                    walker.currentNode = next;
-                    walkNode = next;
-                    continue;
-                  }
-                }
-              }
-              walkNode = walker.nextNode();
-            }
 
             // Only proceed if we found the slash position
             if (localSlashPosition === null || localSlashPosition < 0) {
@@ -1069,39 +1039,8 @@ export const AgentsMentionsEditor = memo(
           if (node.nodeType === Node.TEXT_NODE && triggerStartIndex.current !== null) {
             const text = node.textContent || '';
 
-            // Find local position of @ within THIS text node
-            let localAtPosition: number = 0;
-            let serializedCharCount: number = 0;
-
-            const walker = document.createTreeWalker(
-              editorRef.current,
-              NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-            );
-            let walkNode: Node | null = walker.nextNode();
-
-            while (walkNode) {
-              if (walkNode === node) {
-                localAtPosition = triggerStartIndex.current - serializedCharCount;
-                break;
-              }
-
-              if (walkNode.nodeType === Node.TEXT_NODE) {
-                serializedCharCount += (walkNode.textContent || '').length;
-              } else if (walkNode.nodeType === Node.ELEMENT_NODE) {
-                const el = walkNode as HTMLElement;
-                if (el.hasAttribute('data-mention-id')) {
-                  const id = el.getAttribute('data-mention-id') || '';
-                  serializedCharCount += `@[${id}]`.length;
-                  const next: Node | null = el.nextSibling;
-                  if (next) {
-                    walker.currentNode = next;
-                    walkNode = next;
-                    continue;
-                  }
-                }
-              }
-              walkNode = walker.nextNode();
-            }
+            const localAtPosition =
+              offsetInTextNode(editorRef.current, node, triggerStartIndex.current) ?? 0;
 
             const beforeAt = text.slice(0, localAtPosition);
             const afterCursor = text.slice(range.startOffset);

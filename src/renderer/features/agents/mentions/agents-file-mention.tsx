@@ -35,6 +35,8 @@ import {
   groupMentionOptionsByProject,
   linkedMentionGroups,
 } from '@/lib/mentions/group-mention-options-by-project';
+import { caretMenuPosition } from '@/lib/mentions/caret-menu-position';
+import { useSelectedOptionInView } from '@/lib/mentions/use-selected-option-in-view';
 import { useChatMentions } from '@/lib/mentions/use-chat-mentions';
 import { useRootSearches } from '@/lib/workspace-context/use-root-searches';
 import { useTreeProjects } from '@/lib/workspace-context/use-tree-projects';
@@ -807,27 +809,7 @@ export const AgentsFileMention = memo(function AgentsFileMention({
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
   }, [isOpen, options, selectedIndex, onSelect, onClose]);
 
-  // Auto-scroll selected item into view
-  useEffect(() => {
-    if (!isOpen || !dropdownRef.current) return;
-
-    // Account for header element
-    const _headerOffset = 1;
-    if (selectedIndex === 0) {
-      dropdownRef.current.scrollTo({ top: 0, behavior: 'auto' });
-      return;
-    }
-
-    const elements = dropdownRef.current.querySelectorAll('[data-option-index]');
-    const selectedElement = elements[selectedIndex] as HTMLElement;
-    if (selectedElement) {
-      // A project's first option brings the project's heading into view with it
-      dropdownRef.current
-        .querySelector(`[data-heading-for="${selectedIndex}"]`)
-        ?.scrollIntoView({ block: 'nearest' });
-      selectedElement.scrollIntoView({ block: 'nearest' });
-    }
-  }, [selectedIndex, isOpen]);
+  useSelectedOptionInView(dropdownRef, selectedIndex, isOpen);
 
   // Click outside
   useEffect(() => {
@@ -914,45 +896,12 @@ export const AgentsFileMention = memo(function AgentsFileMention({
     options.length * itemHeight + headerRows * headerHeight + paddingHeight,
     200,
   );
-  const gap = 8;
-
-  // Decide placement like Radix Popover (auto-flip top/bottom)
-  const safeMargin = 10;
-  const lineHeight = 20; // approximate line height for better positioning
-  const availableBelow = window.innerHeight - (position.top + lineHeight) - safeMargin;
-  const availableAbove = position.top - safeMargin;
-
-  // Compute desired placement, but lock it for the duration of the open state
-  // Prefer above if there's more space above, or if below doesn't fit
-  if (placementRef.current === null) {
-    const condition1 = availableAbove >= requestedHeight && availableBelow < requestedHeight;
-    const condition2 = availableAbove > availableBelow && availableAbove >= requestedHeight;
-    const shouldPlaceAbove = condition1 || condition2;
-    placementRef.current = shouldPlaceAbove ? 'above' : 'below';
-  }
-  const placeAbove = placementRef.current === 'above';
-
-  // Compute final top based on placement
-  // Use line height for better positioning relative to cursor
-  const finalTop = placeAbove ? position.top - gap : position.top + lineHeight + gap;
-
-  // Position is already aligned to editor left edge, no offset needed
-  let finalLeft = position.left;
-
-  // Adjust horizontal overflow
-  if (finalLeft + dropdownWidth > window.innerWidth - safeMargin) {
-    finalLeft = window.innerWidth - dropdownWidth - safeMargin;
-  }
-  if (finalLeft < safeMargin) {
-    finalLeft = safeMargin;
-  }
-
-  // Compute actual maxHeight based on available space on the chosen side
-  const computedMaxHeight = Math.max(
-    80,
-    Math.min(requestedHeight, placeAbove ? availableAbove - gap : availableBelow - gap),
-  );
-  const transformY = placeAbove ? 'translateY(-100%)' : 'translateY(0)';
+  const { maxHeight, ...placement } = caretMenuPosition({
+    position,
+    width: dropdownWidth,
+    requestedHeight,
+    placementRef,
+  });
 
   return createPortal(
     <TooltipProvider delayDuration={300}>
@@ -961,11 +910,9 @@ export const AgentsFileMention = memo(function AgentsFileMention({
         className={`fixed z-99999 overflow-y-auto rounded-[10px] border py-1 text-xs text-popover-foreground shadow-lg [&::-webkit-scrollbar]:hidden ${overlayGlass}`}
         style={
           {
-            top: finalTop,
-            left: finalLeft,
+            ...placement,
             width: `${dropdownWidth}px`,
-            maxHeight: `${computedMaxHeight}px`,
-            transform: transformY,
+            maxHeight: `${maxHeight}px`,
             scrollbarWidth: 'none',
           } as React.CSSProperties
         }

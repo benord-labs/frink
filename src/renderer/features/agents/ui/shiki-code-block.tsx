@@ -7,20 +7,17 @@ type ShikiCodeBlockProps = {
   code: string;
   lang: string;
   className?: string;
-  /** Renders the raw code as fallback while Shiki resolves. Default true. */
-  showFallback?: boolean;
 };
 
 /**
  * Async Shiki-highlighted code block. Renders a `<pre>` with sanitised HTML
- * once Shiki resolves; before then renders the raw code in a plain `<pre>`
- * (skip with showFallback={false}). Theme follows the current useCodeTheme().
+ * once Shiki resolves; before then renders the raw code in a plain `<pre>`.
+ * Theme follows the current useCodeTheme().
  */
 export const ShikiCodeBlock = memo(function ShikiCodeBlock({
   code,
   lang,
   className,
-  showFallback = true,
 }: ShikiCodeBlockProps) {
   const [html, setHtml] = useState<string | null>(null);
   const themeId = useCodeTheme();
@@ -46,8 +43,6 @@ export const ShikiCodeBlock = memo(function ShikiCodeBlock({
       />
     );
   }
-
-  if (!showFallback) return null;
 
   return (
     <pre className={cn('whitespace-pre-wrap wrap-break-word text-muted-foreground/70', className)}>

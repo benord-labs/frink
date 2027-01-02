@@ -26,8 +26,6 @@ import { extractSearchableText, findMatches } from './chat-search-utils';
 
 type ChatSearchBarProps = {
   messages: Message[] | UIMessage[];
-  className?: string;
-  topOffset?: string; // e.g., "52px" when sub-chat selector is open
   splitPaneIndex?: number; // Which pane this search bar lives in (undefined = single view)
 };
 
@@ -138,11 +136,7 @@ function useMatchSearch(messages: ChatSearchBarProps['messages'], inputValue: st
   return searchCompleted;
 }
 
-function ChatSearchBarInner({
-  messages,
-  className,
-  topOffset,
-}: Omit<ChatSearchBarProps, 'splitPaneIndex'>) {
+function ChatSearchBarInner({ messages }: Omit<ChatSearchBarProps, 'splitPaneIndex'>) {
   const [inputValue, setInputValue] = useAtom(chatSearchInputAtom);
   const countInfo = useAtomValue(chatSearchCountInfoAtom);
   const closeSearch = useSetAtom(closeSearchAtom);
@@ -218,9 +212,8 @@ function ChatSearchBarInner({
         overlayGlass,
         'animate-in fade-in-0 slide-in-from-top-2 duration-150',
         'max-w-[340px] ml-auto cursor-text', // Max width, but can shrink; ml-auto pushes to right
-        className,
       )}
-      style={{ top: topOffset ? topOffset : '0px' }}
+      style={{ top: '0px' }}
     >
       {/* Search input - grows to fill space, shrinks on narrow screens */}
       <input

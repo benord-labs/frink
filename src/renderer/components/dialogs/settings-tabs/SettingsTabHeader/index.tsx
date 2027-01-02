@@ -20,8 +20,6 @@ type SettingsTabHeaderProps = {
    * `items:center` (e.g. narrow Machines tab + refresh).
    */
   actionsRowLayout?: 'stack' | 'inline';
-  /** Merged onto the title + description stack (e.g. `min-w-0 flex-1`). */
-  stackClassName?: string;
   className?: string;
 };
 
@@ -42,7 +40,6 @@ export function SettingsTabHeader({
   titleAs = 'h2',
   actions,
   actionsRowLayout = 'stack',
-  stackClassName,
   className,
 }: SettingsTabHeaderProps): ReactElement {
   // biome-ignore lint/style/useNamingConvention: Renders as a component
@@ -63,11 +60,7 @@ export function SettingsTabHeader({
   );
 
   if (!actions) {
-    return (
-      <div className={cn(SETTINGS_TAB_HEADING_STACK_CLASS, stackClassName, className)}>
-        {headingStack}
-      </div>
-    );
+    return <div className={cn(SETTINGS_TAB_HEADING_STACK_CLASS, className)}>{headingStack}</div>;
   }
 
   const outer =
@@ -77,7 +70,7 @@ export function SettingsTabHeader({
 
   return (
     <div className={cn(outer, className)}>
-      <div className={cn(SETTINGS_TAB_HEADING_STACK_CLASS, stackClassName)}>{headingStack}</div>
+      <div className={SETTINGS_TAB_HEADING_STACK_CLASS}>{headingStack}</div>
       {actions}
     </div>
   );
