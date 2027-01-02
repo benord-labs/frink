@@ -28,6 +28,7 @@ const fixture = vi.hoisted(() => ({
   stop: vi.fn(),
   permissionResponse: vi.fn(),
   getDriving: vi.fn(),
+  account: vi.fn(),
   projectedPermissions: vi.fn(),
   history: vi.fn(),
   seed: vi.fn(),
@@ -53,6 +54,7 @@ vi.mock('./context', async () => ({
       delete: fixture.deleteChat,
     },
     flows: { cancelRun: fixture.cancelRun },
+    claudeCode: { getResolvedAccount: fixture.account },
   },
   record: (value: unknown) => (value && typeof value === 'object' ? value : {}),
   text: (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback),
@@ -85,6 +87,7 @@ vi.mock('../../db/repos/projects', () => ({ getProjectById: fixture.project }));
 import { BOT_PROFILE } from '../../../../shared/types/bot';
 import * as limitWaits from '../../limit-waits';
 import { noteAgentActivityFrame } from '../../socket/agent-activity';
+import * as sentry from '../../sentry';
 import * as database from '../../db';
 import { setPreference } from '../../db/repos/composer-settings';
 import { BOT_HOME_KEY } from '../../db/schema/bot-jobs';
@@ -132,6 +135,7 @@ beforeEach(() => {
   fixture.projectedPermissions.mockReturnValue([{ requestId: 'permission', supported: true }]);
   fixture.send.mockResolvedValue(undefined);
   fixture.getDriving.mockResolvedValue({ task: null, run: null });
+  fixture.account.mockResolvedValue({ isBlocked: false });
   fixture.history.mockResolvedValue({ messages: [], hasMore: false });
   fixture.seed.mockReturnValue({ streams: [], terminals: [] });
   fixture.holds.mockReturnValue(new Map());
@@ -271,7 +275,7 @@ describe('mobile chat actions', () => {
     fixture.seed.mockReturnValue({ streams: [], terminals: [failure] });
     const request = { type: 'chat' as const, id: 'chat', subChatId: 'sub' };
     await expect(readMobileChat(request)).resolves.toMatchObject({
-      error: 'The response failed. Open Frink on your computer to see why.',
+      error: 'The reply stopped early. Send a message to carry on.',
     });
     for (const [status, activity] of [
       ['active', 'running'],
@@ -286,6 +290,26 @@ describe('mobile chat actions', () => {
       terminals: [failure, { assistantMessageId: 'newer', status: 'settled' }],
     });
     await expect(readMobileChat(request)).resolves.toMatchObject({ error: null });
+  });
+
+  it('asks for another login, not for another message, once the chat’s own was removed', async () => {
+    fixture.seed.mockReturnValue({ streams: [], terminals: [{ status: 'error' }] });
+    fixture.account.mockResolvedValue({ isBlocked: true });
+    await expect(
+      readMobileChat({ type: 'chat', id: 'chat', subChatId: 'sub' }),
+    ).resolves.toMatchObject({
+      error: 'This chat’s login was removed. Tap the model below to pick another.',
+    });
+  });
+
+  it('opens a chat that stopped also when its login cannot be looked up', async () => {
+    const report = vi.spyOn(sentry, 'captureContained').mockReturnValue(undefined);
+    fixture.seed.mockReturnValue({ streams: [], terminals: [{ status: 'error' }] });
+    fixture.account.mockRejectedValue(new Error('locked'));
+    await expect(
+      readMobileChat({ type: 'chat', id: 'chat', subChatId: 'sub' }),
+    ).resolves.toMatchObject({ error: expect.stringContaining('stopped early') });
+    expect(report).toHaveBeenCalledOnce();
   });
 
   it('says that the usage limit stopped a chat and when it carries on, in this tab only', async () => {
@@ -308,7 +332,7 @@ describe('mobile chat actions', () => {
     });
     waits.mockReturnValue([{ ...wait, subChatId: 'other' }]);
     await expect(readMobileChat(request)).resolves.toMatchObject({
-      error: 'The response failed. Open Frink on your computer to see why.',
+      error: 'The reply stopped early. Send a message to carry on.',
     });
     waits.mockReturnValue([wait]);
     fixture.seed.mockReturnValue({ streams: [{ status: 'active', parts: [] }], terminals: [] });
