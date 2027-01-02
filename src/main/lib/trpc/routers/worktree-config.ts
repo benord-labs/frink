@@ -118,15 +118,4 @@ export const worktreeConfigRouter = router({
       await setWorktreeCopyEnabled(project.path, input.enabled);
       return { enabled: input.enabled };
     }),
-
-  /**
-   * Get available config paths for a project
-   */
-  getAvailablePaths: publicProcedure
-    .input(z.object({ projectId: z.string() }))
-    .query(async ({ input }) => {
-      const project = await resolveLocalProjectOrThrow(input.projectId);
-
-      return getAvailableConfigPaths(project.path);
-    }),
 });

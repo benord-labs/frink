@@ -417,7 +417,7 @@ export function resolveContainedCustomNodePath(nodeRoot: string, entrypoint: str
 }
 
 /** Resolve an existing child path and reject lexical or symlink escapes from its root. */
-export function resolveExistingContainedCustomNodePath(
+function resolveExistingContainedCustomNodePath(
   nodeRoot: string,
   relativePath: string,
   pathLabel: 'path' | 'entrypoint' = 'path',

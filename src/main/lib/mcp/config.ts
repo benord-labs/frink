@@ -483,7 +483,7 @@ export async function removeMcpCredentials(serverName: string): Promise<void> {
 /**
  * Read project-local .mcp.json if it exists
  */
-export async function readProjectLocalMcpConfig(
+async function readProjectLocalMcpConfig(
   projectPath: string,
 ): Promise<ProjectLocalMcpConfig | null> {
   const configPath = path.join(projectPath, PROJECT_MCP_CONFIG_FILENAME);

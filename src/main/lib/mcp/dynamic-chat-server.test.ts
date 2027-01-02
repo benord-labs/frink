@@ -40,7 +40,6 @@ const state = vi.hoisted(() => {
     getTaskById: vi.fn(),
     getFlowRun: vi.fn(),
     isSignalTargetDead: vi.fn(),
-    getCloudProjectById: vi.fn(),
     getChatById: vi.fn(),
     moveChatToProjectLocal: vi.fn(),
     updateChat: vi.fn(),
@@ -103,10 +102,6 @@ vi.mock('electron', () => ({
 
 vi.mock('../agent-runner/codex/codex-host-permissions', () => ({
   codexHostPermissionDeduper: { consumeMcp: state.consumeCodexMcpApproval },
-}));
-
-vi.mock('../cloud-client', () => ({
-  getCloudProjectById: state.getCloudProjectById,
 }));
 
 vi.mock('../db', async (importOriginal) => ({
@@ -476,7 +471,6 @@ describe('dynamic-chat-server requestSwitchProject', () => {
   beforeEach(() => {
     clearCurrentExecutionChat();
     state.windows[0].webContents.send.mockReset();
-    state.getCloudProjectById.mockReset();
     state.getProjectByIdLocal.mockReset();
     state.getChatById.mockReset();
     state.moveChatToProjectLocal.mockReset();
@@ -1719,7 +1713,6 @@ describe('dynamic-chat-server frink_navigation_context', () => {
   beforeEach(() => {
     clearCurrentExecutionChat();
     state.windows[0].webContents.send.mockReset();
-    state.getCloudProjectById.mockReset();
     state.getChatById.mockReset();
     state.findChatByWorktree.mockReset();
     state.getChatsPageForProjects.mockReset();
@@ -1744,11 +1737,6 @@ describe('dynamic-chat-server frink_navigation_context', () => {
       worktreePath: '/owners/worktrees/feat-a',
       branch: 'feat-a',
       archivedAt: null,
-    });
-    state.getCloudProjectById.mockResolvedValue({
-      id: 'project-1',
-      name: 'Owners',
-      path: '/owners',
     });
 
     const result = await callDynamicChatToolByName('frink_navigation_context', {}, executionId);
@@ -1899,7 +1887,6 @@ describe('dynamic-chat-server frink_navigation_context', () => {
       if (id === 'project-current') return { id, name: 'Current', path: '/current' };
       return null; // project-gone deleted locally
     });
-    state.getCloudProjectById.mockImplementation(async (_id: string) => null); // and absent from cloud
 
     const result = await callDynamicChatToolByName('frink_navigation_context', {}, executionId);
     const parsed = JSON.parse(result.content[0]?.text ?? '{}') as {
@@ -1986,13 +1973,7 @@ describe('dynamic-chat-server frink_navigation_context', () => {
 
   it('returns origin and history after an approved switch', async () => {
     const executionId = setCurrentExecutionChat('chat-1', 'sub-1', '/owners');
-    state.getCloudProjectById.mockImplementation(async (projectId: string) => {
-      if (projectId === 'project-2')
-        return { id: 'project-2', name: 'Hackathon', path: '/hackathon' };
-      if (projectId === 'project-1') return { id: 'project-1', name: 'Owners', path: '/owners' };
-      return null;
-    });
-    // The switch target/source resolve locally (cloud is the nav-metadata fallback below).
+    // The switch target/source resolve locally.
     state.getProjectByIdLocal.mockImplementation(async (_db: unknown, projectId: string) => {
       if (projectId === 'project-2')
         return { id: 'project-2', name: 'Hackathon', path: '/hackathon' };
@@ -2094,7 +2075,6 @@ describe('dynamic-chat-server project discovery tools', () => {
   beforeEach(() => {
     clearCurrentExecutionChat();
     state.listProjectsLocal.mockReset();
-    state.getCloudProjectById.mockReset();
   });
 
   afterEach(() => clearCurrentExecutionChat());
@@ -2117,7 +2097,6 @@ describe('dynamic-chat-server project discovery tools', () => {
     expect(parsed.projects).toEqual([
       { id: 'p1', name: 'Frink Desktop', path: '/repo/frink', description: 'electron main repo' },
     ]);
-    expect(state.getCloudProjectById).not.toHaveBeenCalled();
   });
 
   it('searchProjects with a blank query returns all local projects', async () => {
@@ -2142,7 +2121,6 @@ describe('dynamic-chat-server project discovery tools', () => {
     };
     expect(result.isError).toBe(false);
     expect(parsed.projects).toEqual([{ id: 'p1', name: 'A', path: '/a', description: 'desc-a' }]);
-    expect(state.getCloudProjectById).not.toHaveBeenCalled();
   });
 
   it('searchProjects returns an empty list (not an error) when nothing matches', async () => {
@@ -2231,7 +2209,6 @@ describe('dynamic-chat-server searchProjects -> requestSwitchProject (local id)'
     state.windows[0].webContents.send.mockReset();
     state.listProjectsLocal.mockReset();
     state.getProjectByIdLocal.mockReset();
-    state.getCloudProjectById.mockReset();
     state.getChatById.mockReset();
     state.resolveTargetWorktreeForMove.mockReset();
   });
@@ -2246,7 +2223,6 @@ describe('dynamic-chat-server searchProjects -> requestSwitchProject (local id)'
     state.getProjectByIdLocal.mockImplementation(async (_db: unknown, id: string) =>
       id === localId ? { id: localId, name: 'Frink', path: '/repo/frink' } : null,
     );
-    state.getCloudProjectById.mockResolvedValue(null);
     state.getChatById.mockResolvedValue({
       id: 'chat-1',
       projectId: null,
@@ -2282,17 +2258,10 @@ describe('dynamic-chat-server searchProjects -> requestSwitchProject (local id)'
     expect(payload.projectId).toBe(localId);
     emitMoveResponse(payload.requestId, false);
     await promise;
-
-    expect(state.getCloudProjectById).not.toHaveBeenCalled();
   });
 
   it('reports "Project not found" for a target id absent from the local DB (no cloud fallback)', async () => {
     state.getProjectByIdLocal.mockResolvedValue(null);
-    state.getCloudProjectById.mockResolvedValue({
-      id: 'stale',
-      name: 'Stale Cloud',
-      path: '/cloud/stale',
-    });
     const executionId = setCurrentExecutionChat('chat-1', 'sub-1', '/old/path');
 
     const result = await callDynamicChatToolByName(
@@ -2303,8 +2272,6 @@ describe('dynamic-chat-server searchProjects -> requestSwitchProject (local id)'
 
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain('Project not found: stale');
-    // A since-deleted/cross-machine id must NOT silently resolve through the parked cloud surface.
-    expect(state.getCloudProjectById).not.toHaveBeenCalled();
     expect(state.windows[0].webContents.send).not.toHaveBeenCalled();
   });
 });

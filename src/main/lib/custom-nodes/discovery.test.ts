@@ -2,25 +2,11 @@
  * Tests for custom node discovery from ~/.frink/nodes/.
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  CUSTOM_NODES_DIR,
-  discoverCustomNodes,
-  MAX_ENTRYPOINT_READ_BYTES,
-  readCustomNodeEntrypointPreview,
-  removeLocalCustomNodeFolder,
-} from './discovery';
+import { CUSTOM_NODES_DIR, discoverCustomNodes, removeLocalCustomNodeFolder } from './discovery';
 import { writeCustomNodeFixture } from './test-helpers';
 
 const TEST_DIR = join(tmpdir(), `frink-custom-nodes-test-${Date.now()}`);
@@ -823,87 +809,6 @@ describe('manifestWarnings', () => {
     expect(result.valid).toHaveLength(1);
     expect(result.manifestWarnings[0]?.warnings.some((w) => w.includes('Unknown icon'))).toBe(true);
   });
-});
-
-describe('readCustomNodeEntrypointPreview', () => {
-  const fullManifest = (name: string, entrypoint: string) => ({
-    name,
-    displayName: name,
-    description: 'Test node',
-    version: '1.0.0',
-    entrypoint,
-    timeout: 60,
-    inputs: {},
-    outputs: { r: { type: 'string' as const } },
-  });
-
-  it('rejects invalid node names', () => {
-    const r = readCustomNodeEntrypointPreview('../evil', TEST_DIR);
-    expect(r).toEqual({ ok: false, error: 'Invalid custom node name' });
-  });
-
-  it('returns JavaScript preview for a valid node', () => {
-    writeNode('preview-ok', fullManifest('preview-ok', 'run.js'), '// hello\n');
-    const r = readCustomNodeEntrypointPreview('preview-ok', TEST_DIR);
-    expect(r.ok).toBe(true);
-    if (r.ok) {
-      expect(r.language).toBe('javascript');
-      expect(r.content).toContain('hello');
-      expect(r.truncated).toBe(false);
-    }
-  });
-
-  it('rejects entrypoint file that is not valid UTF-8', () => {
-    writeNode('preview-bad-utf8', fullManifest('preview-bad-utf8', 'run.js'));
-    writeFileSync(join(TEST_DIR, 'preview-bad-utf8', 'run.js'), Buffer.from([0xff, 0xfe]));
-    const r = readCustomNodeEntrypointPreview('preview-bad-utf8', TEST_DIR);
-    expect(r).toEqual({ ok: false, error: 'Entrypoint is not valid UTF-8 text' });
-  });
-
-  it('truncates when entrypoint exceeds max bytes', () => {
-    writeNode('preview-big', fullManifest('preview-big', 'run.js'));
-    writeFileSync(
-      join(TEST_DIR, 'preview-big', 'run.js'),
-      `${'x'.repeat(MAX_ENTRYPOINT_READ_BYTES + 4000)}\n`,
-    );
-    const r = readCustomNodeEntrypointPreview('preview-big', TEST_DIR);
-    expect(r.ok).toBe(true);
-    if (r.ok) {
-      expect(r.truncated).toBe(true);
-      expect(Buffer.byteLength(r.content, 'utf8')).toBeLessThanOrEqual(
-        MAX_ENTRYPOINT_READ_BYTES + 500,
-      );
-    }
-  });
-
-  it('rejects a non-JavaScript manifest before preview', () => {
-    writeNode('preview-wasm', fullManifest('preview-wasm', 'code.wasm'));
-    writeFileSync(join(TEST_DIR, 'preview-wasm', 'code.wasm'), Buffer.from([0, 1]));
-    const r = readCustomNodeEntrypointPreview('preview-wasm', TEST_DIR);
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.error).toContain('not found or invalid manifest');
-    }
-  });
-
-  it.skipIf(process.platform === 'win32')(
-    'rejects symlink entrypoint outside node directory',
-    () => {
-      const name = 'sym-out';
-      const nodeDir = join(TEST_DIR, name);
-      mkdirSync(nodeDir, { recursive: true });
-      const outside = join(TEST_DIR, 'outside-entry.js');
-      writeFileSync(outside, '// outside');
-      symlinkSync(join('..', 'outside-entry.js'), join(nodeDir, 'entry.js'));
-      writeFileSync(join(nodeDir, 'manifest.json'), JSON.stringify(fullManifest(name, 'entry.js')));
-
-      const r = readCustomNodeEntrypointPreview(name, TEST_DIR);
-      expect(r.ok).toBe(false);
-      if (!r.ok) {
-        expect(r.error).toContain('not found or invalid manifest');
-      }
-    },
-  );
 });
 
 describe('removeLocalCustomNodeFolder', () => {

@@ -15,10 +15,6 @@ const state = vi.hoisted(() => {
   return { db, servers, callResult };
 });
 
-vi.mock('../../../cloud-client', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../cloud-client')>()),
-  getIntegrations: vi.fn(async () => []),
-}));
 vi.mock('../../../mcp', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../mcp')>()),
   getGlobalMcpServers: vi.fn(async () => state.servers),

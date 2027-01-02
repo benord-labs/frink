@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkQueueTaskStatus } from '../../../renderer/features/work-queue/WorkQueue/types';
-import type { TaskStatus } from '../../../shared/types/task-status';
+import type { TaskStatus } from '../../../../shared/types/task-status';
+import type { WorkQueueTaskStatus } from './types';
 
 /** Statuses that are PERSISTED in tasks.status — shared and queue must agree on these. */
 const EXPECTED_TASK_STATUSES = [
@@ -17,7 +17,7 @@ const EXPECTED_TASK_STATUSES = [
 /**
  * Display-only statuses the repository DERIVES (repos/tasks.ts effectiveStatusExpr) and the work
  * queue renders, but which are never written to tasks.status. They belong to WorkQueueTaskStatus
- * alone — adding one to the cloud or shared enum would be the bug this split exists to catch.
+ * alone — adding one to the shared enum would be the bug this split exists to catch.
  */
 const EXPECTED_DERIVED_STATUSES = ['interrupted'] as const;
 

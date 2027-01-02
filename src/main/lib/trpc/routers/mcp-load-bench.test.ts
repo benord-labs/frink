@@ -58,12 +58,9 @@ const {
 vi.mock('../../mcp', () => ({
   getGlobalMcpServers: getGlobalMcpServersMock,
   getMcpCredentials: vi.fn(async () => null),
-  hasMcpCredentials: vi.fn(async () => false),
   readMcpCredentials: vi.fn(async () => ({ servers: {} })),
   normalizeMcpServerConfigForStorage: vi.fn((c: unknown) => c),
-  readProjectLocalMcpConfig: vi.fn(async () => null),
   removeGlobalMcpServer: vi.fn(),
-  removeMcpCredentials: vi.fn(),
   setGlobalMcpServer: vi.fn(),
   setMcpCredentials: vi.fn(),
 }));

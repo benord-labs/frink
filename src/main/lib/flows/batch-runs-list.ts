@@ -8,11 +8,10 @@
 
 import { and, desc, sql as drizzleSql, eq, exists, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
-import type { BatchRunRow } from '../cloud/flows';
 import { getDatabase } from '../db';
 import { listLatestCompletedTopLevelStartTaskRuns } from '../db/repos/node-runs';
 import { type BatchStageRun, batchStageRuns, chats, type FlowRun, flowRuns } from '../db/schema';
-import { toDbFlowRun } from './adapters';
+import { type BatchRunRow, toDbFlowRun } from './adapters';
 
 type Db = ReturnType<typeof getDatabase>;
 

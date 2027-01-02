@@ -7,8 +7,6 @@ type TerminalBottomPanelGateProps = {
   chatId: string;
   cwd: string;
   workspaceId: string;
-  tabId?: string;
-  initialCommands?: string[];
   hideModeSwitcher?: boolean;
   /** Split-chat: false when this chat column is inactive. Defaults to true. */
   isPaneActive?: boolean;

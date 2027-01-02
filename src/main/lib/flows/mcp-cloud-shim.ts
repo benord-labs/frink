@@ -286,4 +286,4 @@ export async function listBatchPlanTemplates(_flowId?: string) {
 
 export type { DbFlowRun, DbFlowRunWithNodeRuns } from '../../../shared/types/flow-run';
 
-export type BatchRunRow = import('../cloud/flows').BatchRunRow;
+export type { BatchRunRow } from './adapters';

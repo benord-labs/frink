@@ -4,7 +4,6 @@ import { z } from 'zod';
 import type { AgentInfo } from '../../agents';
 import { publicProcedure, router } from '../index';
 import { aggregatedScan } from './aggregated-scan';
-import { listResources } from './list-resources';
 import { changeResourceScope } from './resource-scope';
 
 export type FileHook = {
@@ -123,32 +122,7 @@ export async function scanHooksDirectory(
   return hooks;
 }
 
-// Shared procedure for listing hooks
-const listHooksProcedure = publicProcedure
-  .input(
-    z
-      .object({
-        cwd: z.string().optional(),
-      })
-      .optional(),
-  )
-  .query(async ({ input }) => {
-    return listResources('hooks', scanHooksDirectory, input?.cwd);
-  });
-
 export const hooksRouter = router({
-  /**
-   * List all hooks from filesystem
-   * - User hooks: ~/.claude/hooks/
-   * - Project hooks: .claude/hooks/ (relative to cwd)
-   */
-  list: listHooksProcedure,
-
-  /**
-   * Alias for list
-   */
-  listEnabled: listHooksProcedure,
-
   /**
    * Change hook scope between global and project
    */

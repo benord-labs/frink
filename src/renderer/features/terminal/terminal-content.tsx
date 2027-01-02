@@ -18,8 +18,6 @@ type TerminalContentProps = {
   terminalBg: string;
   cwd: string;
   workspaceId: string;
-  tabId?: string;
-  initialCommands?: string[];
   /** Merged onto the surface wrapper (e.g. bottom-dock rounded bottom). */
   surfaceClassName?: string;
   /** Split-chat: false when this chat column is not the active pane. Defaults to true. */
@@ -40,8 +38,6 @@ export const TerminalContent = memo(function TerminalContent({
   terminalBg,
   cwd,
   workspaceId,
-  tabId,
-  initialCommands,
   surfaceClassName,
   isPaneActive = true,
 }: TerminalContentProps) {
@@ -99,8 +95,6 @@ export const TerminalContent = memo(function TerminalContent({
               paneId={instance.paneId}
               cwd={cwd}
               workspaceId={workspaceId}
-              tabId={tabId}
-              initialCommands={initialCommands}
               initialCwd={cwd}
               isKeyboardTarget={showSplit ? isTarget : undefined}
               isPaneActive={isPaneActive}
@@ -112,8 +106,6 @@ export const TerminalContent = memo(function TerminalContent({
     [
       cwd,
       workspaceId,
-      tabId,
-      initialCommands,
       terminalKeyboardTargetId,
       handleSplitPaneFocusIntent,
       showSplit,
@@ -154,8 +146,6 @@ export const TerminalContent = memo(function TerminalContent({
               paneId={activeTerminal.paneId}
               cwd={cwd}
               workspaceId={workspaceId}
-              tabId={tabId}
-              initialCommands={initialCommands}
               initialCwd={cwd}
               isPaneActive={isPaneActive}
             />

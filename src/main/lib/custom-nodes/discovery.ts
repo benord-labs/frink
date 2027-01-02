@@ -25,10 +25,6 @@ import type { ManifestOutputField } from '../../../shared/lib/output-schemas';
 import { FRINK_CUSTOM_NODES_DIR } from '../frink-custom-nodes-dir';
 import { captureMainMessage } from '../sentry/init';
 import {
-  type CustomNodeEntrypointPreviewResult,
-  readCustomNodeEntrypointPreviewFromDisk,
-} from './entrypoint-preview';
-import {
   beginCustomNodeInstall,
   CUSTOM_NODE_READER_DRAIN_TIMEOUT_MS,
   isAnyCustomNodeInstallInFlight,
@@ -43,9 +39,8 @@ import {
 } from './runtime';
 
 export const CUSTOM_NODES_DIR = FRINK_CUSTOM_NODES_DIR;
-export { MAX_ENTRYPOINT_READ_BYTES } from './entrypoint-preview';
 
-/** Shared with tRPC readEntrypoint — validates node folder names under ~/.frink/nodes/. */
+/** Validates node folder names under ~/.frink/nodes/; shared with the customNodes router. */
 export { CUSTOM_NODE_NAME_PATTERN };
 const NAME_PATTERN = CUSTOM_NODE_NAME_PATTERN;
 
@@ -98,22 +93,6 @@ export type DiscoveryResult = {
   manifestWarnings: ManifestWarningEntry[];
   errors: ManifestValidationError[];
 };
-
-/**
- * Read a bounded UTF-8 preview of a custom node's entrypoint for the flow editor.
- * Path-safe: realpath + must stay under resolved nodes root and inside the node folder.
- */
-export const readCustomNodeEntrypointPreview: (
-  nodeName: string,
-  nodesDir?: string,
-) => CustomNodeEntrypointPreviewResult = readCustomNodeEntrypointPreviewFromDisk.bind(
-  undefined,
-  {
-    discoverCustomNodes,
-    nodeNamePattern: NAME_PATTERN,
-  },
-  CUSTOM_NODES_DIR,
-);
 
 /** TTL for cached discovery of the default nodes dir only (see `discoverCustomNodes`). */
 const DISCOVERY_CACHE_TTL_MS = 60_000;

@@ -94,14 +94,6 @@ vi.mock('../claude', () => ({
   clampEffortForBundledBinary: vi.fn((effort?: string) => effort),
 }));
 
-vi.mock('../cloud-client', () => ({
-  denyBashPermission: vi.fn(),
-  grantBashPermissionWithValidation: vi.fn(),
-  isBashCommandApprovedInDb: vi.fn(),
-  isBashCommandDeniedInDb: vi.fn(),
-  recordBashPermissionUse: vi.fn(),
-}));
-
 vi.mock('../db/repos/tasks', () => ({
   claimTask: vi.fn(),
   getPendingTaskIds: vi.fn(async () => []),

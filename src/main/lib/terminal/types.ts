@@ -6,7 +6,6 @@ export type TerminalSession = {
   batcher: DataBatcher;
   dataDisposable: { dispose(): void };
   exitDisposable?: { dispose(): void };
-  initCommandDisposable?: { dispose(): void };
   paneId: string;
   workspaceId: string;
   cwd: string;
@@ -43,7 +42,6 @@ export type SessionResult = {
 
 export type CreateSessionParams = {
   paneId: string;
-  tabId?: string;
   workspaceId?: string;
   workspaceName?: string;
   workspacePath?: string;
@@ -51,7 +49,6 @@ export type CreateSessionParams = {
   cwd?: string;
   cols?: number;
   rows?: number;
-  initialCommands?: string[];
 };
 
 export type InternalCreateSessionParams = CreateSessionParams & {
