@@ -573,6 +573,56 @@ describe('a turn the CLI started on its own, before its execute attaches', () =>
   });
 });
 
+describe('a Monitor call, which Claude can start with a shell command', () => {
+  const input = { description: 'Watch CI', timeout_ms: 300_000, command: 'gh run watch 1' };
+  const monitor = toolCall('Monitor', input);
+
+  it.each([false, true])(
+    'is judged as Bash and goes back to Claude untouched (plan mode: %s)',
+    async (isPlanMode) => {
+      const { run, turn, validate } = gate(undefined, allowRule);
+      turn.execution.isPlanMode = isPlanMode;
+      expect(await run(monitor)).toEqual(pre({ permissionDecision: 'allow', updatedInput: input }));
+      expect(validate.mock.calls[0].slice(0, 2)).toEqual(['Bash', input]);
+      expect(validate.mock.calls[0][5]).toBe('Tool: Monitor');
+    },
+  );
+
+  it('does not run when the rules or the user refuse the command', async () => {
+    const { run } = gate(undefined, () => USER_DENIED);
+    expect((await run(monitor)).hookSpecificOutput).toMatchObject({
+      permissionDecision: 'deny',
+      permissionDecisionReason: 'User denied permission',
+    });
+  });
+
+  it('is judged on the command a hook added, and not at all with only a socket', async () => {
+    const socket = toolCall('Monitor', { ws: { url: 'wss://example.com' } });
+    const plain = gate(undefined, allowRule);
+    expect(await plain.run(socket)).toEqual({});
+    expect(await plain.run(toolCall('Monitor', { command: ['ls'] }))).toEqual({});
+    expect(plain.validate).not.toHaveBeenCalled();
+    const rewritten = gate([prints(pre({ updatedInput: input }))], allowRule);
+    await rewritten.run(socket);
+    expect(rewritten.validate.mock.calls[0].slice(0, 2)).toEqual(['Bash', input]);
+  });
+
+  it('is left to Claude’s Auto reviewer when no rule decides it', async () => {
+    const { run, validate } = autoGate();
+    expect(await run(monitor)).toEqual({});
+    expect(validate.mock.calls[0][0]).toBe('Bash');
+  });
+
+  it('opens the Bash card once Auto review gives up', async () => {
+    const { canUseTool, validate } = autoGate();
+    expect(await canUseTool('Monitor', input, asked(GAVE_UP_IN_A_ROW))).toEqual({
+      behavior: 'deny',
+      message: 'User denied permission',
+    });
+    expect(validate.mock.calls[0].slice(0, 2)).toEqual(['Bash', input]);
+  });
+});
+
 describe('browser calls in a Claude Auto turn', () => {
   const open = toolCall('mcp__frink__browser_open', { url: 'https://www.youtube.com' });
 
