@@ -6,11 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseMention } from '../../../../shared/lib/mentions/parse-mention';
 import { AgentsFileMention } from './agents-file-mention';
 
-const state = vi.hoisted(() => ({
-  tree: { main: null as { name: string } | null, extras: [] as unknown[] },
-  skills: [] as unknown[],
-  mainFiles: [] as unknown[],
-}));
+const state = vi.hoisted(() => {
+  const chats: unknown[] = [];
+  return {
+    tree: { main: null as { name: string } | null, extras: [] as unknown[] },
+    skills: [] as unknown[],
+    mainFiles: [] as unknown[],
+    chats,
+  };
+});
 const useRootSearches = vi.hoisted(() => vi.fn());
 const file = (path: string, type: 'file' | 'folder' = 'file') => ({
   id: `${type}:local:${path}`,
@@ -26,6 +30,7 @@ vi.mock('../../../lib/trpc', () => ({
   trpc: {
     skills: { listEnabled: { useQuery: () => ({ data: state.skills }) } },
     agents: { listEnabled: { useQuery: () => ({ data: [] }) } },
+    chats: { listLinkable: { useQuery: () => ({ data: state.chats }) } },
   },
 }));
 vi.mock('../../../lib/mock-api', () => ({
@@ -50,6 +55,7 @@ beforeEach(() => {
     tree: { main: { name: 'owners-web' }, extras: [ROS] },
     skills: [],
     mainFiles: [file('app.ts')],
+    chats: [],
   });
   linkedSearch([[file('src/app.ts')]]);
 });
@@ -224,5 +230,77 @@ describe('AgentsFileMention with linked projects and skills', () => {
 
     expect(outline()).toEqual(['Results', '0', 'owners-web', '1', 'ros-service· linked', '2']);
     expect(lastSearch()?.[2]).toBe(true);
+  });
+});
+
+describe('AgentsFileMention with other chats', () => {
+  const chat = (n: number, name: string) => ({
+    id: `tab-${n}`,
+    chatId: `c${n}`,
+    name,
+    project: 'lamp-shop',
+  });
+  const names = () => screen.getAllByRole('option').map((option) => option.textContent);
+
+  beforeEach(() => {
+    state.tree.extras = [];
+    linkedSearch([]);
+    state.mainFiles = [];
+    // The first is the chat being written in
+    state.chats = [
+      chat(1, 'This one'),
+      chat(2, 'Lamp photos'),
+      chat(3, 'Shop sign'),
+      chat(4, 'Prices'),
+      chat(5, 'Old lamp stock'),
+    ];
+  });
+
+  it('offers the last few below the other kinds, with the project of each', () => {
+    state.skills = [{ name: 'review', description: '', source: 'user' }];
+    renderPicker();
+    expect(names()).toEqual([
+      'Files & Folders',
+      'Skills',
+      'Lamp photoslamp-shop',
+      'Shop signlamp-shop',
+      'Priceslamp-shop',
+    ]);
+  });
+
+  it('finds an older one by a word of its name, beside the files that match', () => {
+    state.mainFiles = [file('stock.ts')];
+    const onSelect = vi.fn();
+    renderPicker({ searchText: 'old lamp', onSelect });
+    fireEvent.keyDown(window, { key: 'Enter' });
+    const [picked] = onSelect.mock.calls[0] ?? [];
+    expect(parseMention(picked?.id ?? '')).toMatchObject({
+      type: 'chat',
+      path: 'tab-5',
+      label: 'Old lamp stock',
+    });
+  });
+
+  it('shows the files at once, below the chats, where there are no skills, agents or tools', () => {
+    state.mainFiles = [file('app.ts')];
+    renderPicker();
+    expect(screen.getByText('Files & chats')).toBeInTheDocument();
+    expect(names()[0]).toContain('Lamp photos');
+    expect(names().at(-1)).toContain('app.ts');
+  });
+
+  it('offers only chats where there is no project', () => {
+    state.skills = [{ name: 'review', description: '', source: 'user' }];
+    renderPicker({ chatsOnly: true, projectPath: undefined });
+    expect(screen.getByText('Your chats')).toBeInTheDocument();
+    expect(names()).toHaveLength(4);
+  });
+
+  it('leaves Enter to the message when no chat matches there', () => {
+    const onSelect = vi.fn();
+    renderPicker({ chatsOnly: true, projectPath: undefined, searchText: 'nobody', onSelect });
+    expect(screen.queryByRole('option')).toBeNull();
+    expect(fireEvent.keyDown(window, { key: 'Enter', cancelable: true })).toBe(true);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

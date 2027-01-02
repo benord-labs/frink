@@ -15,7 +15,7 @@ type Attachment = Extract<MobileMessagePart, { type: 'attachment' }>;
 const PICTURE = /\.(?:jpe?g|png|gif|webp)$/i;
 const KNOWN_PREFIXES: readonly string[] = Object.values(MENTION_PREFIXES);
 
-// As on the desktop: files, folders, skills, agents and tools are badges inside the sentence, while
+// As on the desktop: files, folders, skills, agents, tools and chats are badges inside the sentence, while
 // selections and pastes sit beside it as attachments.
 const BADGE_KINDS = new Map<string, NonNullable<MobileTextRun['mention']>>([
   [MENTION_PREFIXES.FILE, 'file'],
@@ -23,6 +23,7 @@ const BADGE_KINDS = new Map<string, NonNullable<MobileTextRun['mention']>>([
   [MENTION_PREFIXES.SKILL, 'skill'],
   [MENTION_PREFIXES.AGENT, 'agent'],
   [MENTION_PREFIXES.TOOL, 'tool'],
+  [MENTION_PREFIXES.CHAT, 'chat'],
 ]);
 
 /** A pasted or attached file by its name, and a photo with what the phone asks for it by. */

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { linkableChats } from '../../../brief/open-tabs';
 import { readHome } from '../../../bot/home/store';
 import { getDatabase } from '../../../db';
 import {
@@ -53,6 +54,9 @@ export const listRouter = router({
           : await listChatsForProject(getDatabase(), input.projectId);
       return withBatchIds(rows.map(mapLocalChatResponse));
     }),
+
+  /** What the message box's @ menu offers as links to other chats. */
+  listLinkable: publicProcedure.query(() => linkableChats(getDatabase())),
 
   listArchived: publicProcedure.query(async () => {
     const rows = await listAllArchivedChatsLocal(getDatabase());

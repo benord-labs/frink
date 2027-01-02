@@ -3,13 +3,15 @@ import { iconifyComponent } from '@/lib/utils/iconify-component';
 /* eslint-disable max-lines, max-lines-per-function */
 import { keepPreviousData } from '@tanstack/react-query';
 import { useAtomValue } from 'jotai';
-import { ChevronRight, Bot, Files, ToolCase, FolderOpen } from 'lucide-react';
+import { ChevronRight, Bot, Files, MessageSquare, ToolCase, FolderOpen } from 'lucide-react';
 // @ts-expect-error - untyped lucide per-icon module
 import { __iconData as botData } from 'lucide-react/dist/esm/icons/bot.mjs';
 // @ts-expect-error - untyped lucide per-icon module
 import { __iconData as filesData } from 'lucide-react/dist/esm/icons/files.mjs';
 // @ts-expect-error - untyped lucide per-icon module
 import { __iconData as folderOpenData } from 'lucide-react/dist/esm/icons/folder-open.mjs';
+// @ts-expect-error - untyped lucide per-icon module
+import { __iconData as messageSquareData } from 'lucide-react/dist/esm/icons/message-square.mjs';
 // @ts-expect-error - untyped lucide per-icon module
 import { __iconData as toolCaseData } from 'lucide-react/dist/esm/icons/tool-case.mjs';
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -33,6 +35,7 @@ import {
   groupMentionOptionsByProject,
   linkedMentionGroups,
 } from '@/lib/mentions/group-mention-options-by-project';
+import { useChatMentions } from '@/lib/mentions/use-chat-mentions';
 import { useRootSearches } from '@/lib/workspace-context/use-root-searches';
 import { useTreeProjects } from '@/lib/workspace-context/use-tree-projects';
 import { MENTION_PREFIXES } from '../../../../shared/lib/mentions/mention-grammar';
@@ -80,6 +83,7 @@ type AgentsFileMentionProps = {
   branch?: string; // For fetching files from specific branch via GitHub API
   projectPath?: string; // For fetching files from local project directory (desktop)
   chatId?: string; // The chat whose linked projects are searched as well
+  chatsOnly?: boolean; // No project to pick files, skills or tools from, only other chats
   changedFiles?: ChangedFile[]; // Files changed in current sub-chat (shown at top)
   // Subpage navigation state
   showingFilesList?: boolean;
@@ -127,6 +131,7 @@ const ICON_MARKUP_BY_TYPE = {
   briefing: undefined,
   folder: lucideSvgMarkup(folderOpenData),
   tool: iconifySvgMarkup(mcpLogo),
+  chat: lucideSvgMarkup(messageSquareData),
 } satisfies Record<NonNullable<FileMentionOption['type']>, string | undefined>;
 const FILES_ICON_MARKUP = lucideSvgMarkup(filesData);
 
@@ -158,6 +163,48 @@ function CustomAgentIconWrapper({ className }: { className?: string }) {
 
 // ToolIconWrapper removed - use ToolIcon instead (they were identical)
 
+function ChatIcon({ className }: { className?: string }) {
+  return <MessageSquare className={className} />;
+}
+
+/** The project of a chat, or where a file is. Skills and agents say that in their tooltip. */
+function OptionPath({ option }: { option: FileMentionOption }) {
+  if (!option.truncatedPath) return null;
+  if (option.type === 'chat')
+    return (
+      <span className="ml-auto max-w-[40%] shrink-0 truncate pl-2 text-[10px] text-muted-foreground">
+        {option.truncatedPath}
+      </span>
+    );
+  if (option.type === 'category' || option.type === 'skill' || option.type === 'agent') return null;
+  return (
+    <span
+      className="text-muted-foreground flex-1 min-w-0 ml-2 font-mono overflow-hidden text-[10px]"
+      style={{ direction: 'rtl', textAlign: 'left', whiteSpace: 'nowrap' }}
+    >
+      <span style={{ direction: 'ltr' }}>{option.truncatedPath}</span>
+    </span>
+  );
+}
+
+/** What the open list holds, as its heading. */
+function listTitle(shown: {
+  chatsOnly: boolean;
+  files: boolean;
+  skills: boolean;
+  agents: boolean;
+  tools: boolean;
+  /** Files without a category to pick first, among them chats. */
+  filesAndChats: boolean;
+}): string {
+  if (shown.chatsOnly) return 'Your chats';
+  if (shown.filesAndChats) return 'Files & chats';
+  if (shown.files) return 'Files & Folders';
+  if (shown.skills) return 'Skills';
+  if (shown.agents) return 'Agents';
+  return shown.tools ? 'MCP Tools' : 'Results';
+}
+
 // Category icon component
 function CategoryIcon({ className, categoryId }: { className?: string; categoryId: string }) {
   if (categoryId === 'files') {
@@ -184,6 +231,7 @@ const OPTION_TYPE_ICONS = new Map<FileMentionOption['type'], typeof FolderIcon>(
   ['agent', CustomAgentIconWrapper],
   ['tool', ToolIcon],
   ['folder', FolderIcon],
+  ['chat', ChatIcon],
 ]);
 
 /**
@@ -281,7 +329,7 @@ function renderTooltipContent(option: FileMentionOption) {
 
 // Memoized to prevent re-renders when parent re-renders
 export const AgentsFileMention = memo(function AgentsFileMention({
-  isOpen,
+  isOpen: isRequested,
   onClose,
   onSelect,
   searchText,
@@ -291,6 +339,7 @@ export const AgentsFileMention = memo(function AgentsFileMention({
   branch,
   projectPath,
   chatId,
+  chatsOnly = false,
   changedFiles = [],
   showingFilesList = false,
   showingSkillsList = false,
@@ -301,6 +350,16 @@ export const AgentsFileMention = memo(function AgentsFileMention({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const placementRef = useRef<'above' | 'below' | null>(null);
   const [debouncedSearchText, setDebouncedSearchText] = useState(searchText);
+
+  const { hasChats, options: chatOptions } = useChatMentions({
+    isOpen: isRequested,
+    // With nothing else to wait for, an Enter pressed right after typing acts on what was typed.
+    searchText: chatsOnly ? searchText : debouncedSearchText,
+    chatId,
+    chatsOnly,
+  });
+  // Without a match there is no menu, so Enter sends the message.
+  const isOpen = isRequested && (!chatsOnly || chatOptions.length > 0);
 
   const [_hoverIndex, setHoverIndex] = useState<number | null>(null);
 
@@ -543,9 +602,6 @@ export const AgentsFileMention = memo(function AgentsFileMention({
   const hasTools = allToolOptions.length > 0;
   const hasOnlyFiles = !hasSkills && !hasAgents && !hasTools;
 
-  // Determine if we're in a subpage view (or showing files directly when no skills/agents/tools)
-  const isInSubpage =
-    showingFilesList || showingSkillsList || showingAgentsList || showingToolsList || hasOnlyFiles;
   const fileHeavyView = showingFilesList || hasOnlyFiles;
   // Root global search merges file results; suppress empty until they settle.
   const isGlobalSearchNonFileSubpage = checkGlobalSearchNonFileSubpage({
@@ -578,11 +634,17 @@ export const AgentsFileMention = memo(function AgentsFileMention({
   // Subpage views show only that category's items
   // Root view shows changed files + category navigation options
   // Search filters globally in root view, within category in subpage
-  // If no skills, agents, or tools, skip root view and show files directly
+  // If no skills, agents, or tools, skip root view and show files directly, with the chats
   const mainOptions: FileMentionOption[] = useMemo(() => {
+    if (chatsOnly) return chatOptions;
+
     // SUBPAGE: Files (or if no skills/agents/tools, show files directly)
     if (showingFilesList || hasOnlyFiles) {
-      const allFiles = [...changedFileOptions, ...repoFileOptions];
+      const allFiles = [
+        ...changedFileOptions,
+        ...(showingFilesList ? [] : chatOptions),
+        ...repoFileOptions,
+      ];
       if (debouncedSearchText) {
         return sortFilesByRelevance(allFiles, debouncedSearchText);
       }
@@ -617,14 +679,17 @@ export const AgentsFileMention = memo(function AgentsFileMention({
         ...skillOptions,
         ...agentOptions,
         ...toolOptions,
+        ...chatOptions,
         ...repoFileOptions,
       ];
       return sortFilesByRelevance(allItems, debouncedSearchText);
     }
 
-    // No search: Changed files FIRST (quick access), then category navigation
-    return [...changedFileOptions, ...availableCategoryOptions];
+    // No search: Changed files FIRST (quick access), then category navigation, then recent chats
+    return [...changedFileOptions, ...availableCategoryOptions, ...chatOptions];
   }, [
+    chatsOnly,
+    chatOptions,
     showingFilesList,
     showingSkillsList,
     showingAgentsList,
@@ -823,7 +888,7 @@ export const AgentsFileMention = memo(function AgentsFileMention({
   // Narrow dropdown for root view (categories only) and skills/agents/tools subpages
   // Wide dropdown for files (showingFilesList or hasOnlyFiles)
   const useNarrowWidth =
-    (isRootView && !hasChangedFiles && !debouncedSearchText) ||
+    (isRootView && !hasChangedFiles && !hasChats && !debouncedSearchText) ||
     showingSkillsList ||
     showingAgentsList ||
     showingToolsList;
@@ -832,7 +897,15 @@ export const AgentsFileMention = memo(function AgentsFileMention({
   const headerHeight = 28; // header with py-1.5 and text-xs
   // Only add header height when header is actually shown (in subpages or when searching), plus
   // each project's heading
-  const showsHeader = !isRootView || !!debouncedSearchText;
+  const showsHeader = !isRootView || !!debouncedSearchText || chatsOnly;
+  const title = listTitle({
+    chatsOnly,
+    files: fileHeavyView,
+    skills: showingSkillsList,
+    agents: showingAgentsList,
+    tools: showingToolsList,
+    filesAndChats: hasOnlyFiles && !showingFilesList && chatOptions.length > 0,
+  });
   const headingCount = sections.filter((section) => section.name !== null).length;
   const hasUsualHeader = showsHeader && (!sections[0] || sections[0].name === null);
   const headerRows = headingCount + (hasUsualHeader ? 1 : 0);
@@ -992,7 +1065,12 @@ export const AgentsFileMention = memo(function AgentsFileMention({
                     <OptionIcon className="h-3 w-3 text-muted-foreground shrink-0" />
                     <span className="flex items-center gap-1 w-full min-w-0">
                       <span
-                        className={cn('shrink-0 whitespace-nowrap', isCategory && 'font-medium')}
+                        className={cn(
+                          option.type === 'chat'
+                            ? 'min-w-0 truncate'
+                            : 'shrink-0 whitespace-nowrap',
+                          isCategory && 'font-medium',
+                        )}
                       >
                         {option.label}
                       </span>
@@ -1007,22 +1085,7 @@ export const AgentsFileMention = memo(function AgentsFileMention({
                           ) : null}
                         </span>
                       )}
-                      {/* Show truncated path for files only, not for skills/agents (they show in tooltip) */}
-                      {option.truncatedPath &&
-                        !isCategory &&
-                        option.type !== 'skill' &&
-                        option.type !== 'agent' && (
-                          <span
-                            className="text-muted-foreground flex-1 min-w-0 ml-2 font-mono overflow-hidden text-[10px]"
-                            style={{
-                              direction: 'rtl',
-                              textAlign: 'left',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            <span style={{ direction: 'ltr' }}>{option.truncatedPath}</span>
-                          </span>
-                        )}
+                      <OptionPath option={option} />
                     </span>
                     {/* ChevronRight for category items (navigate to subpage) */}
                     {isCategory && (
@@ -1055,19 +1118,9 @@ export const AgentsFileMention = memo(function AgentsFileMention({
                 return (
                   <Fragment key={section.key}>
                     {/* Header - only show in subpages or when searching, not in root view */}
-                    {(isInSubpage || debouncedSearchText) && (
+                    {showsHeader && (
                       <div className="px-2.5 py-1.5 mx-1 text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                        <span>
-                          {showingFilesList || hasOnlyFiles
-                            ? 'Files & Folders'
-                            : showingSkillsList
-                              ? 'Skills'
-                              : showingAgentsList
-                                ? 'Agents'
-                                : showingToolsList
-                                  ? 'MCP Tools'
-                                  : 'Results'}
-                        </span>
+                        <span>{title}</span>
                         {spinner}
                       </div>
                     )}
