@@ -33,6 +33,12 @@ type AgentUserQuestionProps = {
   allowSkip?: boolean;
 };
 
+/** Every chat of a split view hears each key, so only the one in use may take it. */
+function takesKeys(card: Element | null): boolean {
+  const isInOtherPane = !!card?.closest('[data-pane-index]:not([aria-current])');
+  return !isInOtherPane && chatOwnsKeyboardShortcuts(card);
+}
+
 export type AgentUserQuestionHandle = {
   /** Re-enable the card after a submit that did not actually send (e.g. socket offline). */
   reset: (message?: string) => void;
@@ -264,7 +270,7 @@ export const AgentUserQuestion = memo(
       focusedOptionIndex,
       currentQuestionHasAnswer,
       isSubmitting,
-      ownsShortcuts: () => chatOwnsKeyboardShortcuts(questionScrollRef.current),
+      ownsShortcuts: () => takesKeys(questionScrollRef.current),
       setCurrentQuestionIndex,
       setFocusedOptionIndex,
       onPickOption: handleOptionClick,

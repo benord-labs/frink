@@ -211,6 +211,28 @@ describe('AgentUserQuestion — keyboard & navigation', () => {
     workQueue.remove();
   });
 
+  it('answers only in the chat in use when two chats beside each other both ask', () => {
+    const answers = [vi.fn(), vi.fn()];
+    render(
+      <>
+        {answers.map((onAnswer, index) => (
+          <div key={index} data-pane-index={index} aria-current={index === 1 || undefined}>
+            <AgentUserQuestion
+              pendingQuestions={makePending([makeQuestion('Q1', 'A')])}
+              onAnswer={onAnswer}
+              onSkip={vi.fn()}
+            />
+          </div>
+        ))}
+      </>,
+    );
+
+    fireEvent.keyDown(document.body, { key: '1' });
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(answers[0]).not.toHaveBeenCalled();
+    expect(answers[1]).toHaveBeenCalledWith({ Q1: 'A' });
+  });
+
   it('moves focus with ArrowDown and selects the focused option on Enter', () => {
     const { onAnswer } = renderCard([makeMultiQ('Q1', ['A', 'B'])]);
 
