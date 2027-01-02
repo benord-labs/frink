@@ -415,3 +415,52 @@ describe('filesRouter symlinked entries', () => {
     expect(await readlink(join(destProjectPath, 'relative'))).toBe(outside);
   });
 });
+
+describe('filesRouter git status', () => {
+  let repo: string;
+  let traceDir: string;
+
+  beforeEach(async () => {
+    repo = await mkdtemp(join(tmpdir(), 'frink-git-status-'));
+    traceDir = await mkdtemp(join(tmpdir(), 'frink-git-trace-'));
+    execFileSync('git', ['init', '-q', repo]);
+    for (const folder of ['a', 'b']) {
+      await mkdir(join(repo, folder));
+      await writeFile(join(repo, folder, 'new.txt'), 'x', 'utf8');
+    }
+    // Git writes one file here for each command it runs.
+    vi.stubEnv('GIT_TRACE2_EVENT', traceDir);
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rm(repo, { recursive: true, force: true });
+    await rm(traceDir, { recursive: true, force: true });
+  });
+
+  async function statusRuns(): Promise<number> {
+    const traces = await Promise.all(
+      (await readdir(traceDir)).map((name) => readFileFs(join(traceDir, name), 'utf8')),
+    );
+    return traces.filter((trace) => trace.includes('"name":"status"')).length;
+  }
+
+  it('asks git once for folders listed together, and again after a change', async () => {
+    const { filesRouter, invalidateGitStatusCache } = await import('./files');
+    const caller = filesRouter.createCaller({ getWindow: () => null });
+    const listAll = () =>
+      Promise.all(
+        ['', 'a', 'b'].map((relativePath) =>
+          caller.listDirectory({ projectPath: repo, relativePath }),
+        ),
+      );
+
+    const [, inA] = await listAll();
+    expect(inA).toMatchObject([{ name: 'new.txt', gitStatus: 'untracked' }]);
+    expect(await statusRuns()).toBe(1);
+
+    invalidateGitStatusCache(repo);
+    await listAll();
+    expect(await statusRuns()).toBe(2);
+  });
+});
