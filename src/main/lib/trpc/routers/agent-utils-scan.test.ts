@@ -38,4 +38,24 @@ describe('scanAgentsDirectory — Frink mirror exclusion', () => {
     const agents = await scanAgentsDirectory(tmpDir, 'user', undefined, { includeMirrors: true });
     expect(agents.map((a) => [a.name, a.mirror])).toEqual([['mirror', true]]);
   });
+
+  it.each(['---js', '---javascript', '---JS', '--- js'])(
+    'runs no code from an agent file that starts with "%s", and still lists the others',
+    async (fence) => {
+      await fs.writeFile(
+        path.join(tmpDir, 'a-script.md'),
+        `${fence}\n{ description: String((globalThis.agentCodeRan = true)) }\n---\nbody`,
+      );
+      await fs.writeFile(
+        path.join(tmpDir, 'plain.md'),
+        '---\nname: plain\ndescription: an agent\n---\nbody',
+      );
+
+      const agents = await scanAgentsDirectory(tmpDir, 'user');
+      const ran = Reflect.has(globalThis, 'agentCodeRan');
+      Reflect.deleteProperty(globalThis, 'agentCodeRan');
+      expect(ran).toBe(false);
+      expect(agents.map((a) => a.name)).toEqual(['plain']);
+    },
+  );
 });

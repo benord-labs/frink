@@ -27,6 +27,16 @@ export async function ensureDirExistsAsync(dirPath: string): Promise<void> {
   }
 }
 
+/** The text at `file`, or null when nothing is there. A file that is there but unreadable throws. */
+export async function readTextIfPresent(file: string): Promise<string | null> {
+  try {
+    return await fs.readFile(file, 'utf-8');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 /** True when `file` is a regular file this process may use with `mode` (`constants.R_OK`, `X_OK`…). */
 export async function isFileWith(file: string, mode: number): Promise<boolean> {
   try {

@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import matter from 'gray-matter';
 import { z } from 'zod';
+import { matter } from '../../../platform/front-matter';
 import {
   type LoadSet,
   reportStagedNotLoaded,

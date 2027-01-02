@@ -9,12 +9,12 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import log from 'electron-log';
-import matter from 'gray-matter';
 import type { VendorPluginPin } from '../../../shared/integrations/vendor-plugin-pins';
 import { readVettedStagedPlugins } from '../claude/vendor-plugins';
 import { canonicalPayloadDir } from '../claude/vendor-plugins/layout';
 import { containedPluginPath, pluginComponentPaths } from '../claude/vendor-plugins/package-files';
 import { frinkUserHome } from '../platform/frink-home';
+import { matter } from '../platform/front-matter';
 import { captureContained } from '../sentry';
 
 /** `plugin` = a staged vendor package's read-only template, named `<plugin>:<stem>` like claude-code does. */

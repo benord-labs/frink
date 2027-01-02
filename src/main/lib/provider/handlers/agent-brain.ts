@@ -1,12 +1,12 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import log from 'electron-log';
-import matter from 'gray-matter';
 import { stringify as stringifyToml } from 'smol-toml';
 import { FILE_WRITE_TOOLS, TOOL_OPERATIONS } from '../../../../shared/types/permissions';
-import { ensureDirExistsAsync } from '../../fs-helpers';
+import { ensureDirExistsAsync, readTextIfPresent } from '../../fs-helpers';
 import type { CategoryHandler } from './types';
 import { frinkUserHome } from '../../platform/frink-home';
+import { matter } from '../../platform/front-matter';
 
 /**
  * PCH-4 — project USER-GLOBAL custom-agent `.md` files into the `.claude` and `.frink` agent dirs
@@ -211,6 +211,7 @@ const isCodexMirror = (text: string) => text.startsWith(CODEX_PROJECTED_MARKER);
 
 /**
  * Write `content` to `dest` unless a user-authored file owns it (clobber guard) or it is already current.
+ * Throws, writing nothing, when it cannot tell whose the file is.
  * Atomic: the temp name never ends in an extension a tool scans, so no reader sees a torn file.
  */
 async function writeOwnMirror(
@@ -218,12 +219,8 @@ async function writeOwnMirror(
   content: string,
   isOurs: (text: string) => boolean,
 ): Promise<boolean> {
-  try {
-    const existing = await fs.readFile(dest, 'utf-8');
-    if (!isOurs(existing) || existing === content) return false;
-  } catch {
-    // dest does not exist — safe to write.
-  }
+  const existing = await readTextIfPresent(dest);
+  if (existing !== null && (!isOurs(existing) || existing === content)) return false;
   await ensureDirExistsAsync(path.dirname(dest));
   const tmp = `${dest}.frink-tmp`;
   await fs.writeFile(tmp, content, 'utf-8');

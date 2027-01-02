@@ -209,6 +209,18 @@ describe('deliverAgentBrain (PCH-4)', () => {
     expect(matter(kept).data.frinkProjected).toBeUndefined();
   });
 
+  it.each([
+    ['JavaScript', '---js\n{ name: "agent-own" }\n---\n\nMy own agent.\n'],
+    ['broken YAML', '---\nname: [agent-own\n---\n\nMy own agent.\n'],
+  ])('leaves a file whose front matter is %s as it was, on every delivery', async (_kind, own) => {
+    await fs.writeFile(path.join(claudeDir(), 'auditor.md'), CLAUDE_AGENT);
+    await fs.mkdir(frinkDir(), { recursive: true });
+    await fs.writeFile(path.join(frinkDir(), 'auditor.md'), own);
+    await deliverAgentBrain({ mode: 'copy', ctx });
+    await deliverAgentBrain({ mode: 'copy', ctx });
+    expect(await fs.readFile(path.join(frinkDir(), 'auditor.md'), 'utf-8')).toBe(own);
+  });
+
   it('overwrites an edited MIRROR on the next delivery (intentional mirror semantics)', async () => {
     await fs.writeFile(path.join(claudeDir(), 'auditor.md'), CLAUDE_AGENT);
     await deliverAgentBrain({ mode: 'copy', ctx });

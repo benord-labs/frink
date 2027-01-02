@@ -157,4 +157,24 @@ describe('scanSkillsDirectory', () => {
     const skills = await scanSkillsDirectory(tmpDir, 'user');
     expect(skills.map((s) => s.name)).toEqual(['release.old-2']);
   });
+
+  it.each(['---js', '---javascript', '---JS', '--- js'])(
+    'runs no code from a skill that starts with "%s", and lists it under its folder name',
+    async (fence) => {
+      const files = {
+        'a-script': `${fence}\n{ name: String((globalThis.skillCodeRan = true)) }\n---\n# Script`,
+        plain: '---\nname: Plain\ndescription: a skill\n---\n# Plain',
+      };
+      for (const [folder, text] of Object.entries(files)) {
+        await fs.mkdir(path.join(tmpDir, folder));
+        await fs.writeFile(path.join(tmpDir, folder, 'SKILL.md'), text);
+      }
+
+      const skills = await scanSkillsDirectory(tmpDir, 'user');
+      const ran = Reflect.has(globalThis, 'skillCodeRan');
+      Reflect.deleteProperty(globalThis, 'skillCodeRan');
+      expect(ran).toBe(false);
+      expect(skills.map((s) => s.name).sort()).toEqual(['Plain', 'a-script']);
+    },
+  );
 });

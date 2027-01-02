@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
   listProjectsMock,
@@ -457,5 +457,45 @@ describe('agents.getAggregatedAgentInfo — Frink mirrors', () => {
       vi.unstubAllEnvs();
       await fs.rm(tmpHome, { recursive: true, force: true });
     }
+  });
+});
+
+describe('agents.update', () => {
+  let home: string;
+  let file: string;
+  const save = (prompt: string) =>
+    agentsRouter
+      .createCaller({ getWindow: () => null })
+      .update({ originalName: 'rev', name: 'rev', description: 'new', prompt, source: 'user' });
+
+  beforeEach(async () => {
+    home = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-save-'));
+    vi.stubEnv('FRINK_HOME', home);
+    file = path.join(home, '.frink', 'agents', 'rev.md');
+    await fs.mkdir(path.dirname(file), { recursive: true });
+  });
+
+  afterEach(async () => {
+    Reflect.deleteProperty(globalThis, 'agentSaveRan');
+    vi.unstubAllEnvs();
+    await fs.rm(home, { recursive: true, force: true });
+  });
+
+  it('saves a prompt that starts with "---js" as it was typed, running no code', async () => {
+    await fs.writeFile(file, '---\nname: rev\ncolor: red\n---\nOld body\n');
+    const prompt = '---js\n{ a: (globalThis.agentSaveRan = true) }\n---\nNew body\n';
+    await save(prompt);
+    expect('agentSaveRan' in globalThis).toBe(false);
+    expect(await fs.readFile(file, 'utf-8')).toBe(
+      `---\nname: rev\ncolor: red\ndescription: new\n---\n${prompt}`,
+    );
+  });
+
+  it('refuses a file with broken settings, and leaves it as it was, however often it is saved', async () => {
+    const broken = '---\nname: rev\ncolor: [red\n---\nOld body\n';
+    await fs.writeFile(file, broken);
+    await expect(save('New body')).rejects.toThrow('flow collection');
+    await expect(save('New body')).rejects.toThrow('flow collection');
+    expect(await fs.readFile(file, 'utf-8')).toBe(broken);
   });
 });
