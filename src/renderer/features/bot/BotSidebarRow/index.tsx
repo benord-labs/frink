@@ -8,7 +8,7 @@ import { BotCharacter, type BotMood } from '../BotCharacter';
 const STATE_WORDS: Record<BotMood, string> = {
   idle: '',
   working: ', working',
-  needs_you: ', needs you',
+  needs_you: '',
   done: '',
   asleep: ', asleep',
 };
@@ -16,6 +16,8 @@ const STATE_WORDS: Record<BotMood, string> = {
 type Props = {
   profile: BotProfile;
   mood: BotMood;
+  /** Something waits for the person, also while it sleeps. */
+  needsYou?: boolean;
   /** It said or did something since its chat was last open. */
   hasNews?: boolean;
   /** Its chat is the one on screen. */
@@ -28,18 +30,18 @@ type Props = {
 export function BotSidebarRow({
   profile,
   mood,
+  needsYou = false,
   hasNews = false,
   isActive,
   onClick,
 }: Props): ReactElement {
-  const needsYou = mood === 'needs_you';
   const isNews = hasNews && !needsYou && !isActive;
   return (
     <Button
       variant="ghost"
       size="auto"
       aria-current={isActive ? 'page' : undefined}
-      aria-label={`${profile.name}${STATE_WORDS[mood]}${isNews ? ', something new' : ''}`}
+      aria-label={`${profile.name}${STATE_WORDS[mood]}${needsYou ? ', needs you' : ''}${isNews ? ', something new' : ''}`}
       className={cn(
         'h-9 w-full justify-start gap-1 rounded-[10px] py-0 pr-2.5 pl-[3px] text-left text-sm leading-normal font-medium tracking-normal text-foreground',
         isActive && 'bg-foreground/9 hover:bg-foreground/9',

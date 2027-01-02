@@ -92,6 +92,7 @@ async function readMobileBotHome(): Promise<MobileBotHome> {
   const {
     profile,
     status,
+    needsYou,
     lastLine,
     unread,
     chatId,
@@ -103,7 +104,7 @@ async function readMobileBotHome(): Promise<MobileBotHome> {
     replyTimes,
     asksToSend,
   } = await readBotHome();
-  const summary = { profile, status, lastLine, unread };
+  const summary = { profile, status, needsYou, lastLine, unread };
   const doing = live?.doing ?? null;
   return {
     ...summary,

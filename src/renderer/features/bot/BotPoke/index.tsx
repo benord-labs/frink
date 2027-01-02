@@ -20,7 +20,6 @@ export function BotPoke({ profile, mood, size, onPoke, className }: Props): Reac
   const { name, body, colour, hat } = profile;
   const [isCheering, setIsCheering] = useState(false);
   const timer = useRef(0);
-  const isBusy = mood === 'working' || mood === 'needs_you';
 
   const cheer = (): void => {
     window.clearTimeout(timer.current);
@@ -48,7 +47,11 @@ export function BotPoke({ profile, mood, size, onPoke, className }: Props): Reac
         onPoke?.();
       }}
     >
-      <BotCharacter look={profile} mood={isCheering && !isBusy ? 'done' : mood} size={size} />
+      <BotCharacter
+        look={profile}
+        mood={isCheering && mood !== 'working' ? 'done' : mood}
+        size={size}
+      />
     </Button>
   );
 }

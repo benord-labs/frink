@@ -133,6 +133,7 @@ describe('the bot on the phone', () => {
     expect(item).not.toHaveProperty('subChatId');
     expect((await phone({ type: 'overview' })).bot).toMatchObject({
       status: 'needs_you',
+      needsYou: true,
       unread: true,
     });
   });

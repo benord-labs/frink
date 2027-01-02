@@ -43,7 +43,7 @@ it("opens the bot's chat, then marks itself as the open one", async () => {
 });
 
 it('says when it needs the person, and else when there is something new', async () => {
-  renderRow({ status: 'needs_you', unread: true });
+  renderRow({ status: 'needs_you', needsYou: true, unread: true });
   expect(await screen.findByRole('button', { name: 'Pip, needs you' })).toBeVisible();
   cleanup();
   renderRow({ unread: true });
@@ -52,7 +52,7 @@ it('says when it needs the person, and else when there is something new', async 
 
 it('wears the face its open chat shows', async () => {
   const { store } = renderRow({ status: 'idle' }, 'bot-chat');
-  act(() => store.set(noteBotHomeAtom, { ...BOT_HOME, status: 'needs_you' }));
+  act(() => store.set(noteBotHomeAtom, { ...BOT_HOME, status: 'needs_you', needsYou: true }));
   expect(screen.getByRole('button', { name: 'Pip, needs you' })).toBeVisible();
 });
 

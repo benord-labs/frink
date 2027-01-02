@@ -26,7 +26,7 @@ It works with nothing connected: it has the web, Frink's own browser and your fi
 - "Don't answer anyone before 10." It keeps to those hours from then on.
 - "You don't need to remind me about bills." It remembers that and drops the bill reminders that wait.
 - "Only tell me if it's important." It remembers that, and asks if an app's news should be turned off too, as that reaches you without the bot.
-- "Go to sleep." It starts nothing until you write to it or poke it.
+- "Go to sleep." It starts nothing until you write to it or poke it. A job it is in the middle of is finished first.
 
 ## Beside the chat
 
@@ -36,7 +36,7 @@ Click the button at the top right to open the pane. Click the bot to poke it.
 - **Files**: the pictures and files it made or you gave it.
 - **Customize**: its browser and connections, how it looks, its standing instructions, when it [answers people](#when-it-answers-people-for-you), its voice, and your phone. Click its name to change it. **Browser history** lists the pages its latest background jobs opened, in order, and how long it stayed on each. "Again" marks a page the job had been on before. Frink keeps this on your computer for 30 days.
 
-Its face says how it is doing. Glasses mean it is working. An amber dot in the sidebar means it needs you, and a blue one that there is something new. If its eyes are shut it is asleep.
+Its face says how it is doing. Glasses mean it is working. An amber dot in the sidebar means it needs you, and a blue one that there is something new. If its eyes are shut it is asleep; the amber dot stays when something still waits for you.
 
 ## When an app has news
 
