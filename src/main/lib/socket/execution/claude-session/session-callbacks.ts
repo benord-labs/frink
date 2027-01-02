@@ -17,6 +17,7 @@ import { botPermission } from '../../../bot/scope';
 import { noteAutoReviewGaveUp } from '../../../browser/safety/grant-gate';
 import { isClaudePermissionGatedTool, resolveToolPermissionPath } from '../../../permissions';
 import { createSubagentAllowlistHook } from '../../../permissions/subagent-allowlist-hook';
+import { permissionToolName } from '../../../permissions/tool-validation';
 import {
   NO_HOOKS,
   preToolUseOutput,
@@ -262,17 +263,18 @@ async function judgeToolCall(
   sessionCwd?: string,
 ): Promise<ToolVerdict> {
   if (toolName === REGISTER_NODE_TOOL) return { allowed: true };
-  if (!isClaudePermissionGatedTool(toolName) && !toolName.startsWith('mcp__')) {
+  const judgedAs = permissionToolName(toolName, toolInput);
+  if (!isClaudePermissionGatedTool(judgedAs) && !toolName.startsWith('mcp__')) {
     return { allowed: null };
   }
   const permissionPathOverride = resolveToolPermissionPath(
-    toolName,
+    judgedAs,
     toolInput,
     scope.projectPath,
     scope.permissionProjectPath,
   );
   const verdict = await scope.validateToolPermission(
-    toolName,
+    judgedAs,
     toolInput,
     scope.permissionProjectPath,
     scope.chatId,
@@ -441,9 +443,7 @@ async function recheckMcpRules(
   toolName: string,
   toolInput: Parameters<CanUseTool>[1],
 ): Promise<PermissionResult> {
-  if (toolName === REGISTER_NODE_TOOL) {
-    return { behavior: 'allow', updatedInput: toolInput };
-  }
+  if (toolName === REGISTER_NODE_TOOL) return { behavior: 'allow', updatedInput: toolInput };
   const permResult = await scope.validateToolPermission(
     toolName,
     toolInput,
@@ -481,7 +481,7 @@ async function refuseUnlessPersonApproves(
     return { behavior: 'deny', message: AUTO_REVIEW_GAVE_UP_WHILE_PLANNING };
   }
   const verdict = await scope.validateToolPermission(
-    toolName,
+    permissionToolName(toolName, toolInput),
     toolInput,
     scope.permissionProjectPath,
     scope.chatId,

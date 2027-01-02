@@ -70,7 +70,7 @@ Built-in tools Frink recognises:
 | `Write` | write | Create or overwrite a file |
 | `MultiEdit` | write | Multiple edits to one file in one go |
 | `NotebookEdit` | write | Edit a Jupyter notebook |
-| `Bash` | write | Run a shell command |
+| `Bash` | write | Run a shell command. Your `Bash` rules also decide the command Claude's `Monitor` tool runs to watch something |
 | `Task` | write | Dispatch a subagent |
 | `TodoWrite` | write | Track agent todos |
 | `ExitPlanMode` | write | Transition from plan mode to execute |

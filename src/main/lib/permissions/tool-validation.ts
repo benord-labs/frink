@@ -134,6 +134,12 @@ export function isClaudePermissionGatedTool(toolName: string): boolean {
   );
 }
 
+/** The tool whose rules decide a call: Claude's Monitor runs its `command` as Bash does. */
+export function permissionToolName(toolName: string, toolInput: PathToolInput): string {
+  const runsCommand = toolName === 'Monitor' && stringField(toolInput, 'command') !== null;
+  return runsCommand ? 'Bash' : toolName;
+}
+
 /** Resolve a file-tool input to the canonical path used by the permission gate. */
 export function resolveToolPermissionPath(
   toolName: string,
