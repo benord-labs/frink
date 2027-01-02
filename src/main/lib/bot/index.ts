@@ -17,7 +17,7 @@ import {
 } from '../socket/streaming/live-stream/events';
 import { alertHeld, lookerFor, remindFromJob, tellBeside } from './follow-ups';
 import { startHome, startOnGiven, stopHome } from './home';
-import { isOnlyYes, typed } from './home/consent';
+
 import { renewStart } from './home/start';
 import { readProfile } from './home/store';
 import { botHost } from './host';
@@ -28,7 +28,7 @@ import { checkRoutines, dropUntold, startOnNews } from './routines';
 import { applyRule, botChanged, cancelJob, closeRunner, openRunner, startJobs } from './runner';
 import { botScope } from './scope';
 import { reopenSends, stopWaitingFor, takeBackYeses, wordsRead } from './sends';
-import { noteOther, noteSteered, noteSteering, noteYes, typedAt } from './sends/moments';
+import { noteTyped, noteSteered, noteSteering, noteRead, typedAt } from './sends/moments';
 import { saveAsksToSend } from './sends/setting';
 import { type BotServer, startBotServer } from './server';
 import {
@@ -48,7 +48,7 @@ export { deleteRoutine } from './routines';
 export { readTrails } from './pages';
 export { retryJob } from './requests';
 export { cancelJob } from './runner';
-export { answerAsk as answerJob, decide } from './home/answers';
+export { answerJob, decide } from './home/answers';
 export { readCustomize } from './home/customize';
 export { readFiles } from './home/files';
 export { markSeen, readBotHome, readSummary, setProfile } from './home';
@@ -96,13 +96,13 @@ function noteTimeZone(): void {
 const HAS_WORDS = new Set([TURN_SENT, OWNER_WROTE]);
 
 /** Each message counts once, from the moment the owner typed it: also while the chat is busy and it
- * waits in the queue. Only a yes that was read there counts as one. */
-function onWords(subChatId: string, words: string, id: string | undefined, isRead: boolean): void {
+ * waits in the queue. */
+function onWords(subChatId: string, id: string | undefined, isRead: boolean): void {
   const at = typedAt(id);
   const isQueued = !isRead && id !== undefined;
-  takeBackYeses(subChatId, { wrote: words, at, isUnread: isQueued });
-  if (!isOnlyYes(words)) noteOther(subChatId, at);
-  else if (isRead) noteYes(subChatId, at);
+  takeBackYeses(subChatId, { at, isUnread: isQueued });
+  noteTyped(subChatId, at);
+  if (isRead) noteRead(subChatId, at);
   else if (!isQueued) noteSteering(subChatId, at);
   if (isRead) wordsRead(subChatId, at);
 }
@@ -116,7 +116,7 @@ function onWritten({ channel, subChatId, wrote, id }: LiveChatEvent): void {
   // words of the owner.
   if (!HAS_WORDS.has(channel) || wrote === undefined || botScope(subChatId)) return;
   try {
-    onWords(subChatId, typed(wrote), id, channel === TURN_SENT);
+    onWords(subChatId, id, channel === TURN_SENT);
   } catch (error) {
     log.warn('[bot] could not take back a yes', error);
     captureContained(error, { surface: 'bot', stage: 'a yes that was taken back' });

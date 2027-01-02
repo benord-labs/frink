@@ -3,10 +3,11 @@ import { botHost } from '../../host';
 import { readReplyTimes, saveReplyTimes } from '../../replies';
 import { botChanged, startJobs } from '../../runner';
 import { asksToSend, saveAsksToSend } from '../../sends/setting';
+import { readKeeps } from '../../reader';
 import { jobsIn, readMemory, saveMemory, savePaused } from '../../store';
 import { newestFromOwner, saidLately, sentencesOf, theirWordsFor } from '../consent';
 import { readProfile, saveProfile } from '../store';
-import { needsYesToLine, ToolRefusal } from './refusal';
+import { assertNewest, needsYesToLine, ToolRefusal } from './refusal';
 import type { Input } from './schemas';
 
 export function changeLook({ name, ...look }: Input<'change_look'>): string {
@@ -74,22 +75,35 @@ function keep(lines: string[]): void {
   botChanged();
 }
 
+/** The line in the owner's own words, if they wrote it and still want it. */
+async function asTheyWrote(line: string): Promise<string | undefined> {
+  const found = theirWordsFor(line);
+  if (!found) return undefined;
+  const { whole, said } = found;
+  if (!said) return whole;
+  const newest = newestFromOwner();
+  if (!(await readKeeps({ line: whole, said }))) return undefined;
+  assertNewest(newest);
+  return whole;
+}
+
 /** The lines saved from one message of the owner's, the newest. */
 const justSaved = new Set<string>();
 let savedFrom = '';
 
-export function remember({ text }: Input<'remember'>): string {
+export async function remember({ text }: Input<'remember'>): Promise<string> {
   const line = text.replace(/\s+/g, ' ');
-  const lines = memoryLines();
-  if (lines.includes(line)) return 'Remembered.';
-  const theirs = theirWordsFor(line);
+  if (memoryLines().includes(line)) return 'Remembered.';
+  const theirs = await asTheyWrote(line);
   if (!theirs) {
     const said = saidLately(1).join('') || 'nothing short enough to go by';
     const ask = `The owner did not write that, or what they wrote after it may take it back. They last wrote: "${said}". If they still want it, save it in their own words, with what comes after it if that is an instruction too, or ask them if you should remember this line.`;
-    needsYesToLine('remember', line, ask);
+    await needsYesToLine('remember', line, ask);
   }
   const added = theirs ?? line;
   const done = theirs ? `Remembered, as they wrote it: "${theirs}"` : 'Remembered.';
+  // After the wait: the owner can have changed them meanwhile.
+  const lines = memoryLines();
   if (lines.includes(added)) return done;
   // Half of this message, saved a moment ago. An older line may be more than it: "This week only."
   const now = newestFromOwner() ?? '';
@@ -104,7 +118,7 @@ export function remember({ text }: Input<'remember'>): string {
   return inIt.length > 0 ? `${done} It takes the place of: "${inIt.join('", "')}"` : done;
 }
 
-export function forget({ text }: Input<'forget'>): string {
+export async function forget({ text }: Input<'forget'>): Promise<string> {
   const lines = memoryLines();
   const wanted = text.toLowerCase();
   const found = lines.filter((each) => each.toLowerCase().includes(wanted));
@@ -112,11 +126,12 @@ export function forget({ text }: Input<'forget'>): string {
     const all = lines.join('\n') || 'There are none.';
     throw new ToolRefusal(`${found.length} lines have those words. The instructions are:\n${all}`);
   }
-  needsYesToLine(
+  await needsYesToLine(
     'forget',
     found[0],
     'Ask the owner if you should forget this line. If a new one takes its place, call remember with that one first, so that one question covers both.',
   );
-  keep(lines.filter((each) => each !== found[0]));
+  // The owner can have changed the others meanwhile.
+  keep(memoryLines().filter((each) => each !== found[0]));
   return `Forgotten: ${found[0]}`;
 }

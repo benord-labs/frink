@@ -5,6 +5,7 @@ import { answer, setApp } from './asks';
 import { theirChats } from './chats';
 import { lookLater, ownLooks } from './looks';
 import { type Input, type Name, schemas } from './schemas';
+import { asCall } from '../own';
 import { changeLook, forget, remember, replyTimes, showBeforeSending, sleep } from './self';
 import { skip } from './skip';
 import { schedule, stop, tasks, unschedule } from './tasks';
@@ -36,7 +37,7 @@ async function run<N extends Name>(name: N, args: ToolCall['arguments']): Promis
   if (!parsed.success) return toolResult(z.prettifyError(parsed.error), true);
   try {
     // SAFETY: parsed by the schema of the same name.
-    return toolResult(await RUN[name](parsed.data as Input<N>));
+    return toolResult(await asCall(() => RUN[name](parsed.data as Input<N>)));
   } catch (error) {
     // Refusals, addresses that are none, and what changed meanwhile are all said in plain words.
     return toolResult(error instanceof Error ? error.message : String(error), true);

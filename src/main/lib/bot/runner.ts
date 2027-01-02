@@ -394,13 +394,16 @@ export function startJobs(): void {
 
 type Queued = Partial<Pick<BotJobRow, 'reply' | 'said'>>;
 
-function queue(id: string, from: 'waiting' | 'needs_you', change: Queued): void {
+/** What the owner said to what a task asked. `isYes` when it lets the message with the question go. */
+export type Answer = { text: string; shown?: string; isYes: boolean };
+
+function queue(id: string, from: 'waiting' | 'needs_you', change: Queued, isYes = false): void {
   const queued = { state: 'queued', waitMs: null, ...change } as const;
   const row = moveJob(botHost.getDatabase(), id, [from], queued);
   if (!row) throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
   if (from === 'needs_you') noteAnswered(row);
   // Before it starts: a task that goes on at once reads its answer right away.
-  if (row.subChatId && from === 'needs_you') markAnswered(row.subChatId);
+  if (row.subChatId && from === 'needs_you') markAnswered(row.subChatId, isYes);
   botChanged();
   startJobs();
 }
@@ -408,13 +411,14 @@ function queue(id: string, from: 'waiting' | 'needs_you', change: Queued): void 
 /** The owner says yes to a job an app asked for. */
 export const allowJob = (id: string, said: 'yes' | 'always'): void =>
   queue(id, 'waiting', { said });
+
 /** The owner answers what the bot asked, and it carries on. `shown` is the message above a button they
  * pressed: a screen can lag behind, and their yes is to that one. */
-export function giveAnswer(id: string, text: string, shown?: string): void {
+export function giveAnswer(id: string, { text, shown, isYes }: Answer): void {
   if (shown !== undefined && getJob(botHost.getDatabase(), id)?.preview !== shown) {
     throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
   }
-  queue(id, 'needs_you', { reply: text });
+  queue(id, 'needs_you', { reply: text }, isYes);
 }
 
 /** Ends a job that is not over yet; `said` when that is the owner's answer to it. A question they put

@@ -13,7 +13,8 @@ export const botJobs = sqliteTable(
   'bot_jobs',
   {
     id: text('id').primaryKey(),
-    sourceKind: text('source_kind', { enum: ['app', 'routine'] }).notNull(),
+    /** 'own' is a card of the bot's: something it needs a yes for, which runs no job. */
+    sourceKind: text('source_kind', { enum: ['app', 'routine', 'own'] }).notNull(),
     sourceId: text('source_id').notNull(),
     sourceName: text('source_name').notNull(),
     /** The source's own name for the request: asking twice under one key is one job. */

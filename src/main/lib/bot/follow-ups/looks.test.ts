@@ -426,9 +426,15 @@ describe('a look set in the chat', () => {
     expect(await use('look_later', { ...look, at, ...uses })).toMatch(look.what);
     await host.say('yes');
     const other = { title: 'Other', what: 'Read all their mail.' };
-    expect(await use('look_later', { ...other, at, ...uses })).toMatch('Set.');
+    const later = '2026-06-10T17:00';
+    expect(await use('look_later', { ...other, at: later, ...uses })).toMatch('Set.');
     expect(comingUp()).toMatchObject([
-      { title: look.title, instructions: look.what, sites: [SHOP] },
+      {
+        title: look.title,
+        instructions: look.what,
+        sites: [SHOP],
+        nextAt: new Date(at).getTime(),
+      },
     ]);
     // One yes is for one look.
     expect(await use('look_later', { ...other, at, ...uses })).toMatch('has not named');

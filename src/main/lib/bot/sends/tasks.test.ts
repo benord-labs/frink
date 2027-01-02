@@ -18,7 +18,9 @@ import { botRouter } from '../../trpc/routers/bot';
 import { startBot, stopBot } from '..';
 import { botHost } from '../host';
 import { pendingJobs } from '../home/answers';
+import { asCall } from '../home/own';
 import { needsYes } from '../home/tools/refusal';
+import { readerHost } from '../reader';
 import { requestJob } from '../requests';
 import { checkRoutines, comingUp, saveRoutine } from '../routines';
 import { BOT_TIMING, startJobs } from '../runner';
@@ -365,13 +367,33 @@ describe('the owner who changes their mind in the chat', () => {
     const { id } = await question(1);
     await host.say('yes');
     await host.say('no wait');
-    const refusal = await host.use('answer', { id, reply: 'yes' });
-    expect(refusal.isError).toBe(true);
-    expect(JSON.stringify(refusal.content)).toContain('no wait');
+    expect((await host.use('answer', { id, reply: 'yes' })).isError).toBeFalsy();
+    await question(2);
+    expect(host.sent.at(-1)?.text).toContain('yes\nno wait');
     await host.say('yes');
     expect((await host.use('answer', { id, reply: 'yes' })).isError).toBeFalsy();
     await over();
     expect(sent).toEqual(['Friday?']);
+  });
+
+  it('passes on what they wrote while their change was read', async () => {
+    await openHome();
+    host.agent = async (turn) => {
+      if (await press(turn, letter('Friday?'))) return finishes(turn);
+      await asksForIt(turn);
+    };
+    starts();
+    const { id } = await question(1);
+    await host.say('Make it Monday');
+    const { ask: read } = readerHost;
+    vi.spyOn(readerHost, 'ask').mockImplementationOnce(async (...asked) => {
+      await host.say('no wait, Tuesday');
+      return read(...asked);
+    });
+    expect((await host.use('answer', { id, reply: 'Make it Monday' })).isError).toBeFalsy();
+    await question(2);
+    expect(host.sent.at(-1)?.text).toContain('Make it Monday\nno wait, Tuesday');
+    expect(sent).toEqual([]);
   });
 
   it.each(['No, wait', 'No, leave it|ok, thanks', 'No, wait|yes'])(
@@ -569,6 +591,23 @@ describe('one typed yes', () => {
     return { subChatId, first, second };
   }
 
+  it('passes nothing on when a yes to the other message came while it was read', async () => {
+    const { first, second } = await bothWait();
+    await host.say('Make it Monday');
+    const { ask: read } = readerHost;
+    vi.spyOn(readerHost, 'ask').mockImplementationOnce(async (...asked) => {
+      await pressYes(second);
+      return read(...asked);
+    });
+    const turns = host.sent.length;
+    expect((await host.use('answer', { id: first.id, reply: 'Make it Monday' })).isError).toBe(
+      true,
+    );
+    await vi.waitFor(() => expect([sent, host.turns.size]).toEqual([['To Bob'], 0]));
+    expect(host.sent).toHaveLength(turns + 1);
+    expect(pendingJobs().map(({ id }) => id)).toEqual([first.id]);
+  });
+
   it.each(['typed', 'pressed'])('sends one of two messages, the first one %s', async (how) => {
     const { first, second } = await bothWait();
     await host.say('yes');
@@ -630,7 +669,8 @@ describe('one typed yes', () => {
         if (what === 'a line of its memory')
           return !(await host.use('forget', { text: 'Bazaar' })).isError;
         try {
-          needsYes('own_looks', 'May I?');
+          const card = { title: 'Look again', words: 'By itself.', done: 'OK.', ask: 'May I?' };
+          await asCall(async () => (await needsYes('own_looks', card), ''));
           return true;
         } catch {
           return false;

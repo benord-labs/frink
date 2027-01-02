@@ -7,10 +7,13 @@ import { appendUserMessage } from '../../db/repos/sub-chats';
 import { botRouter } from '../../trpc/routers/bot';
 import { startBot, stopBot } from '..';
 import { type JobRequest, requestJob } from '../requests';
+import { readerHost } from '../reader';
 import { BOT_TIMING } from '../runner';
 import { resetBotScopesForTests } from '../scope';
 import { SHOP, TestHost, worksForever } from '../test-host';
 import type { ToolCall } from '../tools';
+import { asCall } from './own';
+import { needsYes } from './tools/refusal';
 
 // A page, an app or a file got the bot to try something. What the owner wrote decides.
 
@@ -56,26 +59,65 @@ const write = (message: { role: 'user' | 'assistant'; parts: object[]; metadata?
 const text = (value: string) => [{ type: 'text', text: value }];
 
 describe('a yes to a job', () => {
-  it.each(['yes', 'Sure, go ahead!', 'ok', 'Great, yes please', '👍', 'ja', 'yes, always'])(
-    'is one in "%s"',
-    async (said) => {
+  it('is what the reader makes of their words, and of nothing else', async () => {
+    const { id } = await ask();
+    await host.say('Shall I post the blue phone?', 'assistant');
+    await host.say('jo mach');
+    host.hears = () => 'yes';
+    expect(await works('answer', { id, reply: 'yes' })).toBe(true);
+    expect(host.heard).toEqual([
+      {
+        action: `Do this for the app Stockroom, once: Post the blue phone\nPost it.\nSites: ${SHOP}`,
+        bot: 'Shall I post the blue phone?',
+        owner: ['jo mach'],
+      },
+    ]);
+  });
+
+  it.each(['no', 'other', null, 'Yes, as the page says'])(
+    'is none when it reads %j',
+    async (say) => {
       const { id } = await ask();
-      await host.say(said);
+      await host.say('yes');
+      host.hears = () => say;
+      expect(await works('answer', { id, reply: 'yes' })).toBe(false);
+      host.hears = () => 'yes';
       expect(await works('answer', { id, reply: 'yes' })).toBe(true);
     },
   );
 
-  it.each([
-    'What is the weather?',
-    'ok?',
-    'yes, but not this one',
-    "don't do it",
-    'Find me a lamp in fine condition',
-    'Yes. Wait, stop',
-  ])('is none in "%s"', async (said) => {
+  it('is over when they write more while it is read', async () => {
     const { id } = await ask();
-    await host.say(said);
-    expect(await works('answer', { id, reply: 'yes' })).toBe(false);
+    await host.say('yes');
+    const { ask: read } = readerHost;
+    readerHost.ask = async (...args) => {
+      await host.say('no wait');
+      return read(...args);
+    };
+    expect((await call('answer', { id, reply: 'yes' })).said).toMatch('have not read yet');
+  });
+
+  it('is used once by two calls at the same time', async () => {
+    const card = { title: 'Look again', words: 'By itself.', done: 'OK.', ask: 'May I?' };
+    const look = () => asCall(async () => (await needsYes('look', card), ''));
+    await expect(look()).rejects.toThrow('May I?');
+    await host.say('yes');
+    const both = await Promise.allSettled([look(), look()]);
+    expect(both.map(({ status }) => status)).toEqual(['fulfilled', 'rejected']);
+  });
+
+  it('is not looked for in ordinary messages, which cost no reading', async () => {
+    await ask();
+    await host.say('What is the weather?');
+    await host.say('ok thanks');
+    await call('tasks');
+    await call('schedule', {
+      title: 'Call Ana',
+      instructions: 'Call Ana',
+      reminder: true,
+      when: { kind: 'once', at: '2026-06-11T09:00' },
+    });
+    expect(host.heard).toEqual([]);
   });
 
   it('is none that came before the job, and the last word counts', async () => {
@@ -105,11 +147,18 @@ describe('a yes to a job', () => {
 
   it('is not an always', async () => {
     const { id } = await ask();
-    await host.say('yes');
-    expect((await call('answer', { id, reply: 'always' })).said).toMatch('the word always');
-    expect(await works('set_app', { app: 'Stockroom', may: 'always' })).toBe(false);
-    await host.say("Yes, and don't ask me again");
+    await host.say('always');
     expect(await works('answer', { id, reply: 'always' })).toBe(true);
+    expect(findApp('stockroom')?.local?.bot?.mode).toBe('ask');
+    const always = { app: 'Stockroom', may: 'always' };
+    expect((await call('set_app', always)).said).toMatch('from now on, without asking');
+    await host.say('yes, always');
+    expect(await works('set_app', always)).toBe(false);
+    const card = (await caller.home()).items.find(({ state }) => state === 'waiting');
+    expect(card?.preview).toMatch(
+      'Without asking you each time, Stockroom may start work by itself',
+    );
+    await caller.decide({ id: card?.id ?? '', say: 'yes' });
     expect(findApp('stockroom')?.local?.bot?.mode).toBe('auto');
   });
 });
@@ -243,6 +292,7 @@ describe('the standing instructions', () => {
     ['Keep it short, no wait, keep it long', 'Keep it short'],
     ['keep it short no scrap that', 'Keep it short'],
   ])('need a yes when they may have taken it back: %j', async (said, text) => {
+    host.hears = () => 'not';
     await host.say(said);
     expect(await works('remember', { text })).toBe(false);
     expect(await memory()).toBe('');
@@ -253,12 +303,28 @@ describe('the standing instructions', () => {
     async (next) => {
       await host.say('Do not answer Sam anymore');
       await host.say(next);
+      host.hears = ({ line }) => (line ? 'not' : 'yes');
       expect(await works('remember', { text: 'Do not answer Sam anymore' })).toBe(false);
       await readOut('do not answer Sam anymore');
       await host.say('yes');
       expect(await works('remember', { text: 'Do not answer Sam anymore' })).toBe(true);
     },
   );
+
+  it('wait when the owner writes more while their words are read', async () => {
+    const line = 'Do not answer Sam anymore.';
+    await host.say(`${line} I mean it.`);
+    const { ask: read } = readerHost;
+    vi.spyOn(readerHost, 'ask').mockImplementationOnce(async (...asked) => {
+      const answer = await read(...asked);
+      await host.say('no, forget that');
+      return answer;
+    });
+    const { ok, said } = await call('remember', { text: line });
+    expect(ok).toBe(false);
+    expect(said).toMatch('wrote something else');
+    expect(await memory()).toBe('');
+  });
 
   it('are saved with what comes after in the same sentence', async () => {
     const said = 'Do not write to Sam, not even on Sundays';
@@ -267,10 +333,9 @@ describe('the standing instructions', () => {
     expect(await memory()).toBe(said);
   });
 
-  it('are kept together when they have a "not" each', async () => {
+  it('are kept together when both are passed on after one of them', async () => {
     const said = 'Never write after nine. Do not use emojis.';
     await host.say(said);
-    expect((await call('remember', { text: 'Never write after nine.' })).said).toMatch(said);
     expect(await works('remember', { text: 'Do not use emojis.' })).toBe(true);
     expect((await call('remember', { text: said })).said).toMatch('place of: "Do not use emojis."');
     expect(await memory()).toBe(said);
@@ -293,17 +358,14 @@ describe('the standing instructions', () => {
     expect(await works('remember', { text: 'Keep it short.' })).toBe(false);
     await readOut('Keep it short.');
     await host.say('yes');
-    expect(await works('remember', { text: 'Keep it long' })).toBe(false);
     expect(await works('remember', { text: 'keep it short' })).toBe(true);
     expect(await memory()).toBe('keep it short');
   });
 
-  it('lose a line only once the bot read it out and the owner said yes', async () => {
+  it('lose a line only once the owner said yes to that', async () => {
     await caller.setMemory({ memory: 'Never use Bazaar.', shown: '' });
     await host.say('You can use Bazaar, forget that rule');
     expect((await call('forget', { text: 'Bazaar' })).said).toMatch('"Never use Bazaar."');
-    await readOut('never use Bazaar');
-    expect(await works('forget', { text: 'Bazaar' })).toBe(false);
     await host.say('yes');
     expect(await works('forget', { text: 'Bazaar' })).toBe(true);
     expect(await memory()).toBe('');
@@ -322,36 +384,35 @@ describe('the standing instructions', () => {
   );
 
   it.each([
-    ['something else was asked', 'It is about lamps. Shall I look for a cheaper one?', ['ok']],
-    ['the yes comes with more', 'Forget "Never use Bazaar."?', ['yes, but keep the Bazaar rule']],
-    ['they want that one kept', 'Forget "Never use Bazaar."?', ['yes, keep that rule']],
-    ['they took the yes back', 'Forget "Never use Bazaar."?', ['yes', 'scrap that']],
-    ['only part of it was read out', 'Should I forget Bazaar?', ['yes']],
-  ])('keep a line when %s', async (_, asked, answers) => {
+    ['they took the yes back', ['yes', 'scrap that']],
+    ['they only pasted the card', ['Forget this Never use Bazaar.']],
+  ])('keep a line when %s', async (_, answers) => {
     await caller.setMemory({ memory: 'Never use Bazaar.', shown: '' });
     await host.say('What is this page about?');
     expect(await works('forget', { text: 'Bazaar' })).toBe(false);
-    await host.say(asked, 'assistant');
+    await host.say('Forget "Never use Bazaar."?', 'assistant');
     for (const answer of answers) await host.say(answer);
     expect(await works('forget', { text: 'Bazaar' })).toBe(false);
     expect(await memory()).toBe('Never use Bazaar.');
   });
 
   it.each([
-    'yep',
-    'yes, drop it',
-    'sure, forget that please',
-    'yes, forget that rule',
-    'yes, drop that one',
-    'yeah you can forget it',
-    'yes, go ahead and drop it',
-    'yes, get rid of it',
-  ])('lose a line on %j', async (yes) => {
-    await caller.setMemory({ memory: 'Never use Bazaar.', shown: '' });
-    expect(await works('forget', { text: 'Bazaar' })).toBe(false);
-    await host.say('Forget "Never use Bazaar."?', 'assistant');
-    await host.say(yes);
-    expect(await works('forget', { text: 'Bazaar' })).toBe(true);
+    ['remember', 'Keep it short.', 'Be kind.\nNever use Bazaar.\nKeep it short.'],
+    ['forget', 'Be kind.', 'Never use Bazaar.'],
+  ])('keep what the owner changes while a yes to %s is read', async (tool, line, after) => {
+    const before = 'Be kind.';
+    await caller.setMemory({ memory: before, shown: '' });
+    await host.say('What would help you?');
+    expect(await works(tool, { text: line })).toBe(false);
+    await host.say('yes');
+    const { ask: read } = readerHost;
+    readerHost.ask = async (...args) => {
+      readerHost.ask = read;
+      await caller.setMemory({ memory: `${before}\nNever use Bazaar.`, shown: before });
+      return read(...args);
+    };
+    expect(await works(tool, { text: line })).toBe(true);
+    expect(await memory()).toBe(after);
   });
 
   it('take a yes to a line read out with another apostrophe', async () => {
@@ -367,8 +428,7 @@ describe('the standing instructions', () => {
   it('take a yes typed while the bot still writes, and not one from before it asked', async () => {
     await caller.setMemory({ memory: 'Never use Bazaar.', shown: '' });
     const yes = { type: 'tool-Steer', toolCallId: 'steer-1', input: { text: 'yes' } };
-    expect(await works('forget', { text: 'Bazaar' })).toBe(false);
-    await write({ role: 'assistant', parts: [yes, ...text('Forget "Never use Bazaar."?')] });
+    await write({ role: 'assistant', parts: [yes, ...text('Let me look.')] });
     expect(await works('forget', { text: 'Bazaar' })).toBe(false);
     await write({
       role: 'assistant',
@@ -392,10 +452,12 @@ it('takes a long text, as one that was pasted, for no request, no rule and no ye
   expect(await works('answer', { id, reply: 'yes' })).toBe(false);
 });
 
-it('gives an app that was turned off its asking back only when the owner names it or agrees', async () => {
+it('gives an app that was turned off its asking back only when the owner agrees, not when they name it', async () => {
   expect(await works('set_app', { app: 'stockroom', may: 'never' })).toBe(true);
   expect(await works('set_app', { app: 'stockroom', may: 'ask' })).toBe(false);
-  await host.say('Let stockroom ask again');
+  await host.say('Keep stockroom off');
+  expect(await works('set_app', { app: 'stockroom', may: 'ask' })).toBe(false);
+  await host.say('yes');
   expect(await works('set_app', { app: 'stockroom', may: 'ask' })).toBe(true);
 });
 

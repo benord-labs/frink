@@ -14,7 +14,6 @@ import type { SendAnswer } from '../../socket/streaming/pending-permission/valid
 import { subAgentHost } from '../../sub-agents/host';
 import { subAgentOf } from '../../sub-agents/lookup';
 import { botScope } from '../scope';
-import { isOnlyYes } from '../home/consent';
 import { readHome } from '../home/store';
 import type { BotJobRow } from '../store';
 import { type Asked, justAsked } from './asked';
@@ -284,28 +283,26 @@ export function siteOfHeld(subChatId: string | null, preview: string): string | 
 }
 
 /** The owner answered a task's question. It can be a while until the task goes on, and only what they
- * type from now on can take that answer back. */
-export function markAnswered(subChatId: string): void {
+ * type from now on can take a yes back. Any other answer ends every yes not used yet. */
+export function markAnswered(subChatId: string, isYes: boolean): void {
   for (const entry of asked.values()) {
-    if (entry.subChatId === subChatId && !entry.approvedAt) entry.yesAt = moment();
+    if (entry.subChatId !== subChatId || entry.isUsed) continue;
+    if (!isYes) Object.assign(entry, { approvedAt: undefined, yesAt: undefined });
+    else if (!entry.approvedAt) entry.yesAt = moment();
   }
 }
 
-/** A task goes on. A bare yes is for the words that went with its question, and leaves a yes to another
- * message as it was. Any other answer, or a yes to something else, ends every yes not used yet. */
-export function answerHeld(
-  subChatId: string,
-  { ask, reply, preview }: Pick<BotJobRow, 'ask' | 'reply' | 'preview'>,
-): void {
+/** A task goes on. A yes is for the words that went with its question, and leaves a yes to another
+ * message as it was. Going on without one ends every yes not used yet. */
+export function answerHeld(subChatId: string, { preview }: Pick<BotJobRow, 'preview'>): void {
   const held = [...asked.values()].filter(
     (entry) => entry.subChatId === subChatId && !entry.isUsed,
   );
-  const isYes = ask === 'question' && reply !== null && isOnlyYes(reply);
   // The newest: the same words can have been stopped in another conversation before. Stopped after the
   // answer, they wait for another: a task that a usage limit cut off starts on the same answer again.
   const isMeant = ({ yesAt, written }: Asked) =>
     yesAt !== undefined && wordsShown(written) === preview;
-  const meant = isYes ? held.findLast(isMeant) : undefined;
+  const meant = held.findLast(isMeant);
   if (meant) approve(meant);
   else for (const entry of held) Object.assign(entry, { approvedAt: undefined, yesAt: undefined });
   dropUnanswered(subChatId);
@@ -380,12 +377,11 @@ export function stopWaitingFor(subChatId: string, at: number): void {
 }
 
 /** What the owner typed in a chat. `isUnread` when it waits there to start a turn later. */
-type Typed = { wrote: string; at: number; isUnread: boolean };
+type Typed = { at: number; isUnread: boolean };
 
-/** A yes that was not used is over once the owner writes anything else: "no, wait" comes in any words.
- * What they typed before the yes, or before the card was there, is not about it. */
+/** A yes that was not used is over once the owner writes anything: "no, wait" comes in any words. What
+ * they typed before the yes, or before the card was there, is not about it. */
 export function takeBackYeses(subChatId: string, typed: Typed): void {
-  if (asked.size === 0 || isOnlyYes(typed.wrote)) return;
   const isHome = homeId() === subChatId;
   for (const entry of asked.values()) {
     if (entry.isUsed || typed.at < (entry.yesAt ?? entry.askedAt)) continue;

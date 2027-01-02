@@ -765,6 +765,40 @@ test('advances same-title questions one at a time and shows later questions by t
     .toEqual([{ type: 'botDecide', id: 'shop-1', say: 'no' }]);
 });
 
+test('shows all that a card behind the first would do, as "yes, both" is a yes to it', async ({
+  page,
+}) => {
+  const words = (what: string) =>
+    `When: every day at 09:00\nUses: shop.example\nWhat I do: Look for a new ${what}.`;
+  const items = ['chair', 'rug'].map((what, n) =>
+    botItem({
+      id: `own-${n}`,
+      app: null,
+      title: `Set up “New ${what}”`,
+      state: 'waiting',
+      ask: 'permission',
+      preview: words(what),
+    }),
+  );
+  await openBot(page, { home: botHome({ status: 'needs_you', items }) });
+  const first = page.getByTestId('bot-current-ask');
+  await expect(first.getByTestId('bot-preview')).toHaveText(words('chair'));
+  const later = page.getByTestId('bot-item-own-1');
+  await expect(later.getByTestId('bot-preview')).toHaveText(words('rug'));
+  // Not behind the first one: nobody can agree to what they can't see.
+  await expect
+    .poll(async () => {
+      const [words, card] = await Promise.all([
+        later.getByTestId('bot-preview').boundingBox(),
+        first.boundingBox(),
+      ]);
+      return words && card && Math.round(card.y - words.y - words.height);
+    })
+    .toBeGreaterThanOrEqual(0);
+  await expect(button(page, 'Yes')).toHaveCount(1);
+  await shot(page, 'two-cards', 'dark');
+});
+
 test.describe('what it opens on', () => {
   /** Enough talk to fill a screen before and after what began in the middle of it. */
   const talk = Array.from({ length: 40 }, (_, n) =>

@@ -9,7 +9,7 @@ import * as client from '../../socket/client';
 import { botRouter } from '../../trpc/routers/bot';
 import { startBot, stopBot } from '..';
 import { TestHost } from '../test-host';
-import { agreedTo, noteShown, saidTo } from './consent';
+import { noteShown, saidSince } from './consent';
 import { limitForTurn } from './given';
 import { setHomeTools } from './registry';
 
@@ -58,7 +58,6 @@ it('a login typed in the popup is no yes, and lifts no limit on what an app hand
   await resumeAsker(asker);
 
   expect(client.sendMessage).toHaveBeenCalledTimes(1);
-  expect(saidTo('spend-money')).toBeNull();
-  expect(agreedTo('spend-money')).toBe(false);
+  expect(saidSince('spend-money')).toEqual(['Post the lamp.']);
   expect(limitForTurn({ chatId, subChatId })).not.toBeNull();
 });

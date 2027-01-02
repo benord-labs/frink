@@ -136,6 +136,13 @@ describe('BotWork', () => {
     expect(screen.queryAllByRole('button')).toEqual([]);
   });
 
+  it('shows all that the next one would do, as "yes, both" is a yes to it', () => {
+    show({ state: 'waiting', title: 'Watch lamps', preview: 'Look for a lamp.' }, true);
+    expect(screen.getByText('Next: Watch lamps')).toBeTruthy();
+    expect(screen.getByText('Look for a lamp.')).toBeTruthy();
+    expect(screen.queryAllByRole('button')).toEqual([]);
+  });
+
   it('opens the page to sign in, then carries on', () => {
     const { onOpenPage, onDone } = show({
       state: 'needs_you',

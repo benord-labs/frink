@@ -114,9 +114,9 @@ it('has only the question on the message box last, and the next one again once i
   news('n');
   const { items } = give();
   expect(items).toMatchObject([
-    { title: 'Job b', kind: 'asks for a yes, always or no, after the one on the message box' },
+    { title: 'Job b', kind: 'asks for a yes or no, after the one on the message box' },
     { kind: 'news' },
-    { title: 'Job a', kind: 'asks for a yes, always or no, on the message box now' },
+    { title: 'Job a', kind: 'asks for a yes or no, on the message box now' },
   ]);
   expect(items.map(({ preview }) => preview)).toEqual([undefined, undefined, asks.preview]);
   change(first.id, 'waiting', { state: 'cancelled', endedAt: host.now });

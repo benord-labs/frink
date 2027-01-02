@@ -400,7 +400,7 @@ export function countJobsSince(db: Db, since: number, runs?: 'timed' | 'news'): 
   const row = db
     .select({ jobs: count() })
     .from(botJobs)
-    .where(and(gte(botJobs.createdAt, since), tookAgent, isKind))
+    .where(and(gte(botJobs.createdAt, since), ne(botJobs.sourceKind, 'own'), tookAgent, isKind))
     .get();
   return row?.jobs ?? 0;
 }
