@@ -5,6 +5,7 @@ import { AgentsContent } from '@/features/agents';
 import { CodeEditorPanel } from '@/features/code-editor';
 import { FlowsPage } from '@/features/flows';
 import { SettingsPage } from '@/features/settings';
+import { WhereWasI } from '@/features/where-was-i';
 import { WorkQueue } from '@/features/work-queue';
 import type { ActiveOverlay } from '@/lib/atoms';
 import { cn } from '@/lib/utils';
@@ -29,7 +30,7 @@ type Props = {
 };
 
 /**
- * Work Queue and Flows are centred columns with an empty top-left corner, so their trigger is
+ * Work Queue, Flows and "Where was I" are centred columns with an empty top-left corner, so their trigger is
  * positioned out of flow; an app's full-width bar reserves a slot for it ahead of the title.
  */
 function renderSidebarTrigger(sidebar: Props['sidebar'], reserveLayoutSpace = false): ReactNode {
@@ -49,7 +50,8 @@ function renderSidebarTrigger(sidebar: Props['sidebar'], reserveLayoutSpace = fa
 function ChatSurface({ activeOverlay, isMobile }: Pick<Props, 'activeOverlay' | 'isMobile'>) {
   const isSettings = activeOverlay === 'settings';
   // Hidden, not just covered: a chat's own browser page would be drawn over an app.
-  const isHidden = activeOverlay === 'workqueue' || activeOverlay === 'app';
+  const isHidden =
+    activeOverlay === 'workqueue' || activeOverlay === 'app' || activeOverlay === 'where-was-i';
   const isCovered = activeOverlay !== null;
 
   return (
@@ -121,6 +123,11 @@ export function AgentsDestinationPane({
             onNavigateToChat={onNavigateWorkQueueToChat}
             sidebarTrigger={sidebarTrigger}
           />
+        </ChatAtmosphereSurface>
+      ) : null}
+      {activeOverlay === 'where-was-i' ? (
+        <ChatAtmosphereSurface className="bg-background">
+          <WhereWasI onClose={onCloseOverlay} sidebarTrigger={sidebarTrigger} />
         </ChatAtmosphereSurface>
       ) : null}
       {activeOverlay === 'app' ? (

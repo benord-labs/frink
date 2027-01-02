@@ -10,7 +10,7 @@ export const selectedAgentChatIdAtom = atomWithWindowStorage<string | null>(
 );
 
 /** Mutually exclusive full-page destinations layered over the chat surface. */
-export type ActiveOverlay = 'app' | 'flows' | 'settings' | 'workqueue' | null;
+export type ActiveOverlay = 'app' | 'flows' | 'settings' | 'where-was-i' | 'workqueue' | null;
 export const activeOverlayAtom = atom<ActiveOverlay>(null);
 
 /**
@@ -66,8 +66,8 @@ export const flowEditorOpenAtom = atom(
 export const flowEditorDirtyAtom = atom(false);
 
 /**
- * Which transient destinations a caller may dismiss on the user's behalf. Work Queue and an app
- * are always dismissable; the Flows dashboard is opt-in because the shared hotkey pre-action path
+ * Which transient destinations a caller may dismiss on the user's behalf. Work Queue, an app and
+ * "Where was I" are always dismissable; the Flows dashboard is opt-in because the shared hotkey pre-action path
  * (EXIT_HOTKEY_ACTIONS) runs this for pane and search shortcuts that must act in place on Flows
  * rather than ejecting the user out of it. Only surfaces actually rendered beside Flows — the
  * unified sidebar — should opt in.
@@ -89,6 +89,7 @@ export const exitTransientDestinationForNavigationAtom = atom(
     const canDismiss =
       effective === 'workqueue' ||
       effective === 'app' ||
+      effective === 'where-was-i' ||
       // Never the flow editor: it is a full-width takeover with unsaved-draft state of its own.
       (effective === 'flows' && scope?.flows === true && !get(flowsSelectedFlowIdAtom));
     if (!canDismiss) return false;
@@ -125,9 +126,12 @@ export const leaveOverlayStackForChatSurfaceAtom = atom(null, (get, set): boolea
 });
 
 /** Open a full-page destination from anywhere, unless a flow editor would be dismissed. */
-export const openDestinationAtom = atom(null, (_get, set, destination: 'flows' | 'workqueue') => {
-  if (set(leaveOverlayStackForChatSurfaceAtom)) set(activeOverlayAtom, destination);
-});
+export const openDestinationAtom = atom(
+  null,
+  (_get, set, destination: 'flows' | 'where-was-i' | 'workqueue') => {
+    if (set(leaveOverlayStackForChatSurfaceAtom)) set(activeOverlayAtom, destination);
+  },
+);
 
 /** Close the flow being edited, whose unsaved edits stay as a draft. Ask first while it is dirty. */
 export const leaveFlowEditorAtom = atom(null, (_get, set) => {

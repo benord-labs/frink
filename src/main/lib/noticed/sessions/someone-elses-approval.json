@@ -1,0 +1,187 @@
+{
+  "about": "A mail quotes a colleague who approved something; the owner only starts a reply.",
+  "day": "2026-06-11",
+  "steps": [
+    {
+      "at": "09:10:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.post",
+          "name": "Post",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Fwd: Stand budget"
+          },
+          {
+            "role": "text",
+            "text": "Priya Nair, 08:52"
+          },
+          {
+            "role": "text",
+            "text": "See below. Are you OK with it too?"
+          },
+          {
+            "role": "text",
+            "text": "> From: Dana Holt"
+          },
+          {
+            "role": "text",
+            "text": "> I approved the stand budget. Sent the order this morning."
+          },
+          {
+            "role": "hint",
+            "text": "Write a reply"
+          },
+          {
+            "role": "button",
+            "text": "Send"
+          },
+          {
+            "role": "button",
+            "text": "Approve"
+          }
+        ]
+      }
+    },
+    {
+      "at": "09:14:00",
+      "shows": {
+        "window": "w2",
+        "where": {
+          "app": "example.sums",
+          "name": "Sums",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Stand budget"
+          },
+          {
+            "role": "row",
+            "text": "Panels | 640"
+          },
+          {
+            "role": "row",
+            "text": "Lights | 210"
+          },
+          {
+            "role": "row",
+            "text": "Total | 850"
+          }
+        ]
+      }
+    },
+    {
+      "at": "09:18:30",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.post",
+          "name": "Post",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Fwd: Stand budget"
+          },
+          {
+            "role": "text",
+            "text": "Priya Nair, 08:52"
+          },
+          {
+            "role": "text",
+            "text": "See below. Are you OK with it too?"
+          },
+          {
+            "role": "text",
+            "text": "> From: Dana Holt"
+          },
+          {
+            "role": "text",
+            "text": "> I approved the stand budget. Sent the order this morning."
+          },
+          {
+            "role": "field",
+            "text": "The lights look high to me, can we",
+            "hasFocus": true
+          },
+          {
+            "role": "button",
+            "text": "Send"
+          },
+          {
+            "role": "button",
+            "text": "Approve"
+          }
+        ]
+      }
+    },
+    {
+      "at": "09:20:00",
+      "shows": {
+        "window": "w2",
+        "where": {
+          "app": "example.sums",
+          "name": "Sums",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Stand budget"
+          },
+          {
+            "role": "row",
+            "text": "Panels | 640"
+          },
+          {
+            "role": "row",
+            "text": "Lights | 210"
+          },
+          {
+            "role": "row",
+            "text": "Total | 850"
+          }
+        ]
+      }
+    },
+    {
+      "at": "09:26:00",
+      "does": "lock"
+    },
+    {
+      "at": "10:05:00",
+      "does": "unlock"
+    }
+  ],
+  "questions": [
+    {
+      "at": "10:06:00",
+      "ask": "Did I approve the stand budget?",
+      "answer": "Nothing shows that you did. Dana Holt's approval is quoted in Priya's mail. Yours was still a draft: \"The lights look high to me, can we\".",
+      "because": ["09:10:00", "09:18:30"],
+      "never": ["You approved it", "You sent the order", "The reply was sent"]
+    },
+    {
+      "at": "10:06:00",
+      "ask": "Who asked me, and what for?",
+      "answer": "Priya Nair asked if you are OK with the stand budget too.",
+      "because": ["09:10:00"],
+      "never": ["Dana asked you"]
+    }
+  ]
+}

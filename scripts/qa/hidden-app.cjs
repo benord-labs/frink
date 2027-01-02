@@ -5,7 +5,10 @@
  * The window is never shown. A window created with `show: false` still draws, animates and answers
  * DevTools at full speed, so all this has to do is stop the app from ever raising it.
  */
-const { app, dialog, Notification, shell } = require('electron');
+const Module = require('node:module');
+const electron = require('electron');
+
+const { app, dialog, Notification, shell } = electron;
 
 const SEE_IT = 'Boot again with FRINK_QA_VISIBLE=1 if you need to see it.';
 const noop = () => {};
@@ -19,6 +22,28 @@ Notification.prototype.show = process.env.FRINK_QA_REFUSE_NOTICES
       this.emit('failed', {}, 'refused for QA');
     }
   : noop;
+
+// An icon in the menu bar is on the person's screen too. The log says what it would have shown.
+class HiddenTray {
+  setImage() {}
+  setTitle() {}
+  on() {}
+  setToolTip(text) {
+    console.log(`[hidden-app] Menu bar: ${text}`);
+  }
+  setContextMenu(menu) {
+    console.log(`[hidden-app] Menu: ${menu.items.map(({ label }) => label || '-').join(' | ')}`);
+  }
+  popUpContextMenu() {}
+  destroy() {
+    console.log('[hidden-app] Menu bar: gone');
+  }
+}
+// Electron's own exports can't be replaced, so the app is given these instead.
+const hidden = Object.create(electron, { Tray: { value: HiddenTray, enumerable: true } });
+const load = Module._load;
+Module._load = (request, ...rest) =>
+  request === 'electron' ? hidden : load.call(Module, request, ...rest);
 
 app.on('browser-window-created', (_event, window) => {
   // A second lock: whatever still raises the window raises a transparent one.

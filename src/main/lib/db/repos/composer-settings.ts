@@ -94,16 +94,21 @@ export function listStoredComposerSettings(
     .all();
 }
 
-/** A JSON preference, or `undefined` when unset or unreadable. */
-export function getPreference<T>(db: Db, key: string): T | undefined {
-  const row = db
+/** A preference as it is stored, for whoever has to know a damaged one from an unset one. */
+export function getPreferenceText(db: Db, key: string): string | undefined {
+  return db
     .select({ value: appPreferences.value })
     .from(appPreferences)
     .where(eq(appPreferences.key, key))
-    .get();
-  if (!row) return undefined;
+    .get()?.value;
+}
+
+/** A JSON preference, or `undefined` when unset or unreadable. */
+export function getPreference<T>(db: Db, key: string): T | undefined {
+  const text = getPreferenceText(db, key);
+  if (text === undefined) return undefined;
   try {
-    return JSON.parse(row.value) as T;
+    return JSON.parse(text) as T;
   } catch {
     return undefined;
   }

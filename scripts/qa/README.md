@@ -13,6 +13,9 @@ The app runs off screen: no window, no Dock or menu bar icon, no notifications, 
 takes focus. It still draws and animates, so DevTools screenshots, recordings, clicks and typing work.
 To see it, stop it and boot with `FRINK_QA_VISIBLE=1 bash scripts/qa/boot.sh`.
 
+"Where was I" in the sidebar plays a made-up day, 60 times as fast, from when you turn it on. Nothing
+reads the real screen. Only `build.sh` puts that day in; an ordinary build has no such page.
+
 The microphone is never the real one: the app hears a test tone. `FRINK_QA_SPEECH=/path/to/speech.wav`
 plays a recording into it instead, again and again; add `%noloop` to the path to play it once.
 

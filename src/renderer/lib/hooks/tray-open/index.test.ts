@@ -28,7 +28,7 @@ function setup(overrides: { isMobile?: boolean; isSplitActive?: boolean } = {}) 
   };
   const destinations = {
     leaveOverlays: vi.fn(),
-    openWorkQueue: vi.fn(),
+    openPage: vi.fn(),
     openBot: vi.fn(),
     openSettings: vi.fn(),
     revealMessage: vi.fn(),
@@ -75,7 +75,8 @@ describe('routeTrayTarget', () => {
   });
 
   it.each([
-    ['workqueue', 'openWorkQueue'],
+    ['workqueue', 'openPage'],
+    ['where-was-i', 'openPage'],
     ['bot', 'openBot'],
   ] as const)('opens %s for waits that are not one chat', (view, opens) => {
     const { route, destinations } = setup();

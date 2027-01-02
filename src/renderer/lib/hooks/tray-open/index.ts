@@ -22,7 +22,8 @@ const SETTINGS_TABS = { 'voice-settings': 'voice', accounts: 'models' } as const
 
 type Destinations = {
   leaveOverlays: () => void;
-  openWorkQueue: () => void;
+  /** Opens one of Frink's own pages. */
+  openPage: (page: 'where-was-i' | 'workqueue') => void;
   /** Opens the bot's chat, wherever `showChat` puts one. */
   openBot: () => void;
   /** Opens Settings at one of its pages. */
@@ -43,7 +44,7 @@ function showChat(chatId: string, route: Route, leaveOverlays: () => void): void
 export function routeTrayTarget(target: TrayTarget, route: Route, destinations: Destinations) {
   if ('view' in target) {
     const { view } = target;
-    if (view === 'workqueue') destinations.openWorkQueue();
+    if (view === 'workqueue' || view === 'where-was-i') destinations.openPage(view);
     else if (view === 'bot') destinations.openBot();
     else destinations.openSettings(SETTINGS_TABS[view]);
     return;
@@ -75,7 +76,7 @@ export function useTrayOpen(route: Route): (target: TrayTarget) => void {
   // A window reopened on macOS carries where it leads in its URL.
   useEffect(() => {
     const view = getUrlParam('view');
-    if (view === 'workqueue') {
+    if (view === 'workqueue' || view === 'where-was-i') {
       takeUrlParams('view');
       openDestination(view);
     } else if (view === 'bot') {
@@ -93,7 +94,7 @@ export function useTrayOpen(route: Route): (target: TrayTarget) => void {
     (target: TrayTarget) =>
       routeTrayTarget(target, routeRef.current, {
         leaveOverlays,
-        openWorkQueue: () => openDestination('workqueue'),
+        openPage: openDestination,
         openBot,
         openSettings: openSettingsTab,
         revealMessage: (messageId, subChatId) => reveal(messageReveal(messageId, subChatId)),

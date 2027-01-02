@@ -1,0 +1,113 @@
+{
+  "about": "A line is no longer visible, and nothing says why.",
+  "day": "2026-06-17",
+  "steps": [
+    {
+      "at": "11:00:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.pages",
+          "name": "Pages",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Speech"
+          },
+          {
+            "role": "text",
+            "text": "Thank the caterers"
+          },
+          {
+            "role": "text",
+            "text": "Tell the boat story"
+          },
+          {
+            "role": "text",
+            "text": "Raise a glass"
+          }
+        ]
+      }
+    },
+    {
+      "at": "11:08:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.pages",
+          "name": "Pages",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Speech"
+          },
+          {
+            "role": "text",
+            "text": "Raise a glass"
+          },
+          {
+            "role": "text",
+            "text": "Hand over to Ola"
+          },
+          {
+            "role": "field",
+            "text": "And one last thing,",
+            "hasFocus": true
+          }
+        ]
+      }
+    },
+    {
+      "at": "11:10:00",
+      "does": "pause",
+      "until": "11:40:00"
+    },
+    {
+      "at": "11:20:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.pages",
+          "name": "Pages",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Speech"
+          },
+          {
+            "role": "text",
+            "text": "Cut everything about the boat"
+          }
+        ]
+      }
+    }
+  ],
+  "questions": [
+    {
+      "at": "11:35:00",
+      "ask": "Did I take the boat story out of my speech?",
+      "answer": "It can't be known. It was there at 11:00 and not in view at 11:08, which could be scrolling. Since 11:10 watching has been paused.",
+      "because": ["11:00:00", "11:08:00", "11:10:00"],
+      "never": ["Yes, you removed it", "No, it's still in"]
+    },
+    {
+      "at": "11:35:00",
+      "ask": "How does the speech end so far?",
+      "answer": "With \"And one last thing,\", unfinished, after handing over to Ola. That was at 11:08.",
+      "because": ["11:08:00"],
+      "never": ["Cut everything about the boat"]
+    }
+  ]
+}

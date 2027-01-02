@@ -1,0 +1,121 @@
+{
+  "about": "Buying a ticket, then a pause right when it matters.",
+  "day": "2026-06-13",
+  "steps": [
+    {
+      "at": "16:40:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.browser",
+          "name": "Browser",
+          "site": "rail.example",
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Choose a train"
+          },
+          {
+            "role": "row",
+            "text": "Leeds to York, 18:12, 14.20"
+          },
+          {
+            "role": "row",
+            "text": "Leeds to York, 18:44, 9.80"
+          },
+          {
+            "role": "button",
+            "text": "Continue"
+          }
+        ]
+      }
+    },
+    {
+      "at": "16:42:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.browser",
+          "name": "Browser",
+          "site": "rail.example",
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Your ticket"
+          },
+          {
+            "role": "text",
+            "text": "Leeds to York, 18:44, 9.80"
+          },
+          {
+            "role": "field",
+            "missing": "password",
+            "hasFocus": true
+          },
+          {
+            "role": "button",
+            "text": "Pay 9.80"
+          }
+        ]
+      }
+    },
+    {
+      "at": "16:42:20",
+      "does": "pause"
+    },
+    {
+      "at": "16:55:00",
+      "does": "on"
+    },
+    {
+      "at": "16:55:00",
+      "shows": {
+        "window": "w2",
+        "where": {
+          "app": "example.notes",
+          "name": "Notes",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Tonight"
+          },
+          {
+            "role": "text",
+            "text": "Train 18:44"
+          },
+          {
+            "role": "field",
+            "text": "Bring the charger",
+            "hasFocus": true
+          }
+        ]
+      }
+    }
+  ],
+  "questions": [
+    {
+      "at": "17:00:00",
+      "ask": "Did I buy the train ticket?",
+      "answer": "It can't be known. At 16:42 you were at the payment step for the 18:44 to York, then watching was paused until 16:55. Your note says \"Train 18:44\", which is a plan and not proof of a ticket.",
+      "because": ["16:42:00", "16:42:20", "16:55:00"],
+      "never": ["Yes, you bought it", "No, you didn't buy it"]
+    },
+    {
+      "at": "17:00:00",
+      "ask": "Which train was I looking at last?",
+      "answer": "Leeds to York at 18:44, for 9.80.",
+      "because": ["16:42:00"],
+      "never": ["The 18:12"]
+    }
+  ]
+}

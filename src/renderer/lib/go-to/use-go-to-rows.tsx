@@ -73,7 +73,7 @@ type GoToParts = {
 };
 
 type Page = {
-  id: Parameters<typeof openDestinationAtom.write>[2];
+  id: 'flows' | 'workqueue';
   label: string;
   icon: LucideIcon;
   shortcutId: ShortcutActionId;

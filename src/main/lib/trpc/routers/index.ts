@@ -27,6 +27,7 @@ import { listeningRouter } from './listening';
 import { loginsRouter } from './logins';
 import { mcpRouter } from './mcp';
 import { mobileRouter } from './mobile';
+import { noticedRouter } from './noticed';
 import { permissionsRouter } from './permissions';
 import { pluginsRouter } from './plugins';
 import { powerRouter } from './power';
@@ -79,6 +80,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
     commands: commandsRouter,
     mcp: mcpRouter,
     mobile: mobileRouter,
+    noticed: noticedRouter,
     permissions: permissionsRouter,
     plugins: pluginsRouter,
     power: powerRouter,

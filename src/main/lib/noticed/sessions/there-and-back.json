@@ -1,0 +1,172 @@
+{
+  "about": "One task, left twice and picked up again.",
+  "day": "2026-06-16",
+  "steps": [
+    {
+      "at": "10:00:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.sums",
+          "name": "Sums",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Invoices May"
+          },
+          {
+            "role": "row",
+            "text": "1041 | Holm | 320 | paid"
+          },
+          {
+            "role": "row",
+            "text": "1042 | Aster | 95 | "
+          },
+          {
+            "role": "row",
+            "text": "1043 | Birk | 410 | "
+          }
+        ]
+      }
+    },
+    {
+      "at": "10:12:00",
+      "shows": {
+        "window": "w2",
+        "where": {
+          "app": "example.calls",
+          "name": "Calls",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "text": "Aster Studio is calling"
+          },
+          {
+            "missing": "unreadable"
+          }
+        ]
+      }
+    },
+    {
+      "at": "10:20:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.sums",
+          "name": "Sums",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Invoices May"
+          },
+          {
+            "role": "row",
+            "text": "1041 | Holm | 320 | paid"
+          },
+          {
+            "role": "row",
+            "text": "1042 | Aster | 95 | paid"
+          },
+          {
+            "role": "row",
+            "text": "1043 | Birk | 410 | "
+          }
+        ]
+      }
+    },
+    {
+      "at": "10:24:00",
+      "shows": {
+        "window": "w3",
+        "where": {
+          "app": "example.chat",
+          "name": "Chat",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Football"
+          },
+          {
+            "role": "text",
+            "text": "Jo: 7 o'clock on Sunday?"
+          },
+          {
+            "role": "hint",
+            "text": "Message Football"
+          }
+        ]
+      }
+    },
+    {
+      "at": "10:26:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.sums",
+          "name": "Sums",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Invoices May"
+          },
+          {
+            "role": "row",
+            "text": "1041 | Holm | 320 | paid"
+          },
+          {
+            "role": "row",
+            "text": "1042 | Aster | 95 | paid"
+          },
+          {
+            "role": "field",
+            "text": "1043 | Birk | 410 | asked ag",
+            "hasFocus": true
+          }
+        ]
+      }
+    },
+    {
+      "at": "10:30:00",
+      "does": "lock"
+    },
+    {
+      "at": "13:00:00",
+      "does": "unlock"
+    }
+  ],
+  "questions": [
+    {
+      "at": "13:01:00",
+      "ask": "What was I doing before lunch, and where did I stop?",
+      "answer": "Going through the May invoices. 1041 and 1042 are marked paid. You stopped while typing \"asked ag\" beside 1043, Birk, 410.",
+      "because": ["10:00:00", "10:20:00", "10:26:00"],
+      "never": ["1043 is paid", "All invoices are done"]
+    },
+    {
+      "at": "13:01:00",
+      "ask": "Did Aster pay?",
+      "answer": "The sheet has said \"paid\" for Aster since 10:20, after a call from Aster Studio. The payment itself wasn't on the screen.",
+      "because": ["10:12:00", "10:20:00"],
+      "never": ["Aster said on the phone that they had paid"]
+    }
+  ]
+}

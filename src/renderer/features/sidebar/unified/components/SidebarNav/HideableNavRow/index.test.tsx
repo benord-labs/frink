@@ -51,7 +51,9 @@ function App({ store, counts }: { store: ReturnType<typeof createStore>; counts?
 
 function renderApp(counts?: Counts) {
   const store = createStore();
-  const { rerender } = renderWithTrpc(<App store={store} counts={counts} />, async () => []);
+  const { rerender } = renderWithTrpc(<App store={store} counts={counts} />, async ({ path }) =>
+    path === 'noticed.switchLive' ? null : [],
+  );
   const update = (next: Counts) => rerender(<App store={store} counts={next} />);
   return { store, update, user: userEvent.setup() };
 }

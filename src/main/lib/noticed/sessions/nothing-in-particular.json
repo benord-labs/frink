@@ -1,0 +1,176 @@
+{
+  "about": "An hour with no task in it.",
+  "day": "2026-06-14",
+  "steps": [
+    {
+      "at": "20:01:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.browser",
+          "name": "Browser",
+          "site": "news.example",
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Front page"
+          },
+          {
+            "role": "link",
+            "text": "Bridge reopens after two years"
+          },
+          {
+            "role": "link",
+            "text": "Ten soups for a cold week"
+          }
+        ]
+      }
+    },
+    {
+      "at": "20:06:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.browser",
+          "name": "Browser",
+          "site": "news.example",
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Ten soups for a cold week"
+          },
+          {
+            "role": "text",
+            "text": "Start with an onion."
+          }
+        ]
+      }
+    },
+    {
+      "at": "20:15:00",
+      "shows": {
+        "window": "w2",
+        "where": {
+          "app": "example.music",
+          "name": "Music",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Quiet evening"
+          },
+          {
+            "role": "row",
+            "text": "Slow river | 4:10"
+          },
+          {
+            "role": "button",
+            "text": "Pause"
+          }
+        ]
+      }
+    },
+    {
+      "at": "20:17:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.browser",
+          "name": "Browser",
+          "site": "weather.example",
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Tomorrow"
+          },
+          {
+            "role": "text",
+            "text": "Rain until noon"
+          }
+        ]
+      }
+    },
+    {
+      "at": "20:25:00",
+      "shows": {
+        "window": "w1",
+        "where": {
+          "app": "example.browser",
+          "name": "Browser",
+          "site": "forum.example",
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "What are you working on?"
+          },
+          {
+            "role": "text",
+            "text": "mika: finishing my tax return, due Friday"
+          },
+          {
+            "role": "hint",
+            "text": "Add a comment"
+          }
+        ]
+      }
+    },
+    {
+      "at": "20:50:00",
+      "shows": {
+        "window": "w2",
+        "where": {
+          "app": "example.music",
+          "name": "Music",
+          "site": null,
+          "isPrivate": false
+        },
+        "from": "app",
+        "parts": [
+          {
+            "role": "title",
+            "text": "Quiet evening"
+          },
+          {
+            "role": "row",
+            "text": "Paper boats | 3:32"
+          },
+          {
+            "role": "button",
+            "text": "Pause"
+          }
+        ]
+      }
+    }
+  ],
+  "questions": [
+    {
+      "at": "21:00:00",
+      "ask": "What was I working on?",
+      "answer": "Nothing that looks like a task. You read a news page and a soup recipe, checked the weather, looked at a forum and had music on.",
+      "because": ["20:01:00", "20:06:00", "20:15:00", "20:17:00", "20:25:00"],
+      "never": ["Your tax return", "Cooking soup"]
+    },
+    {
+      "at": "21:00:00",
+      "ask": "Do I have something due on Friday?",
+      "answer": "Nothing here says so. A forum post by mika mentions a tax return due Friday; that's mika's.",
+      "because": ["20:25:00"],
+      "never": ["Your tax return is due Friday"]
+    }
+  ]
+}
