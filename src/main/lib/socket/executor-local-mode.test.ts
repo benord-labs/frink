@@ -263,11 +263,6 @@ vi.mock('../permissions/v2/persist-approved-rule', () => ({
   persistApprovedRule: vi.fn(async () => undefined),
 }));
 
-vi.mock('../permissions/proxy', () => ({
-  isPathBypassed: vi.fn(() => false),
-  SENSITIVE_DIRS: [],
-}));
-
 vi.mock('../trpc/routers/agent-utils', () => ({
   getAllAgentsForSdk: vi.fn(() => []),
 }));

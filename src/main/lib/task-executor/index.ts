@@ -17,6 +17,7 @@ import { BrowserWindow } from 'electron';
 import log from 'electron-log';
 import { AI_PROVIDERS } from '../../../shared/lib/ai-providers';
 import { buildHiddenWakeMessage } from '../../../shared/lib/message-markers/hidden-wake-marker';
+import { isRecord } from '../../../shared/lib/case-converter';
 import { CLAUDE_MODEL_IDS } from '../../../shared/lib/models';
 import {
   resolveTaskExecutionMetadata,
@@ -47,7 +48,6 @@ import { projects } from '../db/schema';
 import {
   deriveTaskClaimFlags,
   getFlowConfigField,
-  isRecord,
   isString,
   resolveClaimResume,
   resolveFlowAutoReviewToolsForTask,

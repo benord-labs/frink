@@ -3,7 +3,6 @@ import {
   buildAdjacency,
   canReachInGraph,
   findCyclicComponents,
-  flowGraphHasDirectedCycle,
   wouldNewEdgeCreateCycle,
 } from './flow-graph-cycle';
 
@@ -76,53 +75,6 @@ describe('wouldNewEdgeCreateCycle', () => {
     };
     expect(wouldNewEdgeCreateCycle(noEdges, 'a', 'b')).toBe(false);
     expect(wouldNewEdgeCreateCycle(noEdges, 'b', 'a')).toBe(false);
-  });
-});
-
-describe('flowGraphHasDirectedCycle', () => {
-  it('returns false for an acyclic chain', () => {
-    expect(
-      flowGraphHasDirectedCycle({
-        nodes: [{ id: 't' }, { id: 'a' }, { id: 'b' }],
-        edges: [
-          { source: 't', target: 'a' },
-          { source: 'a', target: 'b' },
-        ],
-      }),
-    ).toBe(false);
-  });
-
-  it('treats self-loop as a cycle (source === target)', () => {
-    expect(
-      flowGraphHasDirectedCycle({
-        nodes: [{ id: 'a' }],
-        edges: [{ source: 'a', target: 'a' }],
-      }),
-    ).toBe(true);
-  });
-
-  it('returns true when a directed cycle exists among listed nodes', () => {
-    expect(
-      flowGraphHasDirectedCycle({
-        nodes: [{ id: 'a' }, { id: 'b' }],
-        edges: [
-          { source: 'a', target: 'b' },
-          { source: 'b', target: 'a' },
-        ],
-      }),
-    ).toBe(true);
-  });
-
-  it('does not treat edges to missing nodes as cycle edges (adjacency omits them)', () => {
-    expect(
-      flowGraphHasDirectedCycle({
-        nodes: [{ id: 'a' }, { id: 'b' }],
-        edges: [
-          { source: 'a', target: 'b' },
-          { source: 'b', target: 'ghost' },
-        ],
-      }),
-    ).toBe(false);
   });
 });
 

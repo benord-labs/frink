@@ -12,7 +12,7 @@ import { heldRunStartVersion } from './start-store';
 
 type Db = ReturnType<typeof getDatabase>;
 
-export type FlowAdmissionVisibility = {
+type FlowAdmissionVisibility = {
   admissionState: FlowRunAdmissionState;
   queuePosition: number | null;
   requestedAt: Date;
@@ -103,17 +103,6 @@ export function flowRunAdmissionSnapshotsForRuns(
       },
     ]),
   );
-}
-
-export function admissionVisibilityForRuns(
-  db: Db,
-  flowRunIds: string[],
-): Map<string, FlowAdmissionVisibility> {
-  const admissions = new Map<string, FlowAdmissionVisibility>();
-  for (const [flowRunId, snapshot] of flowRunAdmissionSnapshotsForRuns(db, flowRunIds)) {
-    if (snapshot.admission) admissions.set(flowRunId, snapshot.admission);
-  }
-  return admissions;
 }
 
 export function queuedRunsForFlows(db: Db, flowIds: string[]): Map<string, FlowAdmissionRun> {

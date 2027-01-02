@@ -1,5 +1,5 @@
-/** Plan-turn chunk helpers (moved from executor.ts): the no-card prose replay, the native
- * PlanWrite path extractor, and the persisted-parts builder matching the streamed plan dedupe. */
+/** Plan-turn chunk helpers (moved from executor.ts): the no-card prose replay and the
+ * persisted-parts builder matching the streamed plan dedupe. */
 
 import crypto from 'node:crypto';
 import {
@@ -68,53 +68,6 @@ export function emitPlanFallbackSends(
     send(item, parts);
   }
   return { nextIndex: startIndex + sends.length, replayedCount };
-}
-
-type ToolInputChunk = Extract<UIMessageChunk, { type: 'tool-input-available' }>;
-
-const PATH_KEYS = ['filePath', 'planPath', 'file_path'] as const;
-const NESTED_PATH_KEYS = ['filePath', 'planPath', 'plan_path'] as const;
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
-}
-
-function firstNonEmptyPath(record: Record<string, unknown>, keys: readonly string[]) {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === 'string' && value.length > 0) return value;
-  }
-  return null;
-}
-
-/** A PlanWrite payload's path: top-level keys first, then the nested `plan` object's. */
-function extractPath(value: unknown): string | null {
-  const record = asRecord(value);
-  if (!record) return null;
-  const nested = asRecord(record.plan);
-  return (
-    firstNonEmptyPath(record, PATH_KEYS) ?? (nested && firstNonEmptyPath(nested, NESTED_PATH_KEYS))
-  );
-}
-
-const isPlanWriteInput = (chunk: UIMessageChunk): chunk is ToolInputChunk =>
-  chunk.type === 'tool-input-available' && 'toolName' in chunk && chunk.toolName === 'PlanWrite';
-
-/** The LAST PlanWrite input path wins; only without one does the FIRST PlanWrite output path count. */
-export function extractNativePlanPathFromChunks(chunks: UIMessageChunk[]): string | null {
-  const planWrites = chunks.filter(isPlanWriteInput);
-  const fromInput = planWrites
-    .map((chunk) => extractPath(chunk.input))
-    .filter(Boolean)
-    .at(-1);
-  if (fromInput) return fromInput;
-  const planWriteIds = new Set(planWrites.map((chunk) => chunk.toolCallId));
-  for (const chunk of chunks) {
-    if (chunk.type !== 'tool-output-available' || !planWriteIds.has(chunk.toolCallId)) continue;
-    const fromOutput = extractPath(chunk.output);
-    if (fromOutput) return fromOutput;
-  }
-  return null;
 }
 
 /**

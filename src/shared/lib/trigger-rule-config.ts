@@ -1,48 +1,8 @@
 import { getTriggerConfigRecord, type TriggerContext } from '../types/trigger-context';
 import type { TaskResultRecord } from '../types/task-result';
-import {
-  TRIGGER_COMPLETION_SIGNALS,
-  TRIGGER_START_MODES,
-  type TriggerCompletionSignal,
-  type TriggerStartMode,
-} from '../types/trigger-context';
-
-const DEFAULT_COMPLETION_SIGNAL: TriggerCompletionSignal = 'agent_finish';
+import { TRIGGER_START_MODES, type TriggerStartMode } from '../types/trigger-context';
 
 type RawTriggerConfig = TriggerContext['_config'] | TaskResultRecord;
-
-export function resolveRuleStartInWorktree(
-  actionConfig: Record<string, unknown> | undefined,
-): boolean {
-  const startInWorktree = actionConfig?.start_in_worktree;
-  if (typeof startInWorktree === 'boolean') {
-    return startInWorktree;
-  }
-  return true;
-}
-
-export function resolveRuleCompletionSignal(
-  actionConfig: Record<string, unknown> | undefined,
-): TriggerCompletionSignal {
-  const completionSignal = actionConfig?.completion_signal;
-  if (
-    typeof completionSignal === 'string' &&
-    TRIGGER_COMPLETION_SIGNALS.includes(completionSignal as TriggerCompletionSignal)
-  ) {
-    return completionSignal as TriggerCompletionSignal;
-  }
-  return DEFAULT_COMPLETION_SIGNAL;
-}
-
-export function resolveTaskStartInWorktreePreference(
-  configuredStartInWorktree: boolean | undefined,
-  projectId: string | null | undefined,
-): boolean {
-  if (typeof configuredStartInWorktree === 'boolean') {
-    return configuredStartInWorktree;
-  }
-  return Boolean(projectId);
-}
 
 // Mirrors ChatMode ('agent'|'plan'|'debug'). Kept as a local literal (not an import from
 // src/shared/types/chat-mode) so the vercel `_shared` sync stays self-contained.
@@ -87,18 +47,6 @@ function readConfigSkipReview(config: RawTriggerConfig | undefined): boolean | u
   return typeof rawValue === 'boolean' ? rawValue : undefined;
 }
 
-function readConfigCompletionSignal(
-  config: RawTriggerConfig | undefined,
-): TriggerCompletionSignal | undefined {
-  if (!config || typeof config !== 'object') return undefined;
-  const configRecord = config as Record<string, unknown>;
-  const rawValue = configRecord.completionSignal ?? configRecord.completion_signal;
-  if (typeof rawValue !== 'string') return undefined;
-  return TRIGGER_COMPLETION_SIGNALS.includes(rawValue as TriggerCompletionSignal)
-    ? (rawValue as TriggerCompletionSignal)
-    : undefined;
-}
-
 export function resolveTaskExecutionMetadata(config: RawTriggerConfig | undefined): {
   startMode: TriggerStartMode;
   skipReview: boolean;
@@ -116,12 +64,6 @@ export function resolveTaskExecutionMetadata(config: RawTriggerConfig | undefine
   };
 }
 
-export function resolveTaskCompletionSignal(
-  config: RawTriggerConfig | undefined,
-): TriggerCompletionSignal {
-  return readConfigCompletionSignal(config) ?? DEFAULT_COMPLETION_SIGNAL;
-}
-
 export function toChatMode(startMode: TriggerStartMode): ChatStartMode {
   return startMode === 'plan' ? 'plan' : startMode === 'debug' ? 'debug' : 'agent';
 }
@@ -130,7 +72,7 @@ export function resolveTaskStartInWorktreeFromConfig(
   config: RawTriggerConfig | undefined,
   projectId: string | null | undefined,
 ): boolean {
-  return resolveTaskStartInWorktreePreference(readConfigStartInWorktree(config), projectId);
+  return readConfigStartInWorktree(config) ?? Boolean(projectId);
 }
 
 /**

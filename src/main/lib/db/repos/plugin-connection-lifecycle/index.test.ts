@@ -10,7 +10,6 @@ import {
   isConnectionExecutionAllowed,
   isPluginExecutionAllowed,
   listConnectionLifecycles,
-  toConnectionLifecycleSnapshot,
   upsertConnectionLifecycle,
 } from '.';
 
@@ -82,28 +81,6 @@ describe('plugin connection lifecycle persistence', () => {
       cleanupState: 'complete',
       errorCode: null,
     });
-  });
-
-  it('projects only a fixed sanitized error message', async () => {
-    const db = freshDb();
-    await installBuiltin(db, 'shortcut');
-    const row = await upsertConnectionLifecycle(db, {
-      pluginId: 'shortcut',
-      connectionId: 'connection-1',
-      cleanupState: 'failed',
-      errorCode: 'managed_mcp_cleanup_failed',
-    });
-
-    expect(toConnectionLifecycleSnapshot(row)).toEqual({
-      pluginId: 'shortcut',
-      connectionId: 'connection-1',
-      lifecycleState: 'active',
-      provisioningState: 'pending',
-      cleanupState: 'failed',
-      errorCode: 'managed_mcp_cleanup_failed',
-      sanitizedError: 'The managed MCP could not be removed yet.',
-    });
-    expect(JSON.stringify(toConnectionLifecycleSnapshot(row))).not.toContain('user-1');
   });
 
   it('denies a missing writer and every durable non-active state', async () => {

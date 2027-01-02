@@ -1,36 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   extractRawTriggerConfig,
-  resolveRuleCompletionSignal,
-  resolveRuleStartInWorktree,
-  resolveTaskCompletionSignal,
   resolveTaskExecutionMetadata,
   resolveTaskStartInWorktreeFromConfig,
-  resolveTaskStartInWorktreePreference,
   toChatMode,
 } from './trigger-rule-config';
 
 describe('shared trigger-rule-config', () => {
-  it('resolves start_in_worktree with true default', () => {
-    expect(resolveRuleStartInWorktree({ start_in_worktree: false })).toBe(false);
-    expect(resolveRuleStartInWorktree({ start_in_worktree: true })).toBe(true);
-    expect(resolveRuleStartInWorktree({})).toBe(true);
-    expect(resolveRuleStartInWorktree(undefined)).toBe(true);
-  });
-
-  it('resolves completion_signal with agent_finish default', () => {
-    expect(resolveRuleCompletionSignal({ completion_signal: 'manual' })).toBe('manual');
-    expect(resolveRuleCompletionSignal({ completion_signal: 'invalid' })).toBe('agent_finish');
-    expect(resolveRuleCompletionSignal({})).toBe('agent_finish');
-  });
-
-  it('resolves task worktree preference with config override and legacy fallback', () => {
-    expect(resolveTaskStartInWorktreePreference(false, 'project-1')).toBe(false);
-    expect(resolveTaskStartInWorktreePreference(true, null)).toBe(true);
-    expect(resolveTaskStartInWorktreePreference(undefined, 'project-1')).toBe(true);
-    expect(resolveTaskStartInWorktreePreference(undefined, null)).toBe(false);
-  });
-
   it('resolves execution metadata from config and trims model', () => {
     expect(
       resolveTaskExecutionMetadata({
@@ -126,18 +102,9 @@ describe('shared trigger-rule-config', () => {
         'project-1',
       ),
     ).toBe(false);
+    expect(resolveTaskStartInWorktreeFromConfig({ startInWorktree: true }, null)).toBe(true);
     expect(resolveTaskStartInWorktreeFromConfig(undefined, null)).toBe(false);
     expect(resolveTaskStartInWorktreeFromConfig(undefined, 'project-1')).toBe(true);
-  });
-
-  it('resolves task completion signal from config', () => {
-    expect(resolveTaskCompletionSignal({ completionSignal: 'manual' })).toBe('manual');
-    expect(resolveTaskCompletionSignal({})).toBe('agent_finish');
-    expect(
-      resolveTaskCompletionSignal({
-        completion_signal: 'manual',
-      } as unknown as Parameters<typeof resolveTaskCompletionSignal>[0]),
-    ).toBe('manual');
   });
 });
 

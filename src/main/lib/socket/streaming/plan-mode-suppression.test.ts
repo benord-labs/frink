@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { UIMessageChunk } from '../../claude/types';
 import { resolvePlanModeChunkSuppression } from './plan-mode-suppression';
 
 // Co-located with the module the predicates moved to (CLAUDE.md: a moved function takes its test

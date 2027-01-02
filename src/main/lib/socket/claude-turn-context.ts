@@ -9,7 +9,6 @@ import {
   createAssistantPartsState,
 } from '../../../shared/lib/assistant-parts';
 import { filterCanonicalPlanParts } from '../../../shared/plan-parts-filter';
-import type { ToolPartState } from '../../../shared/types/assistant-message';
 import { buildFrinkPlanChunks } from '../agent-runner/plan-document';
 import type { ShownAbove, TurnLimit } from '../bot/home/registry';
 import type { UIMessageChunk } from '../claude/types';
@@ -18,11 +17,6 @@ import type { RecordedTaskSignal } from '../mcp/task-signal-tool';
 import type { TurnHooks } from '../provider/hooks/dispatch';
 import type { MessagePart } from './client';
 import type { MessageProvenance } from '../../../shared/lib/message-markers/message-provenance';
-
-/** `MessagePart.state` is an untyped index-signature field; this is the one typed writer for it. */
-function setToolPartState(part: MessagePart, state: ToolPartState): void {
-  part.state = state;
-}
 
 type TurnChunkSend = (payload: {
   chatId: string;

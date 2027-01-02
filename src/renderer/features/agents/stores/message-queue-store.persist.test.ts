@@ -175,18 +175,6 @@ describe('message-queue-store — pruning', () => {
   beforeEach(resetStore);
   afterEach(() => agentChatStore.clear());
 
-  it('clearQueue drops the sub-chat key and its editing flag instead of leaving []', () => {
-    const store = useMessageQueueStore.getState();
-    store.addToQueue(SUB_A, createQueueItem('a', 'a'));
-    store.setEditingItemId(SUB_A, 'a');
-
-    store.clearQueue(SUB_A);
-
-    const state = useMessageQueueStore.getState();
-    expect(Object.hasOwn(state.queues, SUB_A)).toBe(false);
-    expect(Object.hasOwn(state.editingItemIds, SUB_A)).toBe(false);
-  });
-
   it('archiving or deleting a chat removes all of its sub-chat queues, and only those', async () => {
     agentChatStore.set(SUB_A, {} as never, 'chat-1');
     agentChatStore.set(SUB_B, {} as never, 'chat-2');

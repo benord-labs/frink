@@ -3,13 +3,13 @@
  * the trigger payload. Loaded per advance from the run's own version.
  */
 
+import { isRecord } from '../../../../shared/lib/case-converter';
 import { getDatabase } from '../../db';
 import { getFlowRun } from '../../db/repos/flow-runs';
 import { getVersion } from '../../db/repos/flow-versions';
 import { getFlowById } from '../../db/repos/flows';
 import type { DispatchContext } from '../dispatch/types';
 import { type ParsedFlowGraph, parseGraph } from '../graph';
-import { isRecord } from '../rerun/claim-flags';
 
 type FlowMeta = { flowId: string; flowName: string; batchId?: string };
 

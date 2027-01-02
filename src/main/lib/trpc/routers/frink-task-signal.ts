@@ -384,20 +384,3 @@ export function resolveTaskSignalTransition(
     result: nextResult,
   };
 }
-
-export function buildManualConfirmationResult(
-  latestResult: unknown,
-  details?: string,
-  at = new Date().toISOString(),
-): Record<string, unknown> {
-  const { usageLimit: _ignoredUsageLimit, ...result } = normalizeTaskResult(latestResult);
-  return {
-    ...result,
-    agentSignal: {
-      state: 'manual_confirmation',
-      summary: 'User responded to AskUserQuestion',
-      ...(details ? { details } : {}),
-      at,
-    },
-  };
-}

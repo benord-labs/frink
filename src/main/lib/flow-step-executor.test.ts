@@ -441,7 +441,6 @@ describe('flow-step-executor', () => {
     expect(runShellCommandMock).not.toHaveBeenCalled();
     const result = driver._emitted.find(([e]) => e === 'result');
     expect(result).toBeDefined();
-    const p = result?.[1] as Record<string, unknown>;
   });
 
   it('names the upstream Start Task setting when trigger_worktree has no path', async () => {

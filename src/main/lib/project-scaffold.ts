@@ -1,7 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { app } from 'electron';
 import log from 'electron-log';
 import { BUILD_PROJECT_PLACEHOLDER, buildsRootDir, isManagedBuildPath } from './builds-path';
 import { getDatabase } from './db';

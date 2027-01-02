@@ -188,7 +188,7 @@ function rankTool(row: ToolRow, needle: string): number {
   return Number.POSITIVE_INFINITY;
 }
 
-function rankedMatches(tools: readonly ToolRow[], needle: string, rank: (row: ToolRow) => number) {
+function rankedMatches(tools: readonly ToolRow[], rank: (row: ToolRow) => number) {
   return tools
     .map((row) => ({ row, score: rank(row) }))
     .filter((entry) => entry.score !== Number.POSITIVE_INFINITY)
@@ -199,9 +199,9 @@ function rankedMatches(tools: readonly ToolRow[], needle: string, rank: (row: To
 type Matches = { rows: ToolRow[]; searchedDescriptions: boolean };
 
 function matchTools(tools: readonly ToolRow[], needle: string): Matches {
-  const byName = rankedMatches(tools, needle, (row) => rankTool(row, needle));
+  const byName = rankedMatches(tools, (row) => rankTool(row, needle));
   if (byName.length > 0) return { rows: byName, searchedDescriptions: false };
-  const byDescription = rankedMatches(tools, needle, (row) =>
+  const byDescription = rankedMatches(tools, (row) =>
     row.description?.toLowerCase().includes(needle) === true ? 5 : Number.POSITIVE_INFINITY,
   );
   return { rows: byDescription, searchedDescriptions: true };

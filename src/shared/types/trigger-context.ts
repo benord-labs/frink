@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { isRecord } from '../lib/case-converter';
 
 /**
  * Supported integration providers. Every id in `PROVIDERS` must appear here — the provider
@@ -41,8 +42,8 @@ export type TriggerSource = (typeof TRIGGER_SOURCES)[number];
 export const TRIGGER_START_MODES = ['execute', 'plan', 'debug'] as const;
 export type TriggerStartMode = (typeof TRIGGER_START_MODES)[number];
 export const triggerStartModeSchema = z.enum(TRIGGER_START_MODES);
-export const TRIGGER_COMPLETION_SIGNALS = ['agent_finish', 'manual'] as const;
-export type TriggerCompletionSignal = (typeof TRIGGER_COMPLETION_SIGNALS)[number];
+const TRIGGER_COMPLETION_SIGNALS = ['agent_finish', 'manual'] as const;
+type TriggerCompletionSignal = (typeof TRIGGER_COMPLETION_SIGNALS)[number];
 
 /**
  * Information about who/what triggered the event
@@ -175,14 +176,10 @@ export type GmailFullContent = {
 
 const TRIGGER_SOURCE_SET = new Set<string>(TRIGGER_SOURCES);
 
-function isPlainObjectRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function isTaskResultRecord(
   value: TaskResultRecord[string] | undefined,
 ): value is TaskResultRecord {
-  return isPlainObjectRecord(value);
+  return isRecord(value);
 }
 
 export function getTriggerConfigRecord(
@@ -197,11 +194,11 @@ export function getTriggerConfigRecord(
  * `extractRawTriggerConfig` when `isValidTriggerContext` is false.
  */
 export function isValidTriggerContext(value: unknown): value is TriggerContext {
-  if (!isPlainObjectRecord(value)) return false;
+  if (!isRecord(value)) return false;
 
   const config = value._config;
   if (config !== undefined) {
-    if (!isPlainObjectRecord(config)) return false;
+    if (!isRecord(config)) return false;
     if (config.model !== undefined && typeof config.model !== 'string') return false;
     if (
       config.startMode !== undefined &&
@@ -240,9 +237,9 @@ export function isValidTriggerContext(value: unknown): value is TriggerContext {
     optionalStringOk(value.triggerRuleId) &&
     optionalStringOk(value.triggerRuleName) &&
     typeof value.eventType === 'string' &&
-    isPlainObjectRecord(value.triggeredBy) &&
+    isRecord(value.triggeredBy) &&
     typeof value.timestamp === 'string' &&
-    isPlainObjectRecord(value.fullContent) &&
+    isRecord(value.fullContent) &&
     (value.autoStart === undefined || typeof value.autoStart === 'boolean')
   );
 }

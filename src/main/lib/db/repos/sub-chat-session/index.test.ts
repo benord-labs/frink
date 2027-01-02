@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../schema';
 import { freshDb, type TestDb } from '../../test-utils/fresh-db';
-import { createSubChat, finalizeAssistantMessage, getSubChatById } from '../sub-chats';
+import { createSubChat, getSubChatById } from '../sub-chats';
 import { logSessionHandleChange, writeSubChatSession } from './index';
 
 const logInfo = vi.fn();

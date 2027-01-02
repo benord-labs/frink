@@ -91,11 +91,6 @@ function modelFamilies(models: readonly CatalogModel[]): { id: string; name: str
   );
 }
 
-/** Picker id → CLI/slug value sent to the provider. */
-function modelIdMap(models: readonly CatalogModel[]): Record<string, string> {
-  return Object.fromEntries(models.map((m) => [m.id, m.cliValue]));
-}
-
 function isModelVisible(model: { familyId: string }, hiddenFamilyIds: string[]): boolean {
   return !hiddenFamilyIds.includes(model.familyId);
 }
@@ -126,8 +121,6 @@ export const CLAUDE_MODEL_FAMILIES = modelFamilies(CLAUDE_CODE_MODELS);
 export function isClaudeModelVisible(model: ClaudeCodeModel, hiddenFamilyIds: string[]): boolean {
   return isModelVisible(model, hiddenFamilyIds);
 }
-
-export const CLAUDE_MODEL_ID_MAP: Record<string, string> = modelIdMap(CLAUDE_CODE_MODELS);
 
 /**
  * Get the CLI model value (short alias or full model ID) for a model selection.
@@ -272,8 +265,6 @@ export function splitNewestFamilies<T extends { name: string }>(families: readon
 export function isCodexModelVisible(model: CodexCliModel, hiddenFamilyIds: string[]): boolean {
   return isModelVisible(model, hiddenFamilyIds);
 }
-
-export const CODEX_MODEL_ID_MAP: Record<string, string> = modelIdMap(CODEX_MODELS);
 
 export function codexModelToPickerItem(m: CodexCliModel): ModelPickerItem {
   return toModelPickerItem(m, m.reasoningEffort);

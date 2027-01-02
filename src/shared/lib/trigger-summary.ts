@@ -15,6 +15,7 @@ import { getProviderById } from '../integrations/selectors';
 import { TRIGGER_FIELD_ALIASES } from '../integrations/trigger-field-aliases';
 import { isAllowedShellOpenExternalUrl } from '../shell-external-url';
 import type { TriggerContext, TriggerSource } from '../types/trigger-context';
+import { isRecord } from './case-converter';
 import { extractEmailDisplayName } from './email-display-name';
 import { resolveAlias } from './provider-trigger-aliases';
 import { formatTriggerTimestamp } from './trigger-timestamp';
@@ -49,10 +50,6 @@ export type TriggerSummary = {
 };
 
 // ── value gates ─────────────────────────────────────────────────────────────
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return v != null && typeof v === 'object' && !Array.isArray(v);
-}
 
 /** Display-safe scalar. Objects/arrays are rejected so a field never renders `[object Object]`. */
 function isScalar(v: unknown): v is string | number | boolean {

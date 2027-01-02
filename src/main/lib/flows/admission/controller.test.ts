@@ -17,11 +17,7 @@ import {
   type FlowAdmissionConfig,
   FlowAdmissionController,
 } from '.';
-import {
-  admissionVisibilityForRuns,
-  flowRunAdmissionSnapshotsForRuns,
-  queuedRunsForFlows,
-} from './visibility';
+import { flowRunAdmissionSnapshotsForRuns, queuedRunsForFlows } from './visibility';
 
 const GRAPH = { nodes: [], edges: [], settings: {} };
 
@@ -383,27 +379,30 @@ describe('FlowAdmissionController', () => {
       requestedAt: new Date('2026-08-01T10:02:00Z'),
     });
 
-    const initial = admissionVisibilityForRuns(db, ['start-1', 'start-2', 'resume']);
+    const initial = flowRunAdmissionSnapshotsForRuns(db, ['start-1', 'start-2', 'resume']);
     expect(flowRunAdmissionSnapshotsForRuns(db, ['resume']).get('resume')).toMatchObject({
       runStatus: 'failed',
       admission: { admissionState: 'queued', queuePosition: 1 },
     });
-    expect(initial.get('resume')).toMatchObject({ admissionState: 'queued', queuePosition: 1 });
-    expect(initial.get('start-1')).toMatchObject({
+    expect(initial.get('resume')?.admission).toMatchObject({
+      admissionState: 'queued',
+      queuePosition: 1,
+    });
+    expect(initial.get('start-1')?.admission).toMatchObject({
       admissionState: 'queued',
       queuePosition: 2,
       requestedAt: new Date('2026-08-01T10:00:00Z'),
     });
-    expect(initial.get('start-2')?.queuePosition).toBe(3);
+    expect(initial.get('start-2')?.admission?.queuePosition).toBe(3);
     expect(queuedRunsForFlows(db, ['flow-resume']).get('flow-resume')).toMatchObject({
       id: 'resume',
       status: 'failed',
     });
 
     await controller.requestCancellation(resume.admission.ticket);
-    const shifted = admissionVisibilityForRuns(db, ['start-1', 'resume']);
-    expect(shifted.get('start-1')?.queuePosition).toBe(1);
-    expect(shifted.has('resume')).toBe(false);
+    const shifted = flowRunAdmissionSnapshotsForRuns(db, ['start-1', 'resume']);
+    expect(shifted.get('start-1')?.admission?.queuePosition).toBe(1);
+    expect(shifted.get('resume')?.admission).toBeNull();
     expect(flowRunAdmissionSnapshotsForRuns(db, ['resume']).get('resume')).toMatchObject({
       runStatus: 'failed',
       admission: null,
@@ -743,7 +742,9 @@ describe('FlowAdmissionController', () => {
     expect(later.created).toBe(true);
     expect(later.admission.ticket).toBeGreaterThan(first.admission.ticket);
     expect(db.select().from(flowRunAdmissions).all()).toHaveLength(2);
-    expect(admissionVisibilityForRuns(db, ['reactivate']).get('reactivate')).toMatchObject({
+    expect(
+      flowRunAdmissionSnapshotsForRuns(db, ['reactivate']).get('reactivate')?.admission,
+    ).toMatchObject({
       admissionState: 'queued',
       queuePosition: 1,
       requestedAt: later.admission.requestedAt,

@@ -4,7 +4,6 @@ import {
   deriveTaskClaimFlags,
   getFlowConfigField,
   isDeliberateRedispatch,
-  isRecord,
   isString,
   resolveClaimResume,
   taskClaimResultSchema,
@@ -34,21 +33,6 @@ describe('isString', () => {
     expect(isString(undefined)).toBe(false);
     expect(isString(0)).toBe(false);
     expect(isString(String('x'))).toBe(true);
-  });
-});
-
-describe('isRecord', () => {
-  it('is false for null, arrays, and primitives', () => {
-    expect(isRecord(null)).toBe(false);
-    expect(isRecord(undefined)).toBe(false);
-    expect(isRecord([])).toBe(false);
-    expect(isRecord('x')).toBe(false);
-    expect(isRecord(1)).toBe(false);
-  });
-
-  it('is true for plain objects', () => {
-    expect(isRecord({})).toBe(true);
-    expect(isRecord({ a: 1 })).toBe(true);
   });
 });
 

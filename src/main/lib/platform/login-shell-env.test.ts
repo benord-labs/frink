@@ -20,7 +20,6 @@ import {
   startLoginShellEnvResolve,
 } from './login-shell-env';
 
-const D = '_FRINK_ENV_DELIMITER_';
 const scratch = mkdtempSync(join(tmpdir(), 'frink-login-shell-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 

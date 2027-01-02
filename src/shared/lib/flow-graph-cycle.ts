@@ -1,8 +1,6 @@
 /**
  * Directed cycle detection for flow graphs (editor + validation).
  * Uses structural typing so validate-flow-graph can import this without a cycle.
- *
- * Canonical source: `src/shared/lib/flow-graph-cycle.ts`. The deploy copy
  */
 
 export type FlowGraphLike = {
@@ -63,30 +61,6 @@ export function wouldNewEdgeCreateCycle(
 const UNVISITED = 0;
 const VISITING = 1;
 const DONE = 2;
-
-/** True if the graph contains any directed cycle. */
-export function flowGraphHasDirectedCycle(graph: FlowGraphLike): boolean {
-  const nodeIds = nodeIdSet(graph);
-  const adj = buildAdjacency(graph.edges, nodeIds);
-  const state = new Map<string, number>();
-
-  function dfs(u: string): boolean {
-    const s = state.get(u) ?? UNVISITED;
-    if (s === VISITING) return true;
-    if (s === DONE) return false;
-    state.set(u, VISITING);
-    for (const v of adj.get(u) ?? []) {
-      if (dfs(v)) return true;
-    }
-    state.set(u, DONE);
-    return false;
-  }
-
-  for (const id of nodeIds) {
-    if ((state.get(id) ?? UNVISITED) === UNVISITED && dfs(id)) return true;
-  }
-  return false;
-}
 
 /**
  * Returns the set of edge IDs that are back-edges (create cycles) in the graph.

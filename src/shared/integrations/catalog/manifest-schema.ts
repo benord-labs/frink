@@ -128,54 +128,46 @@ export function httpServerKeys(manifest: z.infer<typeof baseManifestSchema>): Se
   );
 }
 
-/** Builds the manifest schema against a set of deliverable auth kinds. The parameter is vestigial:
- * `pluginManifestSchema` below is the only call site and always passes `DELIVERABLE_AUTH_KINDS`. */
-function pluginManifestSchemaFor(deliverable: ReadonlySet<PluginMcpAuth['kind']>) {
-  return (
-    baseManifestSchema
-      .refine((m) => Object.keys(m.mcpServers).length > 0, {
-        message: 'declare at least one MCP server',
-      })
-      // The token grant stores one bearer for one server; a plugin is granted whole or not at all.
-      .refine(
-        (m) =>
-          Object.keys(m.mcpServers).length === 1 ||
-          Object.values(m.mcpServers).every((s) => !('auth' in s) || s.auth.kind !== 'user_token'),
-        { message: 'a token-granted plugin declares exactly one server' },
-      )
-      .refine(
-        (m) => Object.keys(m.frink.flowHeaders ?? {}).every((key) => httpServerKeys(m).has(key)),
-        { message: 'flowHeaders must name a declared http server' },
-      )
-      // The lookup rides the plugin's own credential, so it can only run against a server Frink connects.
-      .refine((m) => !m.frink.identity || httpServerKeys(m).has(m.frink.identity.server), {
-        message: 'identity.server must name a declared http server',
-      })
-      // A node is reachable only through the plugin's registered http credential, and its id
-      // must sit inside the plugin's reserved `<plugin>_` node namespace.
-      .refine(
-        (m) => {
-          const actions = m.frink.actions ?? [];
-          const ids = new Set(actions.map((action) => action.id));
-          return (
-            ids.size === actions.length &&
-            actions.every(
-              (action) =>
-                action.id.startsWith(`${m.name}.`) &&
-                action.id !== `${m.name}.${CALL_TOOL_ACTION}` &&
-                httpServerKeys(m).has(action.server),
-            )
-          );
-        },
-        {
-          message:
-            'actions need unique `<name>.<action>` ids over a declared http server; `call_tool` is reserved',
-        },
-      )
+export const pluginManifestSchema = baseManifestSchema
+  .refine((m) => Object.keys(m.mcpServers).length > 0, {
+    message: 'declare at least one MCP server',
+  })
+  // The token grant stores one bearer for one server; a plugin is granted whole or not at all.
+  .refine(
+    (m) =>
+      Object.keys(m.mcpServers).length === 1 ||
+      Object.values(m.mcpServers).every((s) => !('auth' in s) || s.auth.kind !== 'user_token'),
+    { message: 'a token-granted plugin declares exactly one server' },
+  )
+  .refine(
+    (m) => Object.keys(m.frink.flowHeaders ?? {}).every((key) => httpServerKeys(m).has(key)),
+    { message: 'flowHeaders must name a declared http server' },
+  )
+  // The lookup rides the plugin's own credential, so it can only run against a server Frink connects.
+  .refine((m) => !m.frink.identity || httpServerKeys(m).has(m.frink.identity.server), {
+    message: 'identity.server must name a declared http server',
+  })
+  // A node is reachable only through the plugin's registered http credential, and its id
+  // must sit inside the plugin's reserved `<plugin>_` node namespace.
+  .refine(
+    (m) => {
+      const actions = m.frink.actions ?? [];
+      const ids = new Set(actions.map((action) => action.id));
+      return (
+        ids.size === actions.length &&
+        actions.every(
+          (action) =>
+            action.id.startsWith(`${m.name}.`) &&
+            action.id !== `${m.name}.${CALL_TOOL_ACTION}` &&
+            httpServerKeys(m).has(action.server),
+        )
+      );
+    },
+    {
+      message:
+        'actions need unique `<name>.<action>` ids over a declared http server; `call_tool` is reserved',
+    },
   );
-}
-
-export const pluginManifestSchema = pluginManifestSchemaFor(DELIVERABLE_AUTH_KINDS);
 
 export type PluginManifest = z.infer<typeof pluginManifestSchema>;
 

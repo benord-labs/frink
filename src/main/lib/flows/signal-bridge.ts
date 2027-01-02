@@ -6,6 +6,7 @@
  */
 
 import { z } from 'zod';
+import { isRecord } from '../../../shared/lib/case-converter';
 import type { NodeOutput } from '../../../shared/types/flow';
 import { TASK_SIGNAL_STATES, type TaskSignalState } from '../../../shared/types/task-signal';
 import {
@@ -16,10 +17,6 @@ import {
 import type { Task } from '../db/schema';
 
 const SIGNAL_SET = new Set<string>(TASK_SIGNAL_STATES);
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
-}
 
 type ParsedSignal = {
   state: TaskSignalState;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyDebugModePrefix, buildDebugModePrompt, type DebugModePromptOpts } from './debug-mode';
+import { buildDebugModePrompt, type DebugModePromptOpts } from './debug-mode';
 
 const DEFAULT_OPTS: DebugModePromptOpts = {
   sessionId: 'abc123',
@@ -62,32 +62,6 @@ describe('debug-mode', () => {
       expect(result).not.toContain('{{SESSION_ID}}');
       expect(result).not.toContain('{{LOG_FILE_PATH}}');
       expect(result).not.toContain('{{INGEST_ENDPOINT}}');
-    });
-  });
-
-  describe('applyDebugModePrefix', () => {
-    it('prepends debug prompt when mode is "debug"', () => {
-      const userPrompt = 'Fix the login bug';
-      const result = applyDebugModePrefix(userPrompt, 'debug', DEFAULT_OPTS);
-
-      expect(result).toContain('DEBUG MODE');
-      expect(result).toContain('Fix the login bug');
-      // Debug prompt comes before user prompt
-      const debugIdx = result.indexOf('DEBUG MODE');
-      const userIdx = result.indexOf('Fix the login bug');
-      expect(debugIdx).toBeLessThan(userIdx);
-    });
-
-    it('returns prompt unchanged when mode is "agent"', () => {
-      const userPrompt = 'Fix the login bug';
-      const result = applyDebugModePrefix(userPrompt, 'agent', DEFAULT_OPTS);
-      expect(result).toBe(userPrompt);
-    });
-
-    it('returns prompt unchanged when mode is "plan"', () => {
-      const userPrompt = 'Plan the refactor';
-      const result = applyDebugModePrefix(userPrompt, 'plan', DEFAULT_OPTS);
-      expect(result).toBe(userPrompt);
     });
   });
 });

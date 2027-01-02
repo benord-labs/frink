@@ -17,21 +17,14 @@ function readPositiveInt(name: string, fallback: number): number {
 
 const gateEntries = AGENT_RUNTIMES.map((runtime) => {
   const cap = readPositiveInt(`FRINK_CONCURRENCY_${runtime.toUpperCase()}`, DEFAULT_CONCURRENCY);
-  return [runtime, { cap, semaphore: new Semaphore(cap) }];
+  return [runtime, new Semaphore(cap)];
 });
 // SAFETY: built from every entry of AGENT_RUNTIMES, so each runtime has a gate.
-const gates = Object.fromEntries(gateEntries) as Record<
-  AgentRuntime,
-  { cap: number; semaphore: Semaphore }
->;
-
-export function getRuntimeCap(runtime: AgentRuntime): number {
-  return gates[runtime].cap;
-}
+const gates = Object.fromEntries(gateEntries) as Record<AgentRuntime, Semaphore>;
 
 /** Acquire a runtime-specific slot. Returns an idempotent release function. */
 export async function acquireRuntimeSlot(runtime: AgentRuntime): Promise<() => void> {
-  const [, releaseRaw] = await gates[runtime].semaphore.acquire(1);
+  const [, releaseRaw] = await gates[runtime].acquire(1);
 
   let released = false;
   return () => {

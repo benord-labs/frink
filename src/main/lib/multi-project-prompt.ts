@@ -27,10 +27,6 @@ function summarizeProject(project: Project): string {
   return truncateText(description.replace(/\s+/g, ' '), MAX_SUMMARY_CHARS);
 }
 
-export function buildMultiProjectToolsBlock(projects: Project[]): string {
-  return buildMultiProjectToolsBlockWithCurrentContext(projects);
-}
-
 type CurrentProjectContext = {
   name: string;
   id: string;
@@ -54,7 +50,7 @@ You are currently in:
 `;
 }
 
-function buildMultiProjectToolsBlockWithCurrentContext(
+export function buildMultiProjectToolsBlock(
   projects: Project[],
   currentProject?: CurrentProjectContext,
 ): string {
@@ -140,10 +136,7 @@ export async function getMultiProjectContext(
 
   const dynamicChatMcpUrl = await startDynamicChatMcp();
   return {
-    promptPrefix:
-      projects.length < 2
-        ? ''
-        : buildMultiProjectToolsBlockWithCurrentContext(projects, currentProject),
+    promptPrefix: projects.length < 2 ? '' : buildMultiProjectToolsBlock(projects, currentProject),
     dynamicChatMcpUrl,
   };
 }
