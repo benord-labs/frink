@@ -1,10 +1,12 @@
 import { isSubagentTaskPart, NARRATION_PART_TYPES } from '../../subagent-parts';
 
-/** Only the input fields the summary reads: the file a read or an edit touched. */
+/** Only the fields the summary reads: how the step ended, and the file a read or an edit touched, or
+ * the files of a Codex patch. */
 type SummaryPart = {
   type: string;
   toolName?: string;
-  input?: { file_path?: unknown; notebook_path?: unknown };
+  state?: string;
+  input?: { file_path?: unknown; notebook_path?: unknown; changes?: unknown };
 };
 
 type Parts = readonly SummaryPart[];
@@ -17,14 +19,26 @@ function plural(count: number, noun: string): string {
 
 /** Files touched, not calls made: three edits to one file read as "Edited 1 file". */
 function distinctFiles(parts: Parts): number {
-  return new Set(parts.map((part, i) => part.input?.file_path ?? part.input?.notebook_path ?? i))
-    .size;
+  return new Set(
+    parts.flatMap((part, i): unknown[] => {
+      const { file_path: file, notebook_path: notebook, changes } = part.input ?? {};
+      if (!Array.isArray(changes) || changes.length === 0) return [file ?? notebook ?? i];
+      return changes.map((change: { path?: unknown } | null) => change?.path ?? i);
+    }),
+  ).size;
+}
+
+/** A failed edit changed no file, so it is not counted among those that did. */
+function editLabel(parts: Parts): string {
+  const done = parts.filter(({ state }) => state !== 'output-error');
+  if (done.length > 0) return `Edited ${plural(distinctFiles(done), 'file')}`;
+  return `Tried to edit ${plural(distinctFiles(parts), 'file')}`;
 }
 
 /** Each action's phrase and rank: lower leads, so what changed things outranks what only looked. */
 const ACTIONS = {
   command: { rank: 0, label: (parts: Parts) => `Ran ${plural(parts.length, 'command')}` },
-  edit: { rank: 0, label: (parts: Parts) => `Edited ${plural(distinctFiles(parts), 'file')}` },
+  edit: { rank: 0, label: editLabel },
   agent: { rank: 0, label: (parts: Parts) => `Ran ${plural(parts.length, 'agent')}` },
   read: { rank: 1, label: (parts: Parts) => `Read ${plural(distinctFiles(parts), 'file')}` },
   search: {
