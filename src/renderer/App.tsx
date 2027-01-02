@@ -34,11 +34,11 @@ import { useLeaveGuard } from './lib/code-editor/leave-guard/use-leave-guard';
 import { appStore } from './lib/jotai-store';
 import { useAgentActivitySync } from './lib/stores/use-agent-activity-sync';
 import { useLimitWaitsSync } from './lib/agent-chat/limit-wait/use-limit-waits-sync';
+import { useSubAgentTitle } from './lib/agent-chat/sub-agents/use-sub-agent-title';
 import { isSubAgentChat } from './lib/agent-chat/sub-agents/sub-agent-chats';
 import { useSubAgentsSync } from './lib/agent-chat/sub-agents/use-sub-agents-sync';
 import { useRestartToast } from './lib/agent-chat/limit-wait/use-restart-toast';
 import { ThemeEffects } from './lib/themes/theme-effects';
-import { trpc } from './lib/trpc';
 
 // Type for lazy-loaded page components
 type LazyPage = LazyExoticComponent<() => ReactElement>;
@@ -58,6 +58,10 @@ const ConnectAgentAccountPage = lazy(() =>
 // Above every page so a quit can ask about unsaved editor tabs; same chunk as the editor panel.
 const UnsavedChangesPrompt: LazyPage = lazy(() =>
   import('./features/code-editor').then((m) => ({ default: m.UnsavedChangesPrompt })),
+);
+
+const BotSends = lazy(() =>
+  import('./features/agents/bot-chat/BotSends').then((m) => ({ default: m.BotSends })),
 );
 
 // Loading fallback for lazy components.
@@ -101,13 +105,14 @@ const GlobalPermissionPrompt = memo(function GlobalPermissionPrompt() {
     currentRequest,
     currentPosition,
     queueTotal,
+    hasRequests,
     approve,
     deny,
     next,
     previous,
     removeOrphanedRequests,
   } = usePermissionPrompts();
-  if (!currentRequest) return null;
+  if (!hasRequests) return null;
 
   return (
     <ActivePermissionPrompt
@@ -123,12 +128,6 @@ const GlobalPermissionPrompt = memo(function GlobalPermissionPrompt() {
   );
 });
 
-/** What the sub-agent that asks is called; undefined when an ordinary chat asks. */
-function useSubAgentTitle(chatId = ''): string | undefined {
-  const { data } = trpc.subAgents.byChat.useQuery({ chatId }, { enabled: chatId !== '' });
-  return data?.title;
-}
-
 /**
  * Inner component - only mounted when a permission request is active.
  * Subscribes to splitViewChatIdsAtom to resolve pane number.
@@ -143,7 +142,7 @@ const ActivePermissionPrompt = memo(function ActivePermissionPrompt({
   previous,
   removeOrphanedRequests,
 }: {
-  currentRequest: NonNullable<ReturnType<typeof usePermissionPrompts>['currentRequest']>;
+  currentRequest: ReturnType<typeof usePermissionPrompts>['currentRequest'];
   currentPosition: number;
   queueTotal: number;
   approve: ReturnType<typeof usePermissionPrompts>['approve'];
@@ -166,13 +165,13 @@ const ActivePermissionPrompt = memo(function ActivePermissionPrompt({
 
   // Resolve chatId → 1-indexed pane number (only meaningful with >= 2 panes)
   const paneNumber = useMemo(() => {
-    if (chatIds.length < 2 || !currentRequest.chatId) return undefined;
+    if (chatIds.length < 2 || !currentRequest?.chatId) return undefined;
     const idx = chatIds.indexOf(currentRequest.chatId);
     if (idx < 0) return undefined;
     return idx + 1;
-  }, [chatIds, currentRequest.chatId]);
+  }, [chatIds, currentRequest?.chatId]);
 
-  const subAgentTitle = useSubAgentTitle(currentRequest.chatId);
+  const subAgentTitle = useSubAgentTitle(currentRequest?.chatId);
 
   // Memoize to preserve referential identity for PermissionHeader memo
   const queueInfo = useMemo(
@@ -182,22 +181,27 @@ const ActivePermissionPrompt = memo(function ActivePermissionPrompt({
 
   return (
     <section
-      className="fixed bottom-4 right-4 z-100 max-w-md"
+      className="fixed bottom-4 right-4 z-100 flex max-w-md flex-col gap-2"
       aria-live="polite"
       aria-label="Permission requests"
       data-native-view-intersecting=""
     >
-      <PermissionPrompt
-        key={currentRequest.requestId}
-        request={currentRequest}
-        onApprove={approve}
-        onDeny={deny}
-        paneNumber={paneNumber}
-        subAgentTitle={subAgentTitle}
-        queueInfo={queueInfo}
-        onNext={queueTotal > 1 ? next : undefined}
-        onPrevious={queueTotal >= 3 ? previous : undefined}
-      />
+      <Suspense>
+        <BotSends isLoose />
+      </Suspense>
+      {currentRequest && (
+        <PermissionPrompt
+          key={currentRequest.requestId}
+          request={currentRequest}
+          onApprove={approve}
+          onDeny={deny}
+          paneNumber={paneNumber}
+          subAgentTitle={subAgentTitle}
+          queueInfo={queueInfo}
+          onNext={queueTotal > 1 ? next : undefined}
+          onPrevious={queueTotal >= 3 ? previous : undefined}
+        />
+      )}
     </section>
   );
 });

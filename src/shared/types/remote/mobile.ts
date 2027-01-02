@@ -159,6 +159,8 @@ export type MobilePermission = {
   supported: boolean;
   /** The title of the sub-agent that asks, when one does. */
   subAgentTitle?: string;
+  /** A message of the bot's that waits to be sent, asked about in its own words. */
+  isSend?: boolean;
 };
 export type MobileQueueItem = {
   id: string;
