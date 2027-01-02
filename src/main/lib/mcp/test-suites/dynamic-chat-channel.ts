@@ -37,7 +37,7 @@ const NO_CONTEXT = 'requires an active execution context';
 const signal = (summary: string) => ({ state: 'done', summary });
 
 const AGENT_TOOL_NAMES = ['list_agents', 'ask_agent', 'check_agent', 'stop_agent'];
-const KEPT_BACK = ['requestSwitchProject', 'frink_request_secret'];
+const KEPT_BACK = ['requestSwitchProject', 'frink_request_secret', 'list_chats'];
 
 type Run = (subChatId: string, runtime: ChannelRuntime, mode?: ChatMode) => string;
 
