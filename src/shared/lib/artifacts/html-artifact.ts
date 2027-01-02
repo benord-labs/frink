@@ -113,7 +113,6 @@ const artifactPreviewClosedEventSchema: z.ZodType<ArtifactPreviewClosedEvent> = 
 const artifactPreviewFocusReturnedEventSchema: z.ZodType<ArtifactPreviewFocusReturnedEvent> =
   z.object({ surfaceId: surfaceIdSchema });
 
-type HtmlArtifactDataWireValue = Parameters<typeof htmlArtifactDataSchema.safeParse>[0];
 type HtmlArtifactPartWireValue = Parameters<typeof htmlArtifactPartSchema.safeParse>[0];
 type ArtifactPreviewOpenWireValue = Parameters<
   typeof artifactPreviewOpenRequestSchema.safeParse
@@ -130,10 +129,6 @@ type ArtifactPreviewClosedWireValue = Parameters<
 type ArtifactPreviewFocusReturnedWireValue = Parameters<
   typeof artifactPreviewFocusReturnedEventSchema.safeParse
 >[0];
-
-export function isHtmlArtifactData(value: HtmlArtifactDataWireValue): value is HtmlArtifactData {
-  return htmlArtifactDataSchema.safeParse(value).success;
-}
 
 export function isHtmlArtifactPart(value: HtmlArtifactPartWireValue): value is HtmlArtifactPart {
   return htmlArtifactPartSchema.safeParse(value).success;

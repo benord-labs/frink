@@ -5,10 +5,8 @@ import {
   CLAUDE_CODE_MODELS,
   CLAUDE_CODE_MODELS_CATALOG,
   CLAUDE_MODEL_FAMILIES,
-  CLAUDE_MODEL_ID_MAP,
   CLAUDE_MODEL_IDS,
   CODEX_MODEL_FAMILIES,
-  CODEX_MODEL_ID_MAP,
   CODEX_MODELS,
   claudeModelRequires1M,
   claudeModelToPickerItem,
@@ -175,13 +173,6 @@ describe('CODEX re-exports + UI helpers', () => {
     for (const m of CODEX_MODELS) expect(m.cliValue, `${m.id} has empty cliValue`).toBeTruthy();
   });
 
-  it('CODEX_MODEL_ID_MAP maps every catalog id to its slug', () => {
-    for (const m of CODEX_MODELS) {
-      expect(CODEX_MODEL_ID_MAP).toHaveProperty(m.id);
-      expect(CODEX_MODEL_ID_MAP[m.id]).toBe(m.cliValue);
-    }
-  });
-
   it('CODEX_MODEL_FAMILIES is deduped to one entry per family (settings toggles a whole family)', () => {
     const ids = CODEX_MODEL_FAMILIES.map((f) => f.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -232,13 +223,6 @@ describe('CLAUDE_CODE_MODELS data integrity', () => {
   it('every model has a non-empty contextWindow label', () => {
     for (const m of CLAUDE_CODE_MODELS) {
       expect(m.contextWindow.trim(), `${m.id} missing contextWindow`).toBeTruthy();
-    }
-  });
-
-  it('CLAUDE_MODEL_ID_MAP contains every model id', () => {
-    for (const m of CLAUDE_CODE_MODELS) {
-      expect(CLAUDE_MODEL_ID_MAP).toHaveProperty(m.id);
-      expect(CLAUDE_MODEL_ID_MAP[m.id]).toBe(m.cliValue);
     }
   });
 
@@ -320,6 +304,8 @@ describe('Edge Case: Model ID Mapping Gaps (High)', () => {
     expect(getClaudeCliModel('opus-4.7-max')).toBe('claude-opus-4-7');
     expect(getClaudeCliModel('opus-4.7-1m')).toBe('claude-opus-4-7');
     expect(getClaudeCliModel('opus-4.7-1m-max')).toBe('claude-opus-4-7');
+    expect(getClaudeCliModel('fable-5.2')).toBe('claude-fable-5-2');
+    expect(getClaudeCliModel('fable-5.1')).toBe('claude-fable-5-1');
     // Sonnet 4.6 keeps its short alias
     expect(getClaudeCliModel('sonnet')).toBe('sonnet');
     expect(getClaudeCliModel('sonnet-1m-high')).toBe('sonnet');
@@ -328,38 +314,27 @@ describe('Edge Case: Model ID Mapping Gaps (High)', () => {
     expect(getClaudeCliModel('haiku-5.5')).toBe('claude-haiku-5-5');
   });
 
-  it('CLAUDE_MODEL_ID_MAP pins Opus ids to version-specific Anthropic model IDs', () => {
+  it('getClaudeCliModel covers every context and effort variant', () => {
     for (const ctx of ['', '-1m']) {
       for (const effort of ['', '-low', '-high']) {
         const id = `opus${ctx}${effort}`;
-        expect(CLAUDE_MODEL_ID_MAP[id], id).toBe('claude-opus-4-6');
+        expect(getClaudeCliModel(id), id).toBe('claude-opus-4-6');
       }
     }
     for (const ctx of ['', '-1m']) {
       for (const effort of ['', '-low', '-high', '-xhigh', '-max']) {
         const id = `opus-4.7${ctx}${effort}`;
-        expect(CLAUDE_MODEL_ID_MAP[id], id).toBe('claude-opus-4-7');
+        expect(getClaudeCliModel(id), id).toBe('claude-opus-4-7');
       }
     }
     for (const ctx of ['', '-1m']) {
       for (const effort of ['', '-low', '-high']) {
         const id = `sonnet${ctx}${effort}`;
-        expect(CLAUDE_MODEL_ID_MAP[id], id).toBe('sonnet');
+        // An unknown id also falls back to 'sonnet', so the id must be a real row.
+        expect(CLAUDE_MODEL_IDS).toContain(id);
+        expect(getClaudeCliModel(id), id).toBe('sonnet');
       }
     }
-  });
-
-  it('CLAUDE_MODEL_ID_MAP has entries for all context tier variants', () => {
-    expect(CLAUDE_MODEL_ID_MAP['opus-1m']).toBe('claude-opus-4-6');
-    expect(CLAUDE_MODEL_ID_MAP['opus-4.7-1m']).toBe('claude-opus-4-7');
-    expect(CLAUDE_MODEL_ID_MAP['sonnet-1m']).toBe('sonnet');
-  });
-
-  it('CLAUDE_MODEL_ID_MAP has entries for all base variants', () => {
-    expect(CLAUDE_MODEL_ID_MAP.opus).toBe('claude-opus-4-6');
-    expect(CLAUDE_MODEL_ID_MAP['opus-4.7']).toBe('claude-opus-4-7');
-    expect(CLAUDE_MODEL_ID_MAP.sonnet).toBe('sonnet');
-    expect(CLAUDE_MODEL_ID_MAP.haiku).toBe('claude-haiku-4-5');
   });
 });
 
@@ -438,7 +413,7 @@ describe('Opus 4.8 catalog (1M-native, High default)', () => {
   it('pins every 4.8 variant cliValue to claude-opus-4-8', () => {
     for (const effort of ['', '-low', '-medium', '-xhigh', '-max']) {
       const id = `opus-4.8${effort}`;
-      expect(CLAUDE_MODEL_ID_MAP[id], id).toBe('claude-opus-4-8');
+      expect(getClaudeCliModel(id), id).toBe('claude-opus-4-8');
     }
   });
 
@@ -504,7 +479,7 @@ describe.each([
   });
 
   it('pins every variant cliValue to the versioned model id', () => {
-    for (const m of rows()) expect(CLAUDE_MODEL_ID_MAP[m.id], m.id).toBe(cli);
+    for (const m of rows()) expect(getClaudeCliModel(m.id), m.id).toBe(cli);
   });
 
   // The family id also starts with `opus-5`, whose bare id resolves to high.
@@ -541,7 +516,7 @@ describe('Opus 5 catalog (1M-native, High default, full effort ladder)', () => {
   });
 
   it('pins every variant cliValue to claude-opus-5', () => {
-    for (const m of opus5()) expect(CLAUDE_MODEL_ID_MAP[m.id], m.id).toBe('claude-opus-5');
+    for (const m of opus5()) expect(getClaudeCliModel(m.id), m.id).toBe('claude-opus-5');
   });
 
   // The bare id must not fall through to the generic `opus-` branch, which resolves to medium.
@@ -591,7 +566,7 @@ describe.each([
   });
 
   it('pins every variant cliValue to the versioned model id', () => {
-    for (const m of rows()) expect(CLAUDE_MODEL_ID_MAP[m.id], m.id).toBe(cli);
+    for (const m of rows()) expect(getClaudeCliModel(m.id), m.id).toBe(cli);
   });
 
   it('resolves effort: bare → high, low/medium/xhigh/max per suffix', () => {
@@ -630,7 +605,7 @@ describe('Haiku 5.5 catalog (1M-native, Medium default, full effort ladder)', ()
     for (const m of haiku55()) {
       expect(m.contextWindow).toBe('1M context');
       expect(claudeModelRequires1M(m.id), m.id).toBe(false);
-      expect(CLAUDE_MODEL_ID_MAP[m.id], m.id).toBe('claude-haiku-5-5');
+      expect(getClaudeCliModel(m.id), m.id).toBe('claude-haiku-5-5');
     }
   });
 

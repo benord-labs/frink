@@ -25,45 +25,10 @@ export type UpsertConnectionLifecycleInput = {
   errorCode?: PluginConnectionErrorCode | null;
 };
 
-export type PluginConnectionLifecycleSnapshot = {
-  pluginId: string;
-  connectionId: string;
-  lifecycleState: PluginConnectionLifecycleState;
-  provisioningState: PluginConnectionProvisioningState;
-  cleanupState: PluginConnectionCleanupState;
-  errorCode: PluginConnectionErrorCode | null;
-  sanitizedError: string | null;
-};
-
-const SANITIZED_ERROR_MESSAGES: Record<PluginConnectionErrorCode, string> = {
-  configuration_invalid: 'The plugin connection configuration is invalid.',
-  credential_binding_unavailable: 'The connection credential could not be bound to this plugin.',
-  mcp_provision_failed: 'The managed MCP could not be provisioned.',
-  upstream_revoke_failed: 'The provider connection could not be revoked yet.',
-  managed_mcp_cleanup_failed: 'The managed MCP could not be removed yet.',
-  webhook_cleanup_failed: 'Provider webhook cleanup is incomplete.',
-  local_cleanup_failed: 'Local connection cleanup is incomplete.',
-  unknown_lifecycle_failure: 'The plugin connection operation did not complete.',
-};
-
 function requireIdentifier(value: string, field: string): string {
   const normalized = value.trim();
   if (!normalized) throw new Error(`${field} must not be empty`);
   return normalized;
-}
-
-export function toConnectionLifecycleSnapshot(
-  row: PluginConnectionLifecycle,
-): PluginConnectionLifecycleSnapshot {
-  return {
-    pluginId: row.pluginId,
-    connectionId: row.connectionId,
-    lifecycleState: row.lifecycleState,
-    provisioningState: row.provisioningState,
-    cleanupState: row.cleanupState,
-    errorCode: row.errorCode,
-    sanitizedError: row.errorCode ? SANITIZED_ERROR_MESSAGES[row.errorCode] : null,
-  };
 }
 
 export async function getConnectionLifecycle(

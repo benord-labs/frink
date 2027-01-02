@@ -5,7 +5,6 @@ import { limitWaits, openTurns } from '../db/schema/limit-waits';
 import { carriesOn, chatToCarryOn } from './record';
 import {
   carryOnEnabled,
-  chatOfTab,
   type Db,
   getWaitRow,
   type LimitWaitDeps,

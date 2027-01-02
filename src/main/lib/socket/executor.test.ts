@@ -305,11 +305,6 @@ vi.mock('../permissions/v2/persist-approved-rule', () => ({
   persistApprovedRule: vi.fn(async () => undefined),
 }));
 
-vi.mock('../permissions/proxy', () => ({
-  isPathBypassed: vi.fn(() => false),
-  SENSITIVE_DIRS: [],
-}));
-
 vi.mock('../trpc/routers/agent-utils', () => ({
   getAllAgentsForSdk: vi.fn(() => []),
 }));
@@ -370,7 +365,6 @@ import { resumeParkedTaskInPlace } from '../tasks';
 import type { MessagePart } from './client';
 import type { startAcpTurn } from './execution/acp-turn';
 import type { startCopilotTurn } from './execution/copilot-turn';
-import type { PlanFallbackSend } from './executor';
 import { applyApprovedPlanContextToPrompt } from './execution/prompt-prefix/approved-plan-prompt';
 
 import {
@@ -379,6 +373,11 @@ import {
   shouldSuppressNativePlanToolChunk,
   shouldSuppressPlanTextChunk,
 } from './streaming/plan-mode-suppression';
+import {
+  buildPlanFallbackSends,
+  emitPlanFallbackSends,
+  type PlanFallbackSend,
+} from './streaming/plan-fallback';
 import {
   drainPendingPermissions,
   validateToolPermission,
@@ -407,10 +406,7 @@ import {
   _resetExecutorStateForTests,
   abortActiveExecutionsForSubChats,
   abortActiveExecutionsForWebContents,
-  buildPlanFallbackSends,
   collectLiveSubChatIdsForChat,
-  emitPlanFallbackSends,
-  extractNativePlanPathFromChunks,
   getClaudeSessionPlansDir,
   handleRemoteExecute,
   handleRemoteStop,
@@ -4602,152 +4598,6 @@ describe('prompt composition helpers', () => {
 
   it('does not prepend approved plan block when context is missing', () => {
     expect(applyApprovedPlanContextToPrompt('Implement now', undefined)).toBe('Implement now');
-  });
-});
-
-describe('native plan path extraction', () => {
-  it('extracts native plan path from PlanWrite input', () => {
-    const chunks = [
-      {
-        type: 'tool-input-available' as const,
-        toolCallId: 'pw1',
-        toolName: 'PlanWrite',
-        input: { plan: { filePath: '/tmp/from-planwrite.plan.md' } },
-      },
-    ];
-
-    expect(extractNativePlanPathFromChunks(chunks)).toBe('/tmp/from-planwrite.plan.md');
-  });
-
-  it('extracts native plan path from PlanWrite output.filePath', () => {
-    const chunks = [
-      {
-        type: 'tool-input-available' as const,
-        toolCallId: 'pw-output-1',
-        toolName: 'PlanWrite',
-        input: {},
-      },
-      {
-        type: 'tool-output-available' as const,
-        toolCallId: 'pw-output-1',
-        output: { plan: 'x', filePath: '/tmp/from-planwrite-output.plan.md' },
-      },
-    ];
-
-    expect(extractNativePlanPathFromChunks(chunks)).toBe('/tmp/from-planwrite-output.plan.md');
-  });
-
-  it('extracts native plan path from nested output.plan.filePath', () => {
-    const chunks = [
-      {
-        type: 'tool-input-available' as const,
-        toolCallId: 'pw-output-2',
-        toolName: 'PlanWrite',
-        input: {},
-      },
-      {
-        type: 'tool-output-available' as const,
-        toolCallId: 'pw-output-2',
-        output: { plan: { filePath: '/tmp/from-nested-output.plan.md' } },
-      },
-    ];
-
-    expect(extractNativePlanPathFromChunks(chunks)).toBe('/tmp/from-nested-output.plan.md');
-  });
-
-  it('extracts native plan path from output planPath and file_path variants', () => {
-    const outputPlanPathChunks = [
-      {
-        type: 'tool-input-available' as const,
-        toolCallId: 'pw-output-3',
-        toolName: 'PlanWrite',
-        input: {},
-      },
-      {
-        type: 'tool-output-available' as const,
-        toolCallId: 'pw-output-3',
-        output: { planPath: '/tmp/from-output-planPath.plan.md' },
-      },
-    ];
-    expect(extractNativePlanPathFromChunks(outputPlanPathChunks)).toBe(
-      '/tmp/from-output-planPath.plan.md',
-    );
-
-    const outputSnakeCaseChunks = [
-      {
-        type: 'tool-input-available' as const,
-        toolCallId: 'pw-output-4',
-        toolName: 'PlanWrite',
-        input: {},
-      },
-      {
-        type: 'tool-output-available' as const,
-        toolCallId: 'pw-output-4',
-        output: { file_path: '/tmp/from-output-file_path.plan.md' },
-      },
-    ];
-    expect(extractNativePlanPathFromChunks(outputSnakeCaseChunks)).toBe(
-      '/tmp/from-output-file_path.plan.md',
-    );
-  });
-
-  it('keeps first non-empty PlanWrite path when later PlanWrite outputs arrive', () => {
-    const chunks = [
-      {
-        type: 'tool-input-available' as const,
-        toolCallId: 'pw-mixed-1',
-        toolName: 'PlanWrite',
-        input: { filePath: '/tmp/from-planwrite-input.plan.md' },
-      },
-      {
-        type: 'tool-output-available' as const,
-        toolCallId: 'pw-mixed-1',
-        output: { plan: { filePath: '/tmp/from-planwrite-output.plan.md' } },
-      },
-      {
-        type: 'tool-output-available' as const,
-        toolCallId: 'pw-mixed-1',
-        output: { filePath: '/tmp/from-planwrite-output-2.plan.md' },
-      },
-    ];
-
-    expect(extractNativePlanPathFromChunks(chunks)).toBe('/tmp/from-planwrite-input.plan.md');
-  });
-
-  it('ignores empty-string path fields from native input/output payloads', () => {
-    const chunks = [
-      {
-        type: 'tool-input-available' as const,
-        toolCallId: 'pw-empty-1',
-        toolName: 'PlanWrite',
-        input: { filePath: '', plan: { filePath: '' } },
-      },
-      {
-        type: 'tool-output-available' as const,
-        toolCallId: 'pw-empty-1',
-        output: { planPath: '', file_path: '' },
-      },
-    ];
-
-    expect(extractNativePlanPathFromChunks(chunks)).toBeNull();
-  });
-
-  it('extracts native plan path from nested output.plan.plan_path', () => {
-    const chunks = [
-      {
-        type: 'tool-input-available' as const,
-        toolCallId: 'pw-output-snake-nested-1',
-        toolName: 'PlanWrite',
-        input: {},
-      },
-      {
-        type: 'tool-output-available' as const,
-        toolCallId: 'pw-output-snake-nested-1',
-        output: { plan: { plan_path: '/tmp/from-nested-plan_path.plan.md' } },
-      },
-    ];
-
-    expect(extractNativePlanPathFromChunks(chunks)).toBe('/tmp/from-nested-plan_path.plan.md');
   });
 });
 

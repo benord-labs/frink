@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { TASK_SIGNAL_STATES } from '../../../../shared/types/task-signal';
 import {
   buildCodexTaskStopGuardResult,
-  buildManualConfirmationResult,
   canApplyTaskSignalForStatus,
   parseTaskSignalInput,
   QUESTION_TEXT_MAX,
@@ -473,37 +472,6 @@ describe('resolveTaskSignalTransition', () => {
 
     expect(transition.status).toBe('done');
     expect(transition.result.usageLimit).toBeUndefined();
-  });
-});
-
-describe('buildManualConfirmationResult', () => {
-  it('builds manual_confirmation payload with optional details', () => {
-    const result = buildManualConfirmationResult(
-      { foo: 'bar' },
-      'Denied by user',
-      '2026-01-01T00:00:00.000Z',
-    );
-
-    expect(result).toEqual({
-      foo: 'bar',
-      agentSignal: {
-        state: 'manual_confirmation',
-        summary: 'User responded to AskUserQuestion',
-        details: 'Denied by user',
-        at: '2026-01-01T00:00:00.000Z',
-      },
-    });
-  });
-
-  it('strips a stale usage-limit park marker (AskUserQuestion resume path)', () => {
-    const result = buildManualConfirmationResult(
-      { foo: 'bar', usageLimit: { message: "You've hit your limit", at: '2026-06-10' } },
-      undefined,
-      '2026-06-10T14:30:00.000Z',
-    );
-
-    expect(result.usageLimit).toBeUndefined();
-    expect(result.foo).toBe('bar');
   });
 });
 

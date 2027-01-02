@@ -106,12 +106,3 @@ export function buildDebugModePrompt(opts: DebugModePromptOpts): string {
     .replaceAll('{{LOG_FILE_PATH}}', opts.logFilePath)
     .replaceAll('{{INGEST_ENDPOINT}}', opts.ingestEndpoint);
 }
-
-export function applyDebugModePrefix(
-  prompt: string,
-  mode: string,
-  opts: DebugModePromptOpts,
-): string {
-  if (mode !== 'debug') return prompt;
-  return buildDebugModePrompt(opts) + prompt;
-}

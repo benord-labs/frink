@@ -89,14 +89,6 @@ function buildDump(annotations: Record<string, string>, options: DumpOptions = {
   return Buffer.concat([header, directory, ...regions]);
 }
 
-function directoryIntoHeader(): Buffer {
-  const header = Buffer.alloc(HEADER_BYTES);
-  header.write('MDMP', 0, 'latin1');
-  header.writeUInt32LE(0xa793, 4);
-  header.writeUInt32LE(1, 8);
-  return header;
-}
-
 describe('readCrashpadAnnotations', () => {
   const oomAnnotations = {
     'page-allocator-mapped-size': '43487285248',

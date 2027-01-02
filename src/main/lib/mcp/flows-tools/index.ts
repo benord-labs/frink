@@ -15,7 +15,7 @@ import { TRPCError } from '@trpc/server';
 import log from 'electron-log';
 import { z } from 'zod';
 import { runStatusWithHold } from '../../../../shared/lib/flows/run-display-status';
-import { type FlowGraph, validateGraph } from '../../../../shared/lib/validate-flow-graph';
+import type { FlowGraph } from '../../../../shared/lib/validate-flow-graph';
 import { unreadableWebhookFilterMessage } from '../../../../shared/lib/webhook-match';
 import { refuseIfAwaitingConsent } from './gating/flow-invocation-consent';
 import { patchTemplateWarnings } from './patch-template-warnings';

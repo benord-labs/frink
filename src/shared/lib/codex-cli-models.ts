@@ -237,5 +237,5 @@ export function resolveCodexCliModel(
   };
 }
 
-// CODEX_MODEL_FAMILIES + CODEX_MODEL_ID_MAP are derived ONCE in ./models (their single
+// CODEX_MODEL_FAMILIES is derived ONCE in ./models (its single
 // home) — not re-derived here, to avoid drift.

@@ -327,16 +327,6 @@ type ExecuteRequestPayload = {
   onExecutionStarted?: (error?: Error) => void;
 };
 
-/**
- * Format conversation history as context for Claude
- */
-export {
-  buildPlanFallbackSends,
-  emitPlanFallbackSends,
-  extractNativePlanPathFromChunks,
-  type PlanFallbackSend,
-} from './streaming/plan-fallback';
-
 const EXECUTE_DEPS = { runtimeFor, startAcpTurn, startCopilotTurn, startCursorTurn };
 
 /**

@@ -21,6 +21,7 @@ import {
   CHAT_REPLY_SESSION_SOURCES,
   findUpstreamSession,
 } from './flow-upstream-session';
+import { isRecord } from './case-converter';
 import { LAUNCH_FLAGS } from '../launch-flags';
 import { conditionLoopConfigErrors, stuckConditionLoops } from './flows/graph/condition-loops';
 import { startTaskModeErrors, startTaskRunErrors } from './flows/graph/start-task-rules';
@@ -79,11 +80,6 @@ export function formatFlowNodeLabel(n: FlowNode): string {
   if (trimmed.length > 0) return trimmed;
   return FLOW_BLOCK_DISPLAY_LABELS[n.blockType as FlowBlockType] ?? n.blockType;
 }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-export { isRecord };
 
 function reachableFromTrigger(
   triggerId: string,

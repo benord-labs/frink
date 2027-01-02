@@ -12,7 +12,6 @@ export class WindowsPlatformProvider extends BasePlatformProvider {
 
   getShellConfig(): ShellConfig {
     const powershellPath = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
-    const _cmdPath = process.env.COMSPEC || 'C:\\Windows\\System32\\cmd.exe';
 
     return {
       executable: process.env.COMSPEC || powershellPath,

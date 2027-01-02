@@ -11,7 +11,9 @@
  */
 
 import { type ParseEntry, parse } from 'shell-quote';
-import { TRAILING_WILDCARD_REGEX } from '../../../shared/lib/bash-patterns';
+
+/** Strips a pattern's trailing " *" wildcard. */
+const TRAILING_WILDCARD_REGEX = / \*$/;
 
 // ============================================================================
 // Types

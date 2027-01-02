@@ -13,9 +13,6 @@ type StreamingStatusState = {
   getStatus: (subChatId: string) => StreamingStatus;
   isStreaming: (subChatId: string) => boolean;
   clearStatus: (subChatId: string) => void;
-
-  // Get all sub-chats that are ready (not streaming)
-  getReadySubChats: () => string[];
 };
 
 export const useStreamingStatusStore = create<StreamingStatusState>()(
@@ -47,13 +44,6 @@ export const useStreamingStatusStore = create<StreamingStatusState>()(
         delete newStatuses[subChatId];
         return { statuses: newStatuses };
       });
-    },
-
-    getReadySubChats: () => {
-      const { statuses } = get();
-      return Object.entries(statuses)
-        .filter(([_, status]) => status === 'ready')
-        .map(([subChatId]) => subChatId);
     },
   })),
 );

@@ -3,7 +3,7 @@ import { createJSONStorage, persist, subscribeWithSelector } from 'zustand/middl
 import { isRunSettling } from '../../../lib/agent-chat/steer/run-busy';
 import { registerChatScopedCleanup } from '../../../lib/atoms/atom-family-factory';
 import { approvedPlanContextSchema } from '../../../../shared/types/approved-plan-context-schema';
-import { isRecord } from '../../../../shared/lib/validate-flow-graph';
+import { isRecord } from '../../../../shared/lib/case-converter';
 import type { AgentQueueItem } from '../lib/queue-utils';
 import { FLOW_DISPATCH_SOURCE, isInternalQueueItem, removeQueueItem } from '../lib/queue-utils';
 import { agentChatStore, onChatRegistered } from './agent-chat-store';
@@ -32,8 +32,6 @@ type MessageQueueState = {
   removeFromQueue: (subChatId: string, itemId: string) => void;
   getQueue: (subChatId: string) => AgentQueueItem[];
   getVisibleQueue: (subChatId: string) => AgentQueueItem[];
-  getNextItem: (subChatId: string) => AgentQueueItem | null;
-  clearQueue: (subChatId: string) => void;
   // Drop every queue (and editing flag) belonging to a parent chat.
   clearQueuesForChat: (chatId: string) => void;
   // Returns and removes the item for sending (atomic). Null for a turn held for lost attachments.
@@ -284,19 +282,6 @@ export const useMessageQueueStore = create<MessageQueueState>()(
       },
 
       getVisibleQueue: (subChatId) => visibleQueue(get().queues[subChatId] ?? EMPTY_QUEUE),
-
-      getNextItem: (subChatId) => {
-        const queue = get().queues[subChatId] || [];
-        return queue.find((item) => item.status === 'pending') || null;
-      },
-
-      clearQueue: (subChatId) => {
-        set((state) => ({
-          queues: without(state.queues, [subChatId]),
-          editingItemIds: without(state.editingItemIds, [subChatId]),
-          chatIds: without(state.chatIds, [subChatId]),
-        }));
-      },
 
       clearQueuesForChat: (chatId) => {
         set((state) => {

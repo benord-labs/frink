@@ -24,7 +24,6 @@ vi.mock('../../db/repos/tasks', async (orig) => ({
 }));
 
 import { dispatchAgent } from './agent';
-import { dispatchCondition } from './condition';
 import { dispatchStartTask } from './start-task';
 
 const GRAPH: FlowGraph = {

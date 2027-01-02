@@ -5,6 +5,7 @@
  */
 
 import { z } from 'zod';
+import { isRecord } from '../../../../shared/lib/case-converter';
 import { extractRawTriggerConfig } from '../../../../shared/lib/trigger-rule-config';
 import { isCodexSpeed, type CodexSpeed } from '../../../../shared/types/execution';
 import { taskResultSchema } from '../../../../shared/types/task-result';
@@ -16,10 +17,6 @@ export const taskClaimResultSchema = z.object({
   retryMode: z.enum(['continue', 'restart']).optional().catch(undefined),
   retryPriorError: z.string().nullable().optional().catch(undefined),
 });
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
-}
 
 export function isString(value: unknown): value is string {
   return typeof value === 'string';

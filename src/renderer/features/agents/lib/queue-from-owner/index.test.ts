@@ -51,7 +51,7 @@ it('says nothing of what nobody typed', () => {
   add('a', 'Do step two', { source: 'flow-dispatch' });
   add('b', 'Do step three', { dispatchTaskId: 'task' });
   add('c', 'Carry on', { approvedPlanContext: { planText: 'The plan' } });
-  store.getState().clearQueue('sub-a');
+  store.setState({ queues: {} });
   expect(heard).toEqual([]);
 });
 

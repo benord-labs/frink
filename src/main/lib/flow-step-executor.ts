@@ -1,7 +1,6 @@
 /** Local executor for one flow step: run_command, start_task and custom nodes. The engine calls
  * `executeFlowStepLocal` via flows/dispatch/shell-step.ts and cancels through its AbortSignal. */
 
-import log from 'electron-log';
 import {
   acquireCustomNodeReadLease,
   applyTemplateOptOuts,

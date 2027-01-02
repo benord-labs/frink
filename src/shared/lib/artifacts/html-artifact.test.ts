@@ -7,7 +7,6 @@ import {
   isArtifactPreviewClosedEvent,
   isArtifactPreviewCloseRequest,
   isArtifactPreviewOpenRequest,
-  isHtmlArtifactData,
   isHtmlArtifactPart,
   validateHtmlArtifactInput,
 } from './html-artifact';
@@ -89,7 +88,6 @@ describe('HTML artifact shared contract', () => {
     ];
 
     for (const data of malformed) {
-      expect(isHtmlArtifactData(data)).toBe(false);
       expect(isHtmlArtifactPart({ type: 'data-html-artifact', data })).toBe(false);
     }
   });
