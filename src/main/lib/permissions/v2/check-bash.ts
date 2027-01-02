@@ -13,7 +13,7 @@ import { type CommandSignature, generatePatternChoices } from '../command-parser
 import { extractSignature, type Signature, type SubCommand, splitCommand } from './bash-parser';
 import { expandTilde } from './check-edit';
 import { evaluateEscapingSub, evaluateSignature, prefixAskMatches } from './bash-rules';
-import type { ScopedDocs } from './eval-rules';
+import { resultFromCombined, type ScopedDocs } from './eval-rules';
 import { hasEscapingRedirect, type RedirectRoots, redirectSettled } from './redirects';
 import { isSessionPastedRead } from './session-read';
 import { isSystemDeniedPath } from './system-denied-patterns';
@@ -343,6 +343,14 @@ function askReason(rule: string | undefined, escaping: boolean): PromptData['rea
   return escaping ? 'redirect-outside-project' : 'no-matching-rule';
 }
 
+/** A blank command, or one that is only a comment: nothing to judge, so no rule can allow it. */
+function judgeNoCommand(input: { command: string }, docs: ScopedDocs): PermissionResult {
+  const signature = { base: '', fullSignature: '', isExactMatchOnly: true };
+  const result = resultFromCombined(evaluateSignature(signature, docs, input), 'Bash', input);
+  if (result.decision === 'ask') result.prompt.suggestedRules = [];
+  return result;
+}
+
 /** `commandCwd`: the folder the provider runs this command in, never the model's input. */
 export function checkBash(
   input: { command: string },
@@ -353,6 +361,7 @@ export function checkBash(
   commandCwd?: string,
 ): PermissionResult {
   const subs = splitCommand(input.command);
+  if (subs.length === 0) return judgeNoCommand(input, docs);
   const ctx: RedirectContext = { roots: { projectRoot, executionRoot, cwd: commandCwd }, subs };
 
   if (subs.length > SUBCOMMAND_CAP) {

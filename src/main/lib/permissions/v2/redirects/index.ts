@@ -5,7 +5,7 @@ import * as nodeOs from 'node:os';
 import * as nodePath from 'node:path';
 import { z } from 'zod';
 import { resolveForContainment } from '../../path-check';
-import { extractSignature, type SubCommand } from '../bash-parser';
+import { extractSignature, type SubCommand, WORD_OR_GLOB } from '../bash-parser';
 
 /** `cwd`: where the provider says the command runs (the Claude hook or Codex), never model input. */
 export type RedirectRoots = { projectRoot: string; executionRoot?: string; cwd?: string };
@@ -19,7 +19,6 @@ const DEV_FD = /^\/dev\/fd\/\d+$/;
 const WRITE_SINKS = new Set(['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty']);
 const TEMP_DIRS = ['/tmp', '/private/tmp', '/var/tmp'];
 const BACKGROUND = z.object({ op: z.literal('&') });
-const WORD_OR_GLOB = z.union([z.string(), z.object({ op: z.literal('glob') })]);
 /** Commands that cannot create links, move files or change folder, so they cannot change where a
  * redirect elsewhere in the same command lands. Anything else might (`tar`, `git`, `cd`, a script). */
 const INERT_COMMANDS = new Set([
@@ -101,9 +100,9 @@ function runsInBackground(sub: SubCommand): boolean {
 }
 
 /** Redirects open before their command runs, so they're judgeable only if every earlier or
- * piped-into part is inert and nothing runs in the background. */
+ * piped-into part is inert, nothing runs in the background and no loop can bring a later part first. */
 export function redirectSettled(subs: readonly SubCommand[], index: number): boolean {
-  if (subs.some(runsInBackground)) return false;
+  if (subs.some((sub) => sub.compound || runsInBackground(sub))) return false;
   let pipedInto = subs[index]?.pipesOn ?? false;
   return subs.every((sub, j) => {
     if (j <= index) return j === index || isInert(sub);

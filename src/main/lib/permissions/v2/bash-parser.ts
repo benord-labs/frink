@@ -6,6 +6,16 @@
 
 import { type ParseEntry, parse } from 'shell-quote';
 import { z } from 'zod';
+import {
+  type Chunk,
+  LIVE_HEREDOC,
+  maskText,
+  ODD_NAME,
+  type Open,
+  splitRaw,
+  toShellQuoteText,
+  UNSURE,
+} from './shell-text';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -25,11 +35,13 @@ export type SubCommand = {
    * backticks, heredocs (`<<`), process substitution (`<(...)`/`>(...)`).
    * Detection is regex-on-raw because shell-quote@1.8.3 returns `''` for
    * positional args (does NOT emit `{op:'expand', pattern:'1'}` as the
-   * source ticket claims).
+   * source ticket claims). Also true when the text cannot be read with certainty.
    */
   hasExpansion: boolean;
   /** Its output feeds the next part through `|`, so the two run at the same time. */
   pipesOn: boolean;
+  /** The command holds a word like `do` or `if`, so this part may run again or not at all. */
+  compound: boolean;
 };
 
 export type Signature = {
@@ -88,15 +100,17 @@ const FLAGS_WITH_VALUES = new Set([
  * - positional `$1` / `${1}`
  * - named `$var` / `${VAR}` (mixed case, since bash allows lowercase)
  * - special params `$$ $? $@ $* $# $! $- $_`
- * - command sub `$(...)`
+ * - arithmetic `$[...]`, command sub `$(...)` and bash 5.3's `${ ...; }`
  * - backticks
  * - heredocs `<<`
  * - process sub `<(...)` `>(...)`
  */
-const EXPANSION_REGEX = /(?:\$\{?\d+\}?|\$\{?[a-zA-Z_]\w*\}?|\$[$?@*#!_-]|\$\(|`|<<|<\(|>\()/;
+const EXPANSION_REGEX = /\$[\w{([?$@*#!-]|`|<<|[<>]\(/;
 
 // Bash env-assignment grammar: identifier = anything. Mixed case allowed.
 const ENV_TOKEN_REGEX = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/;
+/** Any assignment, such as `X=1`, `X+=1` or `X[0]=1`. */
+const ASSIGNMENT = /^\w+(?:\[[^\]]*\])?\+?=/;
 
 /**
  * Heads whose argument is shell code in one opaque token, so `Bash(eval:*)` would
@@ -110,6 +124,8 @@ const EVAL_LIKE_HEADS = new Set([
   'zmodload',
   'zcompile',
   'autoload',
+  'function',
+  'repeat',
 ]);
 
 /**
@@ -148,121 +164,37 @@ function maskSingleQuoted(raw: string): string {
   return out;
 }
 
-/**
- * Like maskSingleQuoted but blanks BOTH single- and double-quoted runs.
- * Used only to locate heredoc `<<` openers: a `<<` inside any quoted string
- * (e.g. `awk "x<<4"`) is not a redirection operator, so it must not be matched.
- * Length-preserving so opener indices map back onto the raw line verbatim.
- */
-export function maskQuoted(raw: string): string {
-  let out = '';
-  let inSingle = false;
-  let inDouble = false;
-  let escapeNext = false;
-  for (const ch of raw) {
-    if (escapeNext) {
-      out += inSingle || inDouble ? ' ' : ch;
-      escapeNext = false;
-      continue;
-    }
-    if (ch === '\\' && !inSingle) {
-      out += ch;
-      escapeNext = true;
-      continue;
-    }
-    if (!inDouble && ch === "'") {
-      inSingle = !inSingle;
-      out += ch;
-      continue;
-    }
-    if (!inSingle && ch === '"') {
-      inDouble = !inDouble;
-      out += ch;
-      continue;
-    }
-    out += inSingle || inDouble ? ' ' : ch;
-  }
-  return out;
-}
-
-/**
- * Quote-aware raw splitter. Walks the command character-by-character tracking
- * single/double quote and backslash-escape state. When NOT inside quotes, splits
- * on `&&` `||` `;` `|` and a bare newline/CR (escaped newline = continuation).
- */
-function splitRaw(command: string): { raw: string; pipesOn: boolean }[] {
-  const out: { raw: string; pipesOn: boolean }[] = [];
-  let buf = '';
-  let inSingle = false;
-  let inDouble = false;
-  let escapeNext = false;
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i];
-    if (escapeNext) {
-      buf += ch;
-      escapeNext = false;
-      continue;
-    }
-    if (ch === '\\' && !inSingle) {
-      buf += ch;
-      escapeNext = true;
-      continue;
-    }
-    if (!inDouble && ch === "'") {
-      inSingle = !inSingle;
-      buf += ch;
-      continue;
-    }
-    if (!inSingle && ch === '"') {
-      inDouble = !inDouble;
-      buf += ch;
-      continue;
-    }
-    if (!inSingle && !inDouble) {
-      const next = command[i + 1];
-      if ((ch === '&' && next === '&') || (ch === '|' && next === '|')) {
-        out.push({ raw: buf, pipesOn: false });
-        buf = '';
-        i++;
-        continue;
-      }
-      if (ch === ';' || ch === '|' || ch === '\n' || ch === '\r') {
-        out.push({ raw: buf, pipesOn: ch === '|' });
-        buf = '';
-        continue;
-      }
-    }
-    buf += ch;
-  }
-  out.push({ raw: buf, pipesOn: false });
-  return out.map((c) => ({ ...c, raw: c.raw.trim() })).filter((c) => c.raw.length > 0);
-}
-
-type HeredocOpener = { start: number; end: number; delim: string; stripTabs: boolean };
+type HeredocOpener = {
+  start: number;
+  end: number;
+  delim: string;
+  stripTabs: boolean;
+  quoted: boolean;
+};
 
 /**
  * Anchored at a `<<`: matches the operator + delimiter — `<<EOF`, `<<-EOF`,
  * `<< EOF`, `<<'EOF'`, `<<"EOF"`. The delimiter must be a letter-initial
  * bareword (rejects the `1<<4` left-shift's `4` and `}'`). Read off the RAW
  * line (not the quote-masked copy) so the delimiter inside `<<'EOF'` survives.
+ * It must end the word: `<<E"O"F` closes on `EOF`, not on `E`.
  */
-const HEREDOC_DELIM_REGEX = /^<<(-?)[ \t]*(['"]?)([A-Za-z_]\w*)\2/;
+const HEREDOC_DELIM_REGEX = /^<<(-?)[ \t]*(['"]?)([A-Za-z_]\w*)\2(?=[\s;&|<>()]|$)/;
 /** Leading tabs a `<<-` closer may be indented with. */
 const LEADING_TABS_REGEX = /^\t+/;
-/** Trailing CR so a CRLF (`EOF\r`) closer still matches on Windows-authored commands. */
-const TRAILING_CR_REGEX = /\r$/;
+/** What the shell runs inside the body of a heredoc with an unquoted delimiter. */
+const BODY_COMMAND_REGEX = /`|\$\(|\$\{[\s|]/;
 
 /**
  * Locate the single heredoc opener on one command line. `<<` positions are
- * found in a both-quote masked copy (so a `<<` inside a quoted arg, e.g.
+ * found in the masked copy (so a `<<` inside a comment or a quoted arg, e.g.
  * `awk "x<<4"`, is never seen), but the delimiter is parsed from the raw line
  * so a quoted delimiter `<<'EOF'` still resolves. A digit immediately before
  * `<<` (the C left-shift `1<<4`) is rejected. Returns the operator span
  * [start,end) so callers excise only the `<<delim` token and keep any trailing
  * command. Returns null unless EXACTLY one opener is present.
  */
-function findHeredocOpener(line: string): HeredocOpener | null {
-  const masked = maskQuoted(line);
+function findHeredocOpener(line: string, masked: string): HeredocOpener | null {
   let found: HeredocOpener | null = null;
   for (let k = masked.indexOf('<<'); k !== -1; k = masked.indexOf('<<', k + 2)) {
     const prev = line[k - 1];
@@ -270,9 +202,56 @@ function findHeredocOpener(line: string): HeredocOpener | null {
     const m = HEREDOC_DELIM_REGEX.exec(line.slice(k));
     if (!m) continue;
     if (found) return null; // >1 opener on the line — conservative skip
-    found = { start: k, end: k + m[0].length, delim: m[3], stripTabs: m[1] === '-' };
+    found = {
+      start: k,
+      end: k + m[0].length,
+      // To the shell a CR is part of the word, so a CRLF opener closes only on a CRLF line.
+      delim: line[k + m[0].length] === '\r' ? `${m[3]}\r` : m[3],
+      stripTabs: m[1] === '-',
+      quoted: m[2] !== '',
+    };
   }
   return found;
+}
+
+/** A line whose last backslash is not itself escaped, so the shell joins the next one to it. */
+const JOINS_NEXT = /(?<!\\)(?:\\\\)*\\$/;
+
+/** The line that closes a heredoc: one exactly equal to its delimiter, after any joined lines. */
+function findCloser(lines: string[], from: number, opener: HeredocOpener): number {
+  let joined = '';
+  for (let at = from; at < lines.length; at++) {
+    const text = joined + lines[at];
+    const line = opener.stripTabs ? text.replace(LEADING_TABS_REGEX, '') : text;
+    if (line === opener.delim) return at;
+    // Past the delimiter's length it can't match, so the rest need not be kept.
+    const joins = !opener.quoted && JOINS_NEXT.test(lines[at]);
+    joined = joins ? line.slice(0, -1).slice(0, opener.delim.length + 1) : '';
+  }
+  return -1;
+}
+
+/** How many brackets are still open since a `((`, `$[` or `a[`; 0 outside arithmetic. */
+function arithmeticDepth(masked: string, depth: number): number {
+  for (const [bracket] of masked.matchAll(/\(\(|[\w$]\[|[()[\]]/g)) {
+    if (bracket === ')' || bracket === ']') depth = Math.max(0, depth - 1);
+    else if (depth > 0 || bracket.length > 1) depth += bracket === '((' ? 2 : 1;
+  }
+  return depth;
+}
+
+/** An unquoted body runs its substitutions. */
+function bodyIsLive(lines: string[], opener: HeredocOpener): boolean {
+  return !opener.quoted && BODY_COMMAND_REGEX.test(lines.join('\n').replace(/\\[^]/g, ''));
+}
+
+/**
+ * The opener line without its `<<delim` token; the text before AND after it stays. A live body
+ * leaves a mark in its place that no allow rule matches and that is no argument.
+ */
+function dropHeredoc(line: string, opener: HeredocOpener, body: string[]): string {
+  const stand = bodyIsLive(body, opener) ? ` ${LIVE_HEREDOC} ` : '';
+  return (line.slice(0, opener.start) + stand + line.slice(opener.end)).trimEnd();
 }
 
 /**
@@ -285,29 +264,26 @@ function findHeredocOpener(line: string): HeredocOpener | null {
  * Conservative: no opener / no closer / >1 opener per line → returned unchanged,
  * so the command keeps today's exact-match-only treatment.
  */
-function exciseHeredocBodies(command: string): string {
+function exciseHeredocBodies(command: string, hashComments = false): string {
   if (!command.includes('<<')) return command;
   const lines = command.split('\n');
   const out: string[] = [];
+  let open: Open = '';
+  let arithmetic = 0;
   for (let i = 0; i < lines.length; i++) {
-    const opener = findHeredocOpener(lines[i]);
-    if (!opener) {
+    const line = maskText(lines[i], { startsIn: open, hashComments });
+    open = line.open === '#' ? '' : line.open;
+    // The body starts after the whole command line, so an unfinished line hides where.
+    const unfinished = open !== '' || lines[i].endsWith('\\');
+    const opener = unfinished ? null : findHeredocOpener(lines[i], line.masked);
+    const before = arithmeticDepth(line.masked.slice(0, opener?.start), arithmetic);
+    arithmetic = arithmeticDepth(line.masked, arithmetic);
+    // In arithmetic `<<` shifts a number, and after a `#` it may be a comment.
+    if (!opener || before > 0 || line.masked.slice(0, opener.start).includes(UNSURE)) {
       out.push(lines[i]);
       continue;
     }
-    let closerIdx = -1;
-    for (let j = i + 1; j < lines.length; j++) {
-      // Bash closes only on a line that EXACTLY equals the delimiter — leading
-      // tabs are stripped for `<<-` only, never spaces; `.trim()` would over-
-      // match an indented body line and close the heredoc early. Tolerate a
-      // trailing CR so a Windows-authored CRLF closer still matches.
-      const bare = lines[j].replace(TRAILING_CR_REGEX, '');
-      const candidate = opener.stripTabs ? bare.replace(LEADING_TABS_REGEX, '') : bare;
-      if (candidate === opener.delim) {
-        closerIdx = j;
-        break;
-      }
-    }
+    const closerIdx = findCloser(lines, i + 1, opener);
     if (closerIdx === -1) {
       // Unterminated heredoc — bash consumes the rest as its (opaque) body, so
       // append it FLATTENED (splitRaw separates on a newline, which would burst
@@ -316,8 +292,7 @@ function exciseHeredocBodies(command: string): string {
       out.push(lines.slice(i).join(' ').split('\r').join(' '));
       break;
     }
-    // Drop the `<<delim` token only; keep text before AND after it on the line.
-    out.push((lines[i].slice(0, opener.start) + lines[i].slice(opener.end)).trimEnd());
+    out.push(dropHeredoc(lines[i], opener, lines.slice(i + 1, closerIdx)));
     i = closerIdx; // skip the body lines + the closer line
   }
   return out.join('\n');
@@ -391,59 +366,59 @@ function findSubstitutionEnd(
   return -1;
 }
 
-type StripRange = { start: number; end: number };
-
 /**
- * Validate one regex candidate into a strippable range, or null. The opener
+ * Validate one regex candidate: the index just past its closing `)`, or -1. The opener
  * line must end right after the delimiter — trailing content (e.g.
  * `; rm -rf /`) means this is not the simple safe pattern.
  */
-function matchSafeHeredocRange(command: string, match: RegExpExecArray): StripRange | null {
-  if (match.index > 0 && command[match.index - 1] === '\\') return null; // escaped \$( is literal
+function safeHeredocEnd(command: string, match: RegExpExecArray): number {
+  if (match.index > 0 && command[match.index - 1] === '\\') return -1; // escaped \$( is literal
   const delimiter = match[2] || match[3];
-  if (!delimiter) return null;
+  if (!delimiter) return -1;
   const operatorEnd = match.index + match[0].length;
   const openLineEnd = command.indexOf('\n', operatorEnd);
-  if (openLineEnd === -1) return null;
-  if (!HORIZONTAL_WS_ONLY_REGEX.test(command.slice(operatorEnd, openLineEnd))) return null;
-  const end = findSubstitutionEnd(command, openLineEnd + 1, delimiter, match[1] === '-');
-  return end === -1 ? null : { start: match.index, end };
+  if (openLineEnd === -1) return -1;
+  if (!HORIZONTAL_WS_ONLY_REGEX.test(command.slice(operatorEnd, openLineEnd))) return -1;
+  return findSubstitutionEnd(command, openLineEnd + 1, delimiter, match[1] === '-');
 }
 
+/** A heredoc opener left in the text: what follows may be its body. */
+const OPEN_HEREDOC = /(?<!<)<<(?!<)/;
+/** A plain word put where a substitution was, to see what the shell would read it as. */
+const STAND_IN = 'frink_stand_in';
+
 /**
- * A range opening inside another means the regex matched literal text inside
- * an outer quoted body — stripping both corrupts indices and can silently
- * drop a suffix.
+ * Whether a word at the end of `text` is only an argument: not the command itself, a value
+ * assigned to a variable, or where a redirect goes, since there its content decides what happens.
  */
-function hasNestedRange(ranges: StripRange[]): boolean {
-  return ranges.some((outer) =>
-    ranges.some((inner) => inner !== outer && inner.start > outer.start && inner.start < outer.end),
-  );
+function endsInArgument(text: string): boolean {
+  const before = exciseHeredocBodies(text);
+  const { masked, open } = maskText(before);
+  if ((open && open !== '"') || OPEN_HEREDOC.test(masked)) return false;
+  const sub = readChunk(splitRaw(before + STAND_IN + open).slice(-1)[0]);
+  const { base } = extractSignature(sub);
+  // A redirect's target is not among the tokens.
+  if (sub.hasExpansion || !JSON.stringify(sub.tokens).includes(STAND_IN)) return false;
+  return base !== '' && !base.includes(STAND_IN) && !ASSIGNMENT.test(base);
 }
 
 export function stripSafeHeredocSubstitutions(command: string): string | null {
-  const ranges: StripRange[] = [];
+  let result = '';
+  let cursor = 0;
   let candidates = 0;
   for (const match of command.matchAll(SAFE_HEREDOC_SUB_REGEX)) {
     if (++candidates > MAX_SAFE_HEREDOC_CANDIDATES) return null;
-    const range = matchSafeHeredocRange(command, match);
-    if (range) ranges.push(range);
+    const end = safeHeredocEnd(command, match);
+    if (end === -1) continue;
+    // Opens inside the last one: that text was literal, so stay exact-match-only.
+    if (match.index < cursor) return null;
+    const before = result + command.slice(cursor, match.index);
+    if (!endsInArgument(before)) continue;
+    // Unquoted, an empty string keeps the place, so the text around it does not join up.
+    result = maskText(before).open ? before : `${before}''`;
+    cursor = end;
   }
-  if (ranges.length === 0) return null;
-  if (hasNestedRange(ranges)) return null; // stays exact-match-only
-
-  // Argument-position guard: with no command word before the first `$(`, the
-  // heredoc body's output IS the command (`$(cat <<'EOF'\nrm -rf ~\nEOF\n)`
-  // executes `rm -rf ~`) — and stripping it would leave zero subcommands,
-  // which checkBash treats as allow. Command-name position stays exact-match-only.
-  // (matchAll yields ascending indices, so ranges[0] is the first.)
-  if (command.slice(0, ranges[0].start).trim().length === 0) return null;
-
-  let result = command;
-  for (let i = ranges.length - 1; i >= 0; i--) {
-    result = result.slice(0, ranges[i].start) + result.slice(ranges[i].end);
-  }
-  return result;
+  return cursor === 0 ? null : result + command.slice(cursor);
 }
 
 /**
@@ -513,70 +488,85 @@ function stripRedirections(tokens: ParseEntry[]): {
   return { rest, redirections };
 }
 
+const OPEN_PAREN = z.object({ op: z.literal('(') });
+const CLOSE_PAREN = z.object({ op: z.literal(')') });
+/** A plain word, or one holding a wildcard. */
+export const WORD_OR_GLOB = z.union([
+  z.string().transform((text) => ({ text, wildcard: false })),
+  z.object({ op: z.literal('glob'), pattern: z.string() }).transform(({ pattern }) => ({
+    text: pattern,
+    wildcard: true,
+  })),
+]);
+
+/**
+ * A word after a closing `)` is a command of its own (`x) rm f`, `ls() { rm f`), and a `(`
+ * after a word can hold one: zsh runs the text in `ls *(e:'rm f':)`.
+ */
+function hidesCommandInParens(tokens: ParseEntry[]): boolean {
+  const isWord = (t: ParseEntry) => WORD_OR_GLOB.safeParse(t).success;
+  const word = tokens.findIndex(isWord);
+  const close = tokens.findIndex((t) => CLOSE_PAREN.safeParse(t).success);
+  return (
+    (word !== -1 && tokens.slice(word).some((t) => OPEN_PAREN.safeParse(t).success)) ||
+    (close !== -1 && tokens.slice(close).some(isWord))
+  );
+}
+
+function readChunk({ raw, masked, pipesOn, compound }: Chunk): SubCommand {
+  const part = { raw, pipesOn, compound };
+  let tokens: ParseEntry[];
+  try {
+    tokens = parse(toShellQuoteText(raw, masked));
+  } catch {
+    // shell-quote throws on malformed `${` substitutions. Surface as exact-only.
+    return { ...part, tokens: [], redirections: [], envAssignments: {}, hasExpansion: true };
+  }
+  const { rest: noEnv, envAssignments } = stripSafeEnvAssignments(tokens);
+  const { rest: noRedir, redirections } = stripRedirections(noEnv);
+  const hasExpansion =
+    EXPANSION_REGEX.test(maskSingleQuoted(raw)) ||
+    masked.includes(UNSURE) ||
+    hidesCommandInParens(noRedir);
+  return { ...part, tokens: noRedir, redirections, envAssignments, hasExpansion };
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
 export function splitCommand(command: string): SubCommand[] {
-  const trimmed = command.trim();
-  if (!trimmed) return [];
   // Strip provably-literal `$(cat <<'DELIM'…)` substitutions BEFORE excising
   // heredoc bodies: for a bare (unquoted-context) substitution the excise pass
   // would consume the body and break range detection. Then excise remaining
   // heredoc bodies: they are opaque stdin, and splitRaw would otherwise
   // mis-split a body containing `;`/`|` into phantom subcommands.
-  const cleaned = stripSafeHeredocSubstitutions(trimmed) ?? trimmed;
-  const rawChunks = splitRaw(exciseHeredocBodies(cleaned));
-  const subs: SubCommand[] = [];
-  for (const { raw, pipesOn } of rawChunks) {
-    if (!raw || raw.startsWith('#')) continue;
-    let tokens: ParseEntry[];
-    try {
-      tokens = parse(raw) as ParseEntry[];
-    } catch {
-      // shell-quote throws on malformed `${` substitutions. Surface as exact-only.
-      subs.push({
-        raw,
-        tokens: [],
-        redirections: [],
-        envAssignments: {},
-        hasExpansion: true,
-        pipesOn,
-      });
-      continue;
-    }
-    const masked = maskSingleQuoted(raw);
-    const hasExpansion = EXPANSION_REGEX.test(masked);
-    const { rest: noEnv, envAssignments } = stripSafeEnvAssignments(tokens);
-    const { rest: noRedir, redirections } = stripRedirections(noEnv);
-    subs.push({
-      raw,
-      tokens: noRedir,
-      redirections,
-      envAssignments,
-      hasExpansion,
-      pipesOn,
-    });
+  const cleaned = stripSafeHeredocSubstitutions(command) ?? command;
+  const parts = splitRaw(exciseHeredocBodies(cleaned));
+  if (maskText(cleaned).doubtful) {
+    // Checked both ways, so neither reading of that `#` can hide a command from a rule.
+    const seen = new Set(parts.map((part) => part.raw));
+    const others = splitRaw(exciseHeredocBodies(cleaned, true), true);
+    parts.push(...others.filter((part) => !seen.has(part.raw)));
   }
-  return subs;
+  return parts.map(readChunk);
 }
 
 export function extractSignature(sub: SubCommand): Signature {
-  const stringTokens = sub.tokens.filter((t): t is string => typeof t === 'string');
-  // Walk past unsafe `KEY=` tokens. (Safe ones were already stripped into envAssignments.)
-  let baseIdx = 0;
-  while (baseIdx < stringTokens.length && ENV_TOKEN_REGEX.test(stringTokens[baseIdx])) {
-    baseIdx++;
-  }
-  if (stringTokens.length === 0) {
-    // Keep the raw text: a command the tokenizer could not read (zsh-only forms
-    // like `${(%)x}`) is still approvable by a rule quoting it exactly.
+  const words = sub.tokens.flatMap((t) => WORD_OR_GLOB.safeParse(t).data ?? []);
+  // Walk past unsafe assignments. (Safe ones were already stripped into envAssignments.)
+  const firstName = words.findIndex((word) => !ASSIGNMENT.test(word.text));
+  const baseIdx = firstName === -1 ? words.length : firstName;
+  if (words.length === 0 || words[baseIdx]?.wildcard) {
+    // Keep the raw text: a command the tokenizer could not read (zsh-only forms like `${(%)x}`),
+    // or one named by a wildcard (`/bin/r?`), is still approvable by a rule quoting it exactly.
     return { base: '', fullSignature: sub.raw, isExactMatchOnly: true };
   }
-  const base = stringTokens[baseIdx] ?? '';
+  const base = words[baseIdx]?.text ?? '';
   let subcommand: string | undefined;
-  for (let i = baseIdx + 1; i < stringTokens.length; i++) {
-    const tok = stringTokens[i];
+  for (let i = baseIdx + 1; i < words.length; i++) {
+    const { text: tok, wildcard } = words[i];
+    if (wildcard) continue;
     if (tok.startsWith('-')) {
       if (FLAGS_WITH_VALUES.has(tok)) i++;
       continue;
@@ -586,7 +576,7 @@ export function extractSignature(sub: SubCommand): Signature {
   }
   // Expansion, an unsafe `KEY=` prefix and eval-like heads all keep base+subcommand
   // so an explicit prefix DENY still fires; exact-match-only stops a prefix ALLOW.
-  if (sub.hasExpansion || baseIdx > 0 || EVAL_LIKE_HEADS.has(base)) {
+  if (sub.hasExpansion || baseIdx > 0 || ODD_NAME.test(base) || EVAL_LIKE_HEADS.has(base)) {
     return { base, subcommand, fullSignature: sub.raw, isExactMatchOnly: true };
   }
   return {

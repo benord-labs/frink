@@ -409,11 +409,9 @@ describe('checkPermission — a store with no rules and a store that cannot be r
     expect(r).toEqual({ decision: 'deny', reason: { kind: 'db:unavailable' } });
   });
 
-  it('allows a command with no sub-commands to run — nothing to evaluate', async () => {
-    // Characterises the one command shape checkBash lets through on its own, so a
-    // change to that shape is visible rather than silent.
+  it('asks for a command with no sub-commands to run — nothing was checked', async () => {
     const r = await checkPermission(baseReq({ tool: 'Bash', input: { command: '   ' } }));
-    expect(r).toEqual({ decision: 'allow' });
+    expect(r).toMatchObject({ decision: 'ask', prompt: { suggestedRules: [] } });
   });
 
   it('denies a path tool too when the rule store cannot be read', async () => {
