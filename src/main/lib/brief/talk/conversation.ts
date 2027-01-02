@@ -28,6 +28,9 @@ export type ConversationDeps = LineHost & {
   held: Held;
   news: NewsSources;
   rowOfTab: (tab: OpenTab) => Promise<GatheredRow | null>;
+  /** What the person's words say to what waits for a yes; null when they are no answer to it, or
+   * nobody could tell. */
+  readAnswer: (ask: TalkAsk, said: string) => Promise<boolean | null>;
   /** Shows a chat in Frink's own window. */
   open: (target: TrayTarget) => void;
   /** Puts the panel away: the person is done. */
@@ -54,6 +57,11 @@ const LET_GO: Record<TalkAsk['kind'], string> = {
 function onStepFailed(error: Error) {
   log.warn('[talk] A confirmed step failed:', error);
   return { told: '', reason: 'Something went wrong. Try again.' };
+}
+
+function onNotRead(error: Error) {
+  log.warn('[talk] An answer was not read:', error);
+  return null;
 }
 
 type Tell = { claude: (note: string) => void; person: (text: string) => void };
@@ -143,7 +151,8 @@ export function openConversation(deps: ConversationDeps) {
       teller.addLine(`${chat} did not get that. ${reason}`);
     },
     // A person still speaking, or not answered yet, may be taking it back.
-    mayLeave: () => line.isClosed() || (!turn().person && turn().brain === 'idle'),
+    mayLeave: () =>
+      line.isClosed() || (!turn().person && !turn().reading && turn().brain === 'idle'),
   });
   /** Claude has begun to answer, so it has heard what it was told. */
   const onAnswer = (event: TurnEvent) => {
@@ -180,11 +189,21 @@ export function openConversation(deps: ConversationDeps) {
         return takeBack(acts, tell);
       case 'answer':
         return void answerAsk(acts, effect, tell);
+      case 'readAnswer':
+        return void readAnswer(effect.text);
       case 'tellNews':
         return void teller.tell();
       case 'end':
         return deps.hide();
     }
+  }
+
+  /** Reads it against what would really be done, not against how it was put to them. */
+  async function readAnswer(text: string): Promise<void> {
+    const ask = acts.asking();
+    const yes = ask && (await deps.readAnswer(ask, text).catch(onNotRead));
+    // Answered on the panel meanwhile, so this is not about what is asked now.
+    if (acts.asking()?.id === ask?.id) dispatch({ kind: 'read', text, yes });
   }
 
   function think({ text, unsure }: { text: string; unsure: boolean }): void {

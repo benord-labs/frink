@@ -56,6 +56,7 @@ function setup() {
       waitOf: async () => null,
     },
     rowOfTab: async () => null,
+    readAnswer: async () => null,
     open: () => undefined,
     isPanelShown: () => world.isShown,
     hide: () => undefined,
