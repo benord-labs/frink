@@ -60,4 +60,20 @@ describe('readAnswer', () => {
     expect(answer).toBeNull();
     expect(onText).not.toHaveBeenCalled();
   });
+
+  it('has the answer at once when Claude is slow to close', async () => {
+    const closes = Promise.withResolvers<void>();
+    async function* slow(): AsyncGenerator<SDKMessage> {
+      yield* framesOf(start, whole('Yes.'), done);
+      await closes.promise;
+    }
+    const answer = readAnswer(slow()).then((each) => each?.text);
+    const late = new Promise((resolve) => setTimeout(resolve, 1_000, 'too late'));
+    expect(await Promise.race([answer, late])).toBe('Yes.');
+    closes.resolve();
+  });
+
+  it('has none when Claude stopped halfway', async () => {
+    expect(await readAnswer(framesOf(start, words('It is '), whole('It is ')))).toBeNull();
+  });
 });

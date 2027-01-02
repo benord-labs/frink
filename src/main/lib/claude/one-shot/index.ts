@@ -55,10 +55,11 @@ export async function readAnswer(
       answer.text += textOf(message.message);
     } else if (message.type === 'result') {
       if (message.subtype !== 'success' || message.is_error) return null;
-      answer.structured = message.structured_output;
+      // Claude can take many seconds more to close, and the answer must not be lost to the time limit then.
+      return { ...answer, structured: message.structured_output };
     }
   }
-  return answer;
+  return null;
 }
 
 /** Starts Claude while the question is still on its way. */
@@ -92,7 +93,7 @@ export async function askClaudeOnce(
       },
     });
     const answer = await readAnswer(stream, onText);
-    return abortController.signal.aborted ? null : answer;
+    return signal.aborted ? null : answer;
   } catch (error) {
     if (!signal.aborted) log.warn('[claude-one-shot] failed', claudeErrorText(error));
     return null;
