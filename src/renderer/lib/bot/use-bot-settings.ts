@@ -55,6 +55,8 @@ function useInstructions() {
   const text = edit && (!edit.isSaved || edit.text === saved) ? edit.text : saved;
   return {
     instructions: text,
+    /** What was read from the saved text, so not while another is typed. */
+    staysOff: text === saved ? (home?.staysOff ?? []) : [],
     changeInstructions: (next: string): void => {
       const shown = edit && !edit.isSaved ? edit.shown : (text ?? '');
       keep({ text: next, shown, isSaved: false });

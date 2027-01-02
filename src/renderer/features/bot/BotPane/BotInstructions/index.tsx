@@ -10,6 +10,8 @@ export type BotInstructionsProps = {
   /** What it always keeps in mind; null until it is known. */
   instructions: string | null;
   onInstructions: (text: string) => void;
+  /** The sites it understood from them to keep off. */
+  staysOff: string[];
   /** Apps that need no yes, one sentence each. */
   always: BotAlways[];
   /** Takes back that its jobs need no yes. */
@@ -55,7 +57,7 @@ function AppRow({ app, onAskFirst, onTurnAppOff }: RowProps): ReactElement {
 
 /** Plain sentences it reads before every job. */
 export function BotInstructions(props: BotInstructionsProps): ReactElement {
-  const { instructions, onInstructions, always, onAskFirst, onTurnAppOff } = props;
+  const { instructions, onInstructions, staysOff, always, onAskFirst, onTurnAppOff } = props;
   return (
     <div className="flex h-full flex-col gap-2">
       <textarea
@@ -68,6 +70,11 @@ export function BotInstructions(props: BotInstructionsProps): ReactElement {
         className="block min-h-[200px] w-full flex-1 resize-none rounded-2xl bg-foreground/4 px-4 py-3.5 text-[15px] leading-6 text-foreground outline-none inset-ring inset-ring-transparent placeholder:text-muted-foreground focus:inset-ring-foreground/20"
         onChange={(event) => onInstructions(event.target.value)}
       />
+      {staysOff.length > 0 && (
+        <p className="px-4 text-xs text-muted-foreground wrap-anywhere">
+          In its tasks and jobs it stays off {staysOff.join(', ')}.
+        </p>
+      )}
       {always.length > 0 && (
         <ul aria-label="Always">
           {always.map((app) => (

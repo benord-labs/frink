@@ -1,3 +1,4 @@
+import log from 'electron-log';
 import { BOT_MEMORY_MAX } from '../../../../../shared/types/bot';
 import { botHost } from '../../host';
 import { readReplyTimes, saveReplyTimes } from '../../replies';
@@ -5,6 +6,7 @@ import { botChanged, startJobs } from '../../runner';
 import { asksToSend, saveAsksToSend } from '../../sends/setting';
 import { readKeeps } from '../../reader';
 import { jobsIn, readMemory, saveMemory, savePaused } from '../../store';
+import { knowRules } from '../avoid';
 import { newestFromOwner, saidLately, sentencesOf, theirWordsFor } from '../consent';
 import { readProfile, saveProfile } from '../store';
 import { assertNewest, needsYesToLine, ToolRefusal } from './refusal';
@@ -73,6 +75,8 @@ function keep(lines: string[]): void {
   }
   saveMemory(botHost.getDatabase(), text);
   botChanged();
+  // Read at once and not waited for, so the owner soon sees which sites it stays off.
+  knowRules().then(botChanged, (error) => log.warn('[bot] could not read its rules', error));
 }
 
 /** The line in the owner's own words, if they wrote it and still want it. */

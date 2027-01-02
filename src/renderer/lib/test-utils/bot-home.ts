@@ -13,6 +13,7 @@ export const BOT_HOME: BotHome = {
   needsLogin: false,
   live: null,
   instructions: '',
+  staysOff: [],
   replyTimes: BOT_REPLY_TIMES,
   asksToSend: false,
   always: [],

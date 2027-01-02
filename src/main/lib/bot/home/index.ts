@@ -36,6 +36,7 @@ import {
 } from '../store';
 import { PROOF } from '../tools';
 import { askKey, pendingJobs as jobsAsking, rulesFor } from './answers';
+import { sitesKeptOff } from './avoid';
 import { isFromOwner, noteShown, saidSince, wasShown } from './consent';
 import { dropGivenNow, limitForTurn, startGiven, stopGiven, takeGiven } from './given';
 import { homeHost } from './host';
@@ -252,6 +253,7 @@ export async function readBotHome(): Promise<BotHome> {
   const instructions = readMemory(botHost.getDatabase());
   const settings = {
     instructions,
+    staysOff: sitesKeptOff(),
     replyTimes: readReplyTimes(),
     asksToSend: asksToSend(botHost.getDatabase()),
     always: alwaysAllowed(),

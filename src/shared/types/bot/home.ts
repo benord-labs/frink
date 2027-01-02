@@ -172,6 +172,8 @@ export type BotHome = BotSummary & {
   live: BotLive | null;
   /** The owner's standing instructions, one on a line. */
   instructions: string;
+  /** The sites they keep it off in its tasks and jobs; none until they were read for one. */
+  staysOff: string[];
   /** When it answers people for the owner's apps. */
   replyTimes: BotReplyTimes;
   /** Whether the owner sees each message before it goes. */

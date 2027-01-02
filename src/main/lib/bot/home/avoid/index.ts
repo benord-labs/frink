@@ -82,6 +82,13 @@ export async function knowRules(): Promise<void> {
   if (readMemory(db) !== text) await knowRules();
 }
 
+/** The sites it keeps off, for the owner to see; none while their last change was not read yet. */
+export function sitesKeptOff(): string[] {
+  const db = botHost.getDatabase();
+  const { text, sites } = readStaysOff(db);
+  return text === readMemory(db) ? sites : [];
+}
+
 /** The longest part after a site's name that only says where it is, as in shop.com and shop.co.uk. */
 const PLACE_MAX = 3;
 

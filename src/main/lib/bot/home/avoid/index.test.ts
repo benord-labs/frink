@@ -142,6 +142,24 @@ describe('reading them', () => {
     expect(await refusalFor(BAZAAR)).toMatch('rule out');
   });
 
+  it('shows the owner the sites, and none that were read from other words', async () => {
+    const shown = async () => (await caller.home()).staysOff;
+    saveMemory(host.db, 'Basar nein danke');
+    host.means = () => 'bazaar.example';
+    expect(await shown()).toEqual([]);
+    await refusalFor(SHOP);
+    expect(await shown()).toEqual(['bazaar.example']);
+    saveMemory(host.db, 'Write short messages.');
+    expect(await shown()).toEqual([]);
+  });
+
+  it('reads a line the bot saved for them at once, with no task in between', async () => {
+    host.means = () => 'bazaar.example';
+    await host.say('Basar nein danke');
+    await host.use('remember', { text: 'Basar nein danke' });
+    await expect.poll(async () => (await caller.home()).staysOff).toEqual(['bazaar.example']);
+  });
+
   it('goes by what the owner added while it read the rest', async () => {
     const slow = Promise.withResolvers<string>();
     saveMemory(host.db, 'Write short messages.');
