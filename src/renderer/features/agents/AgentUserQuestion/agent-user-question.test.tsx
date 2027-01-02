@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { Ref } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PendingUserQuestions } from '../atoms';
+import type { PendingUserQuestion } from '../atoms';
 import {
   AgentUserQuestion,
   type AgentUserQuestionHandle,
@@ -59,7 +59,7 @@ const makeMultiQ = (question: string, labels: string[], multiSelect = false) => 
 const makeQuestion = (question: string, label: string, multiSelect = false) =>
   makeMultiQ(question, [label], multiSelect);
 
-const makePending = (questions: PendingUserQuestions['questions']): PendingUserQuestions => ({
+const makePending = (questions: PendingUserQuestion['questions']): PendingUserQuestion => ({
   subChatId: 'sub-1',
   parentChatId: 'parent-1',
   toolUseId: 'tool-1',
@@ -67,7 +67,7 @@ const makePending = (questions: PendingUserQuestions['questions']): PendingUserQ
 });
 
 const renderCard = (
-  questions: PendingUserQuestions['questions'],
+  questions: PendingUserQuestion['questions'],
   opts: { ref?: Ref<AgentUserQuestionHandle> } = {},
 ) => {
   const onAnswer = vi.fn();

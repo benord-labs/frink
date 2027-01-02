@@ -39,6 +39,17 @@ const RESOLUTION_LABELS: Record<ConflictResolution, string> = {
   skip: 'Skip',
 };
 
+/** Says how a batch with failures went: some items done, or none. */
+function toastBatchErrors(action: 'copy' | 'move', completedCount: number, failedCount: number) {
+  if (completedCount > 0) {
+    toast.warning(
+      `${action === 'copy' ? 'Copied' : 'Moved'} ${completedCount} item${completedCount > 1 ? 's' : ''}, ${failedCount} failed`,
+    );
+  } else {
+    toast.error(`${failedCount} item${failedCount > 1 ? 's' : ''} failed to ${action}`);
+  }
+}
+
 /** Segmented button group for picking a conflict resolution */
 const ResolutionPicker = ({
   value,
@@ -306,58 +317,23 @@ export function CrossProjectDropDialog({ dropInfo, onClose }: CrossProjectDropDi
       setBatchErrors([]);
 
       try {
-        if (action === 'copy') {
-          const result = await trpcClient.files.batchCrossProjectCopy.mutate(input);
-          if (result.conflicts.length > 0) {
-            setBatchConflicts(result.conflicts);
-            if (result.errors.length > 0) setBatchErrors(result.errors);
-            return; // Stay open for resolution
-          }
-          if (result.errors.length > 0) {
-            setBatchErrors(result.errors);
-            if (result.completed.length > 0) {
-              toast.warning(
-                `Copied ${result.completed.length} item${result.completed.length > 1 ? 's' : ''}, ${result.errors.length} failed`,
-              );
-            } else {
-              toast.error(
-                `${result.errors.length} item${result.errors.length > 1 ? 's' : ''} failed to copy`,
-              );
-            }
-          } else if (result.completed.length > 0) {
-            toast.success(
-              `Copied ${result.completed.length} item${result.completed.length > 1 ? 's' : ''}`,
-            );
-          } else {
-            toast('No items were copied');
-          }
+        const moved =
+          action === 'move' ? await trpcClient.files.batchCrossProjectMove.mutate(input) : null;
+        const result = moved ?? (await trpcClient.files.batchCrossProjectCopy.mutate(input));
+        const completedCount = result.completed.length;
+        if (result.errors.length > 0) setBatchErrors(result.errors);
+        if (result.conflicts.length > 0) {
+          setBatchConflicts(result.conflicts);
+          return; // Stay open for resolution
+        }
+        if (result.errors.length > 0) {
+          toastBatchErrors(action, completedCount, result.errors.length);
+        } else if (completedCount === 0) {
+          toast(`No items were ${action === 'copy' ? 'copied' : 'moved'}`);
+        } else if (moved) {
+          showBatchUndoToast(moved.completed, dropInfo.sourceProjectPath, dropInfo.destProjectPath);
         } else {
-          const result = await trpcClient.files.batchCrossProjectMove.mutate(input);
-          if (result.conflicts.length > 0) {
-            setBatchConflicts(result.conflicts);
-            if (result.errors.length > 0) setBatchErrors(result.errors);
-            return; // Stay open for resolution
-          }
-          if (result.errors.length > 0) {
-            setBatchErrors(result.errors);
-            if (result.completed.length > 0) {
-              toast.warning(
-                `Moved ${result.completed.length} item${result.completed.length > 1 ? 's' : ''}, ${result.errors.length} failed`,
-              );
-            } else {
-              toast.error(
-                `${result.errors.length} item${result.errors.length > 1 ? 's' : ''} failed to move`,
-              );
-            }
-          } else if (result.completed.length > 0) {
-            showBatchUndoToast(
-              result.completed,
-              dropInfo.sourceProjectPath,
-              dropInfo.destProjectPath,
-            );
-          } else {
-            toast('No items were moved');
-          }
+          toast.success(`Copied ${completedCount} item${completedCount > 1 ? 's' : ''}`);
         }
 
         utils.files.listDirectory.invalidate();

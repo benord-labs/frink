@@ -40,28 +40,15 @@ export function formatRelativeTime(iso: string): string {
     if (Number.isNaN(t)) return iso;
 
     const diffMs = Date.now() - t;
+    const isFuture = diffMs < 0;
+    const minutes = Math.floor(Math.abs(diffMs) / 60_000);
+    if (minutes < 1) return isFuture ? 'in <1m' : 'Just now';
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
+    if (days >= 7) return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
 
-    if (diffMs < 0) {
-      const absSec = Math.floor(Math.abs(diffMs) / 1000);
-      if (absSec < 60) return 'in <1m';
-      const diffMin = Math.floor(absSec / 60);
-      if (diffMin < 60) return `in ${diffMin}m`;
-      const diffHrs = Math.floor(diffMin / 60);
-      if (diffHrs < 24) return `in ${diffHrs}h`;
-      const diffDays = Math.floor(diffHrs / 24);
-      if (diffDays < 7) return `in ${diffDays}d`;
-      return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
-    }
-
-    const diffSec = Math.floor(diffMs / 1000);
-    if (diffSec < 60) return 'Just now';
-    const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return `${diffMin}m ago`;
-    const diffHrs = Math.floor(diffMin / 60);
-    if (diffHrs < 24) return `${diffHrs}h ago`;
-    const diffDays = Math.floor(diffHrs / 24);
-    if (diffDays < 7) return `${diffDays}d ago`;
-    return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
+    const amount = days > 0 ? `${days}d` : hours > 0 ? `${hours}h` : `${minutes}m`;
+    return isFuture ? `in ${amount}` : `${amount} ago`;
   } catch {
     return iso;
   }

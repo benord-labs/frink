@@ -8,11 +8,10 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { BaseEdge, EdgeLabelRenderer, type EdgeProps, getBezierPath } from '@xyflow/react';
 import { Plus, RotateCcw } from 'lucide-react';
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactElement, useMemo } from 'react';
 import { BACK_EDGE_CLEARANCE } from '../../../../../../shared/lib/flows/canvas-layout/constants';
 import { EdgeRemoveControl } from '../../EdgeRemoveControl';
-
-const HOVER_LEAVE_MS = 180;
+import { useEdgeHover } from '../../hooks/use-edge-hover';
 
 const EDGE_LABEL_CLASS =
   'nodrag nopan pointer-events-none flex items-center gap-1 rounded-full border border-border/70 bg-card px-2 py-0.5 text-xs font-medium text-muted-foreground';
@@ -82,41 +81,7 @@ export function FlowGraphEdge({
 }: EdgeProps): ReactElement {
   const d = data as FlowGraphEdgeData | undefined;
   const isBackEdge = d?.isBackEdge === true;
-  const [hovered, setHovered] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState(false);
-  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearLeaveTimer = useCallback(() => {
-    if (leaveTimerRef.current !== null) {
-      clearTimeout(leaveTimerRef.current);
-      leaveTimerRef.current = null;
-    }
-  }, []);
-
-  const setHoverPinned = useCallback(
-    (next: boolean) => {
-      clearLeaveTimer();
-      setHovered(next);
-    },
-    [clearLeaveTimer],
-  );
-
-  const scheduleHoverOff = useCallback(() => {
-    clearLeaveTimer();
-    leaveTimerRef.current = setTimeout(() => {
-      leaveTimerRef.current = null;
-      setHovered(false);
-      setPendingDelete(false);
-    }, HOVER_LEAVE_MS);
-  }, [clearLeaveTimer]);
-
-  useEffect(() => () => clearLeaveTimer(), [clearLeaveTimer]);
-
-  // When the edge is deselected (e.g. user clicks elsewhere), dismiss any
-  // pending confirmation so it doesn't linger in a stale visible state.
-  useEffect(() => {
-    if (!selected) setPendingDelete(false);
-  }, [selected]);
+  const { isActive, pendingDelete, setPendingDelete, hoverProps } = useEdgeHover(selected);
 
   const backEdgeSide: 'left' | 'right' = sourceHandleId === 'false' ? 'right' : 'left';
 
@@ -142,7 +107,7 @@ export function FlowGraphEdge({
   ]);
 
   const hasLabel = Boolean(label);
-  const showControls = (hovered || selected || pendingDelete) && (d?.onInsert || d?.onDelete);
+  const showControls = isActive && (d?.onInsert || d?.onDelete);
 
   const maxIter = d?.loopMaxIterations;
   const loopTooltip = isBackEdge
@@ -150,7 +115,7 @@ export function FlowGraphEdge({
     : undefined;
 
   return (
-    <g onMouseEnter={() => setHoverPinned(true)} onMouseLeave={() => scheduleHoverOff()}>
+    <g {...hoverProps}>
       <BaseEdge
         id={id}
         path={edgePath}
@@ -189,8 +154,7 @@ export function FlowGraphEdge({
               // EdgeLabelRenderer portal layer defaults to ignoring pointer events.
               pointerEvents: 'all',
             }}
-            onMouseEnter={() => setHoverPinned(true)}
-            onMouseLeave={() => scheduleHoverOff()}
+            {...hoverProps}
           >
             {d?.onInsert ? (
               <Button

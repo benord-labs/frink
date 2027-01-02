@@ -136,18 +136,13 @@ function AgentModeField({
 export function AgentConfig({
   node,
   flowSettings,
-  triggerBlockType,
   webhookTriggerIntegrationId,
-  predecessorBlockType,
-  predecessorOfPredecessorBlockType,
-  predecessorExpectedOutputs,
-  predecessorOfPredecessorExpectedOutputs,
-  ancestorFanOut,
-  nodeVariables,
   customNodesLoading = false,
   predecessorIsCustomNode = false,
   onConfigPatch,
+  ...upstreamContext
 }: Props): ReactElement {
+  const { triggerBlockType, nodeVariables } = upstreamContext;
   const c = cfg(node);
   const instructions = typeof c.instructions === 'string' ? c.instructions : '';
   const instructionsCommandName =
@@ -394,15 +389,7 @@ export function AgentConfig({
           It runs as its own task with its own chat while the flow moves on. Up to 5 can chain.
         </p>
       </div>
-      <AvailableVariables
-        triggerBlockType={triggerBlockType}
-        predecessorBlockType={predecessorBlockType}
-        predecessorOfPredecessorBlockType={predecessorOfPredecessorBlockType}
-        predecessorExpectedOutputs={predecessorExpectedOutputs}
-        predecessorOfPredecessorExpectedOutputs={predecessorOfPredecessorExpectedOutputs}
-        ancestorFanOut={ancestorFanOut}
-        nodeVariables={nodeVariables}
-      />
+      <AvailableVariables {...upstreamContext} />
     </div>
   );
 }

@@ -16,10 +16,9 @@ import {
   type EdgeProps,
   getBezierPath,
 } from '@xyflow/react';
-import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactElement } from 'react';
 import { EdgeRemoveControl } from '../../../../EdgeRemoveControl';
-
-const HOVER_LEAVE_MS = 180;
+import { useEdgeHover } from '../../../../hooks/use-edge-hover';
 
 export type BatchPlanEdgeData = {
   onDelete?: () => void;
@@ -44,40 +43,7 @@ export function BatchPlanEdge({
 }: EdgeProps<BatchPlanEdgeType>): ReactElement {
   const isEditable = data?.editable !== false;
 
-  const [hovered, setHovered] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState(false);
-  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearLeaveTimer = useCallback(() => {
-    if (leaveTimerRef.current !== null) {
-      clearTimeout(leaveTimerRef.current);
-      leaveTimerRef.current = null;
-    }
-  }, []);
-
-  const setHoverPinned = useCallback(
-    (next: boolean) => {
-      clearLeaveTimer();
-      setHovered(next);
-    },
-    [clearLeaveTimer],
-  );
-
-  const scheduleHoverOff = useCallback(() => {
-    clearLeaveTimer();
-    leaveTimerRef.current = setTimeout(() => {
-      leaveTimerRef.current = null;
-      setHovered(false);
-      setPendingDelete(false);
-    }, HOVER_LEAVE_MS);
-  }, [clearLeaveTimer]);
-
-  useEffect(() => () => clearLeaveTimer(), [clearLeaveTimer]);
-
-  // When edge is deselected, dismiss any pending confirmation.
-  useEffect(() => {
-    if (!selected) setPendingDelete(false);
-  }, [selected]);
+  const { isActive, pendingDelete, setPendingDelete, hoverProps } = useEdgeHover(selected);
 
   const [edgePath, labelX, labelY] = getBezierPath({
     sourceX,
@@ -88,10 +54,10 @@ export function BatchPlanEdge({
     targetPosition,
   });
 
-  const showControls = (hovered || selected || pendingDelete) && isEditable && data?.onDelete;
+  const showControls = isActive && isEditable && data?.onDelete;
 
   return (
-    <g onMouseEnter={() => setHoverPinned(true)} onMouseLeave={() => scheduleHoverOff()}>
+    <g {...hoverProps}>
       <BaseEdge
         id={id}
         path={edgePath}
@@ -109,8 +75,7 @@ export function BatchPlanEdge({
               transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
               pointerEvents: 'all',
             }}
-            onMouseEnter={() => setHoverPinned(true)}
-            onMouseLeave={() => scheduleHoverOff()}
+            {...hoverProps}
           >
             <EdgeRemoveControl
               noun="dependency"

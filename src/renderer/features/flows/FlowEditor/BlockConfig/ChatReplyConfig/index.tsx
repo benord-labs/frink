@@ -133,23 +133,17 @@ function ArtifactReplyFields({
 
 export function ChatReplyConfig({
   node,
-  triggerBlockType,
-  predecessorBlockType,
-  predecessorOfPredecessorBlockType,
-  predecessorExpectedOutputs,
-  predecessorOfPredecessorExpectedOutputs,
-  ancestorFanOut,
-  nodeVariables,
   customNodesLoading = false,
   predecessorIsCustomNode = false,
   onPatchLabel,
   onConfigPatch,
+  ...upstreamContext
 }: Props): ReactElement {
   const c = parseChatReplyTemplateConfig(cfg(node));
   const contentType = c.contentType ?? 'text';
   const replyFieldProps = {
     config: c,
-    nodeVariables,
+    nodeVariables: upstreamContext.nodeVariables,
     customNodesLoading,
     predecessorIsCustomNode,
     onConfigPatch,
@@ -189,15 +183,7 @@ export function ChatReplyConfig({
       ) : (
         <TextReplyField {...replyFieldProps} />
       )}
-      <AvailableVariables
-        triggerBlockType={triggerBlockType}
-        predecessorBlockType={predecessorBlockType}
-        predecessorOfPredecessorBlockType={predecessorOfPredecessorBlockType}
-        predecessorExpectedOutputs={predecessorExpectedOutputs}
-        predecessorOfPredecessorExpectedOutputs={predecessorOfPredecessorExpectedOutputs}
-        ancestorFanOut={ancestorFanOut}
-        nodeVariables={nodeVariables}
-      />
+      <AvailableVariables {...upstreamContext} />
       <p className="text-xs text-muted-foreground">
         Posts into the flow chat. Requires a Post-Task trigger (chat from the completed task) or an
         upstream Start Task on the same path so a chat session exists.

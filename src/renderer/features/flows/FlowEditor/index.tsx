@@ -14,7 +14,6 @@ import { isCustomNodeBlockType, isTriggerBlockType } from '../../../../shared/li
 import { findBackEdges } from '../../../../shared/lib/flow-graph-cycle';
 import {
   addEdgeToGraph,
-  addNodeToGraph,
   type FlowConnectionLike,
   reconcileNodeProjectsOnDefaultChange,
   removeEdgeFromGraph,
@@ -33,6 +32,7 @@ import {
 import {
   type FlowEdge,
   type FlowGraph,
+  type FlowNode,
   flowGraphsEqual,
   normalizeFlowGraph,
   validateGraph,
@@ -98,6 +98,32 @@ function sortedIncomingSourceIds(edges: FlowEdge[], targetId: string): string[] 
       return a.id.localeCompare(b.id);
     })
     .map((e) => e.source);
+}
+
+/** The step whose output reaches `nodeId`, walking past condition nodes, which pass output through. */
+function producerAbove(
+  nodes: FlowNode[],
+  edges: FlowEdge[],
+  nodeId: string | undefined,
+): FlowNode | undefined {
+  const visited = new Set<string>();
+  let currentId = nodeId;
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const parentId: string | undefined = sortedIncomingSourceIds(edges, currentId)[0];
+    const parent = nodes.find((n) => n.id === parentId);
+    if (parent?.blockType !== 'condition') return parent;
+    currentId = parentId;
+  }
+  return undefined;
+}
+
+/** The JSON stdout fields a `run_command` step declares, if any. */
+function runCommandOutputs(node: FlowNode | undefined): RunCommandExpectedOutputs | null {
+  if (node?.blockType !== 'run_command') return null;
+  const outputs = (node.config as RunCommandBlockConfig | undefined)?.expectedOutputs;
+  if (!outputs || typeof outputs !== 'object' || Object.keys(outputs).length === 0) return null;
+  return outputs as RunCommandExpectedOutputs;
 }
 
 /**
@@ -933,92 +959,16 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps): ReactElement {
     return id.length > 0 ? id : undefined;
   }, [graph.nodes]);
 
-  /**
-   * The block type of the immediate predecessor of the selected node (single-hop, no recursion).
-   * Used by the AvailableVariables panel to show which `{{previous.*}}` fields are available.
-   * Returns null when there is no predecessor or no selected node.
-   */
-  const predecessorBlockType = useMemo((): string | null => {
-    if (!selectedNodeId) return null;
-    const incomingSourceIds = sortedIncomingSourceIds(graph.edges, selectedNodeId);
-    if (incomingSourceIds.length === 0) return null;
+  /** The step before the selected one, and the step whose output reaches it through a loop or condition. */
+  const { predecessor, producer } = useMemo(() => {
     // If multiple predecessors, use the first after stable sort (merge nodes are uncommon in v1)
-    const predNode = graph.nodes.find((n) => n.id === incomingSourceIds[0]);
-    return predNode?.blockType ?? null;
-  }, [selectedNodeId, graph.nodes, graph.edges]);
-
-  /**
-   * Block type of the output-producing node upstream of the predecessor.
-   * Used by AvailableVariables to show `{{previous.currentItem.*}}` chips when
-   * the direct predecessor is `fan_out` (whose currentItem shape comes from its own predecessor).
-   * Walks past `condition` nodes since they are pass-through (they forward upstream outputs).
-   */
-  const predecessorOfPredecessorBlockType = useMemo((): string | null => {
-    if (!selectedNodeId) return null;
-    const predSourceIds = sortedIncomingSourceIds(graph.edges, selectedNodeId);
-    if (predSourceIds.length === 0) return null;
-
-    let currentId: string | undefined = predSourceIds[0];
-    const visited = new Set<string>();
-    while (currentId && !visited.has(currentId)) {
-      visited.add(currentId);
-      const parentSourceIds = sortedIncomingSourceIds(graph.edges, currentId);
-      if (parentSourceIds.length === 0) return null;
-      const parentNode = graph.nodes.find((n) => n.id === parentSourceIds[0]);
-      if (!parentNode) return null;
-      if (parentNode.blockType === 'condition') {
-        currentId = parentSourceIds[0];
-        continue;
-      }
-      return parentNode.blockType;
-    }
-    return null;
-  }, [selectedNodeId, graph.nodes, graph.edges]);
-
-  /**
-   * `expectedOutputs` from the immediate predecessor's config, when that predecessor is a
-   * `run_command` node. Passed to AvailableVariables so it can show declared JSON stdout fields.
-   */
-  const predecessorExpectedOutputs = useMemo((): RunCommandExpectedOutputs | null => {
-    if (!selectedNodeId) return null;
-    const predSourceIds = sortedIncomingSourceIds(graph.edges, selectedNodeId);
-    if (predSourceIds.length === 0) return null;
-    const predNode = graph.nodes.find((n) => n.id === predSourceIds[0]);
-    if (predNode?.blockType !== 'run_command') return null;
-    const config = predNode.config as RunCommandBlockConfig | undefined;
-    const eo = config?.expectedOutputs;
-    if (!eo || typeof eo !== 'object' || Object.keys(eo).length === 0) return null;
-    return eo as RunCommandExpectedOutputs;
-  }, [selectedNodeId, graph.nodes, graph.edges]);
-
-  /**
-   * `expectedOutputs` from two hops upstream (walking past condition nodes), when that node is
-   * `run_command`. Used when the immediate predecessor is `condition` (condition passthrough).
-   */
-  const predecessorOfPredecessorExpectedOutputs = useMemo((): RunCommandExpectedOutputs | null => {
-    if (!selectedNodeId) return null;
-    const predSourceIds = sortedIncomingSourceIds(graph.edges, selectedNodeId);
-    if (predSourceIds.length === 0) return null;
-
-    let currentId: string | undefined = predSourceIds[0];
-    const visited = new Set<string>();
-    while (currentId && !visited.has(currentId)) {
-      visited.add(currentId);
-      const parentSourceIds = sortedIncomingSourceIds(graph.edges, currentId);
-      if (parentSourceIds.length === 0) return null;
-      const parentNode = graph.nodes.find((n) => n.id === parentSourceIds[0]);
-      if (!parentNode) return null;
-      if (parentNode.blockType === 'condition') {
-        currentId = parentSourceIds[0];
-        continue;
-      }
-      if (parentNode.blockType !== 'run_command') return null;
-      const config = parentNode.config as RunCommandBlockConfig | undefined;
-      const eo = config?.expectedOutputs;
-      if (!eo || typeof eo !== 'object' || Object.keys(eo).length === 0) return null;
-      return eo as RunCommandExpectedOutputs;
-    }
-    return null;
+    const predecessorId = selectedNodeId
+      ? sortedIncomingSourceIds(graph.edges, selectedNodeId)[0]
+      : undefined;
+    return {
+      predecessor: graph.nodes.find((n) => n.id === predecessorId),
+      producer: producerAbove(graph.nodes, graph.edges, predecessorId),
+    };
   }, [selectedNodeId, graph.nodes, graph.edges]);
 
   /** Fan Out ownership is explicit, so loop variables never bleed into the continuation. */
@@ -1035,6 +985,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps): ReactElement {
     return { fanOutNodeId: owner.id, fanOutSourceBlockType: sourceBlockType };
   }, [selectedNodeId, graph.nodes, graph.edges]);
 
+  const predecessorBlockType = predecessor?.blockType ?? null;
   const predecessorIsCustomNode = Boolean(
     predecessorBlockType && isCustomNodeBlockType(predecessorBlockType),
   );
@@ -1330,11 +1281,9 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps): ReactElement {
                       triggerBlockType={triggerBlockType}
                       webhookTriggerIntegrationId={webhookTriggerIntegrationId}
                       predecessorBlockType={predecessorBlockType}
-                      predecessorOfPredecessorBlockType={predecessorOfPredecessorBlockType}
-                      predecessorExpectedOutputs={predecessorExpectedOutputs}
-                      predecessorOfPredecessorExpectedOutputs={
-                        predecessorOfPredecessorExpectedOutputs
-                      }
+                      predecessorOfPredecessorBlockType={producer?.blockType ?? null}
+                      predecessorExpectedOutputs={runCommandOutputs(predecessor)}
+                      predecessorOfPredecessorExpectedOutputs={runCommandOutputs(producer)}
                       ancestorFanOut={ancestorFanOut}
                       nodeVariables={selectedNodeVariables}
                       customNodesLoading={customNodesLoading}

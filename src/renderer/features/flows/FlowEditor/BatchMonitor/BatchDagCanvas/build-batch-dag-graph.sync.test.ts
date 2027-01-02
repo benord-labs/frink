@@ -1,11 +1,12 @@
 /**
  * Batch monitor DAG graph — topology memo contract (feature-completeness regression guard).
- * Status/progress must not change computeMonitorTopologyKey; BatchDagCanvas layer 3 merges live stages.
+ * Status/progress must not change computeTopologyKey; BatchDagCanvas layer 3 merges live stages.
  */
 
 import { describe, expect, it } from 'vitest';
 import type { BatchStageDetail } from '../../../../../../shared/types/flows/flow-batch';
-import { buildBatchMonitorGraph, computeMonitorTopologyKey } from './build-batch-dag-graph';
+import { computeTopologyKey } from '../../FlowRunHistoryPanel/BatchReportPanel/batch-stage-graph';
+import { buildBatchMonitorGraph } from './build-batch-dag-graph';
 import { MONITOR_NODE_HEIGHT, MONITOR_NODE_WIDTH } from './constants';
 
 function makeStage(
@@ -28,48 +29,12 @@ function makeStage(
   };
 }
 
-describe('computeMonitorTopologyKey', () => {
-  it('is unchanged when only status and run counts change (same ids and deps)', () => {
-    const a = [
-      makeStage({
-        id: '11111111-1111-4111-8111-111111111111',
-        status: 'running',
-        run_count: 5,
-        completed_count: 1,
-      }),
-    ];
-    const b = [
-      makeStage({
-        id: '11111111-1111-4111-8111-111111111111',
-        status: 'completed',
-        run_count: 5,
-        completed_count: 5,
-      }),
-    ];
-    expect(computeMonitorTopologyKey(a)).toBe(computeMonitorTopologyKey(b));
-  });
-
-  it('changes when depends_on_stage_ids changes', () => {
-    const root = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-    const leaf = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-    const linear = [
-      makeStage({ id: root, stage_number: 1 }),
-      makeStage({ id: leaf, stage_number: 2, depends_on_stage_ids: [root] }),
-    ];
-    const parallel = [
-      makeStage({ id: root, stage_number: 1 }),
-      makeStage({ id: leaf, stage_number: 2, depends_on_stage_ids: [] }),
-    ];
-    expect(computeMonitorTopologyKey(linear)).not.toBe(computeMonitorTopologyKey(parallel));
-  });
-});
-
 describe('buildBatchMonitorGraph', () => {
   it('embeds current stage snapshot in node data (callers must merge fresh stages when memoizing layout on topology only)', () => {
     const id = '11111111-1111-4111-8111-111111111111';
     const v1 = [makeStage({ id, status: 'running', completed_count: 0, run_count: 3 })];
     const v2 = [makeStage({ id, status: 'completed', completed_count: 3, run_count: 3 })];
-    expect(computeMonitorTopologyKey(v1)).toBe(computeMonitorTopologyKey(v2));
+    expect(computeTopologyKey(v1)).toBe(computeTopologyKey(v2));
     const g1 = buildBatchMonitorGraph(v1, null, () => {});
     const g2 = buildBatchMonitorGraph(v2, null, () => {});
     expect(g1.nodes[0]?.data.stage.status).toBe('running');

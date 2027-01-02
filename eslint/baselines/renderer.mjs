@@ -464,7 +464,6 @@ export const rendererStructureBaseline = [
   "lib/branch-normalization.ts",
   "lib/build-project.ts",
   "lib/button-shadow.ts",
-  "lib/codesandbox-constants.ts",
   "lib/copy-across-toast.test.ts",
   "lib/copy-across-toast.ts",
   "lib/flow-completion-chime.test.ts",

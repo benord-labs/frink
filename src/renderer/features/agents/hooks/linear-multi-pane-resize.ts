@@ -7,8 +7,8 @@
 export const LINEAR_MULTI_RESIZE_STEP = 0.05;
 export const LINEAR_MULTI_MIN_RATIO = 0.15;
 
-/** @returns new ratios array (mutates nothing) */
-export function growLinearMultiPaneRatios(
+/** A negative step shrinks the active pane. @returns new ratios array (mutates nothing) */
+export function resizeLinearMultiPaneRatios(
   ratios: readonly number[],
   activeIndex: number,
   n: number,
@@ -17,54 +17,10 @@ export function growLinearMultiPaneRatios(
 ): number[] {
   const next = [...ratios];
   if (next.length !== n || n < 2) return next;
-  const active = activeIndex;
-  if (active < n - 1) {
-    const i = active;
-    const j = active + 1;
-    const pairSum = (next[i] ?? 0) + (next[j] ?? 0);
-    let newI = (next[i] ?? 0) + step;
-    newI = Math.max(minRatio, Math.min(pairSum - minRatio, newI));
-    next[i] = newI;
-    next[j] = pairSum - newI;
-  } else {
-    const i = active - 1;
-    const j = active;
-    const pairSum = (next[i] ?? 0) + (next[j] ?? 0);
-    let newJ = (next[j] ?? 0) + step;
-    newJ = Math.max(minRatio, Math.min(pairSum - minRatio, newJ));
-    next[j] = newJ;
-    next[i] = pairSum - newJ;
-  }
-  return next;
-}
-
-/** @returns new ratios array (mutates nothing) */
-export function shrinkLinearMultiPaneRatios(
-  ratios: readonly number[],
-  activeIndex: number,
-  n: number,
-  step: number = LINEAR_MULTI_RESIZE_STEP,
-  minRatio: number = LINEAR_MULTI_MIN_RATIO,
-): number[] {
-  const next = [...ratios];
-  if (next.length !== n || n < 2) return next;
-  const active = activeIndex;
-  if (active < n - 1) {
-    const i = active;
-    const j = active + 1;
-    const pairSum = (next[i] ?? 0) + (next[j] ?? 0);
-    let newI = (next[i] ?? 0) - step;
-    newI = Math.max(minRatio, Math.min(pairSum - minRatio, newI));
-    next[i] = newI;
-    next[j] = pairSum - newI;
-  } else {
-    const i = active - 1;
-    const j = active;
-    const pairSum = (next[i] ?? 0) + (next[j] ?? 0);
-    let newJ = (next[j] ?? 0) - step;
-    newJ = Math.max(minRatio, Math.min(pairSum - minRatio, newJ));
-    next[j] = newJ;
-    next[i] = pairSum - newJ;
-  }
+  const neighbour = activeIndex < n - 1 ? activeIndex + 1 : activeIndex - 1;
+  const size = next[activeIndex] ?? 0;
+  const pairSum = size + (next[neighbour] ?? 0);
+  next[activeIndex] = Math.max(minRatio, Math.min(pairSum - minRatio, size + step));
+  next[neighbour] = pairSum - next[activeIndex];
   return next;
 }

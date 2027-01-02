@@ -348,57 +348,55 @@ const cyclePaneLayoutAction: AgentActionDefinition = {
   },
 };
 
-const growPaneAction: AgentActionDefinition = {
+/** Factory for actions that size or zoom panes, offered only while a split is open */
+function createSplitPaneAction({
+  run,
+  ...action
+}: Pick<AgentActionDefinition, 'id' | 'label' | 'description' | 'hotkey'> & {
+  run: (context: AgentActionContext) => void;
+}): AgentActionDefinition {
+  return {
+    ...action,
+    category: 'view',
+    isAvailable: (context) => (context.isSplitActive ?? false) && (context.paneCount ?? 0) >= 2,
+    handler: async (context) => {
+      run(context);
+      return { success: true };
+    },
+  };
+}
+
+const growPaneAction = createSplitPaneAction({
   id: 'grow-pane',
   label: 'Grow active pane',
   description: 'Give more space to the active pane (take from neighbors)',
-  category: 'view',
   hotkey: ['cmd+alt+right', 'cmd+alt+down'],
-  isAvailable: (context) => (context.isSplitActive ?? false) && (context.paneCount ?? 0) >= 2,
-  handler: async (context) => {
-    context.growPane?.();
-    return { success: true };
-  },
-};
+  run: (context) => context.growPane?.(),
+});
 
-const shrinkPaneAction: AgentActionDefinition = {
+const shrinkPaneAction = createSplitPaneAction({
   id: 'shrink-pane',
   label: 'Shrink active pane',
   description: 'Give less space to the active pane (give to neighbors)',
-  category: 'view',
   hotkey: ['cmd+alt+left', 'cmd+alt+up'],
-  isAvailable: (context) => (context.isSplitActive ?? false) && (context.paneCount ?? 0) >= 2,
-  handler: async (context) => {
-    context.shrinkPane?.();
-    return { success: true };
-  },
-};
+  run: (context) => context.shrinkPane?.(),
+});
 
-const resetPaneSizesAction: AgentActionDefinition = {
+const resetPaneSizesAction = createSplitPaneAction({
   id: 'reset-pane-sizes',
   label: 'Reset pane sizes',
   description: 'Reset all pane sizes to equal (snap to grid)',
-  category: 'view',
   hotkey: 'cmd+alt+r',
-  isAvailable: (context) => (context.isSplitActive ?? false) && (context.paneCount ?? 0) >= 2,
-  handler: async (context) => {
-    context.resetPaneSizes?.();
-    return { success: true };
-  },
-};
+  run: (context) => context.resetPaneSizes?.(),
+});
 
-const resetPaneZoomAction: AgentActionDefinition = {
+const resetPaneZoomAction = createSplitPaneAction({
   id: 'reset-pane-zoom',
   label: 'Reset pane zoom',
   description: 'Reset all pane zoom levels to 100%',
-  category: 'view',
   hotkey: 'cmd+alt+0',
-  isAvailable: (context) => (context.isSplitActive ?? false) && (context.paneCount ?? 0) >= 2,
-  handler: async (context) => {
-    context.resetPaneZoom?.();
-    return { success: true };
-  },
-};
+  run: (context) => context.resetPaneZoom?.(),
+});
 
 const zoomInGrowPaneAction: AgentActionDefinition = {
   id: 'zoom-in-grow-pane',
@@ -459,31 +457,21 @@ const pageZoomOutAction: AgentActionDefinition = {
   },
 };
 
-const zoomPaneInAction: AgentActionDefinition = {
+const zoomPaneInAction = createSplitPaneAction({
   id: 'zoom-pane-in',
   label: 'Zoom in current pane',
   description: 'Zoom in only the active pane content',
-  category: 'view',
   hotkey: 'cmd+alt+plus',
-  isAvailable: (context) => (context.isSplitActive ?? false) && (context.paneCount ?? 0) >= 2,
-  handler: async (context) => {
-    context.zoomPaneIn?.();
-    return { success: true };
-  },
-};
+  run: (context) => context.zoomPaneIn?.(),
+});
 
-const zoomPaneOutAction: AgentActionDefinition = {
+const zoomPaneOutAction = createSplitPaneAction({
   id: 'zoom-pane-out',
   label: 'Zoom out current pane',
   description: 'Zoom out only the active pane content',
-  category: 'view',
   hotkey: 'cmd+alt+minus',
-  isAvailable: (context) => (context.isSplitActive ?? false) && (context.paneCount ?? 0) >= 2,
-  handler: async (context) => {
-    context.zoomPaneOut?.();
-    return { success: true };
-  },
-};
+  run: (context) => context.zoomPaneOut?.(),
+});
 
 const closeSplitAction: AgentActionDefinition = {
   id: 'close-split',

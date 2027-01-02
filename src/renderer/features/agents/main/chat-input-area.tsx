@@ -143,6 +143,11 @@ const IDENTITY_COMPARED_PROPS = [
   'onRemoveDiffTextContext',
 ] as const satisfies readonly (keyof ChatInputAreaProps)[];
 
+/** Two lists with the same keys in the same order; a missing list counts as empty. */
+function sameBy<T>(prev: T[] = [], next: T[] = [], key: (item: T) => string): boolean {
+  return prev.length === next.length && prev.every((item, i) => key(item) === key(next[i]));
+}
+
 function arePropsEqual(prevProps: ChatInputAreaProps, nextProps: ChatInputAreaProps): boolean {
   if (IDENTITY_COMPARED_PROPS.some((key) => prevProps[key] !== nextProps[key])) {
     return false;
@@ -154,75 +159,18 @@ function arePropsEqual(prevProps: ChatInputAreaProps, nextProps: ChatInputAreaPr
     return false;
   }
 
-  // Compare textContexts array - by length and ids
-  if (!prevProps.textContexts || !nextProps.textContexts) {
-    return prevProps.textContexts === nextProps.textContexts;
-  }
-  if (prevProps.textContexts.length !== nextProps.textContexts.length) {
-    return false;
-  }
-  for (let i = 0; i < prevProps.textContexts.length; i++) {
-    if (prevProps.textContexts[i]?.id !== nextProps.textContexts[i]?.id) {
-      return false;
-    }
-  }
-
-  // Compare diffTextContexts array - by length and ids
-  const prevDiff = prevProps.diffTextContexts || [];
-  const nextDiff = nextProps.diffTextContexts || [];
-  if (prevDiff.length !== nextDiff.length) {
-    return false;
-  }
-  for (let i = 0; i < prevDiff.length; i++) {
-    if (prevDiff[i]?.id !== nextDiff[i]?.id) {
-      return false;
-    }
-  }
-
-  // Compare images array - by length and ids
-  if (!prevProps.images || !nextProps.images) {
-    return prevProps.images === nextProps.images;
-  }
-  if (prevProps.images.length !== nextProps.images.length) {
-    return false;
-  }
-  for (let i = 0; i < prevProps.images.length; i++) {
-    if (prevProps.images[i]?.id !== nextProps.images[i]?.id) {
-      return false;
-    }
-  }
-
-  // Compare pastedTexts array - by length and ids
-  const prevPasted = prevProps.pastedTexts || [];
-  const nextPasted = nextProps.pastedTexts || [];
-  if (prevPasted.length !== nextPasted.length) {
-    return false;
-  }
-  for (let i = 0; i < prevPasted.length; i++) {
-    if (prevPasted[i]?.id !== nextPasted[i]?.id) {
-      return false;
-    }
-  }
-
   // Compare messageTokenData - only re-render when token counts / cost actually change
   if (!messageTokenDataEqual(prevProps.messageTokenData, nextProps.messageTokenData)) {
     return false;
   }
 
-  // Compare changedFiles - by length and filePaths
-  if (!prevProps.changedFiles || !nextProps.changedFiles) {
-    return prevProps.changedFiles === nextProps.changedFiles;
-  }
-  if (prevProps.changedFiles.length !== nextProps.changedFiles.length) {
-    return false;
-  }
-  for (let i = 0; i < prevProps.changedFiles.length; i++) {
-    if (prevProps.changedFiles[i]?.filePath !== nextProps.changedFiles[i]?.filePath) {
-      return false;
-    }
-  }
-
-  return true;
+  return (
+    sameBy(prevProps.textContexts, nextProps.textContexts, (c) => c.id) &&
+    sameBy(prevProps.diffTextContexts, nextProps.diffTextContexts, (c) => c.id) &&
+    sameBy(prevProps.images, nextProps.images, (image) => image.id) &&
+    sameBy(prevProps.pastedTexts, nextProps.pastedTexts, (text) => text.id) &&
+    sameBy(prevProps.changedFiles, nextProps.changedFiles, (file) => file.filePath)
+  );
 }
 
 /**

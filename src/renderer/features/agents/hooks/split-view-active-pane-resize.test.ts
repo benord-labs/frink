@@ -59,4 +59,29 @@ describe('adjustActivePaneSplitRatios', () => {
     expect(out.ratios).toEqual(prev.ratios);
     expect(out.layout).toBe('grid');
   });
+
+  it.each([
+    // layout, active pane, the row and column side that pane sits on (null = spans that axis)
+    ['grid', 0, 0, 0],
+    ['grid', 1, 0, 1],
+    ['grid', 2, 1, 0],
+    ['grid', 3, 1, 1],
+    ['three-bottom', 0, 0, 0],
+    ['three-bottom', 1, 0, 1],
+    ['three-bottom', 2, 1, null],
+    ['three-right', 0, 0, 0],
+    ['three-right', 1, 1, 0],
+    ['three-right', 2, null, 1],
+  ] as const)('grows pane %s/%i along the axes it shares', (layout, active, row, col) => {
+    const chatIds = layout === 'grid' ? ['a', 'b', 'c', 'd'] : ['a', 'b', 'c'];
+    const even = { rows: [0.5, 0.5], cols: [0.5, 0.5] };
+    const out = adjustActivePaneSplitRatios(
+      { chatIds, ratios: [], activePaneIndex: active, layout, gridRatios: even },
+      'grow',
+    );
+    const grown = (pair: readonly number[] | undefined) =>
+      pair?.[0] === pair?.[1] ? null : (pair?.[0] ?? 0) > (pair?.[1] ?? 0) ? 0 : 1;
+    expect(grown(out.gridRatios?.rows)).toBe(row);
+    expect(grown(out.gridRatios?.cols)).toBe(col);
+  });
 });

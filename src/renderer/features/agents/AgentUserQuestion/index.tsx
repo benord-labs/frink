@@ -14,14 +14,14 @@ import { ChatMarkdownRenderer } from '../../../components/chat-markdown-renderer
 import { combineAnswer, hasOwnOtherOption } from '../../../lib/agent-chat/questions/answer-utils';
 import { useQuestionKeyboard } from '../../../lib/agent-chat/questions/use-question-keyboard';
 import { cn } from '../../../lib/utils';
-import type { PendingUserQuestions } from '../atoms';
+import type { PendingUserQuestion } from '../atoms';
 import { agentsChatComposerShellClass } from '../main/chat-composer-shell-classes';
 import { OptionRow } from './OptionRow';
 
 export { combineAnswer, hasOwnOtherOption } from '../../../lib/agent-chat/questions/answer-utils';
 
 type AgentUserQuestionProps = {
-  pendingQuestions: PendingUserQuestions;
+  pendingQuestions: PendingUserQuestion;
   onAnswer: (answers: Record<string, string>) => void;
   onSkip: () => void;
   /**

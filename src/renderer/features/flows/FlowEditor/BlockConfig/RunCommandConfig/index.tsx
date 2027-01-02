@@ -3,7 +3,7 @@
  */
 
 import { Input, Textarea } from '@benord-labs/frink-primitives';
-import { type ReactElement, useEffect, useMemo, useState } from 'react';
+import { type ReactElement, useEffect, useState } from 'react';
 import type { RunCommandWorkingDir } from '../../../../../../shared/types/flow';
 import {
   Select,
@@ -15,39 +15,21 @@ import {
 import { AvailableVariables } from '../AvailableVariables';
 import { NodeProjectRow } from '../NodeProjectRow';
 import { STEP_PROJECT_RULES } from '../node-project-resolution';
-import { cfg, FieldRow, type ProjectNodeConfigProps } from '../shared';
+import { cfg, FieldRow, jsonObjectText, type ProjectNodeConfigProps } from '../shared';
 import { useNodeProject } from '../../hooks/use-node-project-error';
-
-function expectedOutputsToText(c: Record<string, unknown>): string {
-  const eo = c.expectedOutputs;
-  if (eo !== undefined && typeof eo === 'object' && eo !== null && !Array.isArray(eo)) {
-    try {
-      return JSON.stringify(eo, null, 2);
-    } catch {
-      return '';
-    }
-  }
-  return '';
-}
 
 export function RunCommandConfig({
   node,
   flowSettings,
-  triggerBlockType,
-  predecessorBlockType,
-  predecessorOfPredecessorBlockType,
-  predecessorExpectedOutputs,
-  predecessorOfPredecessorExpectedOutputs,
-  ancestorFanOut,
-  nodeVariables,
   onPatchLabel,
   onConfigPatch,
   onOpenFlowSettings,
+  ...upstreamContext
 }: ProjectNodeConfigProps): ReactElement {
   const c = cfg(node);
   const command = typeof c.command === 'string' ? c.command : '';
   const projectId = typeof c.projectId === 'string' ? c.projectId : '';
-  const isPostTaskTrigger = triggerBlockType === 'post_task_trigger';
+  const isPostTaskTrigger = upstreamContext.triggerBlockType === 'post_task_trigger';
   const triggerWorktreeUnsupported =
     c.workingDirectory === 'trigger_worktree' && !isPostTaskTrigger;
 
@@ -64,8 +46,10 @@ export function RunCommandConfig({
       : 'project_root';
   const customPath = typeof c.customPath === 'string' ? c.customPath : '';
 
-  const expectedOutputsTextFromNode = useMemo(() => expectedOutputsToText(c), [c.expectedOutputs]);
-  const [expectedOutputsText, setExpectedOutputsText] = useState(() => expectedOutputsToText(c));
+  const expectedOutputsTextFromNode = jsonObjectText(node, 'expectedOutputs');
+  const [expectedOutputsText, setExpectedOutputsText] = useState(() =>
+    jsonObjectText(node, 'expectedOutputs'),
+  );
   const [expectedOutputsError, setExpectedOutputsError] = useState<string | null>(null);
   useEffect(() => {
     setExpectedOutputsText(expectedOutputsTextFromNode);
@@ -201,15 +185,7 @@ export function RunCommandConfig({
           className={`font-mono text-xs ${expectedOutputsError ? 'border-destructive' : ''}`}
         />
       </FieldRow>
-      <AvailableVariables
-        triggerBlockType={triggerBlockType}
-        predecessorBlockType={predecessorBlockType}
-        predecessorOfPredecessorBlockType={predecessorOfPredecessorBlockType}
-        predecessorExpectedOutputs={predecessorExpectedOutputs}
-        predecessorOfPredecessorExpectedOutputs={predecessorOfPredecessorExpectedOutputs}
-        ancestorFanOut={ancestorFanOut}
-        nodeVariables={nodeVariables}
-      />
+      <AvailableVariables {...upstreamContext} />
     </div>
   );
 }

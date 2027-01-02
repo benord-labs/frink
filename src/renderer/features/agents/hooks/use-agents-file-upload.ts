@@ -1,5 +1,6 @@
 // File upload hook for desktop app with base64 conversion for Claude API
 import { useCallback, useRef, useState } from 'react';
+import { fileToBase64 } from '../../../lib/utils/file-to-base64';
 
 export type UploadedImage = {
   id: string;
@@ -9,23 +10,6 @@ export type UploadedImage = {
   isLoading: boolean;
   mediaType?: string; // MIME type e.g. "image/png", "image/jpeg"
 };
-
-/**
- * Convert a File to base64 data
- */
-async function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const result = reader.result as string;
-      // Remove the data:image/xxx;base64, prefix
-      const base64 = result.split(',')[1];
-      resolve(base64 || '');
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
 
 /** Images travel inline; every other file goes to `onOtherFiles` (the pasted-file chips). */
 export function useAgentsFileUpload(onOtherFiles?: (files: File[]) => Promise<void>) {

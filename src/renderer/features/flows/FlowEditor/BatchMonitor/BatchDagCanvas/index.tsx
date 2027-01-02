@@ -13,10 +13,11 @@ import { type ReactElement, useMemo } from 'react';
 import type { BatchStageDetail } from '../../../../../../shared/types/flows/flow-batch';
 import { CanvasControls } from '../../CanvasControls';
 import { CanvasMiniMap } from '../../CanvasMiniMap';
+import { computeTopologyKey } from '../../FlowRunHistoryPanel/BatchReportPanel/batch-stage-graph';
 import { getEdgeStrokeColor } from '../../FlowRunHistoryPanel/BatchReportPanel/stage-status-styles';
 import { useCanvasFitView } from '../../hooks/useCanvasFitView';
 import { BatchMonitorStageNode } from './BatchMonitorStageNode';
-import { buildBatchMonitorGraph, computeMonitorTopologyKey } from './build-batch-dag-graph';
+import { buildBatchMonitorGraph } from './build-batch-dag-graph';
 import { MINIMAP_STAGE_THRESHOLD, MONITOR_FIT_VIEW_PADDING } from './constants';
 import { monitorMinimapNodeColor } from './monitorMinimapNodeColor';
 import { Spinner } from '../../../../../components/ui/spinner';
@@ -53,7 +54,7 @@ function BatchDagCanvasInner({
   const { resolvedTheme } = useTheme();
   // Layer 1: topology key — changes only when IDs/deps change.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const topologyKey = useMemo(() => computeMonitorTopologyKey(stages), [stages]);
+  const topologyKey = useMemo(() => computeTopologyKey(stages), [stages]);
 
   // Layer 2: dagre layout — expensive, keyed on topology only.
   // Status-only changes do not re-run dagre.

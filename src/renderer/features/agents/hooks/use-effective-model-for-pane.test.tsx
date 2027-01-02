@@ -113,15 +113,15 @@ describe('useEffectiveModelForPane — split isolation (regression: shared globa
       wrapper: storeWrapper(store),
     });
 
-    expect(pane0.current.lastSelectedModelId).toBe('sonnet');
-    expect(pane1.current.lastSelectedModelId).toBe('sonnet');
+    expect(pane0.current[0]).toBe('sonnet');
+    expect(pane1.current[0]).toBe('sonnet');
 
     act(() => {
-      pane0.current.setLastSelectedModelId('opus');
+      pane0.current[1]('opus');
     });
 
-    expect(pane0.current.lastSelectedModelId).toBe('opus');
-    expect(pane1.current.lastSelectedModelId).toBe('sonnet');
+    expect(pane0.current[0]).toBe('opus');
+    expect(pane1.current[0]).toBe('sonnet');
 
     const map = store.get(newChatPaneModelMapAtom);
     expect(map[0]).toBe('opus');
@@ -143,7 +143,7 @@ describe('useEffectiveModelForPane — single-pane / inactive split', () => {
     });
 
     act(() => {
-      result.current.setLastSelectedModelId('opus');
+      result.current[1]('opus');
     });
 
     expect(store.get(lastSelectedModelIdAtom)).toBe('opus');
@@ -163,7 +163,7 @@ describe('useEffectiveModelForPane — single-pane / inactive split', () => {
     });
 
     act(() => {
-      result.current.setLastSelectedModelId('sonnet');
+      result.current[1]('sonnet');
     });
 
     expect(store.get(lastSelectedModelIdAtom)).toBe('sonnet');
@@ -184,7 +184,7 @@ describe('useEffectiveModelForPane — single-pane / inactive split', () => {
       wrapper: storeWrapper(store),
     });
 
-    expect(result.current.lastSelectedModelId).toBe('opus');
+    expect(result.current[0]).toBe('opus');
   });
 
   it('reverts to global when split collapses to zero panes', () => {
@@ -196,7 +196,7 @@ describe('useEffectiveModelForPane — single-pane / inactive split', () => {
       wrapper: storeWrapper(store),
     });
 
-    expect(result.current.lastSelectedModelId).toBe('opus');
+    expect(result.current[0]).toBe('opus');
 
     act(() => {
       store.set(splitViewAtom, {
@@ -207,7 +207,7 @@ describe('useEffectiveModelForPane — single-pane / inactive split', () => {
       });
     });
 
-    expect(result.current.lastSelectedModelId).toBe('sonnet');
+    expect(result.current[0]).toBe('sonnet');
   });
 });
 

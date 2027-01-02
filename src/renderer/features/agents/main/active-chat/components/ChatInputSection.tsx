@@ -44,104 +44,28 @@ type Props = ComposerForwardedProps & {
 /** ChatInputSection — the composer, or an account state in its place, in ChatDock's stack.
  *  Memoized to stay out of the per-chunk render wave in streaming. */
 export const ChatInputSection = memo(function ChatInputSection({
-  editorRef,
-  fileInputRef,
-  onSend,
-  onForceSend,
-  onStop,
-  onCompact,
-  isStreaming,
-  isCompacting,
-  images,
-  onAddAttachments,
-  onRemoveImage,
-  isUploading,
-  textContexts,
-  onRemoveTextContext,
-  diffTextContexts,
-  onRemoveDiffTextContext,
-  codeSelectionContext,
-  onClearCodeSelection,
-  activeFileName,
-  activeFileDismissed,
-  onDismissActiveFile,
-  pastedTexts,
-  onAddPastedText,
-  onRemovePastedText,
-  messageTokenData,
-  subChatId,
-  parentChatId,
-  teamId,
-  repository,
-  projectPath,
-  projectId,
-  changedFiles,
-  isMobile,
-  queueLength,
-  onSendFromQueue,
-  firstQueueItemId,
-  onInputContentChange,
   isResolvedExecutionAccountReady,
   isLoadingResolvedAccount = false,
   isErrorResolvedAccount = false,
   onRetryResolvedAccount,
   unauthAccount = null,
+  ...composer
 }: Props): ReactNode {
   usePendingInputIntake({
-    chatId: parentChatId,
-    addPastedText: onAddPastedText,
-    editorRef,
+    chatId: composer.parentChatId,
+    addPastedText: composer.onAddPastedText,
+    editorRef: composer.editorRef,
     composerShown: isLoadingResolvedAccount || isResolvedExecutionAccountReady,
   });
-  const bot = useBotLook(parentChatId);
-  const activeFilePath = useAtomValue(chatContextFileAtomFamily(parentChatId))?.path ?? null;
+  const bot = useBotLook(composer.parentChatId);
+  const activeFilePath =
+    useAtomValue(chatContextFileAtomFamily(composer.parentChatId))?.path ?? null;
 
   // Full composer width, like NoAccountsEmptyState's compact card: the transcript scrolls under it.
   const composerCardClass =
     'w-full rounded-2xl composer-slot-surface border border-border glass-float text-center shadow-xs ring-1 ring-inset ring-foreground/4 space-y-3 p-5';
 
-  return isLoadingResolvedAccount ? (
-    <ChatInputArea
-      editorRef={editorRef}
-      fileInputRef={fileInputRef}
-      onSend={onSend}
-      onForceSend={onForceSend}
-      onStop={onStop}
-      onCompact={onCompact}
-      isStreaming={isStreaming}
-      isCompacting={isCompacting}
-      images={images}
-      onAddAttachments={onAddAttachments}
-      onRemoveImage={onRemoveImage}
-      isUploading={isUploading}
-      textContexts={textContexts}
-      onRemoveTextContext={onRemoveTextContext}
-      diffTextContexts={diffTextContexts}
-      onRemoveDiffTextContext={onRemoveDiffTextContext}
-      codeSelectionContext={codeSelectionContext}
-      onClearCodeSelection={onClearCodeSelection}
-      activeFileName={activeFileName}
-      activeFilePath={activeFilePath}
-      activeFileDismissed={activeFileDismissed}
-      onDismissActiveFile={onDismissActiveFile}
-      pastedTexts={pastedTexts}
-      onAddPastedText={onAddPastedText}
-      onRemovePastedText={onRemovePastedText}
-      messageTokenData={messageTokenData}
-      subChatId={subChatId}
-      parentChatId={parentChatId}
-      teamId={teamId}
-      repository={repository}
-      projectPath={projectPath}
-      projectId={projectId}
-      changedFiles={changedFiles}
-      isMobile={isMobile}
-      queueLength={queueLength}
-      onSendFromQueue={onSendFromQueue}
-      firstQueueItemId={firstQueueItemId}
-      onInputContentChange={onInputContentChange}
-    />
-  ) : isErrorResolvedAccount ? (
+  return !isLoadingResolvedAccount && isErrorResolvedAccount ? (
     <div className="relative z-10 min-w-0 px-2 pb-2">
       <div className="mx-auto w-full max-w-2xl">
         <section
@@ -164,55 +88,16 @@ export const ChatInputSection = memo(function ChatInputSection({
         </section>
       </div>
     </div>
-  ) : !isResolvedExecutionAccountReady && bot ? (
+  ) : isLoadingResolvedAccount || isResolvedExecutionAccountReady ? (
+    /* Input - isolated component to prevent re-renders */
+    <ChatInputArea {...composer} activeFilePath={activeFilePath} />
+  ) : bot ? (
     <BotSignIn profile={bot} account={unauthAccount?.label ?? null} />
-  ) : !isResolvedExecutionAccountReady ? (
+  ) : (
     <div className="relative z-10 min-w-0 px-2 pb-2">
       <div className="mx-auto w-full max-w-2xl">
         <NoAccountsEmptyState compact existingAccount={unauthAccount} />
       </div>
     </div>
-  ) : (
-    /* Input - isolated component to prevent re-renders */
-    <ChatInputArea
-      editorRef={editorRef}
-      fileInputRef={fileInputRef}
-      onSend={onSend}
-      onForceSend={onForceSend}
-      onStop={onStop}
-      onCompact={onCompact}
-      isStreaming={isStreaming}
-      isCompacting={isCompacting}
-      images={images}
-      onAddAttachments={onAddAttachments}
-      onRemoveImage={onRemoveImage}
-      isUploading={isUploading}
-      textContexts={textContexts}
-      onRemoveTextContext={onRemoveTextContext}
-      diffTextContexts={diffTextContexts}
-      onRemoveDiffTextContext={onRemoveDiffTextContext}
-      codeSelectionContext={codeSelectionContext}
-      onClearCodeSelection={onClearCodeSelection}
-      activeFileName={activeFileName}
-      activeFilePath={activeFilePath}
-      activeFileDismissed={activeFileDismissed}
-      onDismissActiveFile={onDismissActiveFile}
-      pastedTexts={pastedTexts}
-      onAddPastedText={onAddPastedText}
-      onRemovePastedText={onRemovePastedText}
-      messageTokenData={messageTokenData}
-      subChatId={subChatId}
-      parentChatId={parentChatId}
-      teamId={teamId}
-      repository={repository}
-      projectPath={projectPath}
-      projectId={projectId}
-      changedFiles={changedFiles}
-      isMobile={isMobile}
-      queueLength={queueLength}
-      onSendFromQueue={onSendFromQueue}
-      firstQueueItemId={firstQueueItemId}
-      onInputContentChange={onInputContentChange}
-    />
   );
 });

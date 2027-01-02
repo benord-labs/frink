@@ -111,18 +111,6 @@ function getStatusVerb(status: TodoItem['status'], content: string): string {
   }
 }
 
-// Get icon component for status
-function _getStatusIconComponent(status: TodoItem['status']) {
-  switch (status) {
-    case 'completed':
-      return Check;
-    case 'in_progress':
-      return Loader2;
-    default:
-      return Circle;
-  }
-}
-
 // Pie-style progress circle - fills sectors like pizza slices
 const ProgressCircle = ({
   completed,
@@ -196,22 +184,7 @@ const ProgressCircle = ({
   );
 };
 
-const TodoStatusIcon = ({
-  status,
-  isPending,
-}: {
-  status: TodoItem['status'];
-  isPending?: boolean;
-}) => {
-  // During loading, show arrow for in_progress items with foreground background
-  if (isPending && status === 'in_progress') {
-    return (
-      <div className="w-3.5 h-3.5 rounded-full bg-foreground flex items-center justify-center shrink-0">
-        <ArrowRight className="w-2 h-2 text-background" />
-      </div>
-    );
-  }
-
+export const TodoStatusIcon = ({ status }: { status: TodoItem['status'] }) => {
   switch (status) {
     case 'completed':
       return (
@@ -288,7 +261,7 @@ const TodoListItem = memo(function TodoListItem({
         !isLast && 'border-b border-border/30',
       )}
     >
-      <TodoStatusIcon status={todo.status} isPending={isPending} />
+      <TodoStatusIcon status={todo.status} />
       <span
         className={cn(
           'text-xs truncate',

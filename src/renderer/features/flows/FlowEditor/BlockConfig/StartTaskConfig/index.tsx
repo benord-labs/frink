@@ -29,16 +29,10 @@ import { FlowBranchField } from './FlowBranchField';
 export function StartTaskConfig({
   node,
   flowSettings,
-  triggerBlockType,
-  predecessorBlockType,
-  predecessorOfPredecessorBlockType,
-  predecessorExpectedOutputs,
-  predecessorOfPredecessorExpectedOutputs,
-  ancestorFanOut,
-  nodeVariables,
   onPatchLabel,
   onConfigPatch,
   onOpenFlowSettings,
+  ...upstreamContext
 }: ProjectNodeConfigProps): ReactElement {
   const c = cfg(node);
   const projectId = typeof c.projectId === 'string' ? c.projectId : '';
@@ -158,15 +152,7 @@ export function StartTaskConfig({
           />
         </FieldRow>
       )}
-      <AvailableVariables
-        triggerBlockType={triggerBlockType}
-        predecessorBlockType={predecessorBlockType}
-        predecessorOfPredecessorBlockType={predecessorOfPredecessorBlockType}
-        predecessorExpectedOutputs={predecessorExpectedOutputs}
-        predecessorOfPredecessorExpectedOutputs={predecessorOfPredecessorExpectedOutputs}
-        ancestorFanOut={ancestorFanOut}
-        nodeVariables={nodeVariables}
-      />
+      <AvailableVariables {...upstreamContext} />
     </div>
   );
 }

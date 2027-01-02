@@ -18,6 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '../../../../../components/ui/alert-dialog';
+import { ConfirmDialog } from '../../../../../components/ui/confirm-dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../../../components/ui/popover';
 import { trpc } from '../../../../../lib/trpc';
 import { formatRelativeTime } from '../../../../../lib/utils/format-time';
@@ -351,21 +352,18 @@ export function BriefingStashControls({
       </div>
 
       {/* Confirmation dialog when restoring a stash over an active briefing */}
-      <AlertDialog open={confirmRestore} onOpenChange={setConfirmRestore}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Replace current briefing?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will replace your current briefing with &ldquo;{pendingRestore?.name}&rdquo;. The
-              current briefing will be lost unless you stash it first.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setPendingRestore(null)}>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmRestoreAction}>Replace</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmRestore}
+        onOpenChange={(open) => {
+          setConfirmRestore(open);
+          if (!open) setPendingRestore(null);
+        }}
+        onConfirm={confirmRestoreAction}
+        title="Replace current briefing?"
+        description={`This will replace your current briefing with “${pendingRestore?.name ?? ''}”. The current briefing will be lost unless you stash it first.`}
+        confirmLabel="Replace"
+        destructive={false}
+      />
     </>
   );
 }
