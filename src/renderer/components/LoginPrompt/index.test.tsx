@@ -52,7 +52,9 @@ it('shows nothing until an agent asks, then the site and who asked', () => {
   expect(screen.queryByRole('dialog')).toBeNull();
   ask({});
   expect(screen.getByRole('dialog', { name: 'Sign in to corner-shop.example' })).toBeVisible();
-  expect(screen.getByText(/^Pip needs to sign in here/)).toBeVisible();
+  expect(
+    screen.getByText(/^Pip needs to sign in here.*The AI can't see your password/),
+  ).toBeVisible();
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -104,11 +106,16 @@ it.each<[Partial<LoginRequest>, RegExp]>([
   [{ host: 'corner-sh0p.example', resembles: 'corner-shop.example' }, /Check the address/],
   [{ host: 'xn--crner-shop-r8g.example' }, /letters from another alphabet/],
   [{ sendsTo: 'elsewhere.example' }, /sends what you type to elsewhere\.example/],
-  [{ isLocal: true }, /runs on your computer/],
+  [{ isLocal: true }, /only see your password if an AI built this page/],
   [{ hasFailed: true }, /may not have worked/],
 ])('warns before anything is typed: %o', (change, warning) => {
   ask(change);
   expect(screen.getByRole('alert')).toHaveTextContent(warning);
+});
+
+it('does not promise that the AI cannot see a password typed into a page it may have built', () => {
+  ask({ isLocal: true });
+  expect(screen.queryByText(/The AI can't see your password/)).toBeNull();
 });
 
 it('saves a login for a page on this computer only when told to', async () => {
