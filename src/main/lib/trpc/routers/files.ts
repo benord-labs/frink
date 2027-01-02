@@ -347,8 +347,9 @@ type FileEntry = {
 const fileListCache = new Map<string, { entries: FileEntry[]; timestamp: number }>();
 const CACHE_TTL = 30000; // 30 seconds
 
-// Cache for git status per project
-const gitStatusCache = new Map<string, { statusMap: Map<string, FileStatus>; timestamp: number }>();
+/** Holds the run, not only its result: every open folder asks at once, and they share one. */
+type GitStatusEntry = { statusMap: Promise<Map<string, FileStatus>>; timestamp: number };
+const gitStatusCache = new Map<string, GitStatusEntry>();
 const GIT_STATUS_CACHE_TTL = 5000; // 5 seconds for git status
 
 /**
@@ -384,44 +385,32 @@ export function invalidateFileListCache(projectPath: string): void {
  * Get git status for all files in a project (with caching)
  * Returns a Map of file path -> git status
  */
-async function getGitStatusMap(projectPath: string): Promise<Map<string, FileStatus>> {
-  // Check cache first
+function getGitStatusMap(projectPath: string): Promise<Map<string, FileStatus>> {
   const cached = gitStatusCache.get(projectPath);
   const now = Date.now();
+  if (cached && now - cached.timestamp < GIT_STATUS_CACHE_TTL) return cached.statusMap;
 
-  if (cached && now - cached.timestamp < GIT_STATUS_CACHE_TTL) {
-    return cached.statusMap;
-  }
+  const entry: GitStatusEntry = {
+    timestamp: now,
+    statusMap: readGitStatusMap(projectPath).catch(() => {
+      // Not a git repository or git failed: answer empty, and ask git again next time
+      if (gitStatusCache.get(projectPath) === entry) gitStatusCache.delete(projectPath);
+      return new Map<string, FileStatus>();
+    }),
+  };
+  gitStatusCache.set(projectPath, entry);
+  return entry.statusMap;
+}
 
-  const statusMap = new Map<string, FileStatus>();
-
-  try {
-    const git = simpleGit(projectPath);
-    const status = await git.status();
-    const parsed = parseGitStatus(status);
-
-    // Add staged files (normalize path so folder/prefix checks work on all platforms)
-    for (const file of parsed.staged) {
-      statusMap.set(normalizePathForGit(file.path), file.status);
-    }
-
-    // Add unstaged files
-    for (const file of parsed.unstaged) {
-      statusMap.set(normalizePathForGit(file.path), file.status);
-    }
-
-    // Add untracked files
-    for (const file of parsed.untracked) {
-      statusMap.set(normalizePathForGit(file.path), file.status);
-    }
-
-    // Cache the result
-    gitStatusCache.set(projectPath, { statusMap, timestamp: now });
-  } catch {
-    // Not a git repository or git failed - return empty map
-  }
-
-  return statusMap;
+async function readGitStatusMap(projectPath: string): Promise<Map<string, FileStatus>> {
+  const { staged, unstaged, untracked } = parseGitStatus(await simpleGit(projectPath).status());
+  // Later groups win; normalized so folder/prefix checks work on all platforms
+  return new Map(
+    [...staged, ...unstaged, ...untracked].map((file) => [
+      normalizePathForGit(file.path),
+      file.status,
+    ]),
+  );
 }
 
 /**

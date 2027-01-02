@@ -5,11 +5,13 @@ import {
   Circle,
   CircleCheck,
   CircleQuestionMark,
+  Send,
   ShieldAlert,
   Square,
   SquareCheck,
   type LucideIcon,
 } from 'lucide-react-native';
+import { SEND_IT } from '@frink/shared/lib/bot/queue';
 import type { MobilePermission, MobileQuestion } from '@frink/shared/types/remote/mobile';
 import { useAction } from '../../lib/connection';
 import { useDraft } from '../../lib/drafts';
@@ -23,6 +25,7 @@ import { bareInput } from './Composer';
 import { Fold } from './Decision/fold';
 import { InlineMarkdown } from './Decision/inline-markdown';
 import { Note } from './note';
+import { OptionPicture } from './OptionPicture';
 
 /** "#RRGGBB" at an opacity, so a state colour can tint a rim without a second palette entry. */
 function withAlpha(hex: string, alpha: number): string {
@@ -152,6 +155,7 @@ function OptionRow({
         backgroundColor: selected ? t.accentSoft : pressed ? t.pressed : 'transparent',
       })}
     >
+      {option.preview && <OptionPicture html={option.preview} dark={t.dark} />}
       <View style={{ paddingTop: 1 }}>
         <Icon size={18} color={selected ? t.accent : t.muted} strokeWidth={2} />
       </View>
@@ -312,6 +316,31 @@ export function AnswerRow({ children, send }: { children: ReactNode; send: React
   );
 }
 
+const TO_ALLOW = {
+  icon: ShieldAlert,
+  asks: 'is asking permission',
+  yes: 'Allow this time',
+  no: 'Deny',
+};
+const TO_SEND = { icon: Send, asks: 'has a message to send', yes: SEND_IT, no: 'Not now' };
+
+/** The command or input it is about, or a message: that one whole, as a yes is to all of it. */
+function AskedAbout({ prompt: { isSend, description } }: { prompt: MobilePermission }) {
+  if (isSend)
+    return (
+      <Text variant="secondary" selectable>
+        {description}
+      </Text>
+    );
+  return (
+    <Fold height={DETAIL_HEIGHT}>
+      <Text variant="mono" color="secondary" selectable>
+        {description}
+      </Text>
+    </Fold>
+  );
+}
+
 /** A permission Frink asked for, e.g. to run a command. Some kinds can only be answered on the computer. */
 export function PermissionForm({
   prompt,
@@ -328,6 +357,7 @@ export function PermissionForm({
 }) {
   const t = useTheme();
   const { subAgentTitle } = prompt;
+  const words = prompt.isSend ? TO_SEND : TO_ALLOW;
   const action = useAction();
   const settled = useSettled(`${prompt.requestId} ${place}`);
   async function respond(approved: boolean) {
@@ -344,8 +374,8 @@ export function PermissionForm({
   }
   return (
     <DecisionCard
-      icon={ShieldAlert}
-      eyebrow={subAgentTitle ? `Sub-agent: ${subAgentTitle}` : `${name} is asking permission`}
+      icon={words.icon}
+      eyebrow={subAgentTitle ? `Sub-agent: ${subAgentTitle}` : `${name} ${words.asks}`}
     >
       <View style={{ gap: space.sm }}>
         <Text variant="row">{prompt.title}</Text>
@@ -358,11 +388,7 @@ export function PermissionForm({
               paddingVertical: 10,
             }}
           >
-            <Fold height={DETAIL_HEIGHT}>
-              <Text variant="mono" color="secondary" selectable>
-                {prompt.description}
-              </Text>
-            </Fold>
+            <AskedAbout prompt={prompt} />
           </View>
         )}
       </View>
@@ -375,10 +401,10 @@ export function PermissionForm({
             disabled={action.busy || !settled}
             onPress={() => void respond(false)}
           >
-            Deny
+            {words.no}
           </Button>
           <Button small busy={action.busy} disabled={!settled} onPress={() => void respond(true)}>
-            Allow this time
+            {words.yes}
           </Button>
         </View>
       ) : (

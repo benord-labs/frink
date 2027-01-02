@@ -24,6 +24,14 @@ export function buildFallbackRule(tool: string, input: string): string {
   return tool === 'Bash' ? `Bash(${escaped}:*)` : `${tool}(${escaped})`;
 }
 
+/** Which commands a rule lets through. The matcher reads at most two words of a rule ending in `:*` or
+ *  ` *`, so a longer one allows more than it spells out. Without that ending it allows that one text. */
+function commandRuleLabel(content: string): string {
+  if (content === '*') return 'any command';
+  const start = content.replace(/(?::\*| \*)$/, '');
+  return start === content ? `only ${content}` : `any ${start.split(/\s+/, 2).join(' ')} command`;
+}
+
 export function ruleLabel(prompt: PromptData, rule: string): string {
   if (prompt.tool.endsWith('__frink_flows_patch')) {
     return rule === prompt.tool ? 'Flow changes' : 'All Frink tools';
@@ -32,10 +40,12 @@ export function ruleLabel(prompt: PromptData, rule: string): string {
   if ('error' in parsed) return rule;
   const browserLabel = browserRuleLabel(rule);
   if (browserLabel) return browserLabel;
+  if (parsed.tool === 'Bash' && parsed.content) return commandRuleLabel(parsed.content);
   if (parsed.content !== undefined) return rule;
   const name = friendlyMcpName(parsed.tool);
-  const plugin = name.server ? vendorPluginMcpTitle(name.server) : null;
-  return plugin ? `${plugin} · ${name.tool === '*' ? 'All tools' : name.tool}` : rule;
+  if (!name.server) return rule;
+  const server = vendorPluginMcpTitle(name.server) ?? name.server;
+  return `${server} · ${name.tool === '*' ? 'All tools' : name.tool}`;
 }
 
 export const RuleStringDropdown = memo(function RuleStringDropdown({

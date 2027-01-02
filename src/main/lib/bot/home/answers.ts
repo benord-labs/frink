@@ -1,9 +1,14 @@
 import { TRPCError } from '@trpc/server';
+import { alwaysSend, SEND_IT } from '../../../../shared/lib/bot/queue';
 import type { AppBotRequest, BotDecision } from '../../../../shared/types/bot';
+import { BROWSER_GRANT_TOOLS } from '../../../../shared/types/browser';
 import { setAppBotMode } from '../../apps';
 import { findApp } from '../../apps/installed';
+import { addUserRule } from '../../permissions/v2/store-local';
+import { captureContained } from '../../sentry';
 import { botHost } from '../host';
 import { allowJob, cancelJob, giveAnswer, MOVED_ON } from '../runner';
+import { siteOfHeld } from '../sends';
 import { type BotJobRow, getJob, jobsIn } from '../store';
 import { isOnlyYes, noteShown } from './consent';
 
@@ -29,14 +34,48 @@ export function requestOf({ sourceKind, sourceId, state }: BotJobRow): AppBotReq
   return bot ? rulesFor(sourceId, bot).shown : null;
 }
 
-/** The owner's yes, always or no to what waits for them; a no also to a question. */
+/** What "always" allows under a task's message that a page waits to send. */
+export function sendRequestOf({ state, subChatId, preview }: BotJobRow): AppBotRequest | null {
+  const site = state === 'needs_you' && preview ? siteOfHeld(subChatId, preview) : null;
+  return site ? alwaysSend(site) : null;
+}
+
+const ONLY_THIS_ONE =
+  'This message is on its way, but “always” could not be saved. You will be asked again next time.';
+
+/** Yes to this message, and to every later one on its site. */
+async function sendAlways(job: BotJobRow, shown: AppBotRequest, words = ''): Promise<void> {
+  const [site] = sendRequestOf(job)?.sites ?? [];
+  if (!site || site !== shown.sites[0])
+    throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
+  const rule = `${BROWSER_GRANT_TOOLS.send}(${site})`;
+  // First, as it refuses when other words wait by now: then no rule may stay behind.
+  answerAsk(job.id, SEND_IT, words);
+  try {
+    await addUserRule(botHost.getDatabase(), rule, 'allow');
+  } catch (error) {
+    captureContained(error, { surface: 'bot', stage: 'an always for messages' });
+    throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: ONLY_THIS_ONE });
+  }
+}
+
+type Always = Extract<BotDecision, { say: 'always' }>;
+
+async function allowAlways(job: BotJobRow, { shown, words }: Always): Promise<void> {
+  if (job.state === 'needs_you') return sendAlways(job, shown, words);
+  await setAppBotMode(job.sourceId, 'auto', shown);
+  allowJob(job.id, 'always');
+}
+
+/** The owner's yes, always or no to what waits for them. A question takes no yes here: see `answerAsk`. */
 export async function decide(decision: BotDecision): Promise<void> {
   const job = getJob(botHost.getDatabase(), decision.id);
-  const isAsked = job?.state === 'waiting' || (job?.state === 'needs_you' && decision.say === 'no');
+  const isAsked =
+    job?.state === 'waiting' || (job?.state === 'needs_you' && decision.say !== 'yes');
   if (!job || !isAsked) throw new TRPCError({ code: 'CONFLICT', message: MOVED_ON });
   if (decision.say === 'no') return cancelJob(job.id, 'no');
-  if (decision.say === 'always') await setAppBotMode(job.sourceId, 'auto', decision.shown);
-  allowJob(job.id, decision.say);
+  if (decision.say === 'always') return allowAlways(job, decision);
+  allowJob(job.id, 'yes');
 }
 
 /** A yes is for one thing: to the messages that wait beside it the owner has to say it again. After one

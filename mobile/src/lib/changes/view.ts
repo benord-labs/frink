@@ -1,9 +1,9 @@
+import type { MobileActivity } from '@frink/shared/types/remote/mobile';
 import type {
-  MobileActivity,
   MobileChangedFile,
   MobileChatChanges,
   MobileDiffLine,
-} from '@frink/shared/types/remote/mobile';
+} from '@frink/shared/types/remote/mobile-changes';
 
 export type DiffRow =
   | { type: 'hunk'; key: string; text: string }

@@ -36,7 +36,12 @@ function mountSidebar(onSelectionKey?: (action: 'clear' | 'delete') => boolean) 
   return { container, row, result, unmount };
 }
 
-const repoB = { gitRemote: 'repo-b', displayName: 'repo-b', chats: [{ id: 'chat-2' }] };
+const repoB = {
+  gitRemote: 'repo-b',
+  displayName: 'repo-b',
+  chats: [{ id: 'chat-2' }],
+  folders: [],
+};
 
 /** A tree whose second project, `repo-b`, is collapsed and holds the active chat `chat-2`. */
 function mountCollapsedProject({ rendersChat }: { rendersChat: boolean }) {
@@ -292,5 +297,56 @@ describe('focusChatInput contract', () => {
 
     expect(focusChatInput()).toBe(true);
     expect(document.activeElement).toBe(search);
+  });
+});
+
+describe('useSidebarNavigation chat folders', () => {
+  /** A project holding a chat folder (chat-in) above a loose chat, nested as TreeItem nests them. */
+  function mountFolderTree(closed: string[]) {
+    const container = document.createElement('div');
+    const row = (type: string, id: string) =>
+      `<div data-sidebar-item data-item-type="${type}" data-item-id="${id}"></div>`;
+    container.innerHTML = `<div>${row('codebase', 'repo')}<div>
+      <div>${row('codebase', 'folder:f')}<div>${row('chat', 'chat-in')}</div></div>
+      ${row('chat', 'chat-loose')}
+    </div></div>`;
+    document.body.append(container);
+    for (const item of container.querySelectorAll('div')) item.scrollIntoView = vi.fn();
+    const onToggleCodebase = vi.fn();
+    const folders = [{ id: 'f', projectId: 'p', name: 'Working on', chatIds: ['chat-in'] }];
+    const chats = [{ id: 'chat-in' }, { id: 'chat-loose' }];
+    const { result } = renderHook(() =>
+      useSidebarNavigation(
+        { current: container },
+        {
+          onSelectChat: vi.fn(),
+          onToggleCodebase,
+          isCodebaseExpanded: (key) => !closed.includes(key),
+          codebases: [{ gitRemote: 'repo', displayName: 'repo', chats, folders }],
+          selectedChatId: 'chat-in',
+        },
+      ),
+    );
+    const press = (key: string) =>
+      act(() => void container.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
+    return { result, press, onToggleCodebase };
+  }
+
+  it('goes left from a filed chat to its folder, and from a loose one to the project', () => {
+    const { result, press } = mountFolderTree(['folder:f']);
+    act(() => result.current.focusActiveItem());
+    press('ArrowLeft');
+    expect(result.current.focusedItemId).toBe('folder:f');
+    press('ArrowLeft');
+    expect(result.current.focusedItemId).toBe('repo');
+    press('End');
+    press('ArrowLeft');
+    expect(result.current.focusedItemId).toBe('repo');
+  });
+
+  it('opens the project and the folder that hide the active chat', () => {
+    const { result, onToggleCodebase } = mountFolderTree(['repo', 'folder:f']);
+    act(() => result.current.focusActiveItem());
+    expect(onToggleCodebase.mock.calls).toEqual([['repo'], ['folder:f']]);
   });
 });

@@ -82,6 +82,7 @@ function makeCodebase(chats: ChatItem[]): CodebaseGroup {
       },
     ],
     chats: chats.map((chat) => ({ ...chat })),
+    folders: [],
   };
 }
 

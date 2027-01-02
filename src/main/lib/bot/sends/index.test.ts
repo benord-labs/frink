@@ -854,7 +854,10 @@ describe('on the card', () => {
     SEND_TIMING.waitMs = 5_000;
     const asking = askToSend(helper, letter('Friday?'));
     await shown();
-    expect(JSON.stringify(mobilePermissions()[0])).toContain('Friday?');
+    expect(mobilePermissions()[0]).toMatchObject({
+      isSend: true,
+      description: expect.stringContaining('Friday?'),
+    });
     answer(true, 'always');
     expect(await asking).toBeNull();
     expect(isSeen(helper, letter('Friday?'))).toBe(true);

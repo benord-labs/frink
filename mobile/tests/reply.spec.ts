@@ -26,7 +26,6 @@ test('a finished reply folds its work and keeps its answer', async ({ page }) =>
   await expect(text(page, 'I’ll look at the stock list.')).toBeVisible();
   // Between two steps the last run stays live, in place of a tick.
   await expect(button(page, 'Ran command')).toBeVisible();
-  await expect(text(page, 'Response')).toHaveCount(0);
 
   const done = {
     ...reply('a1', ...STEPS, words('Stockroom now warns under five.')),
@@ -35,7 +34,6 @@ test('a finished reply folds its work and keeps its answer', async ({ page }) =>
   changeChat(state, conversation({ messages: [ASK, done] }));
   const fold = button(page, 'Worked for 2m 10s');
   await expect(fold).toBeVisible();
-  await expect(text(page, 'Response')).toBeVisible();
   await expect(text(page, 'Stockroom now warns under five.')).toBeVisible();
   await expect(text(page, 'I’ll look at the stock list.')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/reply-folded.png' });
@@ -112,4 +110,21 @@ test('a long message of your own folds until you ask for the rest', async ({ pag
   await button(page, 'Show more').click();
   await expect.poll(height).toBeGreaterThan(folded + 150);
   await expect(button(page, 'Show less')).toBeVisible();
+});
+
+test('the end of a reply stays in sight while the message box grows', async ({ page }) => {
+  const long = reply('a1', words('A line of this reply.\n\n'.repeat(30)));
+  await openApp(page, { data: { chat: conversation({ messages: [ASK, long] }) } });
+  await openChat(page);
+  const left = () =>
+    page
+      .getByTestId('chat-transcript')
+      .evaluate((node) => Math.round(node.scrollHeight - node.clientHeight - node.scrollTop));
+  await expect.poll(left).toBeLessThan(2);
+  const box = await page.getByTestId('composer').boundingBox();
+  await page.getByLabel('Message', { exact: true }).fill('One\nTwo\nThree\nFour');
+  await expect
+    .poll(async () => (await page.getByTestId('composer').boundingBox())!.height)
+    .toBeGreaterThan(box!.height + 20);
+  await expect.poll(left).toBeLessThan(2);
 });

@@ -49,7 +49,8 @@ function browserQuestion({ tool, path }: Asked): QuestionPart[] {
         text: ' in the browser? It can read and change anything there, signed in as you if you are.',
       },
     ];
-  if (tool === BROWSER_GRANT_TOOLS.send) return [{ text: 'Send this on ' }, site, { text: '?' }];
+  if (tool === BROWSER_GRANT_TOOLS.send)
+    return [{ text: 'May I send this on ' }, site, { text: '?' }];
   return [
     { text: 'Let the agent use ' },
     site,
@@ -57,8 +58,7 @@ function browserQuestion({ tool, path }: Asked): QuestionPart[] {
   ];
 }
 
-/** What a permission request asks, in words. The desktop draws a command, a Flow's changes and a tool
- * it does not know in place of a sentence. */
+/** What a permission request asks, in words. The desktop lists a Flow's changes in place of it. */
 export function permissionQuestion(asked: Asked): QuestionPart[] {
   switch (asked.kind) {
     case 'bash':

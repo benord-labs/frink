@@ -6,6 +6,8 @@ import type { AgentUserQuestion } from '../task-signal';
 import type { MobileAnswered, MobileAttachmentPart, MobileToolPart } from './mobile-agent';
 import type { MobileApp } from './mobile-app';
 import { type MobileBot, mobileBotRequests, type MobileBotResponses } from './mobile-bot';
+import type { MobileChatChanges } from './mobile-changes';
+import { mobilePeekRequests, type MobilePeekResponses } from './mobile-peeks';
 import type { MobilePickerModel } from './mobile-picker';
 
 const id = z.string().min(1).max(200);
@@ -139,6 +141,7 @@ export const mobileRequestSchema = z.discriminatedUnion('type', [
   // The phone could not serve an app to its own web view, and has no error reports of its own.
   z.object({ type: z.literal('appUnopened') }),
   ...mobileBotRequests,
+  ...mobilePeekRequests,
 ]);
 
 export type MobileRequest = z.infer<typeof mobileRequestSchema>;
@@ -159,6 +162,8 @@ export type MobilePermission = {
   supported: boolean;
   /** The title of the sub-agent that asks, when one does. */
   subAgentTitle?: string;
+  /** A message of the bot's that waits to be sent, asked about in its own words. */
+  isSend?: boolean;
 };
 export type MobileQueueItem = {
   id: string;
@@ -272,6 +277,10 @@ export type MobileChatSummary = MobileChat & {
   projectName: string | null;
   /** A plan in it waits for the user's Approve. Older computers omit it. */
   planOpen?: boolean;
+  /** What it asks or said last, in one line. Older computers omit it, as do chats with no reply since. */
+  says?: string;
+  /** What it waits on the person for, when it does. Older computers omit it. */
+  waits?: string;
 };
 export type MobileProject = { id: string; name: string; lastActiveAt: string | null };
 export type MobilePage<T> = { items: T[]; hasMore: boolean };
@@ -279,7 +288,7 @@ export type MobilePage<T> = { items: T[]; hasMore: boolean };
  * join to its `text`, which a phone without badges shows as it is. */
 export type MobileTextRun = {
   text: string;
-  mention?: 'file' | 'folder' | 'skill' | 'agent' | 'tool';
+  mention?: 'file' | 'folder' | 'skill' | 'agent' | 'tool' | 'chat';
 };
 export type MobileMessagePart =
   | { type: 'text'; text: string; runs?: MobileTextRun[] }
@@ -379,32 +388,8 @@ export type MobileChatOp =
 /** The JSON body of an `evt` frame; frames for one watch carry seq 1, 2, 3, ... with no gaps, but a
  * resync may repeat the seq of a frame that failed to send, so obey a resync at any seq. */
 export type MobileChatEvent = { ops: MobileChatOp[] };
-export type MobileDiffLine = {
-  kind: 'add' | 'del' | 'ctx';
-  text: string;
-  oldNo?: number;
-  newNo?: number;
-};
-export type MobileChangedFile = {
-  /** Relative to the chat's worktree. */
-  path: string;
-  status: 'added' | 'deleted' | 'modified' | 'renamed';
-  additions: number;
-  deletions: number;
-  hunks: { header: string; lines: MobileDiffLine[] }[];
-  /** Why `hunks` is empty: a binary file, a file that may hold secrets, or no room left. */
-  omitted?: 'binary' | 'secret' | 'size';
-};
-/** `truncated` is true when some content was left out to keep the answer small. */
-export type MobileChatChanges = {
-  additions: number;
-  deletions: number;
-  /** Every changed file, including any `files` leaves out; a binary-only change counts no lines. */
-  fileCount: number;
-  files: MobileChangedFile[];
-  truncated: boolean;
-};
-export type MobileResponses = MobileBotResponses & {
+type BotAndPeekResponses = MobileBotResponses & MobilePeekResponses;
+export type MobileResponses = BotAndPeekResponses & {
   overview: MobileOverview;
   flows: MobileFlow[];
   flow: {

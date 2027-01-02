@@ -23,6 +23,7 @@ describe('projectMentions', () => {
     ['a skill', '@[skill:frink-flows] tidy it', 'frink-flows', 'skill'],
     ['an agent', '@[agent:reviewer] tidy it', 'reviewer', 'agent'],
     ['a tool', '@[tool:mcp__figma__get_design] tidy it', 'Get Design', 'tool'],
+    ['a chat', '@[chat:tab-1:Lamp photos] tidy it', 'Lamp photos', 'chat'],
   ])(
     'draws %s as a badge inside the sentence, as the desktop does',
     (_kind, body, name, mention) => {

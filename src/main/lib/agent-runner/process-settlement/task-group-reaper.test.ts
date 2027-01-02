@@ -260,6 +260,24 @@ posixOnly('task group reaping', () => {
     await until(() => !alive(nested), 1000);
   });
 
+  it('reads only the outputs of the session that closes, and leaves the others running', async () => {
+    const closing = await startCli('orphan', { exitOnEof: true });
+    const open = await startCli('orphan', { exitOnEof: true });
+    await noteTaskGroupsNow();
+    const reading = vi.spyOn(processReaders, 'readOutputWriters');
+
+    closing.cli.stdin?.end();
+    await until(() => !alive(closing.nested));
+
+    const read = new Set(
+      reading.mock.calls.map(([tasksDir]) => path.basename(path.dirname(tasksDir))),
+    );
+    reading.mockRestore();
+    expect([...read]).toEqual([path.basename(closing.dir)]);
+    expect(alive(open.nested)).toBe(true);
+    // Two sessions to start, which a busy machine does slowly
+  }, 20_000);
+
   it('ends at app quit what a stop had found while it was still reading writers', async () => {
     const { nested } = await startCli();
     await noteTaskGroupsNow();

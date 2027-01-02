@@ -15,14 +15,23 @@ export function countTries(runs: EvalRun[]): Tries {
 const CLEAR_GAP = 3;
 const ENOUGH_TRIES = 10;
 
-export type Verdict = 'ok' | 'better' | 'unsure' | 'fails' | 'worse' | 'not measured';
+export type Verdict =
+  | 'ok'
+  | 'better'
+  | 'unsure'
+  | 'fails'
+  | 'failed before'
+  | 'worse'
+  | 'not measured';
 export const IS_BAD: ReadonlySet<Verdict> = new Set(['fails', 'worse', 'not measured']);
 
 export function verdictOn(tries: number, now: Tries, base?: Tries): Verdict {
   if (now.measured < tries || (base && base.measured < tries)) return 'not measured';
   const gap = base ? now.passed - base.passed : 0;
+  const fails = ({ passed }: Tries) => passed * 2 <= tries;
   if (gap <= -CLEAR_GAP) return 'worse';
-  if (now.passed * 2 <= tries) return 'fails';
-  if (gap >= CLEAR_GAP) return 'better';
-  return gap < 0 && tries < ENOUGH_TRIES ? 'unsure' : 'ok';
+  if (fails(now) && !(base && fails(base))) return 'fails';
+  if (gap < 0 && tries < ENOUGH_TRIES) return 'unsure';
+  if (fails(now)) return 'failed before';
+  return gap >= CLEAR_GAP ? 'better' : 'ok';
 }

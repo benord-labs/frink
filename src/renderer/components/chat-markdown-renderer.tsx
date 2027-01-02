@@ -16,10 +16,12 @@ import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { parseMarkdownIntoBlocks, Streamdown, type StreamdownProps } from 'streamdown';
 import { FILE_LINK_ELEMENT, remarkFileLinks } from '../lib/file-links/remark-file-links';
+import { CHAT_LINK_ELEMENT, remarkChatLinks } from '../lib/chat-links/remark-chat-links';
 import { useCodeTheme } from '../lib/hooks/use-code-theme';
 import { MENTION_ELEMENT, MENTION_REMARK_PLUGINS } from '../lib/mentions/remark-mentions';
 import { highlightCode } from '../lib/themes/shiki-theme-loader';
 import { cn } from '../lib/utils';
+import { MarkdownChatLink } from './MarkdownChatLink';
 import { MarkdownFileLink } from './MarkdownFileLink';
 import { MarkdownImage } from './MarkdownImage';
 import { MarkdownLink } from './MarkdownLink';
@@ -35,12 +37,19 @@ type StreamdownComponents = StreamdownProps['components'];
  * each render and defeats Streamdown/react-markdown's internal memoization.
  * @internal exported for unit tests that verify reference stability
  */
-export const REMARK_PLUGINS = [remarkGfm, remarkBreaks, ...MENTION_REMARK_PLUGINS, remarkFileLinks];
+export const REMARK_PLUGINS = [
+  remarkGfm,
+  remarkBreaks,
+  ...MENTION_REMARK_PLUGINS,
+  remarkChatLinks,
+  remarkFileLinks,
+];
 
 /** Lets our elements and their data through Streamdown's sanitising; exported for tests. */
 export const ALLOWED_TAGS = {
   [MENTION_ELEMENT]: ['dataMentionId'],
   [FILE_LINK_ELEMENT]: ['dataPath', 'dataLine', 'dataLabel'],
+  [CHAT_LINK_ELEMENT]: ['dataChatId'],
 };
 
 // Wrapper classes shared by ChatMarkdownRenderer and MemoizedMarkdown.
@@ -383,6 +392,7 @@ function buildStreamdownComponents(size: MarkdownSize, isStreaming: boolean): St
     source: () => null,
     [MENTION_ELEMENT]: MarkdownMention,
     [FILE_LINK_ELEMENT]: MarkdownFileLink,
+    [CHAT_LINK_ELEMENT]: MarkdownChatLink,
   };
   return builtComponents as unknown as StreamdownComponents;
 }

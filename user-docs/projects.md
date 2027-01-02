@@ -58,6 +58,18 @@ A chat has one main project. The chat's working folder, branch, worktree and `CL
 - A linked project is its registered folder, on whatever branch is checked out there. Its row in the file tree shows that branch.
 - Under the message box, linked projects show as chips next to the chat's project name. Use the **×** on a chip to unlink that project, or **Link project** (just a plus when the row is narrow) to link another. Up to two show as chips, and the rest sit behind a count such as **+1 linked**, which lists them with their own **×**. When the row is narrow, fewer chips show and more sit behind the count. A warning sign on a chip or on the count means a project's folder can't be found.
 - Typing **@** in the message box finds files in the chat's project and in its linked projects, grouped under each project's name: the chat's project first, then each linked project, marked **linked**. A file you pick from a linked project goes into your message with its full path, so the agent looks for it in that project and not in the chat's folder.
+- **@** finds your other chats too, in every chat and in the bot's. The last ones you used are listed under the other choices, and typing part of a name finds older ones. The chat goes into your message as a link: press it later to open that chat. The agent is told which chat you mean, not what was said in it.
 - General chats and chats in a virtual folder can't link projects.
 - Moving a chat into one of its linked projects makes that project its main project.
 - **Fork chat** keeps the chat's links on the copy.
+
+## Group a project's chats
+
+Hover a project in the sidebar, open its **…** menu and choose **New folder**, for example **Working on**. General Chats has it too. A folder only groups chats: each chat keeps its project, its worktree and its place in time, and nothing changes on your disk.
+
+- **Put a chat in:** drag it onto the folder, or open the chat's **…** menu and choose **Move to folder**. Several selected chats drag together.
+- **Take a chat out:** drag it back onto the project, or choose **Remove from folder** in the same menu.
+- **Rename or remove a folder:** use the folder's own **…** menu. Removing one never deletes a chat: its chats go back to the project's list, and the message that appears has an **Undo**.
+- A folder belongs to one project. Moving a chat to another project takes it out of its folder.
+- Chats that a Flow's batch or run groups together stay in that group, so they have no **Move to folder**.
+- The iPhone app does not show folders yet.

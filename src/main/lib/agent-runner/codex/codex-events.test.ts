@@ -221,6 +221,18 @@ describe('mapNotificationToChunks', () => {
     });
   });
 
+  it.each([
+    ['declined', 'Change denied by permissions'],
+    ['failed', 'The change could not be applied'],
+  ])('closes a %s fileChange as an edit that changed nothing', (status, errorText) => {
+    const item = { type: 'fileChange', id: 'f1', changes: [{ path: 'a.ts' }], status };
+    expect(mapNotificationToChunks('item/completed', { item }).at(-1)).toEqual({
+      type: 'tool-output-error',
+      toolCallId: 'f1',
+      errorText,
+    });
+  });
+
   it('closes an mcpToolCall card as failed on a call error or a result the tool marked isError', () => {
     type McpCallEnd = {
       status: 'completed' | 'failed';

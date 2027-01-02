@@ -131,7 +131,8 @@ export type BotItem = {
   question: string | null;
   /** The bot is at work on what the owner wrote since this was asked. */
   isReading?: boolean;
-  /** Set with `permission`: what "always" is a yes to. Show it, and send it back. */
+  /** What "always" is a yes to, with `permission` or a message on a page that waits to be sent. Show
+   * it, and send it back. */
   always: AppBotRequest | null;
   /** The owner's last answer to the request, by a button or in the chat. */
   said: BotSay | null;
@@ -184,7 +185,8 @@ export type BotHome = BotSummary & {
 /** The owner's answer to what waits for them; `always` needs what they were shown. */
 export type BotDecision =
   | { id: string; say: 'yes' | 'no' }
-  | { id: string; say: 'always'; shown: AppBotRequest };
+  /** `words` is the message above the button, where one waits to be sent. */
+  | { id: string; say: 'always'; shown: AppBotRequest; words?: string };
 
 /** Where a job's browser went, in order. */
 export type BotTrail = {

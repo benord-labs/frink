@@ -21,6 +21,7 @@ for (const name of ['main', 'main/sub', 'wt', 'wt/sub', 'a', 'b', 'outer', 'oute
   fs.mkdirSync(dir(name), { recursive: true });
 }
 fs.symlinkSync(path.parse(root).root, dir('to-root'), 'dir');
+fs.symlinkSync(dir('moved-away'), dir('outer/worktree'), 'dir');
 afterAll(() => {
   // The link to `/` goes first, so the clean-up can never walk through it.
   fs.unlinkSync(dir('to-root'));
@@ -102,6 +103,13 @@ describe('chat linked projects repo', () => {
   ])('refuses to link %s to %s: %s', (chatId, projectId, reason) => {
     expect(linkProjectToChat(db, chatId, projectId)).toEqual({ ok: false, reason });
     expect(rowCount()).toBe(0);
+  });
+
+  it('refuses a folder that holds the chat worktree, even while that is a dangling link', () => {
+    const chat = { id: 'c2', projectId: 'main', worktreePath: dir('outer/worktree') };
+    db.insert(schema.chats).values(makeLocalChat(chat)).run();
+    expect(linkProjectToChat(db, 'c2', 'outer')).toEqual({ ok: false, reason: 'overlaps-main' });
+    expect(linkProjectToChat(db, 'c2', 'a')).toEqual({ ok: true });
   });
 
   // macOS also shows home under its data volume, and realpath keeps that spelling.

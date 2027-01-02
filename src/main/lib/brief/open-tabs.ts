@@ -7,6 +7,17 @@ import { notASubAgent } from '../db/schema/sub-agents';
 type Db = ReturnType<typeof getDatabase>;
 export type OpenTab = ReturnType<typeof listOpenTabs>[number];
 
+/** Every chat the person can link to, newest first, by the tab they used last in it. The bot's own is
+ * left out. */
+export function linkableChats(db: Db) {
+  const seen = new Set<string>();
+  return listOpenTabs(db).flatMap(({ id, chatId, chat, project, isBotHome }) => {
+    if (isBotHome || seen.has(chatId)) return [];
+    seen.add(chatId);
+    return [{ id, chatId, name: chat, project }];
+  });
+}
+
 /** Every tab of every chat that is not archived, newest first. A sub-agent's news comes from its
  * parent, so it has no tab here. */
 export function listOpenTabs(db: Db) {

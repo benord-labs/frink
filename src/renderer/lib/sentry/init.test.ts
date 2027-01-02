@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const sentry = vi.hoisted(() => ({ init: vi.fn(), captureException: vi.fn() }));
 vi.mock('@sentry/electron/renderer', () => sentry);
 vi.mock('../../App', () => ({ App: () => null }));
-vi.mock('../code-editor/monaco/monaco-loader-config', () => ({}));
 
 async function bootRenderer(): Promise<void> {
   vi.resetModules();

@@ -7,7 +7,7 @@ import { foundBefore } from '../news/known';
 import { beginsAt } from '../replies';
 import { type BotJobRow, isNews, shownJobs } from '../store';
 import { PROOF } from '../tools';
-import { askKey, requestOf } from './answers';
+import { askKey, requestOf, sendRequestOf } from './answers';
 import { saidSince } from './consent';
 import { photosOf, pictureOf } from './files';
 import { homeHost } from './host';
@@ -75,7 +75,7 @@ async function toItem(job: BotJobRow): Promise<BotItem> {
     ask: state === 'waiting' ? 'permission' : job.ask,
     question,
     isReading: isReading(job),
-    always: requestOf(job),
+    always: requestOf(job) ?? sendRequestOf(job),
     said,
     live: await liveOf(job),
     subChatId,

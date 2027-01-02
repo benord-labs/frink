@@ -17,6 +17,7 @@ import {
   resolvePendingToolApproval,
 } from '../../claude/ask-user-question-approval';
 import { isBotHome, readProfile } from '../../bot/home/store';
+import { captureContained } from '../../sentry';
 import { getDatabase } from '../../db';
 import { getProjectById } from '../../db/repos/projects';
 import { listLimitWaits } from '../../limit-waits';
@@ -37,7 +38,7 @@ import {
 } from './context';
 import { mobilePermissions, mobileQuestions } from './questions';
 import { resolveMobileAttachments } from './attachments';
-import { mergeMobileTranscript, readAgentsOf, RESPONSE_FAILED } from './projections';
+import { mergeMobileTranscript, readAgentsOf } from './projections';
 
 /** A held stream is parked on background work; anything else live is a running response. */
 export function subChatActivity(subChatId: string): MobileActivity {
@@ -58,6 +59,11 @@ export function subChatBusy(subChatId: string): boolean {
 const QUESTION_CUT_OFF =
   'Frink closed before you answered this question. Send a message to carry on.';
 
+/** The provider's own words stay on the computer: they may name files or quote what a command said. */
+const REPLY_FAILED = 'The reply stopped early. Send a message to carry on.';
+/** Another message would fail the same way until the chat has a login. */
+const LOGIN_REMOVED = 'This chat’s login was removed. Tap the model below to pick another.';
+
 /** What a usage limit or a restart that stopped a chat says, as the desktop words it. */
 function waitLine(wait: LimitWait): string | undefined {
   const carriesOn = wait.state === 'waiting' && wait.resumeAt !== null;
@@ -67,14 +73,21 @@ function waitLine(wait: LimitWait): string | undefined {
 
 /** Why an idle chat stands still, when it does: the provider's limit as the desktop words it, else
  * that its last reply failed. */
-function stoppedLine(
+async function stoppedLine(
+  chatId: string,
   subChatId: string,
   { terminals }: ReturnType<typeof getLiveStreamSeed>,
-): string | null {
+): Promise<string | null> {
   const wait = listLimitWaits().find((entry) => entry.subChatId === subChatId);
   const line = wait && waitLine(wait);
   if (line) return line;
-  return terminals.at(-1)?.status === 'error' ? RESPONSE_FAILED : null;
+  if (terminals.at(-1)?.status !== 'error') return null;
+  const account = await mobileCallers.claudeCode.getResolvedAccount({ chatId }).catch((error) => {
+    // The chat itself is worth more than why it stopped.
+    captureContained(error, { surface: 'mobile-chat-stopped' });
+    return null;
+  });
+  return account?.isBlocked ? LOGIN_REMOVED : REPLY_FAILED;
 }
 
 export async function readMobileChat(
@@ -122,7 +135,7 @@ export async function readMobileChat(
     activity,
     // A live run owns the conversation even before its own task exists, as the send check treats it.
     kind: run || task?.flowRunId ? 'flow' : 'chat',
-    error: activity === 'idle' ? stoppedLine(subChat.id, seed) : null,
+    error: activity === 'idle' ? await stoppedLine(chat.id, subChat.id, seed) : null,
     questions: await mobileQuestions(chat.id, subChat.id, chat.taskId, { task }),
     permissions: mobilePermissions().filter(
       (entry) => entry.chatId === chat.id && entry.subChatId === subChat.id,

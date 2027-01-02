@@ -2,12 +2,18 @@
  * ProjectsTree - Drag-and-drop enabled projects tree view
  */
 
-import type { DragEndEvent, DragOverEvent, DragStartEvent } from '@dnd-kit/core';
+import type {
+  CollisionDetection,
+  DragEndEvent,
+  DragOverEvent,
+  DragStartEvent,
+} from '@dnd-kit/core';
 import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
+  pointerWithin,
   rectIntersection,
   useSensor,
   useSensors,
@@ -25,6 +31,13 @@ import { CodebaseItem } from '../CodebaseItem';
 /** Module-level: dnd-kit's useSensor memoizes on the options object, so an inline literal rebuilds
  * DndContext's internal context every render and re-renders every draggable past its memo (sc-2721). */
 const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: 8 } };
+
+/** The innermost target under the pointer, so a chat folder wins over the project around it. A
+ * keyboard drag has no pointer and goes by overlap. */
+const detectDropTarget: CollisionDetection = (args) => {
+  const underPointer = pointerWithin(args);
+  return underPointer.length > 0 ? underPointer : rectIntersection(args);
+};
 
 /** Chat-row action callbacks, bundled so they thread as one prop instead of eight. */
 type ChatRowActions = {
@@ -112,7 +125,7 @@ function ProjectsTreeComponent({
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={rectIntersection}
+      collisionDetection={detectDropTarget}
       onDragStart={dndHandlers.handleDragStart}
       onDragOver={dndHandlers.handleDragOver}
       onDragEnd={dndHandlers.handleDragEnd}

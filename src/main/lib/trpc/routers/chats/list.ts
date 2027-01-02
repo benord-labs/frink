@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { linkableChats } from '../../../brief/open-tabs';
 import { readHome } from '../../../bot/home/store';
 import { getDatabase } from '../../../db';
 import {
@@ -28,7 +29,7 @@ import { mapLocalChatResponse } from './map-chat-response';
  * see `getBatchIdByChatId`). `mapLocalChatResponse` defaults `batchId` to null because the local
  * chats table has no batch column; the sidebar needs it to fold a Flow's batch runs into one group.
  */
-async function withBatchIds<T extends { id: string; batchId: string | null }>(
+export async function withBatchIds<T extends { id: string; batchId: string | null }>(
   rows: T[],
 ): Promise<T[]> {
   if (rows.length === 0) return rows;
@@ -53,6 +54,9 @@ export const listRouter = router({
           : await listChatsForProject(getDatabase(), input.projectId);
       return withBatchIds(rows.map(mapLocalChatResponse));
     }),
+
+  /** What the message box's @ menu offers as links to other chats. */
+  listLinkable: publicProcedure.query(() => linkableChats(getDatabase())),
 
   listArchived: publicProcedure.query(async () => {
     const rows = await listAllArchivedChatsLocal(getDatabase());
@@ -95,6 +99,8 @@ export const listRouter = router({
           .nullable()
           .optional(),
         hideFlowChats: z.boolean().default(false),
+        /** Leave out chats in a chat folder: the sidebar lists those from chatFolders.list. */
+        looseOnly: z.boolean().default(false),
       }),
     )
     .query(async ({ input }) => {
@@ -108,6 +114,7 @@ export const listRouter = router({
         limit: input.limit + 1,
         cursor,
         hideFlowChats: input.hideFlowChats,
+        looseOnly: input.looseOnly,
       });
 
       const hasMore = rows.length > input.limit;

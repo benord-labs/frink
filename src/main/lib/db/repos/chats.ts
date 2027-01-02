@@ -2,8 +2,10 @@ import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'driz
 import type { getDatabase } from '../index';
 import { type Chat, chats, type NewChat, type SubChat, subChats } from '../schema';
 import { inChatLists, notABotChat } from '../schema/bot-jobs';
+import { notInAFolder } from '../schema/chat-folders';
 import { notASubAgent } from '../schema/sub-agents';
 import { createId } from '../utils';
+import { copyChatFolder, fileChats } from './chat-folders';
 import { copyChatLinks, settleLinksAfterMove } from './chat-linked-projects';
 import { assertProjectNotBeingDeleted } from './projects';
 import { getAiAccountType, getChatAiAccount, getNewChatAccountId } from './project-ai-accounts';
@@ -17,12 +19,7 @@ import {
 
 type Db = ReturnType<typeof getDatabase>;
 
-/**
- * Local SQLite chat repository. Returns Drizzle row shapes verbatim — callers map to
- * renderer-facing types via `src/main/lib/trpc/routers/chats/map-chat-response.ts` (Task 20).
- *
- * Single-user DB, so there's no `userId` filter — every row belongs to the current desktop user.
- */
+/** Local chats, as Drizzle rows; routers/chats/map-chat-response.ts maps them for the renderer. */
 
 /** A new chat's login (the given one, else project override, else default) and its provider. */
 async function newChatStamp(db: Db, projectId: string | null, accountId?: string | null) {
@@ -304,6 +301,8 @@ export async function moveChatToProjectLocal(
       .returning()
       .get() as Chat | undefined;
     settleLinksAfterMove(db, id, opts);
+    // A chat folder belongs to one project, so the chat leaves it.
+    if (current.projectId !== opts.projectId) fileChats(db, [id], null);
     return { updated: updated ?? null, previousWorktreePath: current.worktreePath ?? null };
   });
 }
@@ -326,19 +325,23 @@ export async function unarchiveChat(db: Db, id: string): Promise<Chat | null> {
 
 /**
  * Paginated chats across one or more projects, keyset cursor on (updated_at, id) descending.
- * Filter-parity invariant: keep the same `inChatLists` + projectId filter as
- * `countChatsByProject` — the sidebar's folder rows come from here, its header count from there,
- * and any divergence drifts them apart permanently.
+ * Filter-parity invariant: keep the same `inChatLists` + projectId filter as `countChatsByProject`:
+ * the sidebar's rows come from here (and, under `looseOnly`, from its chat folders), its count there.
  */
 export type PageCursor = { updatedAt: Date; id: string };
 
-/** Chats in these folders (null = general), not archived, and optionally not opened by a Flow. */
-function folderChatsWhere(projectIds: readonly (string | null)[], hideFlowChats: boolean) {
+/** Listed chats of these projects (null = general); optionally none a Flow opened or a folder holds. */
+function folderChatsWhere(
+  projectIds: readonly (string | null)[],
+  hideFlowChats: boolean,
+  looseOnly = false,
+) {
   const ids = projectIds.filter((p): p is string => p !== null);
   const general = projectIds.includes(null) ? isNull(chats.projectId) : undefined;
   const inFolder = ids.length > 0 ? or(inArray(chats.projectId, ids), general) : general;
   // A chat a Flow opened carries its task id; a chat the user starts never does.
-  return and(inFolder, inChatLists, hideFlowChats ? isNull(chats.taskId) : undefined);
+  const noFlow = hideFlowChats ? isNull(chats.taskId) : undefined;
+  return and(inFolder, inChatLists, noFlow, looseOnly ? notInAFolder : undefined);
 }
 
 export async function pageChatsForProjects(
@@ -348,9 +351,10 @@ export async function pageChatsForProjects(
     limit: number;
     cursor?: PageCursor;
     hideFlowChats?: boolean;
+    looseOnly?: boolean;
   },
 ): Promise<Chat[]> {
-  const { projectIds, limit, cursor, hideFlowChats = false } = args;
+  const { projectIds, limit, cursor, hideFlowChats = false, looseOnly = false } = args;
   if (projectIds.length === 0) return [];
 
   const cursorClause = cursor
@@ -363,7 +367,7 @@ export async function pageChatsForProjects(
   return db
     .select()
     .from(chats)
-    .where(and(folderChatsWhere(projectIds, hideFlowChats), cursorClause))
+    .where(and(folderChatsWhere(projectIds, hideFlowChats, looseOnly), cursorClause))
     .orderBy(desc(chats.updatedAt), desc(chats.id))
     .limit(limit);
 }
@@ -402,10 +406,7 @@ export async function getChatWithProjectAccount(
   return { chat, account: await getChatAiAccount(db, chat).catch(() => null) };
 }
 
-/**
- * Local replacement for cloud `updateChatBranchByWorktreePath`.
- * Returns `true` if a matching active chat was updated, `false` if none matched.
- */
+/** Returns `true` if a matching active chat was updated, `false` if none matched. */
 export async function updateChatBranchByWorktreePath(
   db: Db,
   worktreePath: string,
@@ -419,9 +420,7 @@ export async function updateChatBranchByWorktreePath(
 
 /**
  * Deep-copy a chat and its sub-chats with fresh IDs in one sync transaction. The fork keeps the
- * worktree, branch, account and linked projects; its sub-chats start with no session id.
- *
- * Returns the new chat + new sub-chats. Throws if the source chat doesn't exist.
+ * worktree, branch, account, linked projects and chat folder; its sub-chats start with no session id.
  */
 export async function forkChatWithSubChats(
   db: Db,
@@ -469,6 +468,7 @@ export async function forkChatWithSubChats(
       })
       .run();
     copyChatLinks(db, sourceChatId, newChatId);
+    copyChatFolder(db, sourceChatId, newChatId);
 
     const newSubs: SubChat[] = [];
     for (const sub of sourceSubs) {

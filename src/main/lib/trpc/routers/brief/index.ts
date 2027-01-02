@@ -9,6 +9,7 @@ import {
   look,
   noteRecapSeen,
   noteSeenHere,
+  peekChats,
   readBrief,
   readBriefSettings,
   readLeftOut,
@@ -19,6 +20,7 @@ import {
   undoAnswer,
 } from '../../../brief';
 import { cropPicture, removePicture } from '../../../brief/look/pictures';
+import { MAX_CHAT_LINKS } from '../../../../../shared/lib/chat-links';
 import { publicProcedure, router } from '../../index';
 
 const rowReply = z.object({
@@ -48,6 +50,10 @@ export const briefRouter = router({
     .input(z.object({ includeOlder: z.boolean() }))
     .query(({ input }) => readBrief(input.includeOlder)),
   needs: publicProcedure.query(() => readNeeds()),
+  /** The chats that links name, by tab. */
+  peek: publicProcedure
+    .input(z.object({ ids: z.array(z.string().max(64)).max(MAX_CHAT_LINKS) }))
+    .query(({ input }) => peekChats(input.ids)),
   answer: publicProcedure
     .input(rowReply.extend({ text: z.string().trim().min(1) }))
     .mutation(({ input }) => answerRow(input)),

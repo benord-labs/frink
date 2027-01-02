@@ -170,6 +170,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: oven-sh/setup-bun@v2
@@ -179,6 +180,11 @@ jobs:
 
       - name: Check generated skill content
         run: bun run build:skills:check
+
+      # Calls no model. The first parent is what this is merged onto, so a pull request answers only
+      # for what it changed itself.
+      - name: Check that what the bot is told was tried
+        run: bun run eval:bot --check --base HEAD^1
 
   pull-request-gates:
     if: github.event_name == 'pull_request'

@@ -30,9 +30,9 @@ function projectDeleteCopy(chatCount: number): ConfirmOptions {
 
 function folderChatsDeleteCopy(chatCount: number): ConfirmOptions {
   return {
-    title: `Delete ${chatCount} unpinned chat${plural(chatCount)} in this folder?`,
+    title: `Delete ${chatCount} unpinned chat${plural(chatCount)}?`,
     description:
-      'Pinned chats stay in the sidebar. Only active (non-archived) chats are included. This cannot be undone.',
+      'Chats inside its folders are included. Pinned and archived chats are kept. This cannot be undone.',
   };
 }
 

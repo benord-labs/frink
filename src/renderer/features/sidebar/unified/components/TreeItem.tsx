@@ -1,6 +1,6 @@
 /**
  * TreeItem - Base expandable tree item component
- * Used for codebases
+ * Used for codebases, chat folders and batch groups
  */
 
 import { ChevronRight } from 'lucide-react';
@@ -119,7 +119,17 @@ export function TreeItem({
 
         {/* Trailing actions (e.g. a hover-revealed "..." menu) — at the row's far edge, after the
             caret, so the count stays tight to the caret and actions don't pop up mid-row. */}
-        {trailingAction && <span className="shrink-0">{trailingAction}</span>}
+        {/* A click or key in the actions, or in the menu they open, must not toggle the row. */}
+        {trailingAction && (
+          <span
+            role="presentation"
+            className="shrink-0"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            {trailingAction}
+          </span>
+        )}
       </div>
 
       {/* Children (animated) */}

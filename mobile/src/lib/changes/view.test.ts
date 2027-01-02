@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { MobileActivity } from '@frink/shared/types/remote/mobile';
 import type {
-  MobileActivity,
   MobileChangedFile,
   MobileChatChanges,
-} from '@frink/shared/types/remote/mobile';
+} from '@frink/shared/types/remote/mobile-changes';
 import {
   changeCount,
   changeSummary,

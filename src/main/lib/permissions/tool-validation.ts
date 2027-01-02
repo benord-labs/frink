@@ -16,6 +16,7 @@ import {
   type ToolOperation,
 } from '../../../shared/types/permissions';
 import { resolveProjectPathFromWorktree } from '../claude-config';
+import { isPathWithinProject, isProcessRelative, realPlaceOf } from './path-check';
 
 // ============================================================================
 // Types
@@ -94,7 +95,7 @@ export function resolvePermissionProjectPath(executionPath: string): string {
 
 /**
  * Remap absolute worktree file paths into the canonical permission project path.
- * Paths outside the execution root are preserved.
+ * Paths outside the execution root are preserved; a link that leads out of it gives its real path.
  */
 export function remapPathForPermissionBoundary(
   filePath: string,
@@ -121,6 +122,11 @@ export function remapPathForPermissionBoundary(
 
   if (!resolvedFilePath.startsWith(executionPrefix)) {
     return resolvedFilePath;
+  }
+
+  if (!isPathWithinProject(resolvedFilePath, resolvedExecutionPath)) {
+    // Frink's own answer for a process-relative link is not the agent's, so it stays as written.
+    return isProcessRelative(resolvedFilePath) ? resolvedFilePath : realPlaceOf(resolvedFilePath);
   }
 
   const relativePath = resolvedFilePath.slice(executionPrefix.length);

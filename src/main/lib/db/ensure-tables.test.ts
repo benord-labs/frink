@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ensureBotJobsTable } from './ensure-bot-jobs';
+import { ENSURE_CHAT_FOLDER_TABLES } from './ensure-chat-folders';
 import {
   ensureBotPagesTable,
   ensureChatLinkedProjectsTable,
@@ -22,6 +23,9 @@ function tableDefinition(sqlite: NodeSqliteDatabase, table: string) {
   return [pragma('table_info'), pragma('foreign_key_list'), indexes, indexColumns];
 }
 
+const ensureChatFolderTables = (sqlite: NodeSqliteDatabase) =>
+  sqlite.exec(ENSURE_CHAT_FOLDER_TABLES);
+
 describe('ensured tables', () => {
   // The last number is its key's own index, and one more for each other way the table is read.
   it.each([
@@ -31,6 +35,8 @@ describe('ensured tables', () => {
     ['bot_jobs', ensureBotJobsTable, 3],
     ['sub_agents', ensureSubAgentsTable, 5],
     ['bot_pages', ensureBotPagesTable, 1],
+    ['chat_folder_members', ensureChatFolderTables, 2],
+    ['chat_folders', ensureChatFolderTables, 1],
   ])('recreates a missing %s as migrated, and is safe to run twice', (table, ensure, indexes) => {
     const sqlite = freshDb().$client;
     const migrated = tableDefinition(sqlite, table);

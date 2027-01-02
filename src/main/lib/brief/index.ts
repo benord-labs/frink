@@ -8,6 +8,7 @@ import {
   type BriefRow,
   type BriefSettings,
 } from '../../../shared/types/brief';
+import type { ChatPeek } from '../../../shared/types/brief/peek';
 import type { Notice } from '../../../shared/types/notice';
 import {
   getBriefShortcut,
@@ -29,6 +30,7 @@ import { createLook } from './look';
 import { createLooseEnds } from './loose-ends';
 import { noteAgentWorktrees } from './loose-ends/agent-worktrees';
 import { createRecaps } from './recap';
+import { peekTabs } from './peek';
 import { noteSeen, startReadPoints } from './read-points';
 import { askForRoute } from './route';
 import {
@@ -140,6 +142,12 @@ export function createBriefService({ isVisible, changed, notify, power }: BriefH
       const unfinished = unfinishedBeside([...needs, ...older], brief.working);
       return [...needs, ...unfinished].map(({ row }) => row);
     },
+    /** The chats that links name, as they stand now. One that is gone is left out. */
+    async peekChats(ids: string[]): Promise<ChatPeek[]> {
+      const { peeks, rows } = await peekTabs(ids);
+      for (const entry of rows) shown.set(entry.row.key, entry);
+      return peeks;
+    },
     answerRow: (input: RowReply & { text: string }): Promise<BriefAnswer> =>
       answers.answer(shown.get(input.rowKey), input),
     undoAnswer: answers.undo,
@@ -178,6 +186,7 @@ export const {
   look,
   noteRecapSeen,
   noteSeenHere,
+  peekChats,
   readBrief,
   readNeeds,
   routeAnswer,

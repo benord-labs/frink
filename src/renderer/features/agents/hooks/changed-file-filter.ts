@@ -22,10 +22,11 @@ const editInputSchema = z.union([
     .object({ changes: z.array(z.object({ path: z.string().min(1) })) })
     .transform(({ changes }) => changes.map(({ path }) => path)),
   z.object({ file_path: z.string().min(1) }).transform((input) => [input.file_path]),
+  z.object({ notebook_path: z.string().min(1) }).transform((input) => [input.notebook_path]),
 ]);
 
 /** Claude deletes with a command; the other agents say so in a step of its own. */
-const FILE_CHANGES = new Set(['tool-Edit', 'tool-Write', 'tool-Delete']);
+const FILE_CHANGES = new Set(['tool-Edit', 'tool-Write', 'tool-NotebookEdit', 'tool-Delete']);
 
 /** The files a message's finished edits touched, once per edit. */
 export function changedPaths(parts: readonly StoreMessagePart[]): string[] {

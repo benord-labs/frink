@@ -2,6 +2,7 @@ import { useAtomValue } from 'jotai';
 import { type ReactElement, useMemo } from 'react';
 import { useUncommittedFiles } from '../../../../../lib/agent-chat/use-uncommitted-files';
 import { botHomeAtom, useBotLook } from '@/lib/bot/bot-chat';
+import { botSendsAtom } from '@/lib/bot/bot-sends';
 import { asksOf } from '../../../../../../shared/lib/bot/queue';
 import { useBotQueue } from '../../../../../lib/bot/use-bot-queue';
 import { activeGoalAtom } from '../../../../../lib/commands/goal';
@@ -52,6 +53,13 @@ type StackedCardsInput = Pick<
   'parentChatId' | 'subChatId' | 'queue' | 'changedFilesForSubChat' | 'projectPath' | 'isStreaming'
 >;
 
+/** Whether the bot waits for an answer above the message box of this chat. */
+function useIsBotAsking(chatId: string): boolean {
+  const home = useAtomValue(botHomeAtom);
+  const hasSends = useAtomValue(botSendsAtom).waiting.length > 0;
+  return home?.chatId === chatId && (hasSends || asksOf(home.items).length > 0);
+}
+
 const NO_FILES: SubChatFileChange[] = [];
 
 /** What the stacked cards show: uncommitted files, Claude's running goal, and a reply read aloud.
@@ -75,8 +83,7 @@ function useStackedCards({
   const waiting = useAtomValue(wakeHeldAtomFamily(subChatId)) !== null;
   const reading = useChatReading(subChatId);
   const botJobs = useBotQueue(parentChatId);
-  const home = useAtomValue(botHomeAtom);
-  const botAsked = home?.chatId === parentChatId && asksOf(home?.items).length > 0;
+  const botAsked = useIsBotAsking(parentChatId);
   const queueAbove = botAsked || botJobs.length + queue.length > 0;
   const cardAbove = queueAbove || uncommittedFiles.length > 0;
   const aboveReading = cardAbove || goal !== null;

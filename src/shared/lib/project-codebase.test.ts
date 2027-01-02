@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { dedupeByCodebase, getProjectCodebaseKey, groupByCodebase } from './project-codebase';
+import {
+  dedupeByCodebase,
+  getProjectCodebaseKey,
+  groupByCodebase,
+  isSameCodebase,
+} from './project-codebase';
 
 type ProjectLike = {
   id: string;
@@ -126,6 +131,26 @@ describe('groupByCodebase', () => {
     expect(grouped.size).toBe(2);
     expect(grouped.get('/tmp/a')?.[0]?.id).toBe('a');
     expect(grouped.get('/tmp/b')?.[0]?.id).toBe('b');
+  });
+});
+
+describe('isSameCodebase', () => {
+  it('is true for clones of one repository, and for General Chats with itself alone', () => {
+    const clone = (id: string, gitRemoteUrl: string | null) => ({
+      id,
+      path: `/${id}`,
+      gitRemoteUrl,
+    });
+    const projects = [
+      clone('ssh', 'git@github.com:acme/app.git'),
+      clone('https', 'https://github.com/acme/app'),
+      clone('local', null),
+    ];
+    expect(isSameCodebase(projects, 'ssh', 'https')).toBe(true);
+    expect(isSameCodebase(projects, 'ssh', 'local')).toBe(false);
+    expect(isSameCodebase(projects, null, null)).toBe(true);
+    expect(isSameCodebase(projects, null, 'local')).toBe(false);
+    expect(isSameCodebase(projects, 'gone', null)).toBe(false);
   });
 });
 

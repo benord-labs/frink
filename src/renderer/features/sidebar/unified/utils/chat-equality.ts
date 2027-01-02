@@ -93,6 +93,9 @@ export function areCodebaseGroupsSidebarEqual(a: CodebaseGroup, b: CodebaseGroup
   if (a.projects.length !== b.projects.length || a.chats.length !== b.chats.length) return false;
   if (!a.projects.every((p, i) => fieldsEqual(p, b.projects[i], PROJECT_SIDEBAR_KEYS)))
     return false;
+  // By reference: the query keeps a folder's object until its name or its chats change.
+  if (a.folders.length !== b.folders.length || a.folders.some((f, i) => f !== b.folders[i]))
+    return false;
   return a.chats.every((chat, i) => areChatItemsSidebarEqual(chat, b.chats[i]));
 }
 

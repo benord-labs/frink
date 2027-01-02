@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isPathWithinProject, isProcessRelative } from './path-check';
 
 // The dev workspace path itself contains spaces ("Personal and learning"), so agents that
@@ -91,6 +91,58 @@ describe('isPathWithinProject', () => {
       }
     },
   );
+
+  describe.skipIf(process.platform === 'win32')('paths with nothing at them yet', () => {
+    let outside: string;
+    beforeEach(() => {
+      outside = realpathSync.native(mkdtempSync(join(tmpdir(), 'frink outside ')));
+    });
+    afterEach(() => rmSync(outside, { recursive: true, force: true }));
+
+    it('counts a new file behind a link that leads out as outside', () => {
+      symlinkSync(outside, join(projectRoot, 'assets'));
+      symlinkSync(join(outside, 'missing'), join(projectRoot, 'dangling'));
+      for (const name of ['assets/new.ts', 'assets/deep/new.ts', 'dangling', 'dangling/new.ts'])
+        expect(isPathWithinProject(join(projectRoot, name), projectRoot), name).toBe(false);
+    });
+
+    it('counts a new file as inside a project opened through a link', () => {
+      const linkRoot = join(outside, 'project-link');
+      symlinkSync(projectRoot, linkRoot);
+      expect(isPathWithinProject(join(linkRoot, 'src/new.ts'), linkRoot)).toBe(true);
+      expect(isPathWithinProject(join(projectRoot, 'src/new.ts'), linkRoot)).toBe(true);
+    });
+  });
+
+  it.runIf(process.platform === 'darwin')('treats /tmp and /private/tmp as one folder', () => {
+    const real = mkdtempSync('/private/tmp/frink-path-');
+    const short = real.replace('/private', '');
+    writeFileSync(join(real, 'old.ts'), '// x');
+    try {
+      for (const name of ['old.ts', 'src/new.ts']) {
+        expect(isPathWithinProject(join(short, name), real), name).toBe(true);
+        expect(isPathWithinProject(join(real, name), short), name).toBe(true);
+      }
+    } finally {
+      rmSync(real, { recursive: true, force: true });
+    }
+  });
+
+  // Some Windows drives, such as RAM disks, refuse to give any real path.
+  it('compares text when the project has no real path', () => {
+    const file = join(projectRoot, 'index.ts');
+    writeFileSync(file, '// x');
+    const native = vi.spyOn(realpathSync, 'native').mockImplementation(() => {
+      throw Object.assign(new Error('illegal operation on a directory'), { code: 'EISDIR' });
+    });
+    try {
+      expect(isPathWithinProject(file, projectRoot)).toBe(true);
+      expect(isPathWithinProject(join(projectRoot, 'src/new.ts'), projectRoot)).toBe(true);
+      expect(isPathWithinProject(`${projectRoot}-evil/new.ts`, projectRoot)).toBe(false);
+    } finally {
+      native.mockRestore();
+    }
+  });
 
   // These resolve in whichever process opens them, so Frink's answer is not the agent's.
   describe.skipIf(process.platform === 'win32')('process-relative paths', () => {

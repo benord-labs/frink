@@ -16,6 +16,7 @@ import { cn } from '../../lib/utils';
 import { FlowConsentView } from './FlowConsentView';
 import { FourButtonView } from './FourButtonView';
 import { SimpleApprovalView } from './SimpleApprovalView';
+import { WhoAsks } from './WhoAsks';
 
 type QueueInfo = {
   /** 1-indexed position of the currently shown request */
@@ -117,16 +118,6 @@ function paneStyleOf(paneNumber: number | undefined) {
   return { badgeClassName, primaryCtaClassName, linkAccentClass };
 }
 
-/** Which sub-agent asks; nothing when an ordinary chat does. */
-function SubAgentLine({ title }: { title: string | undefined }) {
-  if (!title) return null;
-  return (
-    <p className="truncate text-xs text-muted-foreground" title={title}>
-      Sub-agent: {title}
-    </p>
-  );
-}
-
 /** How long a new card takes no answer. The next card comes up in the same place as the one just
  * answered, so the second half of a double click would answer a question nobody has read. */
 const UNREAD_MS = 500;
@@ -191,7 +182,7 @@ export const PermissionPrompt = memo(function PermissionPrompt({
         onNext={onNext}
         onPrevious={onPrevious}
       />
-      <SubAgentLine title={subAgentTitle} />
+      <WhoAsks chatId={request.chatId} subAgentTitle={subAgentTitle} />
       {request.flowConsent ? (
         <FlowConsentView
           flowConsent={request.flowConsent}
