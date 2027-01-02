@@ -159,6 +159,51 @@ describe('a task', () => {
     expect((await caller.home()).tasks).toMatchObject([{ instructions: 'Relist the lamp.' }]);
   });
 
+  it.each(['Seller', 'Relist'])('is saved with another like it, called %s', async (title) => {
+    const when = { kind: 'daily', time: '09:00' };
+    const first = {
+      ...task,
+      when,
+      sites: [SHOP],
+      title: 'Relist',
+      instructions: 'Relist the lamp.',
+    };
+    const second = { ...first, title, instructions: 'Look for a new seller.' };
+    expect(await works('schedule', first)).toBe(false);
+    expect(await works('schedule', second)).toBe(false);
+    await host.say('yes, both');
+    expect(await works('schedule', first)).toBe(true);
+    expect(await works('schedule', second)).toBe(true);
+    expect(await works('schedule', first)).toBe(false);
+    const saved = (await caller.home()).tasks.map(({ instructions }) => instructions);
+    expect(saved.toSorted()).toEqual(['Look for a new seller.', 'Relist the lamp.']);
+  });
+
+  it('is not saved in the words of another the owner said yes to earlier', async () => {
+    const first = { ...task, sites: [SHOP], instructions: 'Relist the lamp.' };
+    const second = { ...first, instructions: 'Look for a new seller.' };
+    const later = { ...first, instructions: 'Lower the price.' };
+    expect(await works('schedule', first)).toBe(false);
+    expect(await works('schedule', second)).toBe(false);
+    await host.say('yes, both');
+    expect(await works('schedule', first)).toBe(true);
+    await host.say('and the price?');
+    expect(await works('schedule', later)).toBe(false);
+    expect((await caller.home()).tasks).toMatchObject([{ instructions: first.instructions }]);
+  });
+
+  it('is not saved as it was before the owner had it changed', async () => {
+    const before = { ...task, sites: [SHOP], instructions: 'Relist the lamp.' };
+    const after = { ...before, instructions: 'Relist the blue lamp.' };
+    expect(await works('schedule', before)).toBe(false);
+    await host.say('only the blue one');
+    expect(await works('schedule', after)).toBe(false);
+    await host.say('yes');
+    expect(await works('schedule', { ...after, instructions: 'Relist blue.' })).toBe(true);
+    expect(await works('schedule', before)).toBe(false);
+    expect((await caller.home()).tasks).toMatchObject([{ instructions: after.instructions }]);
+  });
+
   it.each([{ sites: 'any' }, { sites: [] }])(
     'needs a yes for an app the owner did not name, with %j',
     async ({ sites }) => {
