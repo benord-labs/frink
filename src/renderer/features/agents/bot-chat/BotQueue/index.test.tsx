@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { Provider } from 'jotai';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -200,6 +200,19 @@ it('shows a message to send in the corner only while the bot’s chat is not on 
   appStore.set(activeOverlayAtom, 'settings');
   expect(shown('bot-chat')).toBe(2);
   appStore.set(activeOverlayAtom, null);
+});
+
+it('says in the corner that the message is the bot’s, and opens its chat', async () => {
+  const own = { ...LETTER, chatId: 'bot-chat' };
+  appStore.set(botSendsAtom, { waiting: [own], approve: vi.fn(), deny: vi.fn() });
+  const { name } = BOT_HOME.profile;
+  renderIn('chat-1', <BotSends isLoose />, { id: 'bot-chat', name });
+  const card = screen.getByRole('region', { name: 'Message to send' });
+  expect(within(card).getAllByText(name)).toHaveLength(1);
+  fireEvent.click(within(card).getByRole('button', { name }));
+  await vi.waitFor(() =>
+    expect(asked).toHaveBeenCalledWith('brief.openTarget', { chatId: 'bot-chat' }),
+  );
 });
 
 it('shows one card and one app name, however many questions of many apps wait', () => {
