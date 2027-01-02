@@ -11,8 +11,15 @@
  * ENVIRONMENT still matches what the runtime assumes, so a runner-image change that moved bash.exe
  * would fail here instead of shipping.
  */
-const { execFileSync, execSync } = require('node:child_process');
-const { existsSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs');
+const { execFileSync, execSync, spawnSync } = require('node:child_process');
+const {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs');
 const { tmpdir } = require('node:os');
 const { win32 } = require('node:path');
 
@@ -64,3 +71,39 @@ if (!existsSync(copied) || !readFileSync(copied, 'utf8').includes('SMOKE=ok')) {
 }
 
 console.log('smoke-command-shell: POSIX command string ran correctly under Git Bash ✓');
+
+// A repo can carry its own `git`, and Windows looks in the current folder before PATH. Frink sets
+// this variable when it starts so the installed git runs; prove both halves on real Windows.
+const GUARD = 'NoDefaultCurrentDirectoryInExePath';
+
+const batRepo = mkdtempSync(win32.join(tmpdir(), 'frink-planted-bat-'));
+const marker = win32.join(batRepo, 'planted-ran.txt');
+writeFileSync(win32.join(batRepo, 'git.bat'), '@echo off\r\necho ran> "%~dp0planted-ran.txt"\r\n');
+
+/** Through cmd.exe, which also finds a `.bat`. */
+function plantedBatRuns() {
+  rmSync(marker, { force: true });
+  execSync('git --version', { cwd: batRepo, stdio: 'pipe' });
+  return existsSync(marker);
+}
+
+const exeRepo = mkdtempSync(win32.join(tmpdir(), 'frink-planted-exe-'));
+const whoami = win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe');
+copyFileSync(whoami, win32.join(exeRepo, 'git.exe'));
+
+/** Without a shell, as Frink starts git: any other program in git's place prints something else. */
+function plantedExeRuns() {
+  const { stdout } = spawnSync('git', ['--version'], { cwd: exeRepo, encoding: 'utf8' });
+  return !String(stdout).startsWith('git version');
+}
+
+for (const [name, runs] of [
+  ['git.bat', plantedBatRuns],
+  ['git.exe', plantedExeRuns],
+]) {
+  delete process.env[GUARD];
+  if (!runs()) fail(`${name} in the current folder did not run without ${GUARD}: nothing proven`);
+  process.env[GUARD] = '1';
+  if (runs()) fail(`${name} in the current folder ran although ${GUARD} is set`);
+  console.log(`smoke-command-shell: a planted ${name} runs without ${GUARD}, not with it ✓`);
+}

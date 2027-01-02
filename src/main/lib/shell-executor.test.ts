@@ -639,13 +639,15 @@ describe('executeShellTask custom-node env scoping', () => {
     expect(exec.env()).not.toHaveProperty('FRINK_FAKE_SECRET');
   });
 
-  it('leaves run_command on the inherited env (the documented shell escape hatch)', async () => {
+  it('gives run_command the full env, minus what stops a bare build.bat on Windows', async () => {
+    vi.stubEnv('NoDefaultCurrentDirectoryInExePath', '1');
     const exec = captureExecEnv();
 
     await executeShellTask(shellTask());
 
     expect(exec.called()).toBe(true);
-    expect(exec.env()).toBeUndefined();
+    expect(exec.env()).toMatchObject({ FRINK_FAKE_SECRET: 'host-secret', PATH: '/usr/bin:/bin' });
+    expect(exec.env()).not.toHaveProperty('NoDefaultCurrentDirectoryInExePath');
     expect(discoverCustomNodesMock).not.toHaveBeenCalled();
   });
 

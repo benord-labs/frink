@@ -421,6 +421,19 @@ describe('executeWorktreeSetup', () => {
     expect((await readFile(join(worktreePath, 'root.txt'), 'utf-8')).trim()).toBe(projectPath);
   });
 
+  // With it set, cmd.exe refuses a bare `setup.bat` that sits in the worktree.
+  it('leaves out the variable that stops Windows running programs in the current folder', async () => {
+    vi.stubEnv('NoDefaultCurrentDirectoryInExePath', '1');
+    const projectPath = await createTempProjectDir();
+    await writeFrinkConfig(projectPath, {
+      'setup-worktree': ['echo "${NoDefaultCurrentDirectoryInExePath-unset}"'],
+    });
+
+    const result = await executeWorktreeSetup(projectPath, projectPath);
+
+    expect(result.output.at(-1)).toBe('unset');
+  });
+
   it('keeps running later commands after one fails', async () => {
     const projectPath = await createTempProjectDir();
     const worktreePath = await createTempProjectDir();

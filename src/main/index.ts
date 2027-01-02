@@ -5,8 +5,10 @@ import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
 import log from 'electron-log';
 import { AUTH_SERVER_PORT, IS_DEV, PROTOCOL } from './constants';
 import { configureMainLog, getMainLogPath } from './lib/diagnostics/main-log';
+import { ignoreProgramsInCurrentFolder } from './lib/platform/current-folder-guard';
 
 configureMainLog();
+ignoreProgramsInCurrentFolder();
 
 // Regex pattern for extracting PID from singleton lock target
 const PID_REGEX = /-(\d+)$/;
@@ -44,12 +46,10 @@ import { getTaskPoller } from './lib/task-poller';
 import { createMainWindow, doZoomIn, doZoomOut, doZoomReset, getWindow } from './windows/main';
 import { windowManager } from './windows/window-manager';
 
-// Set dev mode userData path BEFORE requestSingleInstanceLock()
-// This ensures dev and prod have separate instance locks.
+// Set dev mode userData path BEFORE requestSingleInstanceLock(), so dev and prod lock separately.
 // When AUTH_SERVER_PORT differs from default (21322), append it as a suffix so
 // worktree dev instances get their own lock + DB (e.g. "Frink Dev-21323").
 if (IS_DEV) {
-  const { join } = require('node:path');
   const suffix = AUTH_SERVER_PORT !== 21322 ? `-${AUTH_SERVER_PORT}` : '';
   const devUserData = join(app.getPath('userData'), '..', `Frink Dev${suffix}`);
   app.setPath('userData', devUserData);

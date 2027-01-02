@@ -25,6 +25,7 @@ vi.mock('node:os', async (importOriginal) => {
 });
 
 // These imports must come after vi.mock calls
+import { ignoreProgramsInCurrentFolder } from './current-folder-guard';
 import { DarwinPlatformProvider } from './darwin';
 import { getPlatformProvider } from './index';
 import { LinuxPlatformProvider } from './linux';
@@ -47,6 +48,18 @@ describe('platform providers', () => {
     vi.restoreAllMocks();
     // Automatically restores any env vars stubbed via vi.stubEnv() in this suite
     vi.unstubAllEnvs();
+  });
+
+  it.each<[NodeJS.Platform, NodeJS.ProcessEnv]>([
+    ['win32', { PATH: 'p', NoDefaultCurrentDirectoryInExePath: '1' }],
+    ['darwin', { PATH: 'p' }],
+    ['linux', { PATH: 'p' }],
+  ])('skips programs in the current folder on Windows only (%s)', (platform, expected) => {
+    const env: NodeJS.ProcessEnv = { PATH: 'p' };
+
+    ignoreProgramsInCurrentFolder({ platform, env });
+
+    expect(env).toEqual(expected);
   });
 
   describe('getPlatformProvider', () => {
