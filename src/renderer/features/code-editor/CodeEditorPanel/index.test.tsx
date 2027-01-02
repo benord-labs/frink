@@ -92,6 +92,20 @@ describe('UnsavedChangesPrompt', () => {
   });
 });
 
+it('leaves Monaco unloaded while no file is open', () => {
+  renderWithTrpc(
+    <Provider store={appStore}>
+      <TooltipProvider>
+        <CodeEditorPanel />
+      </TooltipProvider>
+    </Provider>,
+    async () => null,
+  );
+
+  // The app mounts the panel at launch. Configuring Monaco sets this global.
+  expect(globalThis).not.toHaveProperty('MonacoEnvironment');
+});
+
 describe('CodeEditorPanel closing tabs', () => {
   it('asks before Cmd+W closes the unsaved tab', async () => {
     renderPanel();
