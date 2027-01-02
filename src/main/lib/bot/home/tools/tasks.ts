@@ -31,7 +31,7 @@ import {
 } from '../../store';
 import { PROOF } from '../../tools';
 import { laterAt, localTime, nextTimes, saysLeftOut } from '../../when';
-import { namesApp, namesSite, rulesOut } from '../avoid';
+import { knowRules, namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
 import { agreedTo, asksForLater, saidLately } from '../consent';
 import { homeHost } from '../host';
@@ -60,18 +60,18 @@ function localAddress(instructions: string): string | undefined {
 }
 
 /** Sites a job may act on. The owner's instructions can rule one out for good. */
-export function sitesFor({
+export async function sitesFor({
   sites,
   instructions,
-}: Pick<Input<'schedule'>, 'sites' | 'instructions'>): BotSites {
+}: Pick<Input<'schedule'>, 'sites' | 'instructions'>): Promise<BotSites> {
   if (sites === 'any') {
     const local = localAddress(instructions);
     if (!local) return sites;
     throw new ToolRefusal(`'any' is only for sites on the internet. Name ${local} in sites.`);
   }
   const origins = [...new Set(sites.map((site) => normalizeAgentUrl(site).origin))];
-  const memory = readMemory(botHost.getDatabase());
-  const banned = origins.find((origin) => rulesOut(memory, origin));
+  if (origins.length > 0) await knowRules();
+  const banned = origins.find(rulesOut);
   if (banned) throw new ToolRefusal(`The owner's instructions rule out ${banned}.`);
   return origins;
 }
@@ -147,16 +147,17 @@ function comesAt(id: string, nextAt: number): string {
   return `${times.join(', then ')}. Check that against what they asked for`;
 }
 
-export function schedule(input: Input<'schedule'>): string {
+export async function schedule(input: Input<'schedule'>): Promise<string> {
   const { id, title: name, instructions, reminder: isReminder, apps } = input;
-  if (id !== undefined && !comingUp().some((task) => task.id === id)) throw noTask(id);
   if (input.unasked && isReminder && !id && input.when.kind === 'once') {
     return remindFromChat(name, instructions, input.when.at);
   }
-  const when = whenFor(input.when);
   const uses = isReminder
     ? { sites: [], appIds: [] }
-    : { sites: sitesFor(input), appIds: apps.map((app) => findAppCalled(app).id) };
+    : { sites: await sitesFor(input), appIds: apps.map((app) => findAppCalled(app).id) };
+  // After the wait for the sites: meanwhile the time can pass, or the owner can drop the task.
+  const when = whenFor(input.when);
+  if (id !== undefined && !comingUp().some((each) => each.id === id)) throw noTask(id);
   const task = { id, name, instructions, when, isReminder, ...uses };
   // Before the owner is asked for a yes, which is for one time.
   assertFits(task);

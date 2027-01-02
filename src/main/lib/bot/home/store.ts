@@ -12,6 +12,7 @@ type Db = ReturnType<typeof getDatabase>;
 const PROFILE_KEY = 'bot.profile';
 const SEEN_KEY = 'bot.seenAt';
 const ASKED_KEY = 'bot.askedAt';
+const STAYS_OFF_KEY = 'bot.stays-off';
 
 export const readHome = (db: Db): BotChat | null =>
   getPreference<BotChat>(db, BOT_HOME_KEY) ?? null;
@@ -28,6 +29,12 @@ export const readSeenAt = (db: Db): number => getPreference<number>(db, SEEN_KEY
 export const saveSeenAt = (db: Db, at: number): void => setPreference(db, SEEN_KEY, at);
 export const readAskedAt = (db: Db): number => getPreference<number>(db, ASKED_KEY) ?? 0;
 export const saveAskedAt = (db: Db, at: number): void => setPreference(db, ASKED_KEY, at);
+
+/** The sites the instructions rule out, and the instructions they were read from. */
+type StaysOff = { text: string; sites: string[] };
+export const readStaysOff = (db: Db): StaysOff =>
+  getPreference<StaysOff>(db, STAYS_OFF_KEY) ?? { text: '', sites: [] };
+export const saveStaysOff = (db: Db, off: StaysOff): void => setPreference(db, STAYS_OFF_KEY, off);
 
 /** The login the chat runs on; null when it was removed, or there never was one. */
 function loginOf(
