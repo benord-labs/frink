@@ -16,6 +16,8 @@ export type BrowserActions = {
   openPage: (url?: string) => void;
   closePage: (pageId: string) => void;
   selectPage: (pageId: string) => void;
+  /** Opens the page closed last in this chat. */
+  reopenPage: () => void;
   control: (pageId: string, op: BrowserControlOp) => void;
   emulate: (patch: EmulationPatch) => void;
   sendErrors: (pageId: string, url: string) => void;
@@ -74,6 +76,7 @@ export function createBrowserActions(
     openPage: (url) => run(() => client.openPage.mutate({ chatId, url })),
     closePage: (pageId) => run(() => client.closePage.mutate({ chatId, pageId })),
     selectPage: (pageId) => run(() => client.selectPage.mutate({ chatId, pageId })),
+    reopenPage: () => run(() => client.reopenPage.mutate({ chatId })),
     control: (pageId, op) => run(() => client.control.mutate({ chatId, pageId, op })),
     emulate: (patch) => run(() => client.emulate.mutate({ chatId, patch })),
     sendErrors: (pageId, url) => run(() => sendErrors(client, chatId, pageId, url)),

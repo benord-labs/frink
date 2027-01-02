@@ -77,6 +77,8 @@ export type BrowserState = {
   emulation: EmulationState;
   /** The last few downloads, newest last. */
   downloads?: BrowserDownloadEntry[];
+  /** A page closed in this chat can be opened again. */
+  canReopen?: boolean;
   /** Site icons by pageId, as data URLs of at most 64 KB; off the page states, which agents read. */
   favicons?: Record<string, string>;
 };

@@ -205,6 +205,10 @@ class FakeSession implements BrowserSession {
   async openPage(): Promise<BrowserPage> {
     throw new Error('not used');
   }
+  async openForPerson(): Promise<BrowserPage> {
+    throw new Error('not used');
+  }
+  reopenPage = async () => null;
   closePage(): void {}
   selectPage(): void {}
   present(): void {}

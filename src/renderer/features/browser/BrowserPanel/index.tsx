@@ -105,6 +105,7 @@ export function BrowserPanel({ chatId, cwd, isPaneActive = true }: BrowserPanelP
       <BrowserToolbar
         page={page}
         pageCount={state.pages.length}
+        canReopen={state.canReopen}
         emulation={state.emulation}
         devServers={devServers}
         recentUrls={recentUrls}

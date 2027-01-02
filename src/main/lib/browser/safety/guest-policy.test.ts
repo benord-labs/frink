@@ -267,7 +267,7 @@ describe('installGuestPolicy', () => {
     ]);
     menu[0]?.click?.(...clickArgs());
     menu[1]?.click?.(...clickArgs());
-    expect(openPage).toHaveBeenCalledWith('https://example.com/a');
+    expect(openPage).toHaveBeenCalledWith('https://example.com/a', true);
     expect(deps.writeClipboard).toHaveBeenCalledWith('https://example.com/a');
     expect(menu.find((item) => item.label === 'Forward')?.enabled).toBe(false);
     menu.find((item) => item.label === 'Inspect element')?.click?.(...clickArgs());

@@ -49,9 +49,9 @@ export class AgentLeaseTable implements AgentLease {
     }
   }
 
-  /** True while held, and during the grace period after the last release. */
-  isHeld(wc: LeaseTarget): boolean {
-    return this.holders.has(wc) || this.restoring.has(wc);
+  /** True while held and, unless `onlyAtWork`, during the grace period after the last release. */
+  isHeld(wc: LeaseTarget, onlyAtWork = false): boolean {
+    return this.holders.has(wc) || (!onlyAtWork && this.restoring.has(wc));
   }
 
   private restore(wc: LeaseTarget): void {

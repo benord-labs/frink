@@ -69,7 +69,7 @@ export type GuestContents = Pick<
 
 export type GuestPolicyOptions = {
   /** Opens a URL as a new page of the same chat browser. */
-  openPage: (url: string) => void;
+  openPage: (url: string, asked?: boolean) => void;
   /** A new-tab or window.open link only another app can open, such as mailto:. */
   onExternalLink?: (url: string) => void;
   /** False keeps a page from opening a window of its own; its link is then opened as a page. */
@@ -193,7 +193,7 @@ function guestContextMenu(
   const link = isWebUrl(params.linkURL) ? params.linkURL : null;
   if (link) {
     items.push(
-      { label: 'Open link in new page', click: () => options.openPage(link) },
+      { label: 'Open link in new page', click: () => options.openPage(link, true) },
       { label: 'Copy link', click: () => deps.writeClipboard(link) },
       { type: 'separator' },
     );

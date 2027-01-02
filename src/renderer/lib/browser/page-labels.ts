@@ -15,7 +15,7 @@ import {
 } from '../../../shared/types/browser';
 import { pageHost } from '../../../shared/types/chat-artifacts';
 
-/** Pages per chat; main refuses a seventh. */
+/** Pages per chat; for a seventh, main closes the one unused longest. */
 export const MAX_BROWSER_PAGES = 6;
 
 export const RESET_EMULATION: EmulationPatch = {

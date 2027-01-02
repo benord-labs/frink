@@ -25,3 +25,4 @@ export {
   USER_HAS_PAGE,
   USER_IS_BUSY,
 } from './ownership';
+export { mayHoldTyping, watchTyping } from './typing';

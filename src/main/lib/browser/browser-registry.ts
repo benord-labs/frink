@@ -4,6 +4,7 @@ import { appOfLinksKey } from '../../../shared/types/apps';
 import type { BrowserState } from '../../../shared/types/browser';
 import type { BrowserPageDeps, Page } from './browser-page';
 import { Session } from './browser-session';
+import { mayHoldTyping } from './control';
 import { BROWSER_PARTITION } from './profile';
 import type { SavedTabs, SavedTabsStore } from './saved-tabs';
 import type { BrowserRegistry } from './types';
@@ -17,6 +18,8 @@ export type BrowserRegistryDeps = BrowserPageDeps & {
 };
 
 type StateListener = (state: BrowserState) => void;
+
+const typedIn = (page: Page): number => Number(mayHoldTyping(page.webContents));
 
 function emptyState(chatId: string): BrowserState {
   return { chatId, pages: [], activePageId: null, emulation: {} };
@@ -108,7 +111,7 @@ export class Registry implements BrowserRegistry {
       chatId,
       partition,
       saved,
-      reserveLivePage: () => this.reserveLivePage(),
+      reserveLivePage: (leaving) => this.reserveLivePage(leaving),
       revived: (page) => this.trimLivePages(page),
       attached: (host) => this.observeHost(host),
       publish: (state) => this.publish(chatId, state),
@@ -150,17 +153,19 @@ export class Registry implements BrowserRegistry {
     return [...this.sessions.values()].flatMap((session) => session.pages.filter((p) => p.isLive));
   }
 
-  /** Least recently used first: the pages the cap may discard, never shown or leased ones. */
+  /** Least recently used first, those typed in last: the pages the cap may discard, never shown or
+   * leased ones. */
   private discardCandidates(keep?: Page): Page[] {
     return this.livePages()
       .filter((page: Page) => page !== keep && page.canDiscard())
-      .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
+      .sort((a, b) => typedIn(a) - typedIn(b) || a.lastUsedAt - b.lastUsedAt);
   }
 
-  private reserveLivePage(): boolean {
-    const excess = this.liveCount + 1 - MAX_LIVE_PAGES;
+  /** `leaving` is about to be closed for the new page, so its place counts as free. */
+  private reserveLivePage(leaving: Page | null): boolean {
+    const excess = this.liveCount + (leaving?.isLive ? 0 : 1) - MAX_LIVE_PAGES;
     if (excess <= 0) return true;
-    const candidates = this.discardCandidates();
+    const candidates = this.discardCandidates(leaving ?? undefined);
     if (candidates.length < excess) return false;
     for (const page of candidates.slice(0, excess)) page.discard();
     return true;

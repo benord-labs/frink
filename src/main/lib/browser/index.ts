@@ -112,6 +112,7 @@ function installPage(wc: WebContents, ctx: BrowserGuestContext): void {
   installProfile(wc);
   installGuestInput(wc, ctx.chatId, ctx.host);
   const clicks = recentClicks();
+  wc.on('before-input-event', (_event, input) => clicks.noteKey(input));
   wc.on('input-event', (_event, input) => {
     clicks.note(input);
     const page = isHumanInput(input) && livePage(wc, ctx.chatId);
@@ -139,11 +140,13 @@ function installPage(wc: WebContents, ctx: BrowserGuestContext): void {
       onExternalLink(url);
     });
   };
-  const openPage = (url: string): void => {
+  const openPage = (url: string, asked = false): void => {
+    // Taken even when it does not decide, so it cannot answer for the next page.
+    const clicked = clicks.take();
     // A site an app linked to has one page, so what it opens is still a step back away. A site
     // that does not load says so on the page, as in a chat: that is no fault of Frink.
     if (appOfLinksKey(ctx.chatId) !== null) wc.loadURL(url).catch(() => undefined);
-    else if (bot.mayOpen(url)) ctx.openPage(url);
+    else if (bot.mayOpen(url)) ctx.openPage(url, asked || clicked);
   };
   BROWSER_SAFETY.installGuestPolicy(wc, {
     openPage: app

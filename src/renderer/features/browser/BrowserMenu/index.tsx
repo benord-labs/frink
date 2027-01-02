@@ -7,6 +7,7 @@ import {
   ExternalLink,
   type LucideIcon,
   Plus,
+  RotateCcw,
   Search,
   SquareCode,
   ZoomIn,
@@ -37,6 +38,8 @@ import { MAX_BROWSER_PAGES } from '@/lib/browser/page-labels';
 type BrowserMenuProps = {
   page: BrowserPageState;
   pageCount: number;
+  /** A page closed in this chat can be opened again. */
+  canReopen?: boolean;
   emulation: EmulationState;
   actions: BrowserActions;
 };
@@ -101,7 +104,13 @@ function ZoomSection({ page, actions }: ZoomSectionProps) {
 }
 
 /** The rarer page controls: new page, screen size, appearance, zoom and the page's own tools. */
-export function BrowserMenu({ page, pageCount, emulation, actions }: BrowserMenuProps) {
+export function BrowserMenu({
+  page,
+  pageCount,
+  canReopen = false,
+  emulation,
+  actions,
+}: BrowserMenuProps) {
   const web = page.url.startsWith('http');
   const viewport = emulation.viewport ? viewportPresetId(emulation.viewport) : null;
   return (
@@ -120,9 +129,14 @@ export function BrowserMenu({ page, pageCount, emulation, actions }: BrowserMenu
       <DropdownMenuContent align="end" className="w-56">
         <Action
           icon={Plus}
-          label={pageCount >= MAX_BROWSER_PAGES ? 'New page (6 open, close one first)' : 'New page'}
-          disabled={pageCount >= MAX_BROWSER_PAGES}
+          label={pageCount >= MAX_BROWSER_PAGES ? 'New page (closes an old one)' : 'New page'}
           onSelect={() => actions.openPage()}
+        />
+        <Action
+          icon={RotateCcw}
+          label="Reopen closed page"
+          disabled={!canReopen}
+          onSelect={() => actions.reopenPage()}
         />
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs">Screen size</DropdownMenuLabel>

@@ -25,6 +25,7 @@ import { ErrorBadge } from '../ErrorBadge';
 type BrowserToolbarProps = {
   page: BrowserPageState;
   pageCount: number;
+  canReopen?: boolean;
   emulation: EmulationState;
   devServers: DevServerTarget[];
   recentUrls: string[];
@@ -94,6 +95,7 @@ function FullScreenButton({
 export function BrowserToolbar({
   page,
   pageCount,
+  canReopen,
   emulation,
   devServers,
   recentUrls,
@@ -142,7 +144,13 @@ export function BrowserToolbar({
         hint="Add a screenshot to your message. Shift-click for the whole page."
         onClick={(event) => actions.capture(pageId, event.shiftKey)}
       />
-      <BrowserMenu page={page} pageCount={pageCount} emulation={emulation} actions={actions} />
+      <BrowserMenu
+        page={page}
+        pageCount={pageCount}
+        canReopen={canReopen}
+        emulation={emulation}
+        actions={actions}
+      />
       <FullScreenButton fullScreen={fullScreen} onToggleFullScreen={onToggleFullScreen} />
     </div>
   );

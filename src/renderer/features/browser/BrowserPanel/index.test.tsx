@@ -10,6 +10,7 @@ import { requestAddressFocus } from '@/lib/browser/browser-shortcuts';
 import type { ElementPicker } from '@/lib/browser/use-element-picker';
 import { BrowserAgentStrip } from '../BrowserAgentStrip';
 import { BrowserEmptyState } from '../BrowserEmptyState';
+import { BrowserMenu } from '../BrowserMenu';
 import { BrowserPageTabs } from '../BrowserPageTabs';
 import { BrowserToolbar } from '../BrowserToolbar';
 
@@ -23,6 +24,7 @@ function fakeActions() {
     openPage: vi.fn(),
     closePage: vi.fn(),
     selectPage: vi.fn(),
+    reopenPage: vi.fn(),
     control: vi.fn(),
     emulate: vi.fn(),
     sendErrors: vi.fn(),
@@ -175,6 +177,29 @@ describe('BrowserToolbar', () => {
   });
 });
 
+describe('BrowserMenu', () => {
+  const openMenu = (canReopen: boolean) => {
+    const actions = fakeActions();
+    const menu = { page: page(), pageCount: 1, emulation: {}, actions };
+    wrap(<BrowserMenu {...menu} canReopen={canReopen} />);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More browser options' }), {
+      key: 'Enter',
+    });
+    return actions;
+  };
+
+  it('brings back a closed page, and offers it only once one was closed', () => {
+    const actions = openMenu(true);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reopen closed page' }));
+    expect(actions.reopenPage).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    openMenu(false);
+    const item = screen.getByRole('menuitem', { name: 'Reopen closed page' });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
 describe('BrowserPageTabs', () => {
   it('stays hidden with a single page', () => {
     wrap(<BrowserPageTabs pages={[page()]} activePageId="p1" actions={fakeActions()} />);
@@ -189,14 +214,12 @@ describe('BrowserPageTabs', () => {
     expect(actions.selectPage).toHaveBeenCalledWith('p2');
   });
 
-  it('refuses a seventh page with a reason', () => {
+  it('opens a seventh page too', () => {
     const actions = fakeActions();
     const pages = Array.from({ length: 6 }, (_, i) => page({ pageId: `p${i}`, title: `T${i}` }));
     wrap(<BrowserPageTabs pages={pages} activePageId="p0" actions={actions} />);
-    const add = screen.getByRole('button', { name: 'New page' });
-    expect(add).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(add);
-    expect(actions.openPage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'New page' }));
+    expect(actions.openPage).toHaveBeenCalledOnce();
   });
 });
 

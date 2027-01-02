@@ -2,6 +2,7 @@ import type { WebContents } from 'electron';
 import type { BrowserActOutput } from '../../../../shared/types/browser';
 import type { Written } from '../../../../shared/lib/browser/written';
 import type { BrowserActInput } from '../../mcp/browser-tools/schemas';
+import { noteAgentWriting } from '../control/typing';
 import {
   type ActTarget,
   type ResolvedNode,
@@ -491,5 +492,8 @@ export function runBrowserAction(
   opts: RunActionOptions = {},
 ): Promise<BrowserActResult> {
   const cdp = BrowserCdp.for(page.webContents);
-  return cdp.exclusive(() => runActionOn(cdp, page.id, input, opts), opts.signal);
+  return cdp.exclusive(() => {
+    noteAgentWriting(page.webContents, input);
+    return runActionOn(cdp, page.id, input, opts);
+  }, opts.signal);
 }

@@ -38,6 +38,7 @@ import type {
   BrowserPageStatePatch,
   BrowserRegistry,
   BrowserSession,
+  ClosePageOptions,
   BrowserTier,
   OpenBrowserPageOptions,
 } from '../../browser/types';
@@ -200,7 +201,13 @@ class FakeSession implements BrowserSession {
   async openPage(opts: OpenBrowserPageOptions): Promise<BrowserPage> {
     return this.add(`p${this.pageList.length + 1}`, opts.ownerSubChatId, opts.url);
   }
-  closePage(pageId: string): void {
+  async openForPerson(): Promise<BrowserPage> {
+    throw new Error('not used');
+  }
+  reopenPage = async () => null;
+  readonly reopenable: string[] = [];
+  closePage(pageId: string, { remember = true }: ClosePageOptions = {}): void {
+    if (remember) this.reopenable.push(pageId);
     this.pageList.splice(
       this.pageList.findIndex((page) => page.id === pageId),
       1,
@@ -1314,6 +1321,10 @@ describe('browser_pages', () => {
     expect(texts(busy)).toBe('Another agent in this chat is using that page, so it stays open.');
     await call(h, 'browser_pages', { action: 'close', pageId: 'p1' });
     expect(h.session.pageList.map((page) => page.id)).toEqual(['p2', 'p3', 'p4']);
+    user.controller = { kind: 'none' };
+    await call(h, 'browser_pages', { action: 'close', pageId: 'p2' });
+    // The person can reopen a page of theirs; what an agent opened and closed stays out of it.
+    expect(h.session.reopenable).toEqual(['p2']);
     expect(texts(await call(h, 'browser_pages', { action: 'select', pageId: 'p9' }))).toMatch(
       /There is no page p9/,
     );
