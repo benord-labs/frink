@@ -22,4 +22,14 @@ describe('BotHello', () => {
     expect(container.querySelector('[data-mood="done"]')).not.toBeNull();
     vi.useRealTimers();
   });
+
+  it('keeps its smile when a poke wakes it to a question that waits', () => {
+    const at = (mood: 'asleep' | 'needs_you') => (
+      <BotHello profile={BOT_PROFILE} mood={mood} onSay={() => {}} />
+    );
+    const { container, rerender } = render(at('asleep'));
+    fireEvent.click(screen.getByRole('button', { name: 'Say hi to Pip' }));
+    rerender(at('needs_you'));
+    expect(container.querySelector('[data-mood="done"]')).not.toBeNull();
+  });
 });
