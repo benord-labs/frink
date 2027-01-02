@@ -30,7 +30,6 @@ export const mainStructureBaseline = [
   "lib/auto-updater.ts",
   "lib/builds-path.test.ts",
   "lib/builds-path.ts",
-  "lib/claude-config.test.ts",
   "lib/claude-config.ts",
   "lib/claude-oauth-browser.ts",
   "lib/cloud-client.ts",

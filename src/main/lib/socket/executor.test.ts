@@ -2025,71 +2025,6 @@ describe('socket file permission edge cases', () => {
     dynamicChatServerMocks.getLatestTaskSignal.mockReset();
   });
 
-  it('persists signal transition for lease-expired failed task after execution', async () => {
-    vi.mocked(getMultiProjectContext).mockResolvedValue({
-      promptPrefix: '',
-      dynamicChatMcpUrl: 'http://127.0.0.1:9/mcp',
-    });
-    // Stop hook + post-stream both read the signal — use a persistent return, not Once.
-    dynamicChatServerMocks.getLatestTaskSignal.mockReset();
-    dynamicChatServerMocks.getLatestTaskSignal.mockReturnValue({
-      state: 'done',
-      summary: 'Recovered and complete',
-      at: new Date().toISOString(),
-    });
-    vi.mocked(getChatWithProjectAccount).mockResolvedValueOnce({
-      chat: { taskId: 'task-lease-expired-signal' },
-      account: null,
-    } as Awaited<ReturnType<typeof getChatWithProjectAccount>>);
-    // Clear queued mockResolvedValueOnce from earlier tests in this file (full suite order).
-    vi.mocked(getTaskById).mockReset();
-    vi.mocked(getTaskById)
-      // Resume check should skip because task is already running at execution start.
-      .mockResolvedValueOnce({
-        id: 'task-lease-expired-signal',
-        status: 'running',
-        result: { executionLeaseId: 'lease-a' },
-      } as Awaited<ReturnType<typeof getTaskById>>)
-      // Turn-start quiet-end marker clear reads the task once (no marker → no write).
-      .mockResolvedValueOnce({
-        id: 'task-lease-expired-signal',
-        status: 'running',
-        result: { executionLeaseId: 'lease-a' },
-      } as Awaited<ReturnType<typeof getTaskById>>)
-      // Post-run signal persistence sees stale lease failure and applies signal override.
-      .mockResolvedValueOnce({
-        id: 'task-lease-expired-signal',
-        status: 'failed',
-        result: {
-          failureCode: 'EXECUTION_LEASE_EXPIRED',
-          staleExecution: true,
-          error: 'Execution lease expired (no heartbeat)',
-          executionLeaseId: 'lease-a',
-        },
-      } as Awaited<ReturnType<typeof getTaskById>>);
-    claudeQueryMock.mockImplementationOnce(async function* () {
-      yield { chunks: [{ type: 'finish', messageMetadata: { sessionId: 'sess-lease-override' } }] };
-      yield { type: 'result' };
-    });
-
-    await handleRemoteExecute({
-      ...basePayload,
-      message: 'resume stale-failed task by terminal signal',
-    });
-
-    expect(vi.mocked(updateTaskStatus)).toHaveBeenCalledWith(
-      expect.anything(),
-      'task-lease-expired-signal',
-      'done',
-      expect.objectContaining({
-        result: expect.objectContaining({
-          agentSignal: expect.objectContaining({ state: 'done' }),
-          executionLeaseId: 'lease-a',
-        }),
-      }),
-    );
-  });
-
   registerTurnUsageStampTests({ basePayload, claudeQueryMock, handleRemoteExecute });
   it('continues execution when heartbeat restart from resume result returns false', async () => {
     vi.mocked(getMultiProjectContext).mockResolvedValue({
@@ -2108,7 +2043,7 @@ describe('socket file permission edge cases', () => {
         status: 'failed',
         result: {
           agentSignal: { state: 'failed', summary: 'Old failure' },
-          error: 'Execution lease expired (no heartbeat)',
+          error: 'Earlier failure',
         },
       } as Awaited<ReturnType<typeof getTaskById>>)
       .mockResolvedValueOnce({

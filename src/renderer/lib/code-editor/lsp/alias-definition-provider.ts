@@ -38,23 +38,3 @@ export function registerAliasDefinitionProvider(
     },
   });
 }
-
-let warnedClearAliasCacheDeprecated = false;
-
-/**
- * Previously used when a version-id cache existed for definition requests.
- *
- * @deprecated No-op: Go to definition always sends the live buffer via
- *   {@link monaco.editor.ITextModel.getValue | model.getValue()} (see `provideDefinition`); there is
- *   no separate alias cache to clear. Invoking this is unnecessary; it remains only for any
- *   legacy teardown hooks.
- */
-export function clearAliasCache(): void {
-  if (!warnedClearAliasCacheDeprecated) {
-    warnedClearAliasCacheDeprecated = true;
-    // biome-ignore lint/suspicious/noConsole: One-time deprecation notice for legacy teardown callers
-    console.warn(
-      '[alias-definition-provider] clearAliasCache() is deprecated and has no effect (definitions use model.getValue()).',
-    );
-  }
-}

@@ -50,7 +50,7 @@ describe('mobile task actions', () => {
       'completeTask',
     ]);
     expect(
-      mobileTaskActions(task('failed', { result: { dispatchErrorCode: 'MISSING_PAT' } })),
+      mobileTaskActions(task('failed', { result: { dispatchErrorCode: 'WORKTREE_UNAVAILABLE' } })),
     ).toEqual([]);
     for (const status of [
       'pending',
@@ -82,7 +82,7 @@ describe('mobile task actions', () => {
     expect(mobileTaskActions(flow('failed'), 'failed')).toEqual([]);
     const blocked = {
       recoveryKind: 'retry',
-      result: { dispatchErrorCode: 'MISSING_PAT' },
+      result: { dispatchErrorCode: 'WORKTREE_UNAVAILABLE' },
     } as const;
     expect(mobileTaskActions(flow('failed', blocked), 'failed')).toEqual([]);
     expect(mobileTaskActions(flow('running', { recoveryKind: 'retry' }), 'running')).toEqual([]);

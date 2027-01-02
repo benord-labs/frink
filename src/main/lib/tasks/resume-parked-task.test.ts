@@ -125,8 +125,6 @@ describe('resumeParkedTaskInPlace — follow-up message', () => {
         usageLimit: { message: 'limit', at: '2026-06-10' },
         agentSignal: { state: 'awaiting_input', summary: 'Which branch?' },
         error: 'old',
-        failureCode: 'EXECUTION_LEASE_EXPIRED',
-        staleExecution: true,
       },
     });
 

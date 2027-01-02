@@ -2,7 +2,6 @@
  * Helpers for reading and writing ~/.claude.json configuration
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { Mutex } from 'async-mutex';
@@ -69,19 +68,6 @@ export async function readClaudeConfig(): Promise<ClaudeConfig> {
 }
 
 /**
- * Read ~/.claude.json synchronously
- * Returns empty config if file doesn't exist or is invalid
- */
-function _readClaudeConfigSync(): ClaudeConfig {
-  try {
-    const content = readFileSync(CLAUDE_CONFIG_PATH, 'utf-8');
-    return JSON.parse(content);
-  } catch {
-    return {};
-  }
-}
-
-/**
  * Write ~/.claude.json asynchronously
  */
 export async function writeClaudeConfig(config: ClaudeConfig): Promise<void> {
@@ -101,32 +87,6 @@ export async function updateClaudeConfigAtomic(
     await writeClaudeConfig(updatedConfig);
     return updatedConfig;
   });
-}
-
-/**
- * Write ~/.claude.json synchronously
- */
-function _writeClaudeConfigSync(config: ClaudeConfig): void {
-  writeFileSync(CLAUDE_CONFIG_PATH, JSON.stringify(config, null, 2), 'utf-8');
-}
-
-/**
- * Check if ~/.claude.json exists
- */
-function _claudeConfigExists(): boolean {
-  return existsSync(CLAUDE_CONFIG_PATH);
-}
-
-/**
- * Get MCP servers config for a specific project
- * Automatically resolves worktree paths to original project paths
- */
-export function getProjectMcpServers(
-  config: ClaudeConfig,
-  projectPath: string,
-): Record<string, McpServerConfig> | undefined {
-  const resolvedPath = resolveProjectPathFromWorktree(projectPath) || projectPath;
-  return config.projects?.[resolvedPath]?.mcpServers;
 }
 
 // Special marker for global MCP servers (not tied to a project)
@@ -180,35 +140,6 @@ export function updateMcpServerConfig(
     ...config.projects[resolvedPath].mcpServers[serverName],
     ...update,
   };
-  return config;
-}
-
-/**
- * Remove an MCP server from config
- * Use projectPath = GLOBAL_MCP_PATH (or null) for global MCP servers
- * Automatically resolves worktree paths to original project paths
- */
-export function removeMcpServerConfig(
-  config: ClaudeConfig,
-  projectPath: string | null,
-  serverName: string,
-): ClaudeConfig {
-  if (!projectPath || projectPath === GLOBAL_MCP_PATH) {
-    if (config.mcpServers?.[serverName]) {
-      delete config.mcpServers[serverName];
-    }
-    return config;
-  }
-  const resolvedPath = resolveProjectPathFromWorktree(projectPath) || projectPath;
-  if (config.projects?.[resolvedPath]?.mcpServers?.[serverName]) {
-    delete config.projects[resolvedPath].mcpServers[serverName];
-    if (Object.keys(config.projects[resolvedPath].mcpServers).length === 0) {
-      delete config.projects[resolvedPath].mcpServers;
-    }
-    if (Object.keys(config.projects[resolvedPath]).length === 0) {
-      delete config.projects[resolvedPath];
-    }
-  }
   return config;
 }
 

@@ -20,9 +20,6 @@ type Db = ReturnType<typeof getDatabase>;
  */
 const PARK_STALE_RESULT_KEYS = [
   'error',
-  'failureCode',
-  'staleExecution',
-  'staleDetectedAt',
   'retryMode',
   'retryRequestedAt',
   'retryPriorError',

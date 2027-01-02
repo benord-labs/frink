@@ -14,6 +14,5 @@
 
 export const sharedStructureBaseline = [
   "lib/case-converter/LICENSE",
-  "lib/case-converter/NOTICE.md",
-  "lib/github-credential-errors.test-suite.ts"
+  "lib/case-converter/NOTICE.md"
 ];

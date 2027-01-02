@@ -78,13 +78,11 @@ vi.mock('../../mcp/tools-probe', async (importOriginal) => ({
 }));
 vi.mock('../../mcp-auth', () => ({
   ensureMcpTokensFresh: ensureMcpTokensFreshMock,
-  getMcpAuthStatus: vi.fn(async () => ({ status: 'none' })),
   startMcpOAuth: vi.fn(),
 }));
 vi.mock('../../claude-config', () => ({
   GLOBAL_MCP_PATH: '/mock/global',
   readClaudeConfig: readClaudeConfigMock,
-  getProjectMcpServers: vi.fn(async () => ({})),
 }));
 vi.mock('../../oauth', () => ({
   fetchOAuthMetadata: fetchOAuthMetadataMock,

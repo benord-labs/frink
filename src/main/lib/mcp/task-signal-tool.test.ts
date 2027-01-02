@@ -81,12 +81,6 @@ describe('handleTaskSignalToolCall — signal target check (sc-2771)', () => {
 
   it.each([
     ['refuses a row that is not dead but cannot take a signal (plan_ready)', task('plan_ready'), true],
-    // A lease-expired failure is still signalable — the agent's late `done` recovers the run.
-    [
-      'accepts a lease-expired failed task',
-      task('failed', { failureCode: 'EXECUTION_LEASE_EXPIRED' }),
-      false,
-    ],
     ['refuses an ordinarily failed task', task('failed', { error: 'boom' }), true],
     // A parked task is superseded by the agent's real signal, so it stays signalable.
     ['accepts a parked (needs_attention) task', task('needs_attention'), false],

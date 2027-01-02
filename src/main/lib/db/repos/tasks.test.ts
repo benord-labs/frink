@@ -1141,18 +1141,12 @@ describe('parkFlowTaskForSubChat — resumable interruptions park the driving ta
   it('strips stale failure metadata — a limit is not an error', async () => {
     const task = await runningFlowTaskOnSubChat('sc2', {
       error: 'previous transient failure',
-      failureCode: 'EXEC',
-      staleExecution: true,
-      staleDetectedAt: '2026-06-10T00:00:00Z',
     });
 
     await parkFlowTaskForSubChat(db, 'sc2', { kind: 'usage-limit', limitText: LIMIT_TEXT });
 
     const result = (await getTaskById(db, task.id))?.result as Record<string, unknown>;
     expect(result.error).toBeUndefined();
-    expect(result.failureCode).toBeUndefined();
-    expect(result.staleExecution).toBeUndefined();
-    expect(result.staleDetectedAt).toBeUndefined();
   });
 
   it('no-op for a non-flow task on the sub-chat (work-queue semantics differ)', async () => {
@@ -1387,7 +1381,6 @@ describe('retryTaskDetailed — user-requested retry flips failed/parked → pen
       error: 'API Error: 401 boom',
       errorAction: 'open-connect-account',
       dispatchAttempts: 7,
-      failureCode: 'X',
       agentSignal: { kind: 'failed' },
       usageLimit: { message: 'limit' },
       cancelled: true,
@@ -1409,7 +1402,6 @@ describe('retryTaskDetailed — user-requested retry flips failed/parked → pen
       'error',
       'errorAction',
       'dispatchAttempts',
-      'failureCode',
       'agentSignal',
       'usageLimit',
       'cancelled',
