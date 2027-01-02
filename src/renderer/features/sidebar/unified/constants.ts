@@ -32,7 +32,7 @@ export const STRINGS = {
   NO_CHATS,
   UNTITLED_CHAT: 'Untitled chat',
   LOAD_PROJECT_PLACEHOLDER: 'Load a project to start chatting',
-  DELETE_ALL_CHATS_IN_FOLDER: 'Delete all chats in this folder',
+  DELETE_ALL_CHATS: 'Delete all chats',
 } as const;
 
 /** Community Discord invite, opened from the sidebar footer. */

@@ -23,6 +23,9 @@ vi.mock('../../../../components/ui/dropdown-menu', () => ({
     </button>
   ),
   DropdownMenuSeparator: () => null,
+  DropdownMenuSub: () => null,
+  DropdownMenuSubContent: () => null,
+  DropdownMenuSubTrigger: () => null,
   DropdownMenuTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 

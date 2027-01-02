@@ -47,6 +47,18 @@ export function useExpansionState() {
     [persist],
   );
 
+  const expandCodebase = useCallback(
+    (key: string) => {
+      setCodebases((prev) => {
+        if (prev.has(key)) return prev;
+        const next = new Set(prev).add(key);
+        persist(next);
+        return next;
+      });
+    },
+    [persist],
+  );
+
   const isCodebaseExpanded = useCallback(
     (gitRemote: string) => codebases.has(gitRemote),
     [codebases],
@@ -58,5 +70,5 @@ export function useExpansionState() {
     setCodebases(next);
   }, [persist]);
 
-  return { isCodebaseExpanded, toggleCodebase, collapseAll };
+  return { isCodebaseExpanded, toggleCodebase, expandCodebase, collapseAll };
 }

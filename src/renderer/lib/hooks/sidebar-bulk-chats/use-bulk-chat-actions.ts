@@ -45,6 +45,10 @@ type BulkChatActionsParams = {
     };
   };
   moveOne: (chatId: string, targetProjectId: string | null) => Promise<void>;
+  /** True when both projects share one sidebar row, so a drop changes the chat's folder alone. */
+  isSameProject: (a: string | null, b: string | null) => boolean;
+  /** Puts chats in a chat folder, or takes them out of theirs (null). Never rejects. */
+  fileChats: (chatIds: string[], folderId: string | null) => Promise<void>;
   getActiveLinkedTasks: (
     chatIds: string[],
   ) => Promise<{ activeTasks: Array<{ taskId: string }>; unresolvedTaskLinks: number }>;
@@ -53,42 +57,52 @@ type BulkChatActionsParams = {
 
 type DropTarget = { draggedId: string; draggedFrom: string | null; targetProjectId: string | null };
 
-/** Splits a drop into chats that move and flow chats that stay; chats already there are dropped. */
-function partitionMovable(ids: string[], loadedChats: readonly MovableChat[], drop: DropTarget) {
+/** Splits a drop into chats that change project, chats already in it, and flow chats that stay. */
+function partitionMovable(
+  ids: string[],
+  loadedChats: readonly MovableChat[],
+  drop: DropTarget,
+  isSameProject: BulkChatActionsParams['isSameProject'],
+) {
   const byId = new Map(loadedChats.map((chat) => [chat.id, chat]));
   const movable: string[] = [];
+  const alreadyThere: string[] = [];
   let flowChats = 0;
   for (const id of ids) {
     const chat = byId.get(id);
-    const isDragged = id === drop.draggedId;
+    // The drag names its own source, for a chat that is in no loaded list.
+    const from = chat || id !== drop.draggedId ? chat?.projectId : drop.draggedFrom;
     // Flow task chats and batch rows (absent from the folder maps) stay in their flow's project.
-    if (isDragged ? chat?.taskId != null : chat?.taskId !== null) flowChats++;
-    // The drag names its own source folder; the rest of the selection is looked up.
-    else if ((isDragged ? drop.draggedFrom : chat?.projectId) !== drop.targetProjectId)
-      movable.push(id);
+    if (from === undefined) flowChats++;
+    else if (isSameProject(from, drop.targetProjectId)) alreadyThere.push(id);
+    else if (chat?.taskId) flowChats++;
+    else movable.push(id);
   }
-  return { movable, flowChats };
+  return { movable, alreadyThere, flowChats };
 }
 
-/** Never rejects: failures are counted and reported in one toast. */
+/** Resolves to the chats that moved. Never rejects: failures are reported in one toast. */
 async function moveSequentially(
   ids: string[],
   targetProjectId: string | null,
   moveOne: (chatId: string, targetProjectId: string | null) => Promise<void>,
-): Promise<void> {
-  let failed = 0;
+): Promise<string[]> {
+  const moved: string[] = [];
   for (const id of ids) {
     try {
       await moveOne(id, targetProjectId);
+      moved.push(id);
     } catch {
-      failed++;
+      // Counted below.
     }
   }
+  const failed = ids.length - moved.length;
   if (failed > 0) {
-    toast.error(`Moved ${ids.length - failed} of ${ids.length} chats`, {
+    toast.error(`Moved ${moved.length} of ${ids.length} chats`, {
       description: `${failed} failed — try again.`,
     });
   }
+  return moved;
 }
 
 export function toastPartialFailure(verb: 'Deleted' | 'Archived') {
@@ -220,6 +234,8 @@ export function useBulkChatActions({
   deleteMutRef,
   archiveMutRef,
   moveOne,
+  isSameProject,
+  fileChats,
   getActiveLinkedTasks,
   openTaskAwareDialog,
 }: BulkChatActionsParams) {
@@ -323,32 +339,39 @@ export function useBulkChatActions({
     [archiveChatsBatch],
   );
 
-  /** Dropping a selected row moves the whole selection. Every move, across drops too, runs one at a
+  /** Dropping a selected row moves the whole selection, into `folderId` when given. Every move, across drops too, runs one at a
    * time: each patches the sidebar maps and refetches counts, and parallel refetches land out of order. */
   const moveChats = useCallback(
     (
       draggedId: string,
       targetProjectId: string | null,
       draggedFrom: string | null,
+      folderId: string | null = null,
     ): Promise<void> => {
       const selected = selection.getSnapshot();
       const ids = selected.has(draggedId) ? [...selected] : [draggedId];
-      const { movable, flowChats } = partitionMovable(ids, loadedChatsRef.current, {
-        draggedId,
-        draggedFrom,
-        targetProjectId,
-      });
-      if (flowChats > 0) {
-        toast.info(`${flowChats} flow chat${flowChats === 1 ? '' : 's'} stayed put`, {
-          description: 'Chats that belong to a flow can’t move between projects.',
-        });
-      }
-      const run = () => moveSequentially(movable, targetProjectId, moveOne);
+      const run = async () => {
+        // Sorted only when its turn comes: a drop still running may be moving the same chats.
+        const { movable, alreadyThere, flowChats } = partitionMovable(
+          ids,
+          loadedChatsRef.current,
+          { draggedId, draggedFrom, targetProjectId },
+          isSameProject,
+        );
+        if (flowChats > 0) {
+          toast.info(`${flowChats} flow chat${flowChats === 1 ? '' : 's'} stayed put`, {
+            description: 'Chats that belong to a flow can’t move between projects.',
+          });
+        }
+        const moved = await moveSequentially(movable, targetProjectId, moveOne);
+        // A chat that changed project is in no folder yet.
+        await fileChats(folderId ? [...alreadyThere, ...moved] : alreadyThere, folderId);
+      };
       // `run` never rejects, so one failed drop cannot stall the queue.
       moveQueueRef.current = moveQueueRef.current.then(run);
       return moveQueueRef.current;
     },
-    [selection, moveOne],
+    [selection, moveOne, isSameProject, fileChats],
   );
 
   return {

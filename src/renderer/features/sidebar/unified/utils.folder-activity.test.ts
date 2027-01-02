@@ -238,6 +238,7 @@ describe('getFolderActiveChats', () => {
       gitRepo: null,
     })),
     chats: [],
+    folders: [],
   });
   const byFolder = new Map([
     ['local-a', [active('a1', { projectId: 'local-a' })]],

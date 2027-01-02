@@ -7,6 +7,7 @@ import { useAtomValue } from 'jotai';
 import { useMemo } from 'react';
 import { GENERAL_CHATS } from '../../../../../shared/lib/chat-status';
 import { groupByCodebase } from '../../../../../shared/lib/project-codebase';
+import type { ChatFolder } from '../../../../../shared/types/sidebar/chat-folder';
 import { heldChatIdsAtom } from '../../../../lib/stores/active-transport-registry';
 import type { ChatItem, CodebaseGroup } from '../types';
 
@@ -34,6 +35,7 @@ type ChatInput = {
 type UseGroupedProjectsParams = {
   projects: ProjectInput[];
   chats: ChatInput[];
+  folders: readonly ChatFolder[];
   unseenChanges: Set<string>;
   loadingChats: Set<string>;
   pendingPlans: Set<string>;
@@ -43,6 +45,7 @@ type UseGroupedProjectsParams = {
 export function useGroupedProjects({
   projects,
   chats,
+  folders,
   unseenChanges,
   loadingChats,
   pendingPlans,
@@ -115,13 +118,15 @@ export function useGroupedProjects({
           gitRepo: project.gitRepo,
         })),
         chats: grouped.flatMap((project) => chatsByProject.get(project.id) ?? []),
+        folders: folders.filter((folder) => grouped.some((p) => p.id === folder.projectId)),
       });
     }
 
     result.sort((a, b) => a.displayName.localeCompare(b.displayName));
 
-    // Add "General Chats" group if there are any chats without a project
-    if (generalChats.length > 0) {
+    // Add "General Chats" group if there are any chats or chat folders without a project
+    const generalFolders = folders.filter((folder) => folder.projectId === null);
+    if (generalChats.length + generalFolders.length > 0) {
       result.push({
         gitRemote: null,
         displayName: GENERAL_CHATS,
@@ -129,9 +134,19 @@ export function useGroupedProjects({
         gitRepo: null,
         projects: [],
         chats: generalChats,
+        folders: generalFolders,
       });
     }
 
     return result;
-  }, [projects, chats, unseenChanges, loadingChats, pendingPlans, pendingQuestions, heldChats]);
+  }, [
+    projects,
+    chats,
+    folders,
+    unseenChanges,
+    loadingChats,
+    pendingPlans,
+    pendingQuestions,
+    heldChats,
+  ]);
 }

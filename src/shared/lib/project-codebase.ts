@@ -34,6 +34,20 @@ export function groupByCodebase<T>(
   return grouped;
 }
 
+/** True for two clones of one codebase, which share a sidebar row; null is General Chats. */
+export function isSameCodebase(
+  projects: ReadonlyArray<{ id: string; path: string; gitRemoteUrl: string | null }>,
+  a: string | null,
+  b: string | null,
+): boolean {
+  if (a === b) return true;
+  const [keyA, keyB] = [a, b].map((id) => {
+    const project = projects.find((p) => p.id === id);
+    return project && getProjectCodebaseKey(project.gitRemoteUrl, project.path);
+  });
+  return keyA !== undefined && keyA === keyB;
+}
+
 /**
  * Deduplicate items by codebase key — picks one representative per group.
  * - prefers entries with a non-empty description
