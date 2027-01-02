@@ -107,14 +107,17 @@ function track(child: TrackedChild, kind: TrackedAgent['kind']): void {
   pollTimer ??= setInterval(() => void noteTaskGroupsNow(), POLL_MS);
   pollTimer.unref?.();
   // Closing stdin is how a session ends: note once more before the agent acts on it.
-  child.stdin?.once('close', () => void noteTaskGroupsNow({ teardown: true }));
+  child.stdin?.once('close', () => void noteTaskGroupsNow({ teardown: true, closing: pid }));
   child.once('exit', () => void settleExit(pid));
 }
 
 /** Re-reads every tracked agent's commands. A teardown note also finds what writes to a Claude
- * session's task outputs, and keeps commands that look ended: the agent may be killing them. */
-export function noteTaskGroupsNow(options: { teardown?: boolean } = {}): Promise<void> {
-  if (options.teardown) return enqueueNote(true);
+ * session's task outputs, and keeps commands that look ended: the agent may be killing them.
+ * `closing` is the one agent that is ending, when known: only its outputs are read. */
+export function noteTaskGroupsNow(
+  options: { teardown?: boolean; closing?: number } = {},
+): Promise<void> {
+  if (options.teardown) return enqueueNote(true, options.closing);
   pendingPoll ??= enqueueNote(false).finally(() => {
     pendingPoll = null;
   });
@@ -195,9 +198,9 @@ function protectedPgids(table: ProcessRow[]): Set<number> {
   return new Set(table.filter((row) => owners.has(row.pid)).map((row) => row.pgid));
 }
 
-function enqueueNote(teardown: boolean): Promise<void> {
+function enqueueNote(teardown: boolean, closing?: number): Promise<void> {
   notes = notes
-    .then(() => noteOnce(teardown))
+    .then(() => noteOnce(teardown, closing))
     .catch((error) => log.warn('[Task groups] note failed', error));
   return notes;
 }
@@ -270,7 +273,7 @@ export function confirmedWriterGroups(
   return { groups, unconfirmed };
 }
 
-async function noteOnce(teardown: boolean): Promise<void> {
+async function noteOnce(teardown: boolean, closing?: number): Promise<void> {
   const table = await processReaders.readProcessTable();
   // An unreadable table says nothing about which tasks ended.
   if (!table) return;
@@ -278,7 +281,8 @@ async function noteOnce(teardown: boolean): Promise<void> {
   await classifyNewChildren(index);
   recordGroups(index, teardown);
   if (!teardown) return;
-  for (const agent of agents.values()) {
+  for (const [pid, agent] of agents) {
+    if (closing !== undefined && pid !== closing) continue;
     agent.sessionGroups = mergeGroups([agent.sessionGroups, await writerGroups(agent, () => true)]);
   }
 }
