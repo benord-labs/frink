@@ -136,7 +136,9 @@ describe('what waits in the other chats', () => {
     ];
     const { own, theirs } = await told();
     expect(theirs).toMatch('kind="app-data"');
-    expect(theirs).toMatch(/"chat":"Chat 1","project":"Shop","needs":"Should I merge it\?"/);
+    expect(theirs).toMatch(
+      /"chat":"\[Chat 1\]\(frink:\/\/chat\/[\w-]+\)","project":"Shop","needs":"Should I merge it\?"/,
+    );
     expect(theirs).not.toMatch('Pip could not finish');
     expect(own).not.toMatch('Should I merge it?');
   });
@@ -159,8 +161,10 @@ describe('what waits in the other chats', () => {
       row(3, { ...words, chat: 'Deploy', chatId: null, subChatId: null }),
     ];
     const { theirs } = await told();
-    expect(theirs).toMatch('"chat":"Shop","project":"Shop","needs":"Not shown to you: that chat');
-    expect(theirs).toMatch('"chat":"Site"');
+    expect(theirs).toMatch(
+      /"chat":"\[Shop\]\([^)]+\)","project":"Shop","needs":"Not shown to you: that chat/,
+    );
+    expect(theirs).toMatch('"chat":"[Site](');
     // A Flow's step that waits is in no chat, so whose login wrote it is not known.
     expect(theirs).toMatch('"chat":"Deploy","project":"Shop","needs":"Not shown to you."');
     expect(theirs).not.toMatch(/coupons|Nobody/);

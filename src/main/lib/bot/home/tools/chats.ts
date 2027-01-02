@@ -1,5 +1,6 @@
 import { setImmediate } from 'node:timers/promises';
 import { z } from 'zod';
+import { chatLink } from '../../../../../shared/lib/chat-links';
 import { clip } from '../../../brief/asks';
 import { listOpenTabs } from '../../../brief/open-tabs';
 import { newestReplies, readTranscriptTail } from '../../../db/repos/sub-chat-messages';
@@ -78,7 +79,7 @@ export async function theirChats(): Promise<string> {
     .slice(0, CHATS_TOLD);
   const told = await Promise.all(
     newest.map(async (tab) => ({
-      chat: tab.chat,
+      chat: chatLink(tab.chat, tab.id),
       project: tab.project,
       theyWrote: tab.wrote.slice(0, WROTE_TOLD).map(({ at, words }) => ({
         at: at === null ? 'unknown' : localTime(at),

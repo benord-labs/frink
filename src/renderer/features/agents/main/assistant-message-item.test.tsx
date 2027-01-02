@@ -32,6 +32,11 @@ vi.mock('../../../lib/trpc', () => ({
   trpc: {
     chats: { get: { useQuery: () => ({ data: undefined }) } },
     subAgents: { byChat: { useQuery: () => ({ data: undefined }) } },
+    useUtils: () => ({}),
+    brief: {
+      peek: { useQuery: () => ({ data: undefined }) },
+      openTarget: { useMutation: () => ({ mutate: () => undefined }) },
+    },
     files: {
       readImageFile: { useQuery: () => ({ data: undefined, error: null }) },
       resolveNames: {

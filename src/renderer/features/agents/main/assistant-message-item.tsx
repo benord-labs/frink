@@ -33,6 +33,7 @@ import { chatMarkdownModeAtom, showMessageJsonAtom } from '../atoms';
 import { BotReply } from '../bot-chat/BotReply';
 import { ChatArtifactCard } from '../ChatArtifactCard';
 import { HtmlArtifactCard } from '../HtmlArtifactCard';
+import { LinkedChats } from '../LinkedChats';
 import { cn } from '../../../lib/utils';
 import { FileLinkScope } from '../mentions/FileLinkBadge';
 import { PeerMessageQuote } from '../PeerMessageQuote';
@@ -575,7 +576,11 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
         className={cn('group/message w-full', isBotHome ? 'mb-1' : 'mb-4')}
       >
         {peerMessage && <PeerMessageQuote message={peerMessage} />}
-        <div className="flex flex-col gap-1.5">
+        <LinkedChats
+          text={getMessageTextContent(message)}
+          isNewest={isLastMessage}
+          isStreaming={isStreaming && isLastMessage}
+        >
           {shouldCollapse && visibleStepsCount > 0 && !isBotHome && (
             <CollapsibleSteps
               label={
@@ -600,7 +605,7 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
           ))}
 
           <WorkLog segments={finalSegments} isLive={isLiveMessage} {...workLogContext} />
-        </div>
+        </LinkedChats>
 
         {/* Survives the reload that caused it — the matching error IPC does not. */}
         {interruptedBy && <AgentTurnInterrupted reason={interruptedBy} />}
