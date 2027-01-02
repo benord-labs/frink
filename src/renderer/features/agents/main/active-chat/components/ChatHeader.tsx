@@ -10,6 +10,8 @@ import { cn } from '../../../../../lib/utils';
 import { isMacOS } from '../../../../../lib/utils/platform';
 import { splitViewActivePaneIndexAtom } from '../../../atoms';
 import { BotPaneToggle } from '../../../bot-chat/BotPaneToggle';
+import { DeleteChatItem } from '../../../components/DeleteChatItem';
+import { HeaderMenu } from '../../../components/HeaderMenu';
 import { PaneUtilityButtons } from '../../../components/pane-utility-buttons';
 import { useFileTreeToggle } from '../../../hooks/use-file-tree-toggle';
 import { AccountIndicator } from '../../../ui/account-indicator';
@@ -82,12 +84,13 @@ type PaneActionsProps = Pick<
   | 'isArchived'
   | 'handleRestoreWorkspace'
   | 'restoreWorkspaceMutationIsPending'
-> & { isBotHome: boolean };
+> & { isBotHome: boolean; showChatMenu: boolean };
 
 /** The end of the header. A fixed column, so it stays visible in narrow multi-pane. */
 function PaneActions({
   chatId,
   isBotHome,
+  showChatMenu,
   isMobileFullscreen,
   splitPaneIndex,
   gitContextPath,
@@ -104,6 +107,15 @@ function PaneActions({
   });
   return (
     <div className="flex items-center gap-1 shrink-0">
+      {showChatMenu && (
+        <HeaderMenu
+          label="Chat actions"
+          tooltip="Chat actions"
+          className="h-6 w-6 p-0 rounded-md text-foreground [&_svg]:size-4"
+        >
+          <DeleteChatItem chatId={chatId} />
+        </HeaderMenu>
+      )}
       {isBotHome && <BotPaneToggle chatId={chatId} />}
       {!isMobileFullscreen && !isBotHome && (
         <PaneUtilityButtons
@@ -217,6 +229,8 @@ export const ChatHeader = memo(function ChatHeader({
         <PaneActions
           chatId={chatId}
           isBotHome={isBotHome}
+          // A split pane has this menu in the PaneHeader above.
+          showChatMenu={!isInSplitView && !isMobileFullscreen && !isBotChat}
           isMobileFullscreen={isMobileFullscreen}
           splitPaneIndex={splitPaneIndex}
           gitContextPath={gitContextPath}

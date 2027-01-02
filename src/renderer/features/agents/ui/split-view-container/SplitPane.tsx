@@ -7,6 +7,7 @@ import { getPaneColor, getPanePermissionHighlightRing } from '../../../../lib/pa
 import { cn } from '../../../../lib/utils';
 import { isMacOS } from '../../../../lib/utils/platform';
 import type { SplitLayout } from '../../atoms';
+import { DeleteChatItem } from '../../components/DeleteChatItem';
 import { GridCornerHandle } from './GridCornerHandle';
 import {
   getGridPaneOuterCorners,
@@ -183,6 +184,7 @@ export const SplitPane = memo(function SplitPane(props: SplitPaneProps) {
         totalPanes={totalPanes}
         onActivate={onSetActive}
         historyMenuItems={<PaneHistoryNav chatId={pane.id} paneIndex={index} />}
+        chatMenuItems={<DeleteChatItem chatId={pane.id} hasSeparator />}
         onClose={onClose}
         onMoveLeft={onSwapPanes ? () => onSwapPanes(index, index - 1) : undefined}
         onMoveRight={onSwapPanes ? () => onSwapPanes(index, index + 1) : undefined}
