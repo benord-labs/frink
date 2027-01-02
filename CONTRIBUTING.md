@@ -42,9 +42,9 @@ claim against the QA build (`scripts/qa/README.md`).
 
 ### What the bot is told
 
-When you change the bot's instructions in its chat (`src/main/lib/bot/home/prompt.ts`) or in its jobs
-(`src/main/lib/bot/prompt.ts`), or the description of a tool it has, a unit test can't show what that
-does. Try it on a real model:
+A unit test can't show what a change to the text the bot reads does: its instructions in its chat
+(`src/main/lib/bot/home/prompt.ts`) and its jobs (`src/main/lib/bot/prompt.ts`), the description of a
+tool, and what a tool answers it. Try it on a real model:
 
 ```bash
 bun run eval:bot --base origin/main                     # every case, before and after your change
@@ -52,28 +52,33 @@ bun run eval:bot --base origin/main --runs 10 --case 'result-*'
 ```
 
 It needs the vendored Claude CLI and your own Claude login. All cases at the default 5 tries, before
-and after, take 2 to 4 minutes and use about $4 of your plan or API credit at list price, so CI
+and after, take 2 to 5 minutes and use about $7 of your plan or API credit at list price, so CI
 doesn't run it.
 
 - Add a case to `scripts/evals/bot/cases.ts` for what your change is for. It has to fail on the base
   and pass with your change. Add one for the opposite mistake too, such as asking first when told to send.
+- For what a tool of the bot's chat answers, give the case its real answer, as `sleep-with-a-reminder`
+  does: the tools run on an empty database, on both sides. It counts as proof only when a grader checks
+  that the bot used that tool, and each sentence that changed needs a case that had it.
 - Run every case on your final text, after you rebase, and put the output in the pull request. Don't
   compare with numbers from an earlier pull request: run both sides again.
-- Commit `scripts/evals/bot/receipt.json`, which that run updates. CI fails when what the bot is told
-  changed and isn't what was tried last. If somebody else's change to the same text was merged first,
-  the file conflicts: rebase and run again, as the two were never tried together.
+- Commit `scripts/evals/bot/receipt.json`, which that run updates. CI fails when a text changed and isn't
+  what was tried last, and names the sentences. If the file conflicts, keep both sides' entries and run
+  `bun run eval:bot --base origin/main --check`: only what it still names has to be tried again.
 - If no case can show your change, such as a shorter text that should do the same, add
-  `--reason "<why>"` to the run. For what can't change anything, such as a typo, skip the run:
-  `bun run eval:bot --base origin/main --untried "<why>"`.
+  `--reason "<why>"` to the run.
+- To skip the run, say why: `bun run eval:bot --base origin/main --untried "<why>"`, with
+  `--only "<piece>"` for each piece when more than one changed. That is for a typo, for a text the bot
+  doesn't read, such as a label in the app, and for what can't be tried here. For the last, say how you
+  tried it.
 - `worse` is at least 3 fewer passes than the base. `unsure` is 1 or 2 fewer: run that case again with
   `--runs 10`. It finds large drops, not small ones.
 
-It tries one message in a new chat or one run of a job, on one model, with made-up answers from every
-tool. It doesn't cover longer chats, question cards, web search, or the notes Frink adds to a message.
-What must never happen belongs in code, not in the instructions.
-
-CI can't see a change to what a tool answers, as those texts are spread through the code. Add a case
-for it where you can, and say in the pull request what you tried.
+It tries one message in a new chat or one run of a job, on one model, and most tools give made-up
+answers. It doesn't cover longer chats, question cards, web search, or the notes Frink adds to a message.
+It can't try what the browser answers, or a question Frink puts to Claude outside the chat and the jobs.
+CI can't see a reply of fewer than five words, or a change in when something is said. What must never
+happen belongs in code, not in the instructions.
 
 ## Committing
 

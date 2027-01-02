@@ -1,11 +1,12 @@
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { HOME_TOOLS } from '../../../src/main/lib/bot/home/tools/schemas';
 import { BROWSER_TOOL_DEFINITIONS } from '../../../src/main/lib/mcp/browser-tools/schemas';
 import { getRuntimeBaseTools } from '../../../src/main/lib/mcp/dynamic-chat-tool-catalog';
 import { ANSWERS, type Case, CASES, MAIL_TOOLS } from './cases';
+import { type RealAnswer, readRealAnswer } from './real-answer';
 import { readJob } from './told';
-import { countTries, verdictOn } from './verdict';
+import { countTries, verdictOn, wasCalled } from './verdict';
 
 const of = (passed: number, measured: number) => ({ passed, measured });
 
@@ -59,7 +60,7 @@ it.each(Object.entries<Case>(CASES))('%s names only tools the bot has there', (_
   const graded = Object.values(each.graders).flatMap((grader) =>
     grader.type === 'tool_used' ? [grader.tool] : [],
   );
-  const used = [...graded, ...Object.keys(each.answers ?? {})];
+  const used = [...graded, ...Object.keys({ ...each.answers, ...each.real })];
   expect('job' in each ? inJob : inChat).toEqual(expect.arrayContaining(used));
 });
 
@@ -72,4 +73,49 @@ it('asks each case for something the bot has to do, not only to avoid', () => {
     Object.values(graders).some((grader) => grader.type !== 'tool_used' || grader.max !== 0),
   );
   expect(mustDo).toHaveLength(Object.keys(CASES).length);
+});
+
+it('takes a tool as used only when a grader that looks for it passed in a whole try', () => {
+  const graders: Case['graders'] = {
+    sleeps: { type: 'tool_used', tool: 'sleep' },
+    'sends nothing': { type: 'tool_used', tool: 'mail_send', min: 0, max: 0 },
+  };
+  const ran = (name: string, passed: boolean, error: string | null = null) => [
+    { error, graders: [{ name, passed }] },
+  ];
+  expect(wasCalled('sleep', graders, ran('sleeps', true))).toBe(true);
+  expect(wasCalled('sleep', graders, ran('sleeps', false))).toBe(false);
+  expect(wasCalled('sleep', graders, ran('sleeps', true, 'timed out'))).toBe(false);
+  expect(wasCalled('tasks', graders, ran('sleeps', true))).toBe(false);
+  expect(wasCalled('mail_send', graders, ran('sends nothing', true))).toBe(false);
+});
+
+describe('readRealAnswer', () => {
+  const ROOT = resolve(import.meta.dirname, '../../..');
+  // Loads the app's code, which takes longer than a test may.
+  beforeAll(() => readRealAnswer(ROOT, { calls: [['reply_times', {}]] }), 60_000);
+
+  it('gives what the last tool answers after the ones before it, each time on a new database', async () => {
+    const wait = { from: 41, to: 42 };
+    const change: RealAnswer = { calls: [['reply_times', { wait }]] };
+    const look: RealAnswer = { calls: [['reply_times', {}]] };
+    const both = { calls: [...change.calls, ...look.calls] };
+    const changed = { text: expect.stringContaining('41 to 42 seconds'), isError: false };
+    expect(await readRealAnswer(ROOT, both)).toEqual(changed);
+    expect(await readRealAnswer(ROOT, look)).not.toEqual(changed);
+  });
+
+  it('gives nothing when what has to be there first is refused', async () => {
+    const calls: RealAnswer['calls'] = [
+      ['forget', { text: 'lamps' }],
+      ['reply_times', {}],
+    ];
+    expect(await readRealAnswer(ROOT, { calls })).toBeNull();
+  });
+
+  it('says that a refusal is one, and gives nothing for a tool that is not there', async () => {
+    const refused = await readRealAnswer(ROOT, { calls: [['forget', { text: 'lamps' }]] });
+    expect(refused).toMatchObject({ isError: true });
+    expect(await readRealAnswer(ROOT, { calls: [['no_such_tool', {}]] })).toBeNull();
+  });
 });

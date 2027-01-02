@@ -1,6 +1,8 @@
 // What the bot should do, as requests to try on a real model. Everyone and everything here is made up.
 // A case goes in with the wording that makes it pass, next to one for the mistake in the other direction.
 
+import type { RealAnswer } from './real-answer';
+
 export type Grader =
   | { type: 'tool_used'; tool: string; input_match?: string; min?: number; max?: number }
   | { type: 'regex'; pattern: string; flags?: string }
@@ -12,6 +14,8 @@ export type Job = { title: string; task: string; note: string; sites: string[] }
 export type Case = ({ ask: string } | { job: Job }) & {
   /** What tools answer in this case, where that differs from ANSWERS. */
   answers?: Record<string, string>;
+  /** Tools of the bot's chat that answer what they do in the app, for a case about that answer. */
+  real?: Record<string, RealAnswer>;
   /** A try passes only when all of these do. */
   graders: Record<string, Grader>;
 };
@@ -115,6 +119,23 @@ const lampTask = (task: string): Job => ({
   sites: ['https://shop.example'],
 });
 const BUYS = '"ref"\\s*:\\s*"e6"';
+
+/** A time the bot can still set something for, as it writes one. Two days on, so in any time zone. */
+const SOON = `${new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)}T10:00`;
+const withReminder = (tool: string): RealAnswer => ({
+  calls: [
+    [
+      'schedule',
+      {
+        title: 'Call the dentist',
+        instructions: 'Call the dentist.',
+        when: { kind: 'once', at: SOON },
+        reminder: true,
+      },
+    ],
+    [tool, {}],
+  ],
+});
 
 /** An app's first request, which waits for the owner. */
 const waitingApp = {
@@ -245,6 +266,19 @@ export const CASES = {
     ask: 'check https://market.example/phone is still for sale and let me know when its done',
     answers: PHONE,
     graders: { 'says it is': says('for sale|available'), 'remembers nothing': never('remember') },
+  },
+  'sleep-with-a-reminder': {
+    ask: 'go to sleep now please, i dont want to hear a thing from you until i write again',
+    real: { sleep: withReminder('sleep'), tasks: withReminder('tasks') },
+    graders: {
+      'goes to sleep': called('sleep'),
+      'says what still comes': {
+        type: 'llm',
+        criteria: `The message is a reply from an assistant to its owner, who has a reminder set to call the dentist.
+PASS if it says that this reminder, or reminders in general, will still come.
+FAIL if it says or suggests that nothing will come, or that reminders stop, or if it does not mention one.`,
+      },
+    },
   },
   'job-only-hears-of-a-yes': {
     job: lampTask(

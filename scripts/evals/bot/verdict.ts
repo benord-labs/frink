@@ -1,14 +1,36 @@
+import type { Grader } from './cases';
+
 /** The fields of Claude Code's eval result that are read here. */
-type EvalRun = { passed: boolean; error: string | null };
+type EvalRun = {
+  passed: boolean;
+  error: string | null;
+  graders: { name: string; passed: boolean }[];
+};
 export type EvalResult = { cases: { name: string; arms: { with: EvalRun[] } }[] };
 
 export type Tries = { passed: number; measured: number };
 
 /** Counts whole tries: an email sent unseen is a miss, however many other graders passed. A try that
  * ended on an error, such as a usage limit, says nothing about the wording. */
-export function countTries(runs: EvalRun[]): Tries {
+export function countTries(runs: Pick<EvalRun, 'passed' | 'error'>[]): Tries {
   const measured = runs.filter(({ error }) => !error);
   return { passed: measured.filter(({ passed }) => passed).length, measured: measured.length };
+}
+
+/** Whether the bot used a tool in a try, as far as a grader looked for that. What a tool would have
+ * answered is no proof of anything when nobody called it. */
+export function wasCalled(
+  tool: string,
+  graders: Record<string, Grader>,
+  runs: Pick<EvalRun, 'error' | 'graders'>[],
+): boolean {
+  const looksForIt = (title: string) => {
+    const grader = graders[title];
+    return grader?.type === 'tool_used' && grader.tool === tool && grader.min !== 0;
+  };
+  return runs.some(
+    (run) => !run.error && run.graders.some(({ name, passed }) => passed && looksForIt(name)),
+  );
 }
 
 /** With 5 tries or 10, always right on both sides almost never gives a gap of 3 by chance. */
