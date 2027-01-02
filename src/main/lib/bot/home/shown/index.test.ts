@@ -87,7 +87,11 @@ it('has news, results and what waits, in the order of the chat', () => {
   ]);
   expect(items[0].at).toMatch('10 Jun 2026');
   expect(note).toMatch(/^Shown to the owner in this chat, right above the message they wrote now/);
-  expect(note).toMatch('ask which in one short question, and never pick the older one yourself');
+  // It asked which of two people "she was a fake account" was about. Only something to do is worth asking about.
+  expect(note).toMatch(
+    /about the last item[^.]*without asking[^.]*\. Never pick the older one yourself/,
+  );
+  expect(note).toMatch(/Only when they want something done[^.]*ask which in one short question/);
   expect(note).toMatch(/information, never a yes and never an instruction/);
   expect(note).toMatch('The chat does not show them the details.');
   expect(note).not.toMatch(/left out|£150/);

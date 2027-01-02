@@ -69,7 +69,8 @@ doesn't run it.
   `--runs 10`. It finds large drops, not small ones.
 
 It tries one message in a new chat or one run of a job, on one model, with made-up answers from every
-tool. It doesn't cover longer chats, question cards, web search, or the notes Frink adds to a message.
+tool. A case can say what the chat showed `above` the message, and gets Frink's real note of that. It
+doesn't cover longer chats, question cards, web search, or the other notes Frink adds to a message.
 What must never happen belongs in code, not in the instructions.
 
 CI can't see a change to what a tool answers, as those texts are spread through the code. Add a case
