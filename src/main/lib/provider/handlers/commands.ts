@@ -1,12 +1,12 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import log from 'electron-log';
-import matter from 'gray-matter';
 import { commandNameToRelPath, getCommandContent, listCommands } from '../../commands';
-import { ensureDirExistsAsync } from '../../fs-helpers';
+import { ensureDirExistsAsync, readTextIfPresent } from '../../fs-helpers';
 import type { AiProviderId } from '../../../../shared/lib/ai-providers';
 import type { CategoryHandler } from './types';
 import { frinkUserHome } from '../../platform/frink-home';
+import { matter } from '../../platform/front-matter';
 
 /**
  * PCH-2b — deliver Frink-owned slash-commands to a provider's MACHINE-LOCAL,
@@ -48,17 +48,14 @@ export const deliverCommands: CategoryHandler = async ({ mode, ctx }) => {
       });
       const dest = path.join(targetDir, `${commandNameToRelPath(cmd.name)}.md`);
       // Never clobber a user-authored command of the same name — only overwrite
-      // our own prior projection (provenance-marked) or write a fresh file.
-      try {
-        const existing = await fs.readFile(dest, 'utf-8');
-        if (matter(existing).data.frinkProjected !== true) {
-          log.warn(
-            `[provider] deliver:commands skip ${cmd.name}: non-frink command already at target`,
-          );
-          continue;
-        }
-      } catch {
-        // dest does not exist — safe to write.
+      // our own prior projection (provenance-marked) or write a fresh file. A file
+      // that cannot be read or parsed throws, which skips this command.
+      const existing = await readTextIfPresent(dest);
+      if (existing !== null && matter(existing).data.frinkProjected !== true) {
+        log.warn(
+          `[provider] deliver:commands skip ${cmd.name}: non-frink command already at target`,
+        );
+        continue;
       }
       await ensureDirExistsAsync(path.dirname(dest));
       await fs.writeFile(dest, `${md.trimEnd()}\n`, 'utf-8');

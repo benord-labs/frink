@@ -55,6 +55,11 @@ const [
   loadBaseline('exempt.mjs', 'importWallExempt'),
 ]);
 
+const grayMatterWall = {
+  name: 'gray-matter',
+  message: 'It runs JavaScript front matter as code. Import src/main/lib/platform/front-matter.',
+};
+
 // One plugin object: ESLint refuses two blocks that register different objects under one name.
 const frinkPlugin = {
   rules: {
@@ -513,6 +518,14 @@ export default [
       ],
     },
   },
+  // A later block for the same file replaces this rule, so that block has to repeat the wall.
+  {
+    files: ['src/main/**/*.ts'],
+    ignores: ['**/*.{test,spec}.ts', 'src/main/lib/platform/front-matter/index.ts'],
+    languageOptions: { parser: tsParser, parserOptions: { sourceType: 'module' } },
+    linterOptions: { reportUnusedDisableDirectives: 'off' },
+    rules: { 'no-restricted-imports': ['error', { paths: [grayMatterWall] }] },
+  },
   // Flow-run transitions are synchronous commands (flows/transitions/index.ts): they may use the
   // admission store, never the controller, runtime or drain, whose methods await.
   {
@@ -524,6 +537,7 @@ export default [
       'no-restricted-imports': [
         'error',
         {
+          paths: [grayMatterWall],
           patterns: [
             {
               regex: '(^|/)admission(/(index|controller|runtime|drain))?$',

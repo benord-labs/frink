@@ -1,12 +1,12 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import log from 'electron-log';
-import matter from 'gray-matter';
 import { z } from 'zod';
 import { expandHomePath } from '../../../../shared/lib/expand-home';
 import type { AgentInfo } from '../../agents';
 import { BRIDGED_TOOLS, skillCopyDirs } from '../../agents/follows-you';
 import { skillSourceDirsFor } from '../../frink-skills-dir';
+import { matter } from '../../platform/front-matter';
 import {
   copyUserSkill,
   isFrinkProjection,

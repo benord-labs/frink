@@ -117,4 +117,20 @@ describe('deliverCommands (PCH-2b)', () => {
     const kept = await fs.readFile(path.join(tmp, '.claude', 'commands', 'deploy.md'), 'utf-8');
     expect(kept).toContain('USER OWN deploy'); // untouched — no provenance marker
   });
+
+  it.each([
+    ['JavaScript', '---js\n{ description: "command-own" }\n---\nUSER OWN deploy\n'],
+    ['broken YAML', '---\ndescription: [command-own\n---\nUSER OWN deploy\n'],
+  ])(
+    'leaves a command whose front matter is %s as it was, on every delivery',
+    async (_kind, own) => {
+      const dest = path.join(tmp, '.claude', 'commands', 'deploy.md');
+      await fs.mkdir(path.dirname(dest), { recursive: true });
+      await fs.writeFile(dest, own);
+      const ctx = { projectId: 'p', projectPath: tmp, provider: 'claude-code' as const };
+      await deliverCommands({ mode: 'copy', ctx });
+      await deliverCommands({ mode: 'copy', ctx });
+      expect(await fs.readFile(dest, 'utf-8')).toBe(own);
+    },
+  );
 });

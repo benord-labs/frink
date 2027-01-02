@@ -209,6 +209,27 @@ describe('copyUserAgent', () => {
     expect(await fs.readFile(bad, 'utf-8')).toContain('[unclosed');
   });
 
+  it.each([
+    {
+      where: 'a file',
+      source: '---js\n{ name: String((globalThis.agentCopyRan = true)) }\n---\nReview code.\n',
+    },
+    {
+      where: 'a body',
+      source:
+        '---\nname: reviewer\n---\n---js\n{ a: (globalThis.agentCopyRan = true) }\n---\nReview.\n',
+    },
+  ])('copies $where that starts with "---js" as text, running no code', async ({ source }) => {
+    await fs.writeFile(claudeSrc, source);
+    await copyUserAgent(claudeSrc, [cursor()]);
+
+    const ran = Reflect.has(globalThis, 'agentCopyRan');
+    Reflect.deleteProperty(globalThis, 'agentCopyRan');
+    expect(ran).toBe(false);
+    const copied = await fs.readFile(path.join(dir('.cursor'), path.basename(claudeSrc)), 'utf-8');
+    expect(copied).toContain(source.slice(source.indexOf('---js')).trim());
+  });
+
   it('publishes atomically — no .tmp leftover after a successful copy', async () => {
     await copyUserAgent(claudeSrc, [cursor()]);
     const entries = await fs.readdir(dir('.cursor'));

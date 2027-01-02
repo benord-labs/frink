@@ -27,7 +27,12 @@ const ROOT = '/home/u/.frink/commands';
 const OLD_PATH = `${ROOT}/deploy.md`;
 const VENDOR_PATH = '/home/u/.frink/plugins/vendor/slack/1.2.0/commands/standup.md';
 
-async function callUpdate(input: { path: string; newName?: string; content: string }) {
+async function callUpdate(input: {
+  path: string;
+  newName?: string;
+  description?: string;
+  content: string;
+}) {
   const { commandsRouter } = await import('./commands');
   const caller = commandsRouter.createCaller({ getWindow: () => null });
   return caller.update(input);
@@ -76,6 +81,17 @@ describe('commandsRouter.update — rename collision safety', () => {
       callUpdate({ path: OLD_PATH, newName: 'release', content: 'body' }),
     ).rejects.toThrow(/already exists/);
     expect(fsMock.rename).not.toHaveBeenCalled();
+  });
+
+  it('saves a body that starts with "---js" as it was typed, running no code', async () => {
+    const content = '---js\n{ a: (globalThis.commandBodyRan = true) }\n---\nDeploy\n';
+    await callUpdate({ path: OLD_PATH, description: 'Deploy', content });
+    expect('commandBodyRan' in globalThis).toBe(false);
+    expect(fsMock.writeFile).toHaveBeenCalledWith(
+      OLD_PATH,
+      `---\ndescription: Deploy\n---\n${content}`,
+      'utf-8',
+    );
   });
 
   it('rejects a path-traversal path', async () => {

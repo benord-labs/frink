@@ -124,6 +124,44 @@ describe('listCommands with a staged vendor plugin (sc-2799)', () => {
   });
 });
 
+describe('listCommands with front matter that is not YAML', () => {
+  let commandsDir: string;
+
+  beforeEach(async () => {
+    mockHome.value = await fs.mkdtemp(path.join(os.tmpdir(), 'scan-front-matter-'));
+    commandsDir = path.join(mockHome.value, '.frink', 'commands');
+    await fs.mkdir(commandsDir, { recursive: true });
+    await fs.writeFile(
+      path.join(commandsDir, 'deploy.md'),
+      '---json\n{ "description": "Ship it" }\n---\nRun deploy\n',
+    );
+  });
+
+  afterEach(async () => {
+    Reflect.deleteProperty(globalThis, 'commandCodeRan');
+    await fs.rm(mockHome.value, { recursive: true, force: true });
+  });
+
+  it.each(['---js', '---javascript', '---JS', '--- js'])(
+    'runs no code from a command that starts with "%s", and still lists every command',
+    async (fence) => {
+      const file = path.join(commandsDir, 'fix.md');
+      const text = `${fence}\n{ description: String((globalThis.commandCodeRan = true)) }\n---\nFix $ARGUMENTS`;
+      await fs.writeFile(file, text);
+      const listed = async () =>
+        (await listCommands()).map((cmd) => [cmd.name, cmd.description, cmd.takesArguments]);
+      const expected = [
+        ['deploy', 'Ship it', false],
+        ['fix', '', true],
+      ];
+      expect(await listed()).toEqual(expected);
+      expect(await listed()).toEqual(expected);
+      expect(await getCommandContent(file)).toBe(text);
+      expect('commandCodeRan' in globalThis).toBe(false);
+    },
+  );
+});
+
 describe('the read gate for vendor plugin commands (sc-2799)', () => {
   let tmp: string;
 

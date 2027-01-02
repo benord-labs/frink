@@ -1,7 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import log from 'electron-log';
-import matter from 'gray-matter';
 import { type CliType, getIdeDirPriority, IDE_DIRS_PRIORITY } from '../../agents';
 import { getClaudeCodeTokenById, getDefaultClaudeCodeToken } from '../../credentials';
 import { getDatabase } from '../../db';
@@ -9,6 +8,7 @@ import { getProjectAiAccount, getProjectAiAccountsBatch } from '../../db/repos/p
 import type { AIAccountType } from '../../db/schema';
 import { getProjectIdByPath } from '../../git/security/path-validation';
 import { frinkUserHome } from '../../platform/frink-home';
+import { matter } from '../../platform/front-matter';
 
 /** Collect agents not already seen, so an earlier (higher-priority) directory wins a name clash. */
 function keepFirstByName(found: FileAgent[], seen: Set<string>, into: FileAgent[]): void {
