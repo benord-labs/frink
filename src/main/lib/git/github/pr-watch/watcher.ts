@@ -187,12 +187,16 @@ export class PrWatcher {
   noteFocus(): void {
     if (this.deps.now() - this.lastFocusLook < FOCUS_GAP_MS) return;
     this.lastFocusLook = this.deps.now();
-    const waiting = (row: PrWatchRow) => promisesAfterMerge(this.lastMessages(row));
-    if (listPrWatchRows(this.deps.db(), ['watching']).some(waiting)) void this.sweep(waiting);
+    // Once per chat: one chat can have many watches, and its last messages can hold megabytes.
+    const watched = new Set(
+      listPrWatchRows(this.deps.db(), ['watching']).map(({ subChatId }) => subChatId),
+    );
+    const waiting = new Set([...watched].filter((id) => promisesAfterMerge(this.lastMessages(id))));
+    if (waiting.size > 0) void this.sweep(({ subChatId }) => waiting.has(subChatId));
   }
 
-  private lastMessages(row: PrWatchRow) {
-    return readTranscriptTail(this.deps.db(), row.subChatId, TAIL_MESSAGES)?.messages ?? [];
+  private lastMessages(subChatId: string) {
+    return readTranscriptTail(this.deps.db(), subChatId, TAIL_MESSAGES)?.messages ?? [];
   }
 
   /** One sweep at a time; a request during one runs a full sweep after it. */
@@ -386,7 +390,7 @@ export class PrWatcher {
     // The saved reply is unfinished mid-work, so only an idle chat shows what it waits for.
     if (await isMidWork(this.deps, row.subChatId)) return this.save(row, { snapshot });
     const chatRows = listPrWatchRows(db).filter((other) => other.subChatId === row.subChatId);
-    const plan = continuationAfterMerge(this.lastMessages(row), row, chatRows);
+    const plan = continuationAfterMerge(this.lastMessages(row.subChatId), row, chatRows);
     if (plan === null) return this.save(row, { status: 'ended', snapshot });
     const merged = (other: PrWatchRow) =>
       other.id === row.id || parseSnapshot(other.snapshot)?.phase === 'merged';
