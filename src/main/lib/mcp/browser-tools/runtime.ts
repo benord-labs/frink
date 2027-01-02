@@ -6,6 +6,7 @@ import type { BrowserGrantKind, DevServerTarget } from '../../../../shared/types
 import type { ChatArtifact } from '../../../../shared/types/chat-artifacts';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
 import { botScope } from '../../bot/scope';
+import { waitForSite } from '../../bot/site-turns';
 import { askToSend, gateFor, isSeen } from '../../bot/sends';
 import { getBrowserRegistry } from '../../browser';
 import {
@@ -160,10 +161,22 @@ export async function checkFileRead(
   return answer.allowed === false ? answer.message : 'The user did not allow reading this file.';
 }
 
+/** The site check, then for the bot its turn on that site. */
+async function gateAndTakeTurn(
+  ctx: BrowserToolContext,
+  kind: BrowserGrantKind,
+  origin: string,
+): Promise<BrowserGrantDecision> {
+  const decision = await gateBrowserGrant(ctx, kind, origin);
+  if (!decision.allowed) return decision;
+  const message = await waitForSite(ctx.subChatId, origin, ctx.abortSignal);
+  return message ? { allowed: false, message } : decision;
+}
+
 export const DEFAULT_BROWSER_TOOL_DEPS: BrowserToolDeps = {
   registry: getBrowserRegistry,
   lease: agentLease,
-  gate: gateBrowserGrant,
+  gate: gateAndTakeTurn,
   mayRead: (ctx, origin) => mayReadOrigin(ctx, origin),
   devServers: (chatPath) => listDevServers(chatPath),
   driver: REAL_DRIVER,

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { app } from 'electron';
 import type { BrowserEmulateOutput, BrowserEvaluateOutput } from '../../../../shared/types/browser';
 import { botScope } from '../../bot/scope';
+import { mustReadFirst } from '../../bot/site-turns';
 import { FOCUS_UNKNOWN, isFocusUnknown, noteFocusKnown } from '../../browser/control';
 import { type ActTarget, type MaySend, PAGE_NAVIGATED } from '../../browser/driver';
 import type { Written } from '../../../../shared/lib/browser/written';
@@ -238,6 +239,8 @@ export async function browserAct(
 ): Promise<McpToolResult> {
   const env = await openPageEnv(ctx, deps, input.pageId);
   if (isResult(env)) return env;
+  const unread = mustReadFirst(ctx.subChatId, env.origin);
+  if (unread) return failure(unread);
   let act = input;
   if (input.action === 'upload') {
     const checked = await checkUpload(ctx, deps, input.paths);
@@ -285,7 +288,7 @@ export async function browserEvaluate(
 ): Promise<McpToolResult> {
   const env = await openPageEnv(ctx, deps, input.pageId, 'script');
   if (isResult(env)) return env;
-  const refused = refusePageCode(env.page);
+  const refused = refusePageCode(env.page) ?? mustReadFirst(ctx.subChatId, env.origin);
   if (refused) return failure(refused);
   const run = await runShown(env, input.sends, (maySend) =>
     runAgentAction(env, { caption: () => 'Running a script' }, (signal) =>

@@ -81,6 +81,8 @@ Set both under **Customize**, **Replies**, or tell the bot: "Wait up to five min
 
 An answer that waits stands in the queue with its time, such as **Replies at 9:01am**. The app's other jobs go on meanwhile. What you decide yourself is not held back: a yes, your answer to a question, or **Try again** goes at once, at any hour. The app decides which jobs are answers, so a first message to somebody can still go out in quiet hours.
 
+The chat and the jobs take turns on a site, so two of them never answer the same message. A job for a site that is in use stands in the queue until the site is free, and then reads what is there before it writes. This does not cover helpers and Flows the bot starts.
+
 ## When an app reads pages
 
 An app you added can also [read pages on sites you allowed](plugins.md#read-a-page-as-the-owner-sees-it), in Frink's browser and signed in as you. You see which sites when you add it. An app may keep one page open to notice changes at once, such as a new message. That is the app's own work, so it goes on while the bot is asleep. Each app that does is a line under **Customize**, **Instructions**, with the sites and the last time. Remove the line, or say "Stop doing that for Stockroom", to stop it, along with the jobs the app asks for. If you always allow its jobs, removing the line first only makes it ask before each one. "Let Stockroom read pages again" lets it go on, once you say yes to the sites.

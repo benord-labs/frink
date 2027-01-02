@@ -3,6 +3,7 @@ import type {
   BrowserScreenshotOutput,
   ViewRect,
 } from '../../../../shared/types/browser';
+import { noteSiteRead } from '../../bot/site-turns';
 import { withOverlayHidden } from '../../browser/control';
 import { toPageIssues } from '../../browser/driver';
 import { cleanPageText, screenshotPreface } from '../../browser/safety';
@@ -41,6 +42,7 @@ export async function browserSnapshot(
   if (isResult(env)) return env;
   const { pageId: _page, ...opts } = input;
   const snapshot = await deps.driver.snapshot(env.page, opts, binding(env));
+  noteSiteRead(ctx.subChatId, env.origin);
   return pageResult(env, [untrusted(env, snapshot.text, 'snapshot')]);
 }
 
@@ -109,6 +111,7 @@ export async function browserScreenshot(
   // No card is kept of a capture that may show another document.
   const navigated = navigatedSince(env);
   if (navigated) return navigated;
+  noteSiteRead(ctx.subChatId, env.origin);
   const problems = takeAgentProblems(deps.driver.log(page));
   const issues = toPageIssues(problems.entries);
   const state = page.state();

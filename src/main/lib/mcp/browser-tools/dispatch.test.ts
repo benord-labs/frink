@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { InputEvent, NativeImage, WebContents } from 'electron';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type {
   BrowserController,
   BrowserDialogInfo,
@@ -27,6 +27,7 @@ import {
   takeWhilePicking,
 } from '../../browser/control';
 import { openBotScope, resetBotScopesForTests } from '../../bot/scope';
+import { forgetSiteTurns, waitForSite } from '../../bot/site-turns';
 import { PageLog } from '../../browser/driver/page-log';
 import { forgetScrubForTests, hideFromAgents } from '../../browser/logins/scrub';
 import type {
@@ -364,6 +365,28 @@ function texts(result: McpToolResult): string {
 afterEach(() => {
   endBrowserTurn('x1', { acquire: () => {}, release: () => {}, isHeld: () => false });
   endBrowserTurn('x2', { acquire: () => {}, release: () => {}, isHeld: () => false });
+});
+
+describe('a page the bot read before one of its jobs was on that site', () => {
+  it.each<ToolCall>([
+    ['browser_act', { action: 'click', x: 5, y: 5 }],
+    ['browser_evaluate', { expression: 'document.forms[0].submit()' }],
+  ])('is read again before %s', async (name, args) => {
+    const site = 'https://shop.example';
+    const limits = { systemPrompt: '', apps: [], sites: new Set([site]), files: new Set<string>() };
+    onTestFinished(forgetSiteTurns);
+    onTestFinished(resetBotScopesForTests);
+    openBotScope({ ...limits, chatId: 'c1', subChatId: 's1' });
+    openBotScope({ ...limits, chatId: 'c2', subChatId: 's2' });
+    const h = harness();
+    h.session.add('p1', 's1', `${site}/inbox`);
+    await waitForSite('s1', site);
+    expect((await call(h, name, args)).isError).toBe(false);
+    await waitForSite('s2', site);
+    expect(texts(await call(h, name, args))).toMatch(/^Nothing was done\. .*Read the page again/);
+    await call(h, 'browser_snapshot');
+    expect((await call(h, name, args)).isError).toBe(false);
+  });
 });
 
 describe('a message the owner has not seen', () => {
