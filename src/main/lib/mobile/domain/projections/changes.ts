@@ -3,7 +3,7 @@ import type {
   MobileChangedFile,
   MobileChatChanges,
   MobileDiffLine,
-} from '../../../../../shared/types/remote/mobile';
+} from '../../../../../shared/types/remote/mobile-changes';
 import { splitUnifiedDiffByFile, type ParsedDiffFile } from '../../../git/diff-parser';
 import { getWorktreeDiff } from '../../../git/worktree/diff';
 import { isSystemDeniedPath } from '../../../permissions/v2/system-denied-patterns';

@@ -22,7 +22,8 @@ export type ParsedMention = {
     | 'diff'
     | 'code'
     | 'pasted'
-    | 'element';
+    | 'element'
+    | 'chat';
   // Extra data for quote/diff/code/pasted/element mentions
   fullText?: string;
   /** For element: the file name of its cropped picture among the message's images. */
@@ -185,7 +186,24 @@ const MENTION_PARSERS: ReadonlyArray<readonly [prefix: string, parse: MentionPar
   [MENTION_PREFIXES.CODE, parseCodeMention],
   [MENTION_PREFIXES.PASTED, parsePastedMention],
   [MENTION_PREFIXES.ELEMENT, parseElementMention],
+  [MENTION_PREFIXES.CHAT, parseChatMention],
 ];
+
+const UNTITLED_CHAT = 'Untitled chat';
+
+/** `chat:<tab id>:<name>`; the path is the tab's id, as links to chats name it. */
+function parseChatMention(id: string): ParsedMention | null {
+  const [, tab, name] = /^chat:([\w-]{1,64}):(.*)$/s.exec(id) ?? [];
+  if (!tab) return null;
+  return { id, label: name || UNTITLED_CHAT, path: tab, repository: '', type: 'chat' };
+}
+
+/** The mention for another chat, as the @ menu inserts it. */
+export function chatMention(tab: { id: string; name: string }) {
+  const name = tab.name.replace(/[[\]\s]+/g, ' ').trim() || UNTITLED_CHAT;
+  const id = `${MENTION_PREFIXES.CHAT}${tab.id}:${name}`;
+  return { id, label: name, path: tab.id, repository: '', type: 'chat' as const };
+}
 
 /** Parses the id of an `@[id]` mention token; null when its kind or shape is not recognised. */
 export function parseMention(id: string): ParsedMention | null {

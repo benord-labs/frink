@@ -58,6 +58,7 @@ describe('composer mention chip restored inside an effect', () => {
   it.each([
     ['folder', '@[folder:local:src/lib]', 'lucide-folder-open'],
     ['agent', '@[agent:reviewer]', 'lucide-bot'],
+    ['chat', '@[chat:tab-1:Lamp photos]', 'lucide-message-square'],
     ['unknown file type', '@[file:local:LICENSE]', 'lucide-files'],
   ])('draws the %s icon', (_kind, token, iconClass) => {
     const [icon] = iconsRestoredInEffect(token);

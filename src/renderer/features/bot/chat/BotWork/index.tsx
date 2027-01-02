@@ -92,19 +92,23 @@ function Permission({ item, isBusy, folded, onDecide, onOpenPicture }: StateProp
 /** A job that can't go on alone. A question is answered in the message box, as any other. */
 function NeedsYou(props: StateProps): ReactElement {
   const { item, isBusy, folded, onDecide, onSend, onDone, onOpenPage, onOpenPicture } = props;
-  const { id, ask, preview } = item;
+  const { id, ask, preview, always } = item;
   const onNo = (): void => onDecide({ id, say: 'no' });
   return (
     <>
       <AskText key={item.id} item={item} folded={folded} />
       <BotPreview text={preview} picture={null} onOpenPicture={() => onOpenPicture(item)} />
-      {ask === null || ask === 'permission' || ask === 'question' ? (
+      {ask === 'question' && preview ? (
+        <BotPermission
+          yes={SEND_IT}
+          always={always}
+          isBusy={isBusy}
+          onYes={() => onSend({ id, words: preview })}
+          onAlways={(shown) => onDecide({ id, say: 'always', shown, words: preview })}
+          onNo={onNo}
+        />
+      ) : ask === null || ask === 'permission' || ask === 'question' ? (
         <div className="flex flex-wrap gap-2 py-1.5">
-          {ask === 'question' && preview && (
-            <BotChip isFirst disabled={isBusy} onClick={() => onSend({ id, words: preview })}>
-              {SEND_IT}
-            </BotChip>
-          )}
           <BotChip disabled={isBusy} onClick={onNo}>
             Not now
           </BotChip>

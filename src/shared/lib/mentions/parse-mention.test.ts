@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findMentionTokens } from './mention-grammar';
 import { encodeForMentionToken } from './mention-token-codec';
-import { isAttachedFilePath, parseMention, pickedPathMention } from './parse-mention';
+import { chatMention, isAttachedFilePath, parseMention, pickedPathMention } from './parse-mention';
 
 // A payload that does not decode logs a warning by design; keep it out of the test log.
 beforeEach(() => {
@@ -10,6 +10,24 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe('chatMention', () => {
+  it.each([
+    ['Lamp photos', 'Lamp photos'],
+    ['Fix: the 10:30 job', 'Fix: the 10:30 job'],
+    ['Tidy [draft]\nnotes', 'Tidy draft notes'],
+    ['[]', 'Untitled chat'],
+  ])('reads back a chat named %j by its tab', (name, label) => {
+    const made = chatMention({ id: 'tab-1', name });
+    const [token] = findMentionTokens(`see @[${made.id}] and b] here`);
+    expect(parseMention(token.id)).toStrictEqual(made);
+    expect(made).toMatchObject({ type: 'chat', path: 'tab-1', label });
+  });
+
+  it('reads nothing that names no tab', () => {
+    expect(parseMention('chat:../x:Lamps')).toBeNull();
+  });
 });
 
 describe('parseMention', () => {

@@ -1,3 +1,4 @@
+import { chatLink } from '../../../../../shared/lib/chat-links';
 import { isCompactCommand } from '../../../../../shared/commands/expand-slash-command';
 import { findMentionTokens } from '../../../../../shared/lib/mentions/mention-grammar';
 import type { CodexContextEntry } from '../../../../../shared/lib/message-markers/message-provenance';
@@ -26,6 +27,7 @@ type NoteKind =
   | 'skill'
   | 'agent'
   | 'tool'
+  | 'chat'
   | 'linked_projects';
 
 /** A sentence for the model. A selection's body is text the user picked, which Frink cannot vouch for. */
@@ -115,6 +117,10 @@ function pathAttachment({ type, path, label }: ParsedMention): Projection | null
   return null;
 }
 
+/** Says nothing of the chat itself, whose name may hold anything. */
+const CHAT_NOTE =
+  "A link to frink://chat/ in the user's message names another of their chats in Frink. It carries nothing that was said there. Write the same link when you mention that chat.";
+
 /** A skill or agent, named by its label. */
 function namedAttachment({ type, label }: ParsedMention): Projection | null {
   if (!label) return null;
@@ -139,6 +145,10 @@ function projectMention(mention: ParsedMention, pickedPaths: string[]): Projecti
   // A plain path: a leading `@` would make the Claude CLI attach the file itself.
   if (isPicked(mention)) {
     return { text: mention.path, note: { kind: 'mentioned_paths', text: pickedNote(pickedPaths) } };
+  }
+  if (mention.type === 'chat') {
+    const text = chatLink(mention.label, mention.path);
+    return { text, note: { kind: 'chat', text: CHAT_NOTE } };
   }
   const text = mention.fullText ? selectionNote(mention, mention.fullText) : null;
   if (text) return { text: '', note: { kind: 'selection', text } };
@@ -174,6 +184,7 @@ function recapMention(mention: ParsedMention, pickedPaths: string[]): Projection
     return { text: pickedPaths.includes(path) ? '' : `[had ${path} open in the IDE]` };
   }
   if (isPicked(mention)) return { text: path };
+  if (mention.type === 'chat') return { text: chatLink(mention.label, path) };
   const text = recapSelection(mention) ?? recapAttachment(mention);
   return text ? { text } : null;
 }
@@ -238,6 +249,7 @@ const CODEX_TRUST = {
   skill: 'application',
   agent: 'application',
   tool: 'application',
+  chat: 'application',
   linked_projects: 'application',
 } satisfies Record<NoteKind, CodexContextEntry['kind']>;
 

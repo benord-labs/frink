@@ -121,7 +121,10 @@ export const canSend = ({ accountId, provider }: Tab): boolean =>
 function inPlainWords(tab: Tab, row: BriefRow, text: string, stored: Stored) {
   const line = writtenLine(tab, row, stored);
   // A plan keeps its own answer, because that exact answer approves it.
-  const own = row.kind === 'plan' ? { options: row.options } : { asked: row.title };
+  const own =
+    row.kind === 'plan'
+      ? { options: row.options }
+      : { asked: row.title, before: undefined, after: undefined };
   if (line) return { row: { ...row, ...line, ...own } };
   const accountId = claudeLoginOf(tab);
   return accountId ? { row, unwritten: { accountId, text } } : { row };

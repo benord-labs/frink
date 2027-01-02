@@ -29,6 +29,7 @@ vi.mock('../../../../../lib/trpc', () => ({
   trpc: {
     useUtils: () => ({}),
     bot: new Proxy({}, { get: () => mutation }),
+    subAgents: { byChat: { useQuery: () => ({ data: undefined }) } },
     claudeCode: {
       getResolvedAccount: {
         useQuery: () => ({ data: { type: accountType.current } }),

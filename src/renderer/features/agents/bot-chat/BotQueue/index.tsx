@@ -1,10 +1,13 @@
-import { useAtomValue } from 'jotai';
-import type { ReactNode } from 'react';
-import { botHomeAtom, useBotLook } from '@/lib/bot/bot-chat';
+import { useAtomValue, useSetAtom } from 'jotai';
+import { type ReactNode, useLayoutEffect } from 'react';
+import { botHomeAtom, focusMessageBox, useBotLook } from '@/lib/bot/bot-chat';
+import { botChatsOpenAtom, botSendsAtom } from '@/lib/bot/bot-sends';
 import { useBotWork } from '@/lib/bot/use-bot-work';
 import type { BotItem } from '../../../../../shared/types/bot';
 import { asksOf, type QueuedJob } from '../../../../../shared/lib/bot/queue';
 import { AgentQueueIndicator } from '../../ui/agent-queue-indicator';
+import { AskBox } from '../AskBox';
+import { BotSends } from '../BotSends';
 import { useRenderItem } from '../use-render-item';
 
 type Props = {
@@ -35,42 +38,47 @@ function Queue({ chatId, jobs, hasCardAbove }: Props & { hasCardAbove: boolean }
   );
 }
 
-function Waiting({ chatId, items }: { chatId: string; items: BotItem[] }): ReactNode {
+type WaitingProps = { chatId: string; items: BotItem[]; hasCardAbove: boolean };
+
+function Waiting({ chatId, items, hasCardAbove }: WaitingProps): ReactNode {
   const asks = asksOf(items);
   const { renderItem, viewer } = useRenderItem(chatId, items);
   const item = asks[0];
   return (
     <>
       {item && (
-        <section
-          aria-label="Waiting for you"
-          // The next one takes this place at once: a double click is an answer to the first only.
-          onClickCapture={(e) => {
-            if (e.detail > 1) e.stopPropagation();
-          }}
-          data-stacked-card
-          className="border border-border glass-float rounded-t-2xl border-b-0 px-3 py-2 max-h-[40vh] overflow-y-auto"
-        >
-          {asks.length > 1 && (
-            <p className="text-xs text-muted-foreground mb-1">{`1 of ${asks.length}`}</p>
-          )}
+        <AskBox label="Waiting for you" count={asks.length} hasCardAbove={hasCardAbove}>
           {renderItem(item, true)}
-        </section>
+        </AskBox>
       )}
       {viewer}
     </>
   );
 }
 
+/** The messages that wait for a yes, which stand here while this chat is on screen. */
+function Sends({ chatId }: { chatId: string }): ReactNode {
+  const setOpen = useSetAtom(botChatsOpenAtom);
+  useLayoutEffect(() => {
+    setOpen((count) => count + 1);
+    return () => setOpen((count) => count - 1);
+  }, [setOpen]);
+  return <BotSends onAnswered={() => focusMessageBox(chatId)} />;
+}
+
 /** What the bot does next, on its message box. Nothing when nothing waits. */
 export function BotQueue(props: Props): ReactNode {
   const look = useBotLook(props.chatId);
   const items = useAtomValue(botHomeAtom)?.items ?? [];
+  const hasSends = useAtomValue(botSendsAtom).waiting.length > 0;
   if (!look) return null;
   return (
     <>
-      <Waiting chatId={props.chatId} items={items} />
-      {props.jobs.length > 0 && <Queue {...props} hasCardAbove={asksOf(items).length > 0} />}
+      <Sends chatId={props.chatId} />
+      <Waiting chatId={props.chatId} items={items} hasCardAbove={hasSends} />
+      {props.jobs.length > 0 && (
+        <Queue {...props} hasCardAbove={hasSends || asksOf(items).length > 0} />
+      )}
     </>
   );
 }

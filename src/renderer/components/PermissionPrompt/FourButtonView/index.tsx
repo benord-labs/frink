@@ -1,7 +1,6 @@
 import { Button } from '@benord-labs/frink-primitives';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { askedProject } from '../../../../shared/lib/permissions/question';
-import { BROWSER_GRANT_TOOLS } from '../../../../shared/types/browser';
 import { PATH_TOOLS, type PromptData } from '../../../../shared/types/permissions';
 import type { ApprovalDecision, PermissionRequest } from '../../../hooks/usePermissionPrompts';
 import { cn } from '../../../lib/utils';
@@ -89,8 +88,6 @@ export const FourButtonView = memo(function FourButtonView({
     [onApprove, selectedRule],
   );
 
-  const isSend = prompt.tool === BROWSER_GRANT_TOOLS.send;
-
   // Keyboard:
   //   Enter  → primary action. For Bash / MCP / generic that's the
   //            least-permissive "Allow this time" (research: the fastest click
@@ -104,8 +101,6 @@ export const FourButtonView = memo(function FourButtonView({
       if (e.target instanceof HTMLElement && e.target.closest(OWN_KEYS)) return;
 
       if (e.key === 'Enter') {
-        // A message in the owner's name goes on a press of its own button only.
-        if (isSend) return;
         e.preventDefault();
         if (isFileOpTool && canPersistFileOp) handleApproveProject();
         else handleApproveOnce();
@@ -116,7 +111,7 @@ export const FourButtonView = memo(function FourButtonView({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [isSend, isFileOpTool, canPersistFileOp, handleApproveProject, handleApproveOnce, onDeny]);
+  }, [isFileOpTool, canPersistFileOp, handleApproveProject, handleApproveOnce, onDeny]);
 
   return (
     <>

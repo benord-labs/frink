@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { and, eq, inArray, notLike, sql } from 'drizzle-orm';
-import { isPathWithinProject } from '../../permissions/path-check';
+import { folderHolds } from '../../permissions/path-check';
 import { isRootFolder } from '../../permissions/v2/linked-read/root-folder';
 import type { getDatabase } from '../index';
 import { chatLinkedProjects, chats, type Project, projects } from '../schema';
@@ -29,9 +29,7 @@ const ofChat = (chatId: string) => eq(chatLinkedProjects.chatId, chatId);
 
 /** Either folder is, or holds, the other, by real path. */
 function overlapsAny(dir: string, mainFolders: Array<string | null | undefined>): boolean {
-  return mainFolders.some(
-    (main) => !!main && (isPathWithinProject(dir, main) || isPathWithinProject(main, dir)),
-  );
+  return mainFolders.some((main) => !!main && (folderHolds(main, dir) || folderHolds(dir, main)));
 }
 
 /** The links the agent may read now: each folder on disk and apart from the chat's own folders.

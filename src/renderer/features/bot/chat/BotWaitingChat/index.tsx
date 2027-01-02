@@ -1,13 +1,14 @@
 import { Textarea } from '@benord-labs/frink-primitives';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { type KeyboardEvent, type ReactElement, useState } from 'react';
+import { foldQuestion } from '../../../../../shared/lib/brief/long-question';
+import { lostWords } from '../../../../../shared/lib/brief/rows';
 import type { BriefAnswer, BriefRow } from '../../../../../shared/types/brief';
 import { BotChip } from '../BotChip';
 import { BOT_LINK_CLASS } from '../constants';
 
-/** A question longer than this shows its first lines and its last sentence. */
+/** A question longer than this shows its first lines and the sentence that asks. */
 const LONG_CHARS = 240;
-const LAST_SENTENCE = /(?:^|[.!?]\s+|\n)((?:(?![.!?]\s)[^\n])+)$/;
 const QUESTION_CLASS = 'text-[14.5px] leading-[22px] text-foreground';
 
 type Props = {
@@ -111,13 +112,11 @@ function Answers(props: Props): ReactElement {
 /** A long question is cut in its middle: what it asks comes last, and has to be read before a press. */
 function Question({ children }: { children: string }): ReactElement {
   const [isWhole, setIsWhole] = useState(false);
-  const end = children.length > LONG_CHARS ? LAST_SENTENCE.exec(children)?.[1] : undefined;
-  if (isWhole || !end || end.length === children.length) {
-    return <p className={QUESTION_CLASS}>{children}</p>;
-  }
+  const folded = isWhole ? null : foldQuestion(children, LONG_CHARS);
+  if (!folded) return <p className={QUESTION_CLASS}>{children}</p>;
   return (
     <div className={QUESTION_CLASS}>
-      <p className="line-clamp-2">{children.slice(0, -end.length)}</p>
+      <p className="line-clamp-2">{folded.start}</p>
       <button
         type="button"
         className="cursor-pointer text-sm text-muted-foreground hover:text-foreground"
@@ -125,17 +124,22 @@ function Question({ children }: { children: string }): ReactElement {
       >
         Show more
       </button>
-      <p>{end}</p>
+      <p>{folded.end}</p>
     </div>
   );
+}
+
+/** What stands beside the question and often says what it is about, or what a yes costs. */
+function Around({ children }: { children: string | undefined }): ReactElement | null {
+  if (!children) return null;
+  return <p className="text-sm leading-5 text-muted-foreground">{children}</p>;
 }
 
 /** What another chat waits for, in that chat's own words, answered here. */
 export function BotWaitingChat(props: Props): ReactElement {
   const { row, answer, draft, onUndo, onOpen } = props;
   const isAnswered = answer && answer.state !== 'refused';
-  // Its words are in neither the box nor the buttons once the chat asks something else.
-  const isLost = answer && answer.text !== draft.trim() && !row.options.includes(answer.text);
+  const lost = lostWords(answer, draft, row);
   return (
     <li className="px-[15px] py-3 wrap-anywhere">
       <p className="flex items-baseline gap-3 text-xs leading-5 text-muted-foreground">
@@ -149,15 +153,15 @@ export function BotWaitingChat(props: Props): ReactElement {
         </button>
         <span className="ml-auto shrink-0">{formatDistanceToNowStrict(row.since)}</span>
       </p>
+      <Around>{row.before}</Around>
       <Question key={row.title}>{row.title}</Question>
+      <Around>{row.after}</Around>
       {row.why && <p className="text-sm leading-5 text-muted-foreground">{row.why}</p>}
-      {row.asked && (
-        <p className="text-sm leading-5 text-muted-foreground">It asked: {row.asked}</p>
-      )}
+      <Around>{row.asked && `It asked: ${row.asked}`}</Around>
       {answer?.state === 'refused' && (
         <p role="status" className="mt-1.5 text-sm">
           Not sent. {answer.reason}
-          {isLost && ` You wrote: ${answer.text}`}
+          {lost && ` You wrote: ${lost}`}
         </p>
       )}
       {isAnswered ? <Sent answer={answer} onUndo={onUndo} /> : <Answers {...props} />}

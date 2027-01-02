@@ -190,8 +190,9 @@ test.describe('reading a chat', () => {
     expect(images).toEqual([]);
   });
 
-  test('files, folders and selections read as the desktop’s badges', async ({ page }) => {
-    const sentence = 'Why does checkout.spec.ts wait? Compare frames.ts in helpers';
+  test('files, folders, chats and selections read as the desktop’s badges', async ({ page }) => {
+    const sentence =
+      'Why does checkout.spec.ts wait? Compare frames.ts in helpers, as Lamp photos did';
     await openApp(page, {
       data: {
         chat: conversation({
@@ -213,6 +214,9 @@ test.describe('reading a chat', () => {
                     { text: 'frames.ts', mention: 'file' },
                     { text: ' in ' },
                     { text: 'helpers', mention: 'folder' },
+                    { text: ', as ' },
+                    { text: 'Lamp photos', mention: 'chat' },
+                    { text: ' did' },
                   ],
                 },
               ],
@@ -245,6 +249,7 @@ test.describe('reading a chat', () => {
     // Badges sit inside the sentence, which still reads whole to assistive tech.
     await expect(mine.getByLabel(sentence)).toBeVisible();
     await expect(mine.getByText('helpers', { exact: true })).toBeVisible();
+    await expect(mine.getByText('Lamp photos', { exact: true })).toBeVisible();
     await expect(page.getByText('@[')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/chat-mention-badges.png' });
   });

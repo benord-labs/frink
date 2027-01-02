@@ -4,12 +4,15 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { Provider } from 'jotai';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { activeOverlayAtom } from '@/lib/atoms/agent-navigation-atoms';
 import { noteBotHomeAtom } from '@/lib/bot/bot-chat';
+import { botSendsAtom } from '@/lib/bot/bot-sends';
 import { useBotQueue } from '@/lib/bot/use-bot-queue';
 import { appStore } from '@/lib/jotai-store';
 import { BOT_HOME, BOT_ITEM } from '@/lib/test-utils/bot-home';
 import { renderWithTrpc } from '@/lib/test-utils/render-with-trpc';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { BotSends } from '../BotSends';
 import { BotQueue } from '.';
 
 const main = await vi.hoisted(async () => {
@@ -22,6 +25,7 @@ const asked = vi.fn();
 afterEach(() => {
   cleanup();
   asked.mockClear();
+  appStore.set(botSendsAtom, { ...appStore.get(botSendsAtom), waiting: [] });
 });
 
 function Chat({ chatId }: { chatId: string }): ReactNode {
@@ -30,7 +34,11 @@ function Chat({ chatId }: { chatId: string }): ReactNode {
 
 const HELD_UNTIL = new Date(2026, 5, 10, 9, 2).getTime();
 
-function renderIn(chatId: string) {
+function renderIn(
+  chatId: string,
+  beside?: ReactNode,
+  asker: { id: string; name: string } | null = null,
+) {
   appStore.set(noteBotHomeAtom, {
     ...BOT_HOME,
     items: [
@@ -44,11 +52,12 @@ function renderIn(chatId: string) {
     <Provider store={appStore}>
       <TooltipProvider>
         <Chat chatId={chatId} />
+        {beside}
       </TooltipProvider>
     </Provider>,
     async ({ path, input }) => {
       asked(path, input);
-      return null;
+      return path === 'chats.get' ? asker : null;
     },
   );
 }
@@ -125,6 +134,72 @@ it('takes a double click as an answer to the first question only', async () => {
   fireEvent.click(yes(), { detail: 1 });
   await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2));
   expect(asked.mock.calls.map(([, input]) => input.id)).toEqual(['blue', 'red']);
+});
+
+const LETTER = {
+  requestId: 'letter',
+  scope: { type: 'folder' as const, folderId: '' },
+  path: 'https://mail.example.com',
+  operation: 'write' as const,
+  chatId: 'helper',
+  prompt: {
+    tool: 'BrowserSend',
+    input: {
+      url: 'https://mail.example.com/inbox',
+      title: 'Mail',
+      button: 'Send',
+      fields: [{ name: 'To', value: 'desk@example.com' }],
+      messages: [{ name: 'Message Body', value: 'Hello,\n\nCould we do Friday?' }],
+    },
+    reason: 'no-matching-rule' as const,
+    suggestedRules: ['BrowserSend(https://mail.example.com)'],
+  },
+};
+
+it.each([
+  ['Yes, send it', 'approve', ['letter', undefined]],
+  [
+    'Yes, always',
+    'approve',
+    [
+      'letter',
+      { scope: 'user', ruleString: 'BrowserSend(https://mail.example.com)', ruleType: 'allow' },
+    ],
+  ],
+  ['Not now', 'deny', ['letter']],
+] as const)('asks to send a message as the bot asks anything: %s', (name, does, given) => {
+  const answers = { approve: vi.fn(), deny: vi.fn() };
+  renderIn('bot-chat');
+  act(() => appStore.set(botSendsAtom, { waiting: [LETTER], ...answers }));
+  const card = screen.getByRole('region', { name: 'Message to send' });
+  expect(card).toHaveTextContent('May I send this on mail.example.com?');
+  expect(card).toHaveTextContent(/desk@example\.com.*Could we do Friday\?/);
+  fireEvent.click(screen.getByRole('button', { name }), { detail: 2 });
+  expect(answers[does]).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name }), { detail: 1 });
+  expect(answers[does].mock.calls).toEqual([given]);
+});
+
+it('names the chat that wrote the message when it is another one', async () => {
+  renderIn('bot-chat', undefined, { id: 'helper', name: 'Weekly letter' });
+  act(() => appStore.set(botSendsAtom, { waiting: [LETTER], approve: vi.fn(), deny: vi.fn() }));
+  expect(await screen.findByRole('button', { name: 'Weekly letter' })).toBeVisible();
+});
+
+it('shows a message to send in the corner only while the bot’s chat is not on screen', () => {
+  const answers = { approve: vi.fn(), deny: vi.fn() };
+  appStore.set(botSendsAtom, { waiting: [LETTER], ...answers });
+  const shown = (chatId: string) => {
+    const { unmount } = renderIn(chatId, <BotSends isLoose />);
+    const { length } = screen.getAllByRole('region', { name: 'Message to send' });
+    unmount();
+    return length;
+  };
+  expect([shown('chat-1'), shown('bot-chat'), shown('chat-1')]).toEqual([1, 1, 1]);
+  // Settings covers the chat, which is still there.
+  appStore.set(activeOverlayAtom, 'settings');
+  expect(shown('bot-chat')).toBe(2);
+  appStore.set(activeOverlayAtom, null);
 });
 
 it('shows one card and one app name, however many questions of many apps wait', () => {

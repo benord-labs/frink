@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { isRootLikePath } from '../../../../../shared/lib/path-normalization';
-import { isPathWithinProject, resolveToRealPath } from '../../path-check';
+import { folderHolds, resolveToRealPath } from '../../path-check';
 import { SYSTEM_DENIED_EXACT } from '../system-denied-patterns';
 
 // macOS also shows every user folder under its data volume, and realpath keeps that spelling.
@@ -25,6 +25,6 @@ export function isRootFolder(dir: string): boolean {
   return (
     isRootLikePath(dir) ||
     isRootLikePath(real) ||
-    guardedFolders().some((inner) => isPathWithinProject(inner, real))
+    guardedFolders().some((inner) => folderHolds(real, inner))
   );
 }

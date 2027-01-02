@@ -121,6 +121,7 @@ describe('routing precedence', () => {
     ['list_agents', 'Looking for help', 'Looked for help'],
     ['check_agent', 'Checking on a sub-agent', 'Checked on a sub-agent'],
     ['stop_agent', 'Stopping a sub-agent', 'Stopped a sub-agent'],
+    ['list_chats', 'Looking at your other chats', 'Looked at your other chats'],
   ])('says what a %s call does', (tool, going, over) => {
     const type = `tool-mcp__frink__${tool}`;
     const entry = AgentToolRegistry[resolveRegistryKey(type)];

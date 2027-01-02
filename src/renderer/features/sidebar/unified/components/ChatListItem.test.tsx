@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { cleanup, screen } from '@testing-library/react';
+import { createStore, Provider } from 'jotai';
 import type { ComponentProps } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chatAsksAtom } from '@/lib/brief/chat-asks';
 import { renderWithTrpc } from '../../../../lib/test-utils/render-with-trpc';
 import type { ChatItem } from '../types';
 import { ChatListItem } from './ChatListItem';
@@ -798,5 +800,32 @@ describe('ChatListItem memo boundary', () => {
     const { rerender } = render(<ChatListItem {...base(props)} />);
     rerender(<ChatListItem {...base({ ...props, splitPaneIndex: 0 })} />);
     expect(screen.queryByText('Open in New Pane')).toBeNull();
+  });
+});
+
+describe('a chat that asks something', () => {
+  const ask = 'Should I make the photos smaller?';
+  const store = () => {
+    const made = createStore();
+    made.set(chatAsksAtom, new Map([['chat-1', ask]]));
+    return made;
+  };
+  const row = (chat: Partial<ChatItem>) =>
+    render(
+      <Provider store={store()}>
+        <ChatListItem chat={makeChatItem(chat)} isSelected={false} onClick={vi.fn()} />
+      </Provider>,
+    );
+
+  it('shows its question instead of a dot', () => {
+    row({ hasPendingQuestion: true });
+    expect(screen.getByText(ask)).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('shows no question while it works, or when a task runs it', () => {
+    row({ isLoading: true });
+    row({ hasPendingQuestion: true, taskId: 'task-1' });
+    expect(screen.queryByText(ask)).toBeNull();
   });
 });

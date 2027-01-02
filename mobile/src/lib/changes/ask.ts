@@ -1,4 +1,4 @@
-import type { MobileChatChanges } from '@frink/shared/types/remote/mobile';
+import type { MobileChatChanges } from '@frink/shared/types/remote/mobile-changes';
 
 /** One answer, tagged with the computer and chat it was asked about. */
 export type ChangesAnswer = { key: string; data?: MobileChatChanges; error?: string };

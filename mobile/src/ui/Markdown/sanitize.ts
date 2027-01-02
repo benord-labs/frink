@@ -1,5 +1,9 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import type { Nodes } from 'mdast';
+import { chatLinkId } from '@frink/shared/lib/chat-links';
+
+/** Whether a chat can be opened here, by its tab. */
+export type CanOpen = (subChatId: string) => boolean;
 
 export function safeWebLink(value: string): boolean {
   try {
@@ -26,7 +30,11 @@ function escapeText(value: string) {
 // The text that replaces an image, raw HTML or an unsafe link; undefined keeps the node.
 // Reason: Each unsafe Markdown node kind is one explicit, unit-tested branch.
 // fallow-ignore-next-line complexity
-function unsafeReplacement(node: Nodes, definitions: Map<string, string>): string | undefined {
+function unsafeReplacement(
+  node: Nodes,
+  definitions: Map<string, string>,
+  canOpen: CanOpen,
+): string | undefined {
   if (node.type === 'image' || node.type === 'imageReference')
     return escapeText(node.alt ? `Image: ${node.alt} (not loaded)` : 'Image not loaded.');
   if (node.type === 'html') return '';
@@ -36,7 +44,9 @@ function unsafeReplacement(node: Nodes, definitions: Map<string, string>): strin
       : node.type === 'linkReference'
         ? (definitions.get(node.identifier.toUpperCase()) ?? '')
         : undefined;
-  return target !== undefined && !safeWebLink(target) ? escapeText(plainText(node)) : undefined;
+  if (target === undefined || safeWebLink(target)) return undefined;
+  const chat = chatLinkId(target);
+  return chat && canOpen(chat) ? undefined : escapeText(plainText(node));
 }
 
 // CommonMark resolves a repeated reference label to its first definition.
@@ -50,12 +60,12 @@ function firstDefinitions(tree: ReturnType<typeof fromMarkdown>) {
 
 // One pass over CommonMark's AST: images in fenced code survive, while nested and reference
 // images and unsafe links are replaced by escaped text.
-function sanitizePass(markdown: string): string {
+function sanitizePass(markdown: string, canOpen: CanOpen): string {
   const tree = fromMarkdown(markdown);
   const definitions = firstDefinitions(tree);
   const replacements: Array<{ start: number; end: number; text: string }> = [];
   function visit(node: Nodes) {
-    const replacement = unsafeReplacement(node, definitions);
+    const replacement = unsafeReplacement(node, definitions, canOpen);
     if (replacement !== undefined && node.position) {
       replacements.push({
         start: node.position.start.offset!,
@@ -76,10 +86,11 @@ const MAX_PASSES = 8;
 
 // Removing raw HTML can join its neighbours into new syntax (`!<b></b>[a](url)` becomes an image),
 // so passes repeat until nothing changes. Input that never settles is shown as plain text.
-export function sanitizeMarkdown(markdown: string): string {
+/** A link to one of Frink's own chats stays only where `canOpen` says so; elsewhere it is its words. */
+export function sanitizeMarkdown(markdown: string, canOpen: CanOpen = () => false): string {
   let current = markdown;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const next = sanitizePass(current);
+    const next = sanitizePass(current, canOpen);
     if (next === current) return current;
     current = next;
   }

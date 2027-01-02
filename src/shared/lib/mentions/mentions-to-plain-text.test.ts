@@ -11,6 +11,7 @@ describe('mentionsToPlainText', () => {
     ['a skill', '@[skill:frink-flows]', 'frink-flows'],
     ['an agent', '@[agent:Explore]', 'Explore'],
     ['a tool', '@[tool:mcp__figma__get_design]', 'Get Design'],
+    ['a chat', '@[chat:tab-1:Lamp photos]', 'Lamp photos'],
   ])('replaces %s with its label', (_kind, token, label) => {
     expect(mentionsToPlainText(`${token} fix the login bug`)).toStrictEqual({
       text: `${label} fix the login bug`,

@@ -15,6 +15,7 @@ import { AnsweredCard } from '../Message/answered-card';
 import { Attachments, type ChatPictures } from '../Message/attachments';
 import { attachmentsOf, contentGroups, type Group } from '../Message/parts';
 import { useAnswerStart } from '../Message/use-answer-start';
+import { LinkedChats } from '../LinkedChats';
 import { BotBubble, OwnBubble } from './bubble';
 import { BotHello } from './hello';
 import { doingNow } from './doing';
@@ -110,6 +111,7 @@ function BotGroup({
 function BotMessage({
   message,
   activity,
+  isNewest,
   bot,
   pictures,
   onRetry,
@@ -118,6 +120,8 @@ function BotMessage({
   message: PendingMessage;
   /** What the chat does with this message now: idle for any but the newest reply. */
   activity: MobileActivity;
+  /** Nothing has been said since. */
+  isNewest: boolean;
   bot: BotChat;
   pictures: ChatPictures;
   onRetry: (id: string) => void;
@@ -134,15 +138,21 @@ function BotMessage({
   return (
     <View testID={`message-${message.id}`} style={{ gap: 6 }}>
       <Attachments messageId={message.id} items={attachments} end={own} pictures={pictures} />
-      {groups.map((group, index) => (
-        <BotGroup
-          key={`${group.type}-${index}`}
-          message={message}
-          group={group}
-          bot={bot}
-          pictures={pictures}
-        />
-      ))}
+      <LinkedChats
+        text={own ? '' : message.text}
+        isNewest={isNewest}
+        isRunning={activity === 'running'}
+      >
+        {groups.map((group, index) => (
+          <BotGroup
+            key={`${group.type}-${index}`}
+            message={message}
+            group={group}
+            bot={bot}
+            pictures={pictures}
+          />
+        ))}
+      </LinkedChats>
       {message.pending && (
         <View style={{ alignItems: 'flex-end' }}>
           <PendingCaption
@@ -239,6 +249,7 @@ export function BotTranscript({
                 <BotMessage
                   message={message}
                   activity={activityOf(message)}
+                  isNewest={message.id === messages.at(-1)?.id}
                   bot={bot}
                   pictures={pictures}
                   onRetry={onRetry}

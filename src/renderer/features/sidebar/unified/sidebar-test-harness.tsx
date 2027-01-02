@@ -205,6 +205,7 @@ export const makeJotaiMock = (actual: typeof import('jotai')) => ({
 export const trpcMock = {
   trpc: {
     useUtils: () => ({
+      brief: { needs: { invalidate: vi.fn() } },
       chats: {
         list: {
           invalidate: hoisted.chatsListInvalidateMock,
@@ -242,6 +243,7 @@ export const trpcMock = {
         getResolvedAccount: { invalidate: vi.fn(), fetch: vi.fn(async () => null) },
       },
     }),
+    brief: { needs: { useQuery: () => ({ data: undefined }) } },
     changes: { getStatus: { useQuery: () => ({ data: null }) } },
     flows: { workQueueApprovals: { useQuery: () => ({ data: new Array<AwaitingApproval>() }) } },
     projects: {
@@ -270,9 +272,7 @@ export const trpcMock = {
       },
     },
     chatFolders: chatFoldersTrpcMock,
-    tasks: {
-      listCounts: { useQuery: hoisted.listCountsUseQueryMock },
-    },
+    tasks: { listCounts: { useQuery: hoisted.listCountsUseQueryMock } },
   },
   trpcClient: {},
 };
