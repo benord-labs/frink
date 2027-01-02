@@ -225,6 +225,7 @@ function buildCodebase(overrides: Partial<CodebaseGroup> = {}): CodebaseGroup {
         pinnedAt: null,
       },
     ],
+    folders: [],
     ...overrides,
   };
 }
@@ -444,7 +445,7 @@ describe('CodebaseItem', () => {
       />,
     );
 
-    fireEvent.click(screen.getByText('Delete all chats in this folder'));
+    fireEvent.click(screen.getByText('Delete all chats'));
     expect(onDeleteAllChatsInFolder).toHaveBeenCalledWith('git@github.com:acme/repo.git');
   });
 
@@ -508,6 +509,7 @@ describe('CodebaseItem', () => {
           gitOwner: null,
           gitRepo: null,
           projects: [],
+          folders: [],
           chats: [
             {
               id: 'general-chat',
@@ -535,7 +537,7 @@ describe('CodebaseItem', () => {
       />,
     );
 
-    fireEvent.click(screen.getByText('Delete all chats in this folder'));
+    fireEvent.click(screen.getByText('Delete all chats'));
     expect(onDeleteAllChatsInFolder).toHaveBeenCalledWith('General Chats');
   });
 

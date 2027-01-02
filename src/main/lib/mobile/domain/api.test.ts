@@ -8,6 +8,7 @@ const fixture = vi.hoisted(() => ({
   capture: vi.fn(),
   overview: vi.fn(),
   chats: vi.fn(),
+  needs: vi.fn(),
   flow: vi.fn(),
   taskAction: vi.fn(),
 }));
@@ -16,6 +17,7 @@ vi.mock('./chat', () => ({
   readMobileChat: fixture.readChat,
   sendMobileMessage: fixture.send,
 }));
+vi.mock('../../brief', () => ({ readNeeds: fixture.needs }));
 vi.mock('./composer', () => ({}));
 vi.mock('./flows', () => ({ readMobileFlow: fixture.flow }));
 vi.mock('./tasks', () => ({ runMobileTaskAction: fixture.taskAction }));
@@ -44,7 +46,11 @@ import { executeMobileRequest } from './api';
 
 const REQUEST_ID = '0b0f2f7e-6a4e-4a53-9a57-5f6f0a3f7a11';
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  fixture.needs.mockResolvedValue([]);
+  fixture.chats.mockResolvedValue({ items: [], hasMore: false });
+});
 
 describe('executeMobileRequest', () => {
   it('still answers a phone built while the Queue had an Inbox', async () => {
@@ -61,6 +67,29 @@ describe('executeMobileRequest', () => {
       new Error('A phone could not serve an app'),
       { surface: 'mobile-apps' },
     );
+  });
+
+  it('says what each chat waits for, as the computer’s own list does', async () => {
+    fixture.chats.mockResolvedValue({ items: [{ id: 'a' }, { id: 'b' }], hasMore: true });
+    fixture.needs.mockResolvedValue([
+      { chatId: 'a', title: 'Ship it?' },
+      { chatId: 'a', title: 'An older question?' },
+      { chatId: null, title: 'A Flow waits' },
+    ]);
+    await expect(executeMobileRequest({ type: 'chats' })).resolves.toEqual({
+      items: [{ id: 'a', waits: 'Ship it?' }, { id: 'b' }],
+      hasMore: true,
+    });
+  });
+
+  it('still lists the chats when what waits cannot be read', async () => {
+    fixture.chats.mockResolvedValue({ items: [{ id: 'a' }], hasMore: false });
+    fixture.needs.mockRejectedValue(new Error('locked'));
+    await expect(executeMobileRequest({ type: 'chats' })).resolves.toEqual({
+      items: [{ id: 'a' }],
+      hasMore: false,
+    });
+    expect(fixture.capture).toHaveBeenCalledOnce();
   });
 
   it('passes list windows and search through to the reads', async () => {

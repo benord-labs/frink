@@ -6,7 +6,7 @@ import { selectedAgentChatIdAtom } from '../../../../../lib/atoms/agent-navigati
 import type { ChatItem } from '../../types';
 import { FolderRowMeta } from '.';
 
-const OPEN_CHAT_LABEL = 'Open chat is in this project';
+const OPEN_CHAT_LABEL = 'Open chat is in here';
 const chats: Pick<ChatItem, 'id'>[] = [{ id: 'chat-a' }, { id: 'chat-b' }];
 
 function renderMeta(options: { openChatId: string | null; isExpanded?: boolean; split?: boolean }) {

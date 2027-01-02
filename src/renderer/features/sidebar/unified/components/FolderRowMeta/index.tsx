@@ -1,5 +1,5 @@
 /**
- * FolderRowMeta - the right side of a project row: which split panes its chats are open in and its
+ * FolderRowMeta - the right side of a project or chat folder row: which split panes its chats are open in and its
  * activity dot (both collapsed-only, since expanded rows carry them per chat), then the chat count.
  * Single view has no pane numbers, so there a chat icon marks the project holding the open chat.
  */
@@ -41,7 +41,7 @@ export function FolderRowMeta({
       {holdsOpenChat && (
         <MessageSquare
           role="img"
-          aria-label="Open chat is in this project"
+          aria-label="Open chat is in here"
           className="h-3 w-3 text-primary"
         />
       )}

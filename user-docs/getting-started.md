@@ -61,7 +61,7 @@ You can change the shortcut in **Settings → Shortcuts**.
 
 Right-click **Flows**, **Work Queue** or **Plugins** and choose **Hide from sidebar**. Nothing stops or is deleted, and **Cmd+K** still finds them. Hiding **Flows** also hides the chats that Flows start. A hidden **Work Queue** comes back by itself while something in it has failed or needs you.
 
-To bring a row back, go to **Settings → Preferences → Show in sidebar**. The small **+** beside **New Chat** holds **New Folder**, **Split view** and **Add app**.
+To bring a row back, go to **Settings → Preferences → Show in sidebar**. The small **+** beside **New Chat** holds **New Folder**, **Split view** and **Add app**. That **New Folder** is a place of its own beside your projects; to group chats inside a project, see [Group a project's chats](./projects.md#group-a-projects-chats).
 
 ## Talk instead of typing
 

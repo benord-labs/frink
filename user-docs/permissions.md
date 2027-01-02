@@ -114,7 +114,7 @@ Click "Allow Read for frink" and Frink stores a tool-wide rule `Read` at this pr
 
 If the file is outside the current project (e.g. `~/Desktop/other-project/foo.ts`), the "Allow Read for frink" button disappears — only Deny / Allow once. Project-scope rules wouldn't apply outside the project anyway.
 
-**Bash, MCP, generic tools**: the prompt shows a dropdown of suggested rule shapes (`Bash(npm test:*)`, `Bash(npm:*)`, exact command, etc.) and four buttons including "Allow on machine" for user-scope.
+**Bash, MCP, generic tools**: the prompt asks in words ("Run this command?") and shows a dropdown of suggested rules: "any npm test command" saves `Bash(npm test:*)`, and "any npm command" saves `Bash(npm:*)`. The words say what the rule lets through: only the first two words of a command count, so a rule made from `sudo rm old.txt` reads "any sudo rm command". Hover over a choice to see the rule itself. There are four buttons including "Allow on machine" for user-scope.
 
 A command Frink cannot describe with a reusable rule — one built from a shell expansion, a substitution, or an `eval`-style command — is offered only as its exact text (`echo $(date)` becomes `Bash(echo $\(date\))`, since parentheses are escaped in a rule), because a `Bash(echo:*)` rule would also cover commands you never saw. A deny rule you wrote still applies to these. In the rare case where no rule could match the command at all, the "Always allow" row is hidden and you get Allow once / Deny only, rather than a button that silently remembers nothing.
 

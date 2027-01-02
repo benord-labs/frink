@@ -149,8 +149,8 @@ describe('mobile chat list', () => {
       ],
       hasMore: true,
     });
-    // One page query plus one sub-chat lookup for the page's activity.
-    expect(queries).toHaveBeenCalledTimes(2);
+    // One page query, one sub-chat lookup for the page's activity and one for its last words.
+    expect(queries).toHaveBeenCalledTimes(3);
     expect(queries.mock.calls[0][0]).toMatch(
       /order by "last_active_at" desc, "chats"\."id" desc limit \?$/,
     );
@@ -212,6 +212,30 @@ describe('mobile chat list', () => {
     expect(items.filter((chat) => chat.planOpen).map((chat) => chat.id)).toEqual(['chat-b']);
     // Older phones and quiet chats see no new field.
     expect(items.find((chat) => chat.id === 'chat-a')).not.toHaveProperty('planOpen');
+  });
+
+  it('says what the newest conversation said last, and nothing once the person answered', async () => {
+    const says = (subChatId: string, seq: number, role: string, text: string) => ({
+      subChatId,
+      seq,
+      message: JSON.stringify({ id: `${subChatId}-${seq}`, role, parts: [{ type: 'text', text }] }),
+    });
+    await db
+      .insert(subChatMessages)
+      .values([
+        says('sub-a1', 0, 'assistant', 'An older conversation.'),
+        says('sub-a2', 0, 'user', 'Count the boxes'),
+        says('sub-a2', 1, 'assistant', 'There are **40 boxes**.\n\nI counted them twice.'),
+        says('sub-c', 0, 'assistant', 'Done.'),
+        says('sub-c', 1, 'user', 'Now the crates'),
+        says('sub-d', 0, 'assistant', 'Each photo is too large.\n\nShould I make them smaller?'),
+      ]);
+    const { items } = await readMobileChats();
+    const said = new Map(items.map((chat) => [chat.id, chat.says]));
+    expect(said.get('chat-a')).toContain('There are 40 boxes.');
+    expect(items.find((chat) => chat.id === 'chat-c')).not.toHaveProperty('says');
+    expect(said.get('chat-d')).toBe('Should I make them smaller?');
+    expect(items.find((chat) => chat.id === 'chat-b')).not.toHaveProperty('says');
   });
 
   it('returns the newest 30 by default', async () => {

@@ -1,6 +1,7 @@
 import log from 'electron-log';
 import { listOpenTabs } from '../../../brief/open-tabs';
 import { normalizeAgentUrl, toOrigin } from '../../../../../shared/lib/browser/origin';
+import { chatLink } from '../../../../../shared/lib/chat-links';
 import {
   type BotMode,
   type BotRoutineInput,
@@ -44,6 +45,9 @@ import type { Input } from './schemas';
 const ENDED_TOLD = 5;
 const WAITING_TOLD = 8;
 const WAITING_CHARS = 200;
+/** Without it one reply in three linked nothing, and others asked each question a second time. */
+const SHOWN_BELOW =
+  'Under your reply each chat you link, with its question and the answers to press. So link every one in a single sentence, and leave out what it asks.';
 
 const ADDRESS = /https?:\/\/[^\s"'<>)]+|\blocalhost(?::\d+)?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/gi;
 
@@ -220,7 +224,7 @@ async function waitingInOtherChats() {
         );
         const isOwn = isSameLogin(tab);
         return {
-          chat: clip(chat),
+          chat: tab ? chatLink(clip(chat), tab.id) : clip(chat),
           project,
           needs: isOwn ? clip(title) : tab ? OTHER_LOGIN : 'Not shown to you.',
           why: isOwn && why !== null ? clip(why) : undefined,
@@ -230,6 +234,7 @@ async function waitingInOtherChats() {
     const more = rows.length - listed.length;
     return {
       waitingInOtherChats: listed,
+      ...(listed.length > 0 && { ownerSees: SHOWN_BELOW }),
       ...(more > 0 && { andMoreWaiting: more }),
       // The brief leaves out what is older, and reading every old chat on each call would be slow.
       onlyFrom: 'the last 7 days. The brief has older ones under Show older questions.',

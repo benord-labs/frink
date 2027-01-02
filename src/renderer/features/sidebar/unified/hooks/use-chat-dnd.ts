@@ -13,11 +13,16 @@ type DraggedChat = {
   isWorktree?: boolean;
 };
 
-type UseChatDndParams = {
+/** What a drop target carries: a project, or one of the chat folders inside it. */
+type DropData = { type: 'folder'; projectId: string | null; folderId?: string };
+
+export type UseChatDndParams = {
+  /** No `folderId` for a drop on the project itself, outside its chat folders. */
   onMoveChat: (
     chatId: string,
     targetProjectId: string | null,
     sourceProjectId: string | null,
+    folderId?: string | null,
   ) => void;
 };
 
@@ -26,7 +31,7 @@ export function useChatDnd({ onMoveChat }: UseChatDndParams) {
   const activeChatRef = useRef<DraggedChat | null>(null);
   const [overProjectId, setOverProjectId] = useState<string | null | undefined>(undefined);
   // Track the last valid drop target to handle timing issues
-  const lastValidOverRef = useRef<{ id: string; projectId: string | null } | null>(null);
+  const lastValidOverRef = useRef<DropData | null>(null);
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
     const { active } = event;
@@ -46,10 +51,11 @@ export function useChatDnd({ onMoveChat }: UseChatDndParams) {
       return;
     }
 
-    const overData = over.data.current as { type: string; projectId: string | null } | undefined;
+    const overData = over.data.current as DropData | undefined;
     if (overData?.type === 'folder') {
-      setOverProjectId(overData.projectId);
-      lastValidOverRef.current = { id: over.id as string, projectId: overData.projectId };
+      // Only the innermost target lights up: a chat folder does that itself.
+      setOverProjectId(overData.folderId ? undefined : overData.projectId);
+      lastValidOverRef.current = overData;
     } else {
       setOverProjectId(undefined);
     }
@@ -61,16 +67,11 @@ export function useChatDnd({ onMoveChat }: UseChatDndParams) {
       const dragging = activeChatRef.current;
 
       // Use the last valid over if current over is undefined (timing issue workaround)
-      const effectiveOver =
-        over ??
-        (lastValidOverRef.current
-          ? {
-              id: lastValidOverRef.current.id,
-              data: { current: { type: 'folder', projectId: lastValidOverRef.current.projectId } },
-            }
-          : null);
+      const overData = over
+        ? (over.data.current as DropData | undefined)
+        : lastValidOverRef.current;
 
-      if (!effectiveOver || !dragging) {
+      if (!overData || !dragging) {
         setActiveChat(null);
         activeChatRef.current = null;
         setOverProjectId(undefined);
@@ -78,13 +79,14 @@ export function useChatDnd({ onMoveChat }: UseChatDndParams) {
         return;
       }
 
-      const overData = effectiveOver.data?.current as
-        | { type: string; projectId: string | null }
-        | undefined;
-
       // Same-folder drops pass too: the rest of a multi-selection may live elsewhere.
-      if (overData?.type === 'folder') {
-        onMoveChat(dragging.id, overData.projectId, dragging.sourceProjectId);
+      if (overData.type === 'folder') {
+        onMoveChat(
+          dragging.id,
+          overData.projectId,
+          dragging.sourceProjectId,
+          overData.folderId ?? null,
+        );
       }
 
       setActiveChat(null);

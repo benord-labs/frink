@@ -9,6 +9,7 @@ import { botRouter } from './bot';
 import { briefRouter } from './brief';
 import { browserRouter } from './browser';
 import { chatsRouter } from './chats';
+import { chatFoldersRouter } from './chats/folders';
 import { claudeRouter } from './claude';
 import { claudeCodeRouter } from './claude-code';
 import { claudeSettingsRouter } from './claude-settings';
@@ -54,6 +55,7 @@ export function createAppRouter(_getWindow: () => BrowserWindow | null) {
   return router({
     projects: projectsRouter,
     chats: chatsRouter,
+    chatFolders: chatFoldersRouter,
     claude: claudeRouter,
     claudeCode: claudeCodeRouter,
     claudeSettings: claudeSettingsRouter,

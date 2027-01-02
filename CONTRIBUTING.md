@@ -42,8 +42,9 @@ claim against the QA build (`scripts/qa/README.md`).
 
 ### What the bot is told
 
-When you change the bot's instructions (`src/main/lib/bot/home/prompt.ts`) or the description of a tool
-it has, a unit test can't show what that does. Try it on a real model:
+When you change the bot's instructions in its chat (`src/main/lib/bot/home/prompt.ts`) or in its jobs
+(`src/main/lib/bot/prompt.ts`), or the description of a tool it has, a unit test can't show what that
+does. Try it on a real model:
 
 ```bash
 bun run eval:bot --base origin/main                     # every case, before and after your change
@@ -51,19 +52,28 @@ bun run eval:bot --base origin/main --runs 10 --case 'result-*'
 ```
 
 It needs the vendored Claude CLI and your own Claude login. All cases at the default 5 tries, before
-and after, take about 2 minutes and use about $4 of your plan or API credit at list price, so CI
+and after, take 2 to 4 minutes and use about $4 of your plan or API credit at list price, so CI
 doesn't run it.
 
 - Add a case to `scripts/evals/bot/cases.ts` for what your change is for. It has to fail on the base
   and pass with your change. Add one for the opposite mistake too, such as asking first when told to send.
 - Run every case on your final text, after you rebase, and put the output in the pull request. Don't
   compare with numbers from an earlier pull request: run both sides again.
+- Commit `scripts/evals/bot/receipt.json`, which that run updates. CI fails when what the bot is told
+  changed and isn't what was tried last. If somebody else's change to the same text was merged first,
+  the file conflicts: rebase and run again, as the two were never tried together.
+- If no case can show your change, such as a shorter text that should do the same, add
+  `--reason "<why>"` to the run. For what can't change anything, such as a typo, skip the run:
+  `bun run eval:bot --base origin/main --untried "<why>"`.
 - `worse` is at least 3 fewer passes than the base. `unsure` is 1 or 2 fewer: run that case again with
   `--runs 10`. It finds large drops, not small ones.
 
-It tries one message in a new chat, on one model, with made-up answers from every tool. It doesn't cover
-longer chats, question cards, web search, or the notes Frink adds to a message. What must never happen
-belongs in code, not in the instructions.
+It tries one message in a new chat or one run of a job, on one model, with made-up answers from every
+tool. It doesn't cover longer chats, question cards, web search, or the notes Frink adds to a message.
+What must never happen belongs in code, not in the instructions.
+
+CI can't see a change to what a tool answers, as those texts are spread through the code. Add a case
+for it where you can, and say in the pull request what you tried.
 
 ## Committing
 

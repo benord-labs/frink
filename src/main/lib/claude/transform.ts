@@ -2,6 +2,7 @@
 import type { SDKMessage, SDKMessageOrigin } from '@anthropic-ai/claude-agent-sdk';
 import log from 'electron-log';
 import { SUBAGENT_TEXT_TOOL_NAME } from '../../../shared/subagent-parts';
+import { stripInlineImageData } from '../chat-artifacts/strip-inline-images';
 import { createCompactionMapper, createContextUsageTracker } from './compaction';
 import { createGoalMapper } from './goal';
 import {
@@ -569,11 +570,12 @@ export function createTransformer(defersGoalCheck?: () => boolean, turnStartedAt
             }
             output = output || block.content;
 
-            yield {
+            // Here, not only where a turn's chunks are saved: a background wake skips that step.
+            yield stripInlineImageData({
               type: 'tool-output-available',
               toolCallId: compositeId,
               output,
-            };
+            });
           }
         }
       }
