@@ -31,6 +31,7 @@ import { useOpenChatRows } from '../../../lib/hooks/sidebar-open-chats/use-open-
 import { usePendingPlanIds } from '../../../lib/hooks/use-sidebar-pending-plan-ids';
 import { useWindowEvent } from '../../../lib/hooks/use-window-event';
 import { createIdSelectionStore } from '../../../lib/tree-navigation';
+import { useChatAsks } from '../../../lib/brief/chat-asks/use-chat-asks';
 import { trpc } from '../../../lib/trpc';
 import { fuzzyFilter } from '../../../lib/utils/fuzzy-match';
 import { hasModifiedFiles } from '../../../lib/utils/git-status';
@@ -403,9 +404,10 @@ const UnifiedSidebarInner = forwardRef<UnifiedSidebarHandle, UnifiedSidebarProps
 
     // ========== Derived Data ==========
     const loadingChatIds = useMemo(() => new Set([...loadingSubChats.values()]), [loadingSubChats]);
+    const asks = useChatAsks(loadingChatIds);
     const pendingQuestionIds = useMemo(
-      () => buildPendingQuestionChatIds(pendingQuestions),
-      [pendingQuestions],
+      () => buildPendingQuestionChatIds(pendingQuestions, asks),
+      [pendingQuestions, asks],
     );
 
     // Keep state counts separate so the footer represents urgency clearly: inbox = runs awaiting Start,

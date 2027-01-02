@@ -21,8 +21,8 @@ import {
 import { memo, type MouseEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CompactPaneDigitBadge } from '@/features/agents/ui/split-view-container/pane-number-badge';
 import { useMarkTaskComplete } from '@/hooks/use-mark-task-complete';
+import { useChatAsk } from '@/lib/brief/chat-asks';
 import { getPaneColor } from '@/lib/pane-colors';
-import { formatShortTimeAgo } from '@/lib/utils/format-time';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,6 +44,7 @@ import {
 import type { ChatItem } from '../types';
 import type { ChatReason } from '../utils';
 import { areChatRowMemoEqual } from '../utils/chat-equality';
+import { ChatRowName } from './ChatRowName';
 import { MoveToFolderItem } from './MoveToFolderItem';
 import { PrWatchGlyph } from './PrWatchGlyph';
 import { RecapMenuItem } from './RecapMenuItem';
@@ -160,6 +161,9 @@ export const ChatListItem = memo(function ChatListItem({
   const isWaitingOnQuestion =
     chatState === 'pendingQuestion' && (taskStatus === 'running' || taskStatus === 'pending');
   const effectiveTaskPresentation = isWaitingOnQuestion ? null : taskPresentation;
+  const asked = useChatAsk(chat.id);
+  // A task's row already says where its run stands.
+  const ask = !isTask && chatState === 'pendingQuestion' ? asked : undefined;
 
   // Live running signal, independent of the right pill: a follow-up message re-runs the left icons
   // even while the task pill rests on a terminal status like "Review" (done).
@@ -176,25 +180,27 @@ export const ChatListItem = memo(function ChatListItem({
         (isTask ? 'text-muted-foreground/90' : ''));
 
   // The Plan icon is the complete approval affordance, so it intentionally has no duplicate pill.
-  const statusPill = isPlanAwaitingApproval
-    ? null
-    : effectiveTaskPresentation
-      ? {
-          label: effectiveTaskPresentation.shortLabel,
-          tooltip: effectiveTaskPresentation.label,
-          ariaLabel: effectiveTaskPresentation.ariaLabel,
-          text: effectiveTaskPresentation.textClassName,
-          dot: effectiveTaskPresentation.dotClassName,
-        }
-      : chatStatePresentation?.showPill
+  // A question in its own words needs no dot beside it either.
+  const statusPill =
+    isPlanAwaitingApproval || ask
+      ? null
+      : effectiveTaskPresentation
         ? {
-            label: chatStatePresentation.label,
-            tooltip: chatStatePresentation.ariaLabel,
-            ariaLabel: chatStatePresentation.ariaLabel,
-            text: chatStatePresentation.textClassName,
-            dot: chatStatePresentation.dotClassName,
+            label: effectiveTaskPresentation.shortLabel,
+            tooltip: effectiveTaskPresentation.label,
+            ariaLabel: effectiveTaskPresentation.ariaLabel,
+            text: effectiveTaskPresentation.textClassName,
+            dot: effectiveTaskPresentation.dotClassName,
           }
-        : null;
+        : chatStatePresentation?.showPill
+          ? {
+              label: chatStatePresentation.label,
+              tooltip: chatStatePresentation.ariaLabel,
+              ariaLabel: chatStatePresentation.ariaLabel,
+              text: chatStatePresentation.textClassName,
+              dot: chatStatePresentation.dotClassName,
+            }
+          : null;
 
   // Corner dot follows the live running signal — shows even when the right pill rests on a terminal
   // status (e.g. a "Review"/done task that got a follow-up message).
@@ -237,10 +243,11 @@ export const ChatListItem = memo(function ChatListItem({
         onClick={onClick}
         className={cn(
           'flex-1 justify-start gap-2 py-1 px-2 min-w-0 bg-transparent hover:bg-transparent text-inherit',
+          ask && 'h-auto items-start whitespace-normal py-1.5 text-foreground',
         )}
       >
         {/* Chat icon + optional activity dot + optional worktree indicator */}
-        <span className="shrink-0 flex items-center gap-1">
+        <span className={cn('shrink-0 flex items-center gap-1', ask && 'h-5')}>
           <span className="relative">
             {isPlanAwaitingApproval ? (
               <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
@@ -287,29 +294,13 @@ export const ChatListItem = memo(function ChatListItem({
           )}
         </span>
 
-        {/* Chat name */}
-        <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
-          <TooltipTrigger asChild>
-            <span
-              className={cn(
-                'flex-1 truncate text-left text-sm',
-                isGeneratingName && 'italic text-muted-foreground/80 motion-safe:animate-pulse',
-              )}
-            >
-              {displayName}
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="right" className="text-xs max-w-72 break-all">
-            {displayName}
-          </TooltipContent>
-        </Tooltip>
-
-        {/* Relative time — hidden at rest, revealed on hover/focus (the ladder's "power on engage"). */}
-        {chat.updatedAt && (
-          <span className="hidden shrink-0 text-[11px] tabular-nums text-muted-foreground group-hover:inline group-focus-within:inline">
-            {formatShortTimeAgo(chat.updatedAt)}
-          </span>
-        )}
+        <ChatRowName
+          name={displayName}
+          isGenerating={isGeneratingName}
+          updatedAt={chat.updatedAt}
+          ask={ask}
+          isBesideActions={Boolean(hasActions)}
+        />
 
         {statusPill && (
           <Tooltip delayDuration={TIMING.TOOLTIP_DELAY_MS}>
@@ -345,31 +336,33 @@ export const ChatListItem = memo(function ChatListItem({
         )}
       </Button>
 
-      <PrWatchGlyph chatId={chat.id} />
-      {splitPaneIndex !== undefined && paneColor && (
-        <CompactPaneDigitBadge paneIndex={splitPaneIndex - 1} paneNumber={splitPaneIndex} />
-      )}
+      <div className={cn('flex shrink-0 items-center gap-1 empty:hidden', ask && 'h-8 self-start')}>
+        <PrWatchGlyph chatId={chat.id} />
+        {splitPaneIndex !== undefined && paneColor && (
+          <CompactPaneDigitBadge paneIndex={splitPaneIndex - 1} paneNumber={splitPaneIndex} />
+        )}
 
-      {/* Actions menu - visible on hover or when open */}
-      {hasActions && (
-        <ChatRowActionsMenu
-          chatId={chat.id}
-          taskId={chat.taskId}
-          projectId={chat.projectId}
-          isInFlowGroup={chat.batchId !== null}
-          isPinned={Boolean(isPinned)}
-          isSelected={isSelected}
-          splitPaneIndex={splitPaneIndex}
-          canOpenInNewPane={canOpenInNewPane}
-          taskStatus={taskStatus}
-          onRename={renameChat}
-          onArchive={onArchive}
-          onFork={onFork}
-          onDelete={deleteChat}
-          onPin={onPin}
-          onOpenInNewPane={onOpenInNewPane}
-        />
-      )}
+        {/* Actions menu - visible on hover or when open */}
+        {hasActions && (
+          <ChatRowActionsMenu
+            chatId={chat.id}
+            taskId={chat.taskId}
+            projectId={chat.projectId}
+            isInFlowGroup={chat.batchId !== null}
+            isPinned={Boolean(isPinned)}
+            isSelected={isSelected}
+            splitPaneIndex={splitPaneIndex}
+            canOpenInNewPane={canOpenInNewPane}
+            taskStatus={taskStatus}
+            onRename={renameChat}
+            onArchive={onArchive}
+            onFork={onFork}
+            onDelete={deleteChat}
+            onPin={onPin}
+            onOpenInNewPane={onOpenInNewPane}
+          />
+        )}
+      </div>
     </div>
   );
 }, areChatListItemPropsEqual);
