@@ -616,9 +616,13 @@ test.describe('what it asks', () => {
           await test.step(`${size.height} high, ${count} queued, ${draft.length} typed`, async () => {
             const top = await current.boundingBox();
             expect(top!.y).toBeGreaterThan(0);
-            await words.hover();
-            await page.mouse.wheel(0, -4000);
-            await expect(current.getByText(ASKS.app!.name)).toBeInViewport({ ratio: 1 });
+            // The card can still move, and a wheel beside its words scrolls nothing.
+            await expect(async () => {
+              await words.hover();
+              await page.mouse.wheel(0, -4000);
+              const name = current.getByText(ASKS.app!.name);
+              await expect(name).toBeInViewport({ ratio: 1, timeout: 1_000 });
+            }).toPass(SLOW);
             await page.mouse.wheel(0, 4000);
             for (const name of ['Yes, send it', 'Not now'])
               await expect(button(page, name)).toBeInViewport({ ratio: 1 });
