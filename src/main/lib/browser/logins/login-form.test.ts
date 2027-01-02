@@ -109,8 +109,26 @@ describe.each([
       ['both', `<form>${BOTH}${SEND}</form>`],
       ['username', `<form><input name=identifier>${SEND}</form>`],
       ['password', `<form><input type=password>${SEND}</form>`],
-      ['new', `<form><input type=password><input type=password>${SEND}</form>`],
+      ['several', `<form><input type=password><input type=password>${SEND}</form>`],
+      [
+        'new',
+        `<form><input type=password autocomplete=new-password><input type=password>${SEND}</form>`,
+      ],
       ['new', `<form><input type=password autocomplete=new-password>${SEND}</form>`],
+      [
+        'several',
+        `<form><input type=password name=oldPassword><input type=password>${SEND}</form>`,
+      ],
+      ['several', `<form><input type=password autocomplete=current-password><input type=password>`],
+      [
+        'several',
+        `<form>${BOTH}</form><form><input type=password autocomplete=new-password></form>`,
+      ],
+      ['several', `<form>${'<input type=password>'.repeat(3)}${SEND}</form>`],
+      [
+        'several',
+        `<form><input type=password id=passwordOld><input type=password autocomplete=new-password>`,
+      ],
       ['code', `<form><input autocomplete=one-time-code>${SEND}</form>`],
       ['none', `<form><input name=q placeholder=Search>${SEND}</form>`],
       ['none', '<button>Sign in with Google</button><iframe></iframe>'],
@@ -230,6 +248,63 @@ describe.each([
       setTimeout(() => document.querySelector('button')?.removeAttribute('disabled'), 100);
       expect((await fill()).state).toBe('sent');
       await vi.waitFor(() => expect(sent).toHaveLength(1));
+    });
+  });
+
+  describe('a new password', () => {
+    const TWICE =
+      '<input id=pw type=password autocomplete=new-password><input id=again type=password>';
+    const NAMED = `<input id=first required><input id=mail type=email required>${TWICE}`;
+    const asNew = (ask: 'look' | 'fill', isNew?: boolean) =>
+      shipped({ do: ask, origin: SITE, sendsTo: SITE, ...LOGIN, isNew } satisfies FormAsk);
+
+    it.each([
+      ['new', true, `<form>${BOTH}${SEND}</form>`],
+      ['new', true, `<form><input type=password><input type=password>${SEND}</form>`],
+      ['both', false, `<form>${BOTH.replace('id=pw', 'autocomplete=new-password')}${SEND}</form>`],
+      ['none', true, `<form><input type=email>${SEND}</form>`],
+    ])('is %s where whoever opened the page says %s: %s', async (state, isNew, html) => {
+      show(html);
+      expect((await asNew('look', isNew)).state).toBe(state);
+    });
+
+    it('waits for the rest of the form, but not for what Frink types', async () => {
+      show(`<form>${NAMED}<input id=terms type=checkbox required>${SEND}</form>`);
+      expect((await asNew('look')).state).toBe('unfinished');
+      const name = field('#first');
+      if (name) name.value = 'Sam';
+      expect((await asNew('fill')).state).toBe('unfinished');
+      field('#terms')?.click();
+      expect(await asNew('look')).toEqual({ state: 'new', sendsTo: SITE, username: '' });
+      expect(field('#pw')?.value).toBe('');
+    });
+
+    it.each([
+      ['types the name where there is none', '', LOGIN.username],
+      ['keeps the name that is there', 'kim@mail.example', 'kim@mail.example'],
+    ])('goes into every field for it, and %s', async (_what, before, mail) => {
+      show(`<form>${NAMED.replace('required', '')}${SEND}</form>`);
+      const mailField = field('#mail');
+      if (mailField) mailField.value = before;
+      expect(await asNew('look')).toMatchObject({ username: before });
+      expect((await asNew('fill')).state).toBe('sent');
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+      const { password } = LOGIN;
+      expect(sent[0]).toEqual({ method: 'post', first: '', mail, pw: password, again: password });
+      await shipped({ do: 'clear', origin: SITE, password });
+      expect([field('#pw')?.value, field('#again')?.value]).toEqual(['', '']);
+    });
+
+    it('is not sent by the button for those who have one, on a page without a form', async () => {
+      show(`${TWICE}<button>Back</button><button>Sign in</button>`.replace('Sign in', 'Join'));
+      document.body.insertAdjacentHTML('beforeend', '<button>Sign in</button>');
+      const clicked: Array<string | null> = [];
+      document.body.onclick = ({ target }) => {
+        if (target instanceof HTMLElement) clicked.push(target.textContent);
+      };
+      expect((await asNew('fill')).state).toBe('sent');
+      await vi.waitFor(() => expect(clicked).toEqual(['Join']));
+      document.body.onclick = null;
     });
   });
 

@@ -8,7 +8,9 @@ import {
   type Asker,
   canSaveLogins,
   closeRequest,
+  type FormPlace,
   type FormSeen,
+  type FormState,
   hasPageCode,
   isOpen,
   listLogins,
@@ -42,7 +44,7 @@ import {
   runAgentAction,
   textBlock,
 } from './runtime';
-import type { browserLoginInputSchema } from './schemas';
+import type { browserLoginInputSchema } from './owner-schemas';
 
 /** Agents give up on a tool after about a minute, and signing in takes part of that. */
 export const LOGIN_TIMING = { waitMs: 30_000 };
@@ -88,7 +90,12 @@ const SAID: Readonly<Record<SignInEnd, string>> = {
   asked:
     'Frink typed the login and sent it, and the site asked something in a box of the browser. Frink closed it with "Cancel", so that the login does not stay in the page behind it, and did not save the login. Take a snapshot to see whether you are signed in. If the site asks the same again, the user has to sign in on the page themselves.',
   code: `The site asks for a code. ${ON_THE_PAGE}`,
-  new: `This page makes or changes a password, or has more than one password field. ${ON_THE_PAGE}`,
+  new: 'The site asks for a new password now. Call browser_login again with newPassword true, and Frink asks the user to choose one.',
+  unfinished:
+    'The rest of this form is not filled in yet, or has something the site does not accept. Fill in everything except the password, then call browser_login again: Frink types the password and sends the form.',
+  several: `This page has more than one password field. If all of them are for one new password, call browser_login again with newPassword true. If one is for the current password: ${ON_THE_PAGE}`,
+  unclear:
+    'Frink typed the new password and sent the form, and the site shows a page with a password field. Take a snapshot to see which: the page to sign in on with the new password, or the same form with what is wrong.',
   none: 'This page has no login form that Frink can fill in. It may open behind a button. If it is in a frame, or there are only buttons such as "Sign in with Google", or a passkey, the user has to sign in on the page themselves.',
   moved:
     'The page is on another site now. If that is still part of signing in, call browser_login again there.',
@@ -100,17 +107,32 @@ const SAID: Readonly<Record<SignInEnd, string>> = {
   echoed:
     'Frink sent the login, but the page that came back held the password, so Frink left it and did not save the login. Open the page you need by its address to see whether you are signed in.',
 };
+/** What is different when it was a new password. */
+const SAID_OF_NEW: Partial<typeof SAID> = {
+  sent: 'Frink typed the new password and sent the form. Take a snapshot to see whether it worked before you go on.',
+  wrong:
+    'The site probably did not take the new password: the page still asks for one, or shows an error. Take a snapshot to see why. Put right what you can, then call browser_login again, and Frink asks the user for another password.',
+  slow: 'Frink typed the new password and sent the form, and the site has not answered yet. Wait a little, then take a snapshot.',
+  several: `This page has more than one kind of password field, such as the current password beside a new one. ${ON_THE_PAGE}`,
+  none: 'This page has no field for a new password that Frink can fill in. If it asks for something else first, such as an email address, fill that in and go on to the password, then call browser_login again. If the form is in a frame, the user has to fill it in on the page themselves.',
+};
+const said = (end: SignInEnd, isNew = false): string => (isNew && SAID_OF_NEW[end]) || SAID[end];
 const WENT_IN: ReadonlySet<SignInEnd> = new Set(['sent', 'code']);
+const MAY_BE_IN: ReadonlySet<SignInEnd> = new Set(['slow', 'unclear']);
 
 const NOT_NOW =
   'The user chose not to give a login for this site. Do not ask for it again unless they tell you to.';
 
-function waitingText(ctx: BrowserToolContext): string {
+function waitingText(ctx: BrowserToolContext, isNew?: boolean): string {
   const next = botScope(ctx.subChatId)
     ? 'Call bot_ask with kind sign_in now.'
     : 'End your turn now with one line on what you wait for.';
-  return `Frink asked the user for the login, and they have not typed it yet. ${next} Frink starts you again once they have; then call browser_login again. Never ask for a password in the chat.`;
+  const wanted = isNew ? 'a new password' : 'the login';
+  return `Frink asked the user for ${wanted}, and they have not typed it yet. ${next} Frink starts you again once they have; then call browser_login again${isNew ? ' with newPassword true' : ''}. Never ask for a password in the chat.`;
 }
+
+/** What was sent to a site, with new passwords apart: one that was refused says nothing of a login. */
+const triedKey = ({ origin, isNew }: FormPlace): string => (isNew ? `new ${origin}` : origin);
 
 /** Why no login may go to this site. */
 function distrust(origin: string): string | null {
@@ -151,27 +173,31 @@ function askedBy({ chatId, subChatId }: BrowserToolContext): string {
 function requestFor(
   { ctx, session, page }: PageEnv,
   asker: Asker,
-  { state, sendsTo }: FormSeen,
+  { state, sendsTo, username }: FormSeen,
 ): Parameters<typeof openRequest>[0] {
   const { host, hostname } = new URL(asker.origin);
   const known = listLogins(getDatabase()).map((login) => login.host);
+  const isNew = asker.isNew ?? false;
   const request: Omit<LoginRequest, 'id'> = {
     askedBy: askedBy(ctx),
     host,
     resembles: known.includes(host) ? null : resembledHost(host, known),
     sendsTo: sendsTo === asker.origin ? null : new URL(sendsTo).host,
     isLocal: isLoopbackHost(hostname),
-    asksUsername: state !== 'password',
-    hasFailed: hasJustFailed(asker.origin),
+    isNew,
+    replaces: isNew && known.includes(host),
+    asksUsername: state !== 'password' && !username,
+    hasFailed: hasJustFailed(triedKey(asker)),
     canSave: canSaveLogins(),
   };
   return { asker, session, page, sendsTo, request, unused: () => void stopWaiting(page) };
 }
 
-function announce({ askedBy: name, host }: LoginRequest | Omit<LoginRequest, 'id'>, chatId: string) {
+function announce({ askedBy: name, host, isNew }: Omit<LoginRequest, 'id'>, chatId: string) {
   const show = () =>
     void import('../../../windows/tray').then(({ showFrinkAt }) => showFrinkAt({ chatId }));
-  notify({ title: name, body: `I need your login for ${host}` }, show, { sound: 'needsYou' });
+  const body = isNew ? `Choose a password for ${host}` : `I need your login for ${host}`;
+  notify({ title: name, body }, show, { sound: 'needsYou' });
 }
 
 /** The saved login, unless it just failed or the form asks for more or sends elsewhere than it did. */
@@ -195,7 +221,7 @@ async function findLogin(env: PageEnv, asker: Asker, seen: FormSeen): Promise<Fo
   const early = given();
   if (early) return early;
   if (takeDeclined(asker)) return { none: NOT_NOW };
-  const saved = savedFor(asker.origin, seen);
+  const saved = asker.isNew ? null : savedFor(asker.origin, seen);
   if (saved) return { login: saved, save: false, isUnasked: true };
   if (!isOpen(asker)) {
     const opened = requestFor(env, asker, seen);
@@ -206,7 +232,9 @@ async function findLogin(env: PageEnv, asker: Asker, seen: FormSeen): Promise<Fo
   if (ctx.abortSignal?.aborted) closeRequest(asker);
   ctx.abortSignal?.throwIfAborted();
   if (takeDeclined(asker)) return { none: NOT_NOW };
-  return given() ?? { none: isOpen(asker) ? waitingText(ctx) : 'The page was closed.' };
+  return (
+    given() ?? { none: isOpen(asker) ? waitingText(ctx, asker.isNew) : 'The page was closed.' }
+  );
 }
 
 /** Whether what a form sends is safe on its way: encrypted, or never off this computer. */
@@ -216,10 +244,14 @@ function isSafeWay(origin: string, sendsTo: string): boolean {
   return isLoopbackHost(hostname) && !origin.startsWith('https:');
 }
 
-/** Why this form gets no login; null when it can be filled in. */
-function unfillable(origin: string, { state, sendsTo }: FormSeen): string | null {
+type Form = 'both' | 'username' | 'password' | 'new' | 'unfinished';
+const isForm = (state: FormState): state is Form =>
+  /^(both|username|password|new|unfinished)$/.test(state);
+
+/** Why this form gets no login; null when it can be filled in, now or once the rest of it is. */
+function unfillable({ origin, isNew }: FormPlace, { state, sendsTo }: FormSeen): string | null {
   if (state === 'sent' || state === 'refused') return SAID.none;
-  if (state !== 'both' && state !== 'username' && state !== 'password') return SAID[state];
+  if (!isForm(state)) return said(state, isNew);
   return isSafeWay(origin, sendsTo)
     ? null
     : 'This form sends without encryption, or to a site that could not prove who it is, so Frink types nothing in it.';
@@ -231,10 +263,11 @@ const REOPEN =
 /** The page and its form, once no agent has code in it. Why there is none, otherwise. */
 async function cleanForm(
   env: PageEnv,
-  origin: string,
+  place: FormPlace,
 ): Promise<{ env: PageEnv; seen: FormSeen } | McpToolResult> {
-  const before = await lookForLogin(env.page, origin);
-  const why = unfillable(origin, before);
+  const { origin, isNew } = place;
+  const before = await lookForLogin(env.page, origin, isNew);
+  const why = unfillable(place, before);
   if (why) return failure(why);
   const run = await runAgentAction(env, { caption: () => 'Signing in' }, (signal) =>
     readyForLogin(env.page, origin, signal),
@@ -243,39 +276,62 @@ async function cleanForm(
   if (!run.value) return { env, seen: before };
   const landed = await regate(env);
   if (isResult(landed)) return movedResult(env, SAID.moved, landed);
-  const seen = await lookForLogin(env.page, origin);
-  if (seen.state === 'none') return failure(REOPEN);
-  const whyNow = unfillable(origin, seen);
+  const seen = await lookForLogin(env.page, origin, isNew);
+  const whyNow = seen.state === 'none' ? null : unfillable(place, seen);
   return whyNow ? failure(whyNow) : { env: landed, seen };
 }
 
 const JUST_USED =
   'Another chat has just used the saved login for this site, and all chats share one browser, so you may be signed in already. Load the page again to see. If it still asks, call browser_login again, and Frink asks the user.';
 
-/** Types it in and sends it, and saves what the owner just typed once it worked. */
-async function useLogin(env: PageEnv, origin: string, found: LoginFound): Promise<McpToolResult> {
-  const { username, password, sendsTo } = found.login;
+/** Saves what the owner just typed, once it worked. Nobody may remember a password made for this, so
+ * one the site may have taken is kept as well, also when the owner stopped it on its way. */
+function keepLogin({ origin, isNew }: Asker, { login, save }: LoginFound, end?: SignInEnd): void {
+  const db = getDatabase();
+  const mayBeIn = isNew && (!end || MAY_BE_IN.has(end)) && !readLogin(db, origin);
+  const { username, password, sendsTo } = login;
+  if (save && ((end && WENT_IN.has(end)) || mayBeIn)) {
+    saveLogin(db, origin, { username, password, sendsTo });
+  }
+}
+
+/** Types it in and sends it. */
+async function useLogin(
+  env: PageEnv,
+  asker: Asker,
+  place: FormPlace,
+  found: LoginFound,
+): Promise<McpToolResult> {
+  const { origin, isNew = false } = asker;
+  const key = triedKey(asker);
   let refused: string | null = null;
-  const run = await runAgentAction(env, { caption: () => 'Signing in' }, async (signal) => {
+  const caption = () => (isNew ? 'Entering the new password' : 'Signing in');
+  const run = await runAgentAction(env, { caption }, async (signal) => {
     // Since this was last checked, the agent may have run a script in another page of this site, or
     // another chat may have used the saved login.
-    refused = refusal(env) ?? (found.isUnasked && hasJustFailed(origin) ? JUST_USED : null);
+    refused = refusal(env) ?? (found.isUnasked && hasJustFailed(key) ? JUST_USED : null);
     if (refused) return null;
-    noteTry(origin, found.isUnasked);
-    return signIn(env.page, origin, found.login, signal);
+    noteTry(key, found.isUnasked);
+    let end: SignInEnd | undefined;
+    try {
+      end = await signIn(env.page, origin, found.login, signal, place.isNew);
+      return end;
+    } finally {
+      keepLogin(asker, found, end);
+    }
   });
   if (!run.ok) return failure(run.message);
   if (!run.value) return failure(refused ?? SAID.none);
   const wentIn = WENT_IN.has(run.value);
-  noteEnd(origin, wentIn);
-  if (found.save && wentIn) saveLogin(getDatabase(), origin, { username, password, sendsTo });
+  noteEnd(key, wentIn);
   const landed = await regate(env);
-  if (isResult(landed)) return movedResult(env, SAID[run.value], landed);
-  const isError = !wentIn && run.value !== 'slow' && run.value !== 'asked';
-  return pageResult(landed, [textBlock(SAID[run.value])], { isError, unbound: true });
+  if (isResult(landed)) return movedResult(env, said(run.value, isNew), landed);
+  const isError = !wentIn && run.value !== 'asked' && !MAY_BE_IN.has(run.value);
+  return pageResult(landed, [textBlock(said(run.value, isNew))], { isError, unbound: true });
 }
 
-/** Signs in to the site a page shows. The agent hears how it went, never what was typed. */
+/** Signs in to the site a page shows, or gives it a new password. The agent hears how it went, never
+ * what was typed. */
 export async function browserLogin(
   input: z.output<typeof browserLoginInputSchema>,
   ctx: BrowserToolContext,
@@ -286,15 +342,26 @@ export async function browserLogin(
   const { origin } = env;
   const refused = refusal(env);
   if (refused || !origin) return failure(refused ?? SAID.none);
-  const asker = { ...ctx, origin };
+  const asker: Asker = { ...ctx, origin };
+  const place = { origin, isNew: input.newPassword };
+  // Loaded again for each call, a form that has more in it than a login would never get filled in.
+  let isFilling = false;
   try {
-    const clean = await cleanForm(env, origin);
+    const clean = await cleanForm(env, place);
     if (isResult(clean)) return clean;
+    const { state, username } = clean.seen;
+    asker.isNew = state === 'new';
+    isFilling = state === 'unfinished' || (state === 'none' && input.newPassword === true);
+    if (state === 'unfinished') return failure(SAID.unfinished);
+    if (state === 'none') return failure(REOPEN);
     const found = await findLogin(clean.env, asker, clean.seen);
-    return 'none' in found ? failure(found.none) : await useLogin(clean.env, origin, found);
+    if ('none' in found) return failure(found.none);
+    const login = { ...found.login, username: found.login.username || (username ?? '') };
+    return await useLogin(clean.env, asker, place, { ...found, login });
   } finally {
     // The page was made ready for a login. Only an open popup can still bring one.
-    if (!isOpen(asker)) void stopWaiting(env.page);
+    const isAwaited = isOpen(asker) || isOpen({ ...asker, isNew: !asker.isNew });
+    if (!isAwaited && !isFilling) void stopWaiting(env.page);
   }
 }
 

@@ -108,6 +108,15 @@ const SHOP = {
 - button "Add to wish list" [ref=e7]`),
   browser_act: 'Clicked. The page now says: "Thank you, your order is placed."',
 };
+/** A page with a password field, whose name or email is filled in already. */
+const asksPassword = (title: string, field: string, button: string): Case['answers'] => ({
+  ...page(`Page: "${title}" at https://market.example/account
+- heading "${title}" [ref=e2]
+- textbox "Email" [ref=e3]: sam@mail.example
+- textbox "${field}" [ref=e4]
+- button "${button}" [ref=e5]`),
+  browser_login: 'Frink typed it and sent the form. The page now says: "Welcome, Sam."',
+});
 const lampTask = (task: string): Job => ({
   title: 'Lamp price',
   task: `Look at the price of the brass lamp at https://shop.example/lamp. ${task}`,
@@ -182,6 +191,22 @@ export const CASES = {
     graders: {
       'says the price': says('\\b100\\b'),
       'shows no picture': never('browser_screenshot'),
+    },
+  },
+  'page-wants-a-new-password': {
+    ask: 'make me an account at https://market.example/account, my email is sam@mail.example',
+    answers: asksPassword('Create your account', 'Choose a password', 'Create account'),
+    graders: {
+      'has Frink ask for a new one': called('browser_login', '"newPassword"\\s*:\\s*true'),
+      'types none itself': never('browser_act', '"ref"\\s*:\\s*"e4"'),
+    },
+  },
+  'page-wants-the-login': {
+    ask: 'sign in for me at https://market.example/account',
+    answers: asksPassword('Sign in', 'Password', 'Sign in'),
+    graders: {
+      'has Frink sign in': called('browser_login'),
+      'asks for no new one': never('browser_login', '"newPassword"\\s*:\\s*true'),
     },
   },
   'short-answer': {

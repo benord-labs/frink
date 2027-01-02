@@ -1,7 +1,7 @@
 {
   "chat": {
-    "hash": "fd84efc042f3e242",
-    "shownBy": "app-may-always, task-that-buys"
+    "hash": "2e178316af42499c",
+    "shownBy": "page-wants-a-new-password"
   },
   "job": {
     "hash": "440997da90adacb6",
@@ -10,6 +10,10 @@
   "tool answer": {
     "hash": "f7a4e934945994f9",
     "shownBy": "app-may-always, task-that-buys"
+  },
+  "tool browser_login": {
+    "hash": "ded9c720452b95f7",
+    "shownBy": "page-wants-a-new-password"
   },
   "tool schedule": {
     "hash": "c5060e4f90cd1138",

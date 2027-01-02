@@ -216,6 +216,7 @@ describe('asking the owner', () => {
     expect(shown).toEqual([]);
     expect(takeGiven(other)).toBeNull();
     expect(takeGiven({ ...asker, origin: 'https://shop.example.evil.example' })).toBeNull();
+    expect(takeGiven({ ...asker, isNew: true })).toBeNull();
     expect(takeGiven(asker)).toEqual({ ...answer, sendsTo: SITE });
     expect(takeGiven(asker)).toBeNull();
     expect(unused).not.toHaveBeenCalled();

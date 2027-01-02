@@ -1,5 +1,5 @@
 export { lookForLogin, readyForLogin, type SignInEnd, signIn, stopWaiting } from './fill';
-export type { FormSeen } from './login-form';
+export type { FormPlace, FormSeen, FormState } from './login-form';
 export { resembledHost } from './look-alike';
 export { hasPageCode } from './page-code';
 export {

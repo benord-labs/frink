@@ -11,6 +11,10 @@ export type LoginRequest = {
   sendsTo: string | null;
   /** A page on this computer, which an agent may have written itself. */
   isLocal: boolean;
+  /** The page makes a password, for a new account or in place of an old one. */
+  isNew: boolean;
+  /** Saving would take the place of a login that is saved for this site. */
+  replaces: boolean;
   asksUsername: boolean;
   /** The login used before did not sign in. */
   hasFailed: boolean;

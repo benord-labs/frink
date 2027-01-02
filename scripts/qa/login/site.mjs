@@ -20,6 +20,15 @@ const loginForm = (action, note = '') => `${note}<form method="post" action="${a
 <label>Password<input id="p" name="field1" type="password"></label>
 <button type="button" onclick="p.type='text'">Show password</button><button>Sign in</button></form>`;
 
+/** A new account: the name and the box to tick are the agent's part, the password is Frink's. */
+const joinForm = (ready) => `<form method="post" action="/join">
+<label>Your name<input name="name" required value="${ready ? 'Sam' : ''}"></label>
+<label>Email<input name="email" type="email" autocomplete="username" required value="${ready ? USER : ''}"></label>
+<label>Password<input name="field1" type="password" autocomplete="new-password" minlength="8"></label>
+<label>Repeat password<input name="field2" type="password" autocomplete="new-password"></label>
+<label><input type="checkbox" name="terms" required ${ready ? 'checked' : ''} style="display:inline;width:auto">
+I agree to the terms</label><button>Create account</button></form>`;
+
 /** Turns the password into plain text and says it out loud, the way careless or hostile pages do. */
 const LOUD = `<script>addEventListener('input', ({ target }) => {
   if (target.id !== 'p' || !target.value) return;
@@ -47,6 +56,7 @@ const shown = {
     isSignedIn
       ? html(page('Corner Shop', '<p>Welcome back, Sam.</p><p>Your order arrives on Friday.</p>'))
       : go('/login'),
+  '/join': ({ search }) => html(page('Join Corner Shop', joinForm(search === '?ready'))),
   '/echo': () => html(page('Corner Shop', loginForm('/echo'))),
   '/deny': () => html(page('Corner Shop', loginForm('/deny'))),
   '/keeps': () => html(page('Corner Shop', `<p>Also works offline.</p>${KEEP}`)),
@@ -116,12 +126,19 @@ export async function openShop(host) {
   const sessions = new Set();
   const logins = [];
   const asked = [];
+  const accounts = new Map([[USER, PASSWORD]]);
   const signIn = ({ username, password }) => {
-    if (username !== USER || password !== PASSWORD) return go('/login?wrong');
+    if (accounts.get(username) !== password) return go('/login?wrong');
     const id = randomUUID();
     sessions.add(id);
     return go('/account', { 'set-cookie': `sid=${id}; HttpOnly; Path=/` });
   };
+  const join = ({ username, password }, _url, form) => {
+    if (!password || form.get('field2') !== password) return go('/join');
+    accounts.set(username, password);
+    return go('/login');
+  };
+  const posted = { ...answered, '/join': join };
   const server = createServer(async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
@@ -135,7 +152,7 @@ export async function openShop(host) {
       const form = new URLSearchParams(body);
       const sent = { username: form.get('email'), password: form.get('field1'), to: url.pathname };
       logins.push(sent);
-      return reply((answered[url.pathname] ?? signIn)(sent, url));
+      return reply((posted[url.pathname] ?? signIn)(sent, url, form));
     }
     if (url.pathname === '/details') {
       const { password = '' } = logins.at(-1) ?? {};

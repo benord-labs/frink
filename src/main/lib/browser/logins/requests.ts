@@ -11,8 +11,9 @@ const HELD_MS = 10 * 60_000;
 /** Typed into the popup and not used yet. It is only ever in memory. */
 export type GivenLogin = Login & { save: boolean };
 
-/** Who asked, and for which site. A login goes to nobody else. */
-export type Asker = { chatId: string; subChatId: string; origin: string };
+/** Who asked, and for which site. A login goes to nobody else, nor one the site has to the form that
+ * makes a new one. */
+export type Asker = { chatId: string; subChatId: string; origin: string; isNew?: boolean };
 
 type Open = Asker & {
   request: LoginRequest;
@@ -26,7 +27,8 @@ const given = new Map<string, GivenLogin>();
 const declined = new Set<string>();
 const listeners = new Listeners();
 
-const keyOf = ({ subChatId, origin }: Asker): string => `${subChatId} ${origin}`;
+const keyOf = ({ subChatId, origin, isNew }: Asker): string =>
+  `${subChatId} ${origin}${isNew ? ' new' : ''}`;
 const changed = () => listeners.forEach((listener) => listener());
 
 /** What the popup has to ask, oldest first; at once and after every change. */

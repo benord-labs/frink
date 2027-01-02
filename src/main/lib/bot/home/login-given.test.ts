@@ -47,6 +47,8 @@ it('a login typed in the popup is no yes, and lifts no limit on what an app hand
     resembles: null,
     sendsTo: null,
     isLocal: false,
+    isNew: false,
+    replaces: false,
     asksUsername: true,
     hasFailed: false,
     canSave: true,

@@ -7,7 +7,13 @@ import { settle, watchRequests, type RequestWatch } from '../driver/settle';
 import { withoutPopups } from '../safety/guest-policy';
 import { mayBeOfflineCopy } from '../safety/offline-copies';
 import type { BrowserPage } from '../types';
-import { type FormAsk, type FormSeen, type FormState, loginForm } from './login-form';
+import {
+  type FormAsk,
+  type FormPlace,
+  type FormSeen,
+  type FormState,
+  loginForm,
+} from './login-form';
 import { keepOnItsWay, tabTakes } from './on-its-way';
 import { hasPageCode, noteTyped, withoutPageCode } from './page-code';
 import { hideFromAgents, isTelling } from './scrub';
@@ -27,7 +33,7 @@ const LEAVE_MS = 2_000;
 /** How a page that stays asks its site whether a login is right. */
 const ASKED_BY_SCRIPT = new Set(['XHR', 'Fetch']);
 
-/** `wrong`: the page still asks for the password. `slow`: the site had not answered in time. `asked`: it asked something in a box, which got "Cancel". `echoed`: the site gave it back, so the page is gone. `astray`: it was on its way to a place its owner had not been shown, and was stopped. `tab`: it needs a new window or tab, and gets none. */
+/** `wrong`: the page still asks for the password. `slow`: the site had not answered in time. `asked`: it asked something in a box, which got "Cancel". `echoed`: the site gave it back, so the page is gone. `astray`: it was on its way to a place its owner had not been shown, and was stopped. `tab`: it needs a new window or tab, and gets none. `unclear`: after a new password came a page with password fields, which can be for signing in or the same form again. */
 export type SignInEnd =
   | Exclude<FormState, Fillable | 'refused'>
   | 'wrong'
@@ -35,7 +41,8 @@ export type SignInEnd =
   | 'asked'
   | 'echoed'
   | 'astray'
-  | 'tab';
+  | 'tab'
+  | 'unclear';
 
 /** Asks the document the page shows now, whichever that is: the function checks the site itself. */
 async function ask(cdp: BrowserCdp, question: FormAsk): Promise<FormSeen> {
@@ -112,9 +119,13 @@ async function leave(page: BrowserPage): Promise<void> {
 }
 
 /** What the page asks for now. */
-export function lookForLogin(page: BrowserPage, origin: string): Promise<FormSeen> {
+export function lookForLogin(
+  page: BrowserPage,
+  origin: string,
+  isNew?: boolean,
+): Promise<FormSeen> {
   const cdp = BrowserCdp.for(page.webContents);
-  return cdp.exclusive(() => ask(cdp, { do: 'look', origin }));
+  return cdp.exclusive(() => ask(cdp, { do: 'look', origin, isNew }));
 }
 
 type Fillable = 'both' | 'username' | 'password';
@@ -125,7 +136,7 @@ const isFillable = (state: Step['state']): state is Fillable =>
  * out. `closed`: a box was in front of it. `asked`: one that gives a choice still is. */
 async function shownNow(
   cdp: BrowserCdp,
-  origin: string,
+  place: FormPlace,
 ): Promise<FormState | 'busy' | 'closed' | 'asked' | null> {
   if (cdp.pendingDialog) {
     // Behind an alert, the page shows how it went.
@@ -136,7 +147,7 @@ async function shownNow(
   // A page on its way out answers nothing; the next one will.
   const now = cdp.loading
     ? null
-    : await askUnlessBox(cdp, { do: 'look', origin }).catch(() => null);
+    : await askUnlessBox(cdp, { do: 'look', ...place }).catch(() => null);
   return now?.isBusy ? 'busy' : now && now.state;
 }
 
@@ -166,7 +177,7 @@ function readAnswer(shown: Shown, before: Shown, isSteady: boolean): Step['state
  * sites blank the form for a moment, then show it again with an error. */
 async function answerTo(
   cdp: BrowserCdp,
-  origin: string,
+  place: FormPlace,
   before: { state: FormState; navGen: number },
   requests: RequestWatch,
   signal: AbortSignal,
@@ -178,7 +189,7 @@ async function answerTo(
   while (!isSteady && Date.now() < deadline) {
     await sleep(POLL_MS, undefined, { signal });
     const { navGen } = cdp;
-    const state = await shownNow(cdp, origin);
+    const state = await shownNow(cdp, place);
     if (state === 'asked') return state;
     if (!state) continue;
     const isChange = state !== 'closed' && isNew({ state, navGen }, latest);
@@ -220,48 +231,81 @@ function emptyFields(
 /** One screen: fills it in, sends it, waits for the answer, and leaves its fields empty. */
 async function fillStep(
   page: BrowserPage,
-  origin: string,
+  place: FormPlace,
   login: Login,
   signal: AbortSignal,
 ): Promise<Step> {
   const cdp = BrowserCdp.for(page.webContents);
-  const { state: before } = await ask(cdp, { do: 'look', origin });
+  const { state: before } = await ask(cdp, { do: 'look', ...place });
   signal.throwIfAborted();
   const { navGen } = cdp;
   const requests = watchRequests(cdp, ASKED_BY_SCRIPT);
   noteTyped(page);
   try {
-    const { state } = await ask(cdp, { do: 'fill', origin, ...login });
+    const { state } = await ask(cdp, { do: 'fill', ...login, ...place });
     if (state !== 'sent') return { before, sent: false, state };
-    const answer = await answerTo(cdp, origin, { state: before, navGen }, requests, signal);
+    const answer = await answerTo(cdp, place, { state: before, navGen }, requests, signal);
     return { before, sent: true, state: answer };
   } finally {
     requests.stop();
-    if (cdp.navGen === navGen) await emptyFields(page, origin, login.password, navGen);
+    if (cdp.navGen === navGen) await emptyFields(page, place.origin, login.password, navGen);
   }
 }
 
 /** What does not say whether the site took the login, or asks for more. */
-const OPEN_ENDS: ReadonlySet<Step['state']> = new Set(['code', 'slow', 'asked', 'new']);
+const OPEN_ENDS: ReadonlySet<Step['state']> = new Set([
+  'code',
+  'slow',
+  'asked',
+  'new',
+  'unfinished',
+  'several',
+]);
 
 function endOf({ before, sent, state }: Step): SignInEnd {
   if (state === null || state === 'refused' || isFillable(state)) return 'wrong';
-  // A page for a new password comes after a right login, and after a wrong one.
+  // A page for a new password, also beside the current one, comes after a right login and a wrong one.
   if (!sent || OPEN_ENDS.has(state)) return state;
   // Sent on to another site from the name alone, which then asks for the password.
   return state === 'moved' && before === 'username' ? 'moved' : 'sent';
 }
 
+/** The same for a new password. A page to sign in on often follows one that was taken. */
+function endOfNew({ sent, state }: Step): SignInEnd {
+  if (!sent) return state === null || state === 'refused' || isFillable(state) ? 'wrong' : state;
+  if (state === null || state === 'refused' || state === 'new' || state === 'unfinished') {
+    return 'wrong';
+  }
+  // It can offer to sign in and to join, or ask for more beside what it did not take.
+  if (state === 'several') return 'unclear';
+  return isFillable(state) || !OPEN_ENDS.has(state) ? 'sent' : state;
+}
+
+/** Whether a page shows a password field that only its opener called a new one, or can't be read. */
+async function isUnmarked(cdp: BrowserCdp, origin: string): Promise<boolean> {
+  const seen = await askInTime(cdp, { do: 'look', origin }).catch(() => null);
+  return seen === null || isFillable(seen.state);
+}
+
 async function runSteps(
   page: BrowserPage,
-  origin: string,
+  place: FormPlace,
   login: Login,
   signal: AbortSignal,
 ): Promise<SignInEnd> {
-  let step = await fillStep(page, origin, login, signal);
+  const cdp = BrowserCdp.for(page.webContents);
+  const { navGen } = cdp;
+  let step = await fillStep(page, place, login, signal);
+  if (step.before === 'new') {
+    const isNextPage = cdp.navGen !== navGen;
+    // The page alone said it was a new one, and it may be saying something else of the same form.
+    if (!isNextPage && !place.isNew && isFillable(step.state)) return 'unclear';
+    const isSame = step.state === 'new' && isNextPage && (await isUnmarked(cdp, place.origin));
+    return isSame ? 'unclear' : endOfNew(step);
+  }
   const wantsPassword = step.state === 'password' || step.state === 'both';
   if (step.before === 'username' && wantsPassword) {
-    step = await fillStep(page, origin, login, signal);
+    step = await fillStep(page, place, login, signal);
   }
   return endOf(step);
 }
@@ -353,13 +397,14 @@ export function readyForLogin(
   return outOfReach(page, signal, (wasReached) => loadIfTouched(page, origin, wasReached, signal));
 }
 
-/** Types a login into a page of its site and sends it. No agent can look at the page or run code in
- * it meanwhile, and what it finds afterwards no longer holds the password. */
+/** Types a login, or a new password, into a page of its site and sends it. No agent can look at the
+ * page or run code in it meanwhile, and what it finds afterwards no longer holds the password. */
 export function signIn(
   page: BrowserPage,
   origin: string,
   login: Login,
   signal: AbortSignal,
+  isNew?: boolean,
 ): Promise<SignInEnd> {
   hideFromAgents(login);
   const origins = [...new Set([origin, login.sendsTo])];
@@ -370,7 +415,9 @@ export function signIn(
     let done: { value: SignInEnd; isStopped: boolean } | null = null;
     let isEchoed = false;
     try {
-      done = await keepOnItsWay(cdp, login, origins, () => runSteps(page, origin, login, signal));
+      done = await keepOnItsWay(cdp, login, origins, () =>
+        runSteps(page, { origin, isNew }, login, signal),
+      );
     } finally {
       // Also after a stop or an error: the answer to a login may repeat the password, and the
       // browser keeps answers on disk.
@@ -381,7 +428,7 @@ export function signIn(
     const { value: end, isStopped } = done;
     if (isStopped || tabs.includes('login elsewhere')) return 'astray';
     if (isEchoed) return 'echoed';
-    const isOpen = end === 'wrong' || end === 'slow' || end === 'asked';
+    const isOpen = end === 'wrong' || end === 'slow' || end === 'asked' || end === 'unclear';
     const needsTab = isOpen ? tabs.length > 0 : tabs.includes('login');
     return needsTab ? 'tab' : end;
   };
