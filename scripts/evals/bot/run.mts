@@ -21,7 +21,7 @@ import {
   type Receipt,
   withProof,
 } from './receipt';
-import { readChat, readJob } from './told';
+import { readAbove, readChat, readJob } from './told';
 import { countTries, type EvalResult, IS_BAD, type Verdict, verdictOn } from './verdict';
 
 const ROOT = resolve(import.meta.dirname, '../../..');
@@ -75,6 +75,7 @@ async function writePlugin(folder: string, root: string): Promise<void> {
   };
   const chat = await readChat(root, folder);
   const job = await readJob(root);
+  const withAbove = await readAbove(root);
   const usual = Object.entries(ANSWERS);
   write('.claude-plugin/plugin.json', JSON.stringify({ name: 'frink', version: '0.0.0' }));
   write('.mcp.json', JSON.stringify({ mcpServers: { frink: { command: 'false' } } }));
@@ -82,10 +83,11 @@ async function writePlugin(folder: string, root: string): Promise<void> {
     const { prompt, tools } =
       'job' in each ? job : { ...chat, tools: [...chat.tools, ...MAIL_TOOLS] };
     const head = { max_turns: 15, timeout_seconds: 120, append_system_prompt: prompt };
-    write(
-      `evals/${name}/prompt.md`,
-      markdown(head, 'job' in each ? job.message(each.job) : each.ask),
-    );
+    const message = (): string => {
+      if ('job' in each) return job.message(each.job);
+      return each.above ? withAbove(each.above, each.ask) : each.ask;
+    };
+    write(`evals/${name}/prompt.md`, markdown(head, message()));
     write(`evals/${name}/mocks/frink/_tools.json`, JSON.stringify({ tools }));
     const answers = new Map([...usual, ...Object.entries(each.answers ?? {})]);
     for (const { name: tool } of tools) {

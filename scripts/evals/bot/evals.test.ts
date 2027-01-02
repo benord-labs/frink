@@ -4,7 +4,7 @@ import { HOME_TOOLS } from '../../../src/main/lib/bot/home/tools/schemas';
 import { BROWSER_TOOL_DEFINITIONS } from '../../../src/main/lib/mcp/browser-tools/schemas';
 import { getRuntimeBaseTools } from '../../../src/main/lib/mcp/dynamic-chat-tool-catalog';
 import { ANSWERS, type Case, CASES, MAIL_TOOLS } from './cases';
-import { readJob } from './told';
+import { readAbove, readJob } from './told';
 import { countTries, verdictOn } from './verdict';
 
 const of = (passed: number, measured: number) => ({ passed, measured });
@@ -39,7 +39,9 @@ it('leaves out a try that ended on an error, whether or not it passed', () => {
 });
 
 const named = (tools: { name: string }[]) => tools.map(({ name }) => name);
-const job = await readJob(resolve(import.meta.dirname, '../../..'));
+const ROOT = resolve(import.meta.dirname, '../../..');
+const job = await readJob(ROOT);
+const withAbove = await readAbove(ROOT);
 const inJob = named(job.tools);
 const inChat = named([
   ...BROWSER_TOOL_DEFINITIONS,
@@ -52,6 +54,12 @@ it('sends a job its task, its last note and its sites', () => {
   const [task, note, site] = ['Look at the lamp.', 'It was 52 pounds.', 'https://shop.example'];
   const message = job.message({ title: 'Lamp', task, note, sites: [site] });
   for (const part of [task, note, site]) expect(message).toContain(part);
+});
+
+it('sends a message with what the chat had above it, the newest last', () => {
+  const shown = ['Ana said yes.', 'Blocked Kim.'].map((summary) => ({ title: 'Lamp', summary }));
+  const message = withAbove({ botSaid: 'It is 95.', shown }, 'how much?');
+  expect(message).toMatch(/It is 95\.[^]*how much\?[^]*Ana said yes\.[^]*Blocked Kim\./);
 });
 
 // A check that a tool is never used would pass for ever once the tool has another name.

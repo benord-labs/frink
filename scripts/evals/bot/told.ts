@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { Job } from './cases';
+import type { Above, Job } from './cases';
 
 // What the bot is told, read from the source in `root` and never from a copy.
 
@@ -28,6 +28,27 @@ export async function readChat(root: string, emptyFolder: string): Promise<Told>
   return {
     prompt: [serverInstructions(), everyChat, homeInstructions('Pip', '')].join('\n\n'),
     tools: botToolList(subChatId, await readBaseTools(root)),
+  };
+}
+
+/** Puts what the chat had above a message with it, and the note Frink sends the bot of that. */
+export async function readAbove(root: string) {
+  const { freshDb } = await load(root, 'db/test-utils/fresh-db.ts');
+  const { botHost } = await load(root, 'bot/host.ts');
+  const { insertJob } = await load(root, 'bot/store.ts');
+  const { readShownAbove } = await load(root, 'bot/home/shown/index.ts');
+  const from = { sourceKind: 'app', sourceId: 'market', sourceName: 'Market', state: 'done' };
+  const none = { instructions: '', data: null, apps: [], sites: [], files: [] };
+  return ({ botSaid, shown }: Above, ask: string): string => {
+    const db = freshDb();
+    botHost.getDatabase = () => db;
+    const start = Date.now() - shown.length * 60_000;
+    for (const [i, job] of shown.entries()) {
+      const at = start + i * 60_000;
+      insertJob(db, { ...from, ...none, ...job, key: String(i), createdAt: at, endedAt: at });
+    }
+    const { note } = readShownAbove(true);
+    return `Your last message to me was: "${botSaid}"\n\n${ask}\n\n<system-reminder>\n${note}\n</system-reminder>`;
   };
 }
 
