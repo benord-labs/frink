@@ -26,10 +26,12 @@ describe('AgentLeaseTable', () => {
     vi.advanceTimersByTime(LEASE_GRACE_MS * 2);
     expect(page.throttling).toEqual([false]);
     expect(lease.isHeld(page)).toBe(true);
+    expect(lease.isHeld(page, true)).toBe(true);
 
     lease.release('exec-b');
     vi.advanceTimersByTime(LEASE_GRACE_MS - 1);
     expect(lease.isHeld(page)).toBe(true);
+    expect(lease.isHeld(page, true)).toBe(false);
     expect(page.throttling).toEqual([false]);
     vi.advanceTimersByTime(1);
     expect(page.throttling).toEqual([false, true]);

@@ -46,7 +46,8 @@ export interface BrowserCdp {
 export interface AgentLease {
   acquire(wc: WebContents, executionId: string): void;
   release(executionId: string): void;
-  isHeld(wc: WebContents): boolean;
+  /** Also for 15 s after the last release, unless only an agent still at work counts. */
+  isHeld(wc: WebContents, onlyAtWork?: boolean): boolean;
 }
 
 export type BrowserScreenshotOptions = {
@@ -98,8 +99,8 @@ export type BrowserPageStatePatch = Partial<{
 /** What the guest policy needs to know about the page it is applied to. */
 export type BrowserGuestContext = {
   chatId: string;
-  /** Opens a popup's URL as a new page of the same chat. */
-  openPage: (url: string) => void;
+  /** Opens a popup's URL as a new page of the same chat; `byPerson` when their click asked for it. */
+  openPage: (url: string, byPerson: boolean) => void;
   host: () => BrowserWindow | null;
 };
 
@@ -118,6 +119,9 @@ export type OpenBrowserPageOptions = {
   signal?: AbortSignal;
 };
 
+/** `remember` false keeps the tab out of what the person can reopen. */
+export type ClosePageOptions = { remember?: boolean };
+
 /**
  * One chat's browser: up to 6 pages shared by its sub-chats and sub-agents. Sub-chats default to
  * their own page (`pageFor`), never the page the user is looking at.
@@ -131,7 +135,12 @@ export interface BrowserSession {
   /** Resolves once the page exists and its load has started. Rejects with a plain message when
    * the chat already has 6 pages or every live page stays leased; an agent waits a while for one. */
   openPage(opts: OpenBrowserPageOptions): Promise<BrowserPage>;
-  closePage(pageId: string): void;
+  /** For an address the person opens: shows the tab already on it, else opens one, closing their
+   * longest unused tab at the limit. Never one in use or typed in. */
+  openForPerson(url: string): Promise<BrowserPage>;
+  closePage(pageId: string, opts?: ClosePageOptions): void;
+  /** Opens the tab closed last, with its way back, and shows it; null when none is remembered. */
+  reopenPage(): Promise<BrowserPage | null>;
   selectPage(pageId: string): void;
   /**
    * Places the active page at `bounds` (CSS px, scaled by the host `zoom`), or hides it for null.

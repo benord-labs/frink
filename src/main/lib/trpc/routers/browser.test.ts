@@ -8,7 +8,6 @@ import type {
   BrowserRegistry,
   BrowserSession,
   BrowserTier,
-  OpenBrowserPageOptions,
 } from '../../browser/types';
 import { agentLease } from '../../browser/driver';
 import { stub } from '../../browser/test-stub';
@@ -86,7 +85,7 @@ function fakePage(id: string, url: string) {
 }
 
 function useRegistry(pages: Array<ReturnType<typeof fakePage>>) {
-  const opened: OpenBrowserPageOptions[] = [];
+  const opened: string[] = [];
   const session = {
     chatId: 'c1',
     get pages() {
@@ -95,12 +94,13 @@ function useRegistry(pages: Array<ReturnType<typeof fakePage>>) {
     get activePageId() {
       return pages[0]?.id ?? null;
     },
-    openPage: async (opts: OpenBrowserPageOptions) => {
-      opened.push(opts);
-      const page = fakePage('new', opts.url);
+    openForPerson: async (url: string) => {
+      opened.push(url);
+      const page = fakePage('new', url);
       pages.push(page);
       return stub<BrowserPage>(page);
     },
+    reopenPage: vi.fn(async (): Promise<BrowserPage | null> => null),
     state: () => ({ chatId: 'c1', pages: [], activePageId: null, emulation: {} }),
   };
   // The procedures under test only open and read pages through these members.
@@ -108,7 +108,7 @@ function useRegistry(pages: Array<ReturnType<typeof fakePage>>) {
     ensureSession: async () => stub<BrowserSession>(session),
   });
   vi.spyOn(browserModule, 'getBrowserRegistry').mockReturnValue(registry);
-  return { opened };
+  return { opened, session };
 }
 
 const caller = () => browserRouter.createCaller({ getWindow: () => null });
@@ -121,9 +121,7 @@ describe('browser router', () => {
   it('turns address-bar text into a search on a new page when no page is open', async () => {
     const { opened } = useRegistry([]);
     await caller().navigate({ chatId: 'c1', input: 'flexbox gap' });
-    expect(opened).toEqual([
-      { url: 'https://duckduckgo.com/?q=flexbox%20gap', ownerSubChatId: null, activate: true },
-    ]);
+    expect(opened).toEqual(['https://duckduckgo.com/?q=flexbox%20gap']);
   });
 
   it('moves the user to the page they typed an address for, and leaves the agent in control', async () => {
@@ -134,6 +132,29 @@ describe('browser router', () => {
     expect(page.loaded).toEqual(['http://localhost:3000/settings']);
     expect(page.contents.focus).toHaveBeenCalledOnce();
     expect(page.state().controller).toEqual({ kind: 'agent', subChatId: 's1' });
+  });
+
+  it('gives a page it opens the keyboard, unless that page is still asleep', async () => {
+    const { session } = useRegistry([]);
+    const page = fakePage('p1', 'https://docs.test/');
+    const open = vi.spyOn(session, 'openForPerson');
+    const input = { chatId: 'c1', url: 'https://docs.test/' };
+    open.mockResolvedValue(stub<BrowserPage>({ ...page, tier: 'discarded' }));
+    await caller().openPage(input);
+    expect(page.contents.focus).not.toHaveBeenCalled();
+    open.mockResolvedValue(stub<BrowserPage>(page));
+    await caller().openPage(input);
+    expect(page.contents.focus).toHaveBeenCalledOnce();
+  });
+
+  it('wakes a reopened page, and does nothing when none was closed', async () => {
+    const { session } = useRegistry([]);
+    await caller().reopenPage({ chatId: 'c1' });
+    const page = fakePage('p1', 'https://docs.test/');
+    const wake = vi.spyOn(page, 'wake');
+    session.reopenPage.mockResolvedValue(stub<BrowserPage>(page));
+    await caller().reopenPage({ chatId: 'c1' });
+    expect(wake).toHaveBeenCalledOnce();
   });
 
   it('refuses addresses that are not web pages in plain words', async () => {

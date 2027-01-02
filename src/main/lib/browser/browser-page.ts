@@ -71,7 +71,7 @@ export type BrowserPageContext = {
   /** A discarded or crashed page came back to life, so the live cap may need trimming. */
   revived: (page: Page) => void;
   closed: (page: Page) => void;
-  openPopup: (url: string) => void;
+  openPopup: (url: string, from: Page, byPerson: boolean) => void;
   downloaded: (entry: BrowserDownloadEntry) => void;
   /** The session's device emulation, which a page catches up on whenever it wakes. */
   emulation: () => EmulationState;
@@ -166,13 +166,13 @@ export class Page implements BrowserPage {
     return this.ctx.deps.cdpFor(this.webContents);
   }
 
-  isLeased(): boolean {
-    return this.view !== null && this.ctx.deps.lease.isHeld(this.view.webContents);
+  isLeased(onlyAtWork = false): boolean {
+    return this.view !== null && this.ctx.deps.lease.isHeld(this.view.webContents, onlyAtWork);
   }
 
   /** A hidden, unleased live page the LRU may discard. */
-  canDiscard(): boolean {
-    return this.isLive && !this.placement && !this.isLeased();
+  canDiscard(onlyAtWork = false): boolean {
+    return this.isLive && !this.placement && !this.isLeased(onlyAtWork);
   }
 
   wake({ blank = false } = {}): Promise<void> {
@@ -335,7 +335,7 @@ export class Page implements BrowserPage {
     pageContents.add(wc);
     deps.policy.install(wc, {
       chatId: this.ctx.chatId,
-      openPage: (url) => this.ctx.openPopup(url),
+      openPage: (url, byPerson) => this.ctx.openPopup(url, this, byPerson),
       host: deps.getHost,
     });
     const recordAndPush = (): void => {

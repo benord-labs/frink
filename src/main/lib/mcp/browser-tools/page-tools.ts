@@ -467,7 +467,7 @@ export async function browserPages(
   if (input.action === 'close') {
     const refused = closeRefusal(found.page, ctx);
     if (refused) return failure(refused);
-    session.closePage(found.page.id);
+    session.closePage(found.page.id, { remember: found.page.ownerSubChatId === null });
   } else {
     // Showing a sleeping page loads its site again.
     const asleep = found.page.tier === 'discarded';

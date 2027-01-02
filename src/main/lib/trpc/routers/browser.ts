@@ -99,10 +99,20 @@ function catchUp(session: BrowserSession, page: BrowserPage): void {
 
 async function openUserPage(chatId: string, url: string): Promise<{ pageId: string }> {
   const session = await sessionFor(chatId);
-  const page = await session.openPage({ url, ownerSubChatId: null, activate: true });
+  const page = await session.openForPerson(url);
   catchUp(session, page);
-  if (url !== 'about:blank') page.webContents.focus();
+  // A tab still waking up has nothing to take the keyboard yet.
+  if (url !== 'about:blank' && page.tier !== 'discarded') page.webContents.focus();
   return { pageId: page.id };
+}
+
+/** Brings back the page closed last, its way back included. */
+async function reopenPage(chatId: string): Promise<void> {
+  const session = await sessionFor(chatId);
+  const page = await session.reopenPage();
+  if (!page) return;
+  void finishPick(chatId, page.id);
+  catchUp(session, page);
 }
 
 function captureName(url: string): string {
@@ -243,6 +253,7 @@ export const browserRouter = router({
     const page = session.pages.find((candidate) => candidate.id === input.pageId);
     if (page) catchUp(session, page);
   }),
+  reopenPage: publicProcedure.input(chatInput).mutation(({ input }) => reopenPage(input.chatId)),
   /** take: pause the agent on this page; handBack: let it continue; stop: abort its browser call. */
   control: publicProcedure
     .input(pageInput.extend({ op: z.enum(['take', 'handBack', 'stop']) }))

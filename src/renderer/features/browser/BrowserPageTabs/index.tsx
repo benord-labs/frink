@@ -143,8 +143,7 @@ export function BrowserPageTabs({ pages, activePageId, favicons, actions }: Brow
       <BrowserIconButton
         icon={Plus}
         label="New page"
-        hint={full ? 'A chat can have 6 pages open. Close one to open another.' : 'New page'}
-        disabled={full}
+        hint={full ? 'New page. Closes the one you haven’t used for longest.' : 'New page'}
         onClick={() => actions.openPage()}
       />
     </div>

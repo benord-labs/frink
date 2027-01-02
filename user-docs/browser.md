@@ -21,7 +21,7 @@ The panel button at the top right of a chat (**Show panel**) opens a side panel 
 - A blue dot on the panel button means the agent is using the browser. Opening the panel then shows the **Browser** tab.
 - The panel never squeezes the chat. It gets narrower to leave the chat room, and in a narrow window it covers the chat until you close it.
 
-Click a website link in a chat and it opens here, beside the chat. Hold **⌘** (Ctrl on Windows and Linux) as you click to use your own browser instead.
+Click a website link in a chat and it opens here, beside the chat. Hold **⌘** (Ctrl on Windows and Linux) as you click to use your own browser instead. Click a link you already have open and Frink goes back to that page, as you left it, instead of opening it again.
 
 When no page is open, the tab shows an address field and the dev servers running in the chat's folder. Click one to open it. Each opens at the exact address the server listens on, such as `127.0.0.1:5173` or `localhost:3000`, so you never get another program that uses the same port. You can also type an address, or a search.
 
@@ -29,7 +29,9 @@ The toolbar has back, forward, reload, the address field, a red error count, **P
 
 **Full screen** in the toolbar fills the Frink window with this browser, keeping your page, picks and edits in place. Click **Exit full screen**, or press **Esc** in Frink's controls after closing any menu or finishing a pick or edit; switching chats or opening another Frink page ends full screen too.
 
-A chat can have up to 6 pages, shown as tabs above the page once there are two. Open more from **⋯** → **New page**. A page you haven't looked at for a while goes to sleep to save memory, and later closes; it opens again at the same address when you come back to it. A chat's pages also come back after you restart Frink. They load when you or the agent next use them.
+A chat can have up to 6 pages, shown as tabs above the page once there are two. Open more from **⋯** → **New page**. When you open a seventh, a page closes to make room: one that is asleep if there is one, and one the agent opened and has finished with before one of yours, starting with the page unused for longest. Frink never closes the page you're looking at, one the agent is using, one you took over, one playing sound, or a loaded page that you or the agent typed in; if that leaves none, it asks you to close one. A page you haven't looked at for a while goes to sleep to save memory, and later closes; it opens again at the same address when you come back to it. A chat's pages also come back after you restart Frink. They load when you or the agent next use them.
+
+Closed the wrong page? **⋯** → **Reopen closed page** brings it back at the same address, with its way back. Choose it again for the one before. Frink remembers the last 10 pages closed in a chat until you quit, but not what you had typed in them.
 
 The **⋯** menu also has zoom, **Open in your browser**, **Copy address**, **Clear this site's data** and **Developer tools**. Right-click the page for copy, paste, back, forward, reload, **Inspect element**, and **Open link in new page** on a link.
 

@@ -1,9 +1,12 @@
+import type { WebContents } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import type { BrowserActInput } from '../../mcp/browser-tools/schemas';
 import type { CdpParams, CdpValue } from '../types';
+import { mayHoldTyping } from '../control';
+import { stub } from '../test-stub';
 import { BrowserCdp, type PageBinding, PageNavigatedError } from './cdp-session';
 import { type FakeWire, replayWire } from './fixtures';
-import { runActionOn } from './run-action';
+import { runActionOn, runBrowserAction } from './run-action';
 import { waitForCondition } from './settle';
 
 type MouseReply = (type: string, fake: FakeWire) => Promise<CdpParams>;
@@ -471,5 +474,27 @@ describe('waiting', () => {
     const condition = { text: 'Saved', selector: '#save', origin: FIRST_DOCUMENT.origin };
     expect(await waitForCondition(page.cdp, condition, 0)).toBe(false);
     expect(sent(page.fake, 'DOM.getDocument')).toBe(0);
+  });
+});
+
+describe('runBrowserAction', () => {
+  it.each([
+    { action: 'type', text: 'Ada' },
+    { action: 'press', key: 'a' },
+    { action: 'press', key: '🙂' },
+  ] as const)('marks a page the agent wrote in with $action, not one it used', async (writing) => {
+    const { cdp, ref } = buttonPage(quiet);
+    vi.spyOn(BrowserCdp, 'for').mockReturnValue(cdp);
+    const webContents = stub<WebContents>({});
+    await runBrowserAction({ id: 'p1', webContents }, { action: 'click', ref });
+    await runBrowserAction({ id: 'p1', webContents }, { action: 'press', ref, key: 'Enter' });
+    await runBrowserAction(
+      { id: 'p1', webContents },
+      { action: 'press', ref, key: 'c', modifiers: ['ControlOrMeta'] },
+    );
+    expect(mayHoldTyping(webContents)).toBe(false);
+    await runBrowserAction({ id: 'p1', webContents }, { ...writing, ref });
+    expect(mayHoldTyping(webContents)).toBe(true);
+    vi.restoreAllMocks();
   });
 });

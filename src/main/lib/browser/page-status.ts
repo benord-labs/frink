@@ -7,6 +7,7 @@ import {
   type BrowserDownloadEntry,
   type BrowserZoomStep,
 } from '../../../shared/types/browser';
+import { watchTyping } from './control';
 import type { BrowserPage, BrowserPageStatePatch } from './types';
 
 export const FAVICON_MAX_BYTES = 64 * 1024;
@@ -137,6 +138,7 @@ export function watchPageStatus(
   fetchIcon: FaviconFetch = (url, init) => wc.session.fetch(url, init),
 ): () => void {
   const session: Session = wc.session;
+  watchTyping(wc);
   let iconOrigin: string | null = null;
   let iconRequest = 0;
   wc.on('did-fail-load', (_event, code, description, url, isMainFrame) => {

@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type {
   BrowserWindow,
+  Input,
   NativeImage,
   NavigationEntry,
   NavigationHistory,
@@ -13,12 +14,19 @@ import { DISCARD_AFTER_MS, FREEZE_AFTER_MS, type BrowserView } from './browser-p
 import { MAX_LIVE_PAGES, Registry } from './browser-registry';
 import { BROWSERS_BUSY_MESSAGE, ROOM_WAIT_MS, TOO_MANY_TABS_MESSAGE } from './browser-session';
 import { returnPagesTo, takeOver, beginAgentAction } from './control';
+import { noteAgentWriting } from './control/typing';
 import { LEASE_GRACE_MS } from './driver/agent-lease';
 import { emulate } from './emulation';
 import { BROWSER_PARTITION } from './profile';
 import type { SavedTabs } from './saved-tabs';
 import { stub } from './test-stub';
-import type { BrowserCdp, BrowserPagePolicy, CdpParams } from './types';
+import type {
+  BrowserCdp,
+  BrowserPage,
+  BrowserPagePolicy,
+  BrowserSession,
+  CdpParams,
+} from './types';
 
 const STILL = 'data:image/png;base64,STILL';
 const BOUNDS = { x: 10, y: 20, width: 400, height: 300 };
@@ -66,6 +74,7 @@ class FakeContents extends EventEmitter {
       getTitle: () => this.url,
       isLoading: () => false,
       isDestroyed: () => this.destroyed,
+      isCurrentlyAudible: () => this.audible,
       close: () => {
         this.destroyed = true;
       },
@@ -74,6 +83,7 @@ class FakeContents extends EventEmitter {
   }
   url = '';
   zoom = 1;
+  audible = false;
   entries: NavigationEntry[] = [];
   index = -1;
   destroyed = false;
@@ -129,6 +139,7 @@ function harness(tabs = new Map<string, SavedTabs>()) {
   const views: FakeView[] = [];
   const browserSession = new FakeBrowserSession();
   const leased = new Set<WebContents>();
+  const justReleased = new Set<WebContents>();
   const usesLocks = new Map<WebContents, () => boolean>();
   const cdpCalls: Array<{ wc: WebContents; method: string; state?: string; params?: CdpParams }> =
     [];
@@ -190,7 +201,7 @@ function harness(tabs = new Map<string, SavedTabs>()) {
     lease: {
       acquire: (wc) => leased.add(wc),
       release: () => {},
-      isHeld: (wc) => leased.has(wc),
+      isHeld: (wc, onlyAtWork) => leased.has(wc) || (!onlyAtWork && justReleased.has(wc)),
     },
     cdpFor,
     policy: { webPreferences, install },
@@ -220,6 +231,7 @@ function harness(tabs = new Map<string, SavedTabs>()) {
     registry,
     views,
     leased,
+    justReleased,
     usesLocks,
     lifecycle,
     methods,
@@ -572,7 +584,7 @@ describe('sessions', () => {
 
     // A page a site opens is the user's, so the agent's default page never changes under it.
     const opener = h.install.mock.calls.at(-1)?.[1];
-    opener?.openPage('http://popup.localhost');
+    opener?.openPage('http://popup.localhost', false);
     await vi.advanceTimersByTimeAsync(0);
     expect(session.pages.at(-1)?.ownerSubChatId).toBeNull();
     expect(session.pageFor('s1')).toBe(first);
@@ -741,6 +753,273 @@ describe('tabs across a restart', () => {
       session.openPage({ url: 'https://new.test', ownerSubChatId: null, activate: false }),
     ).rejects.toThrow(BROWSERS_BUSY_MESSAGE);
     expect(session.pages).toHaveLength(6);
+  });
+});
+
+describe('a page the person opens', () => {
+  const urls = (session: { pages: readonly BrowserPage[] }) =>
+    session.pages.map((page) => page.state().url.replace('http://localhost:3000/', ''));
+
+  /** Opens numbered pages the way a clicked link does, a second apart. */
+  async function clickLinks(h: ReturnType<typeof harness>, count: number) {
+    const session = await h.registry.ensureSession('chat-a');
+    session.present(BOUNDS, 1, 1);
+    for (let i = 0; i < count; i++) {
+      await session.openForPerson(`http://localhost:3000/${i}`);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    return session;
+  }
+
+  async function click(session: BrowserSession, url: string) {
+    const page = await session.openForPerson(url);
+    await vi.advanceTimersByTimeAsync(0);
+    return page;
+  }
+
+  const press = (view: FakeView, key: string, chord: Partial<Input> = {}) =>
+    view.contents.emit('before-input-event', {}, { type: 'keyDown', key, ...chord });
+
+  it('goes back to the tab on that address, as it was left, even when clicked twice at once', async () => {
+    const h = harness();
+    const session = await h.registry.ensureSession('chat-a');
+    const twice = await Promise.all([
+      session.openForPerson('https://site.test'),
+      session.openForPerson('https://site.test/'),
+    ]);
+    expect(twice[0]).toBe(twice[1]);
+    await click(session, 'https://site.test/other');
+    await click(session, 'https://site.test/#part');
+    expect(session.pages).toHaveLength(3);
+
+    await session.openForPerson('https://site.test');
+    expect(session.activePageId).toBe(twice[0].id);
+    expect(session.pages).toHaveLength(3);
+    expect(h.views[0].contents.entries).toHaveLength(1);
+    expect(h.views[0].contents.reload).not.toHaveBeenCalled();
+  });
+
+  it('knows a link by where it led, until the tab moves on', async () => {
+    const h = harness();
+    const session = await h.registry.ensureSession('chat-a');
+    const first = await session.openForPerson('http://site.test/');
+    const { contents } = h.views[0];
+    vi.spyOn(contents, 'loadURL').mockImplementation(async () => {
+      contents.url = 'https://site.test/home';
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await session.openForPerson('https://other.test/');
+    expect(await session.openForPerson('http://site.test/')).toBe(first);
+
+    contents.url = 'https://site.test/elsewhere';
+    expect(await session.openForPerson('http://site.test/')).not.toBe(first);
+  });
+
+  it('tries a page again that did not load', async () => {
+    const h = harness();
+    const session = await clickLinks(h, 1);
+    const url = 'http://localhost:3000/0';
+    session.pages[0].update({ loadError: { code: -102, description: 'REFUSED', url } });
+    await session.openForPerson(url);
+    expect(h.views[0].contents.reload).toHaveBeenCalledOnce();
+    expect(session.pages).toHaveLength(1);
+  });
+
+  it("leaves an agent's page to the agent, and opens the person's own", async () => {
+    const h = harness();
+    const session = await clickLinks(h, 1);
+    beginAgentAction(session.pages[0], 's1');
+    await click(session, 'http://localhost:3000/0');
+    expect(urls(session)).toEqual(['0', '0']);
+  });
+
+  it('closes the tab unused longest for a seventh, without unloading another', async () => {
+    const h = harness();
+    const session = await clickLinks(h, 7);
+    expect(urls(session)).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(session.pages.map(({ tier }) => tier)).not.toContain('discarded');
+  });
+
+  it('keeps every tab that is typed in, in use, taken over or shown, and says so when none is left', async () => {
+    const h = harness();
+    const session = await clickLinks(h, 6);
+    press(h.views[0], 'h');
+    press(h.views[1], 'v', { meta: true });
+    takeOver(session.pages[2]);
+    h.leased.add(h.views[3].webContents);
+    press(h.views[4], 'Tab', { control: true });
+    await click(session, 'http://localhost:3000/6');
+    expect(urls(session)).toEqual(['0', '1', '2', '3', '5', '6']);
+
+    press(h.views[5], 'Backspace', { meta: true });
+    await expect(session.openForPerson('http://localhost:3000/7')).rejects.toThrow(
+      TOO_MANY_TABS_MESSAGE,
+    );
+    expect(session.pages).toHaveLength(6);
+
+    await h.views[0].contents.loadURL('http://localhost:3000/sent');
+    h.views[0].contents.emit('context-menu', {}, { isEditable: true });
+    await expect(session.openForPerson('http://localhost:3000/7')).rejects.toThrow(
+      TOO_MANY_TABS_MESSAGE,
+    );
+    await h.views[0].contents.loadURL('http://localhost:3000/sent');
+    await click(session, 'http://localhost:3000/7');
+    expect(urls(session)).toEqual(['1', '2', '3', '5', '6', '7']);
+  });
+
+  it('keeps a tab that plays sound, and unloads one typed in last', async () => {
+    const h = harness();
+    const session = await clickLinks(h, 6);
+    h.views[0].contents.audible = true;
+    press(h.views[1], 'h');
+    await click(session, 'http://localhost:3000/6');
+    expect(urls(session)).toEqual(['0', '1', '3', '4', '5', '6']);
+
+    const other = await h.registry.ensureSession('chat-b');
+    for (let i = 0; i < 4; i++) await click(other, `https://other.test/${i}`);
+    const awake = session.pages.filter(({ tier }) => tier !== 'discarded');
+    expect(awake.map((page) => page.state().url)).toEqual([
+      'http://localhost:3000/1',
+      'http://localhost:3000/6',
+    ]);
+  });
+
+  it('closes a sleeping tab before one still loaded', async () => {
+    const h = harness();
+    const session = await clickLinks(h, 6);
+    session.pages[3].discard();
+    await vi.advanceTimersByTimeAsync(0);
+    await click(session, 'http://localhost:3000/6');
+    expect(urls(session)).toEqual(['0', '1', '2', '4', '5', '6']);
+  });
+
+  it('keeps the tab in front, even one still asleep after a restart', async () => {
+    const before = harness();
+    const old = await clickLinks(before, 6);
+    old.selectPage(old.pages[0].id);
+    await vi.advanceTimersByTimeAsync(100);
+    const session = await harness(before.tabs).registry.ensureSession('chat-a');
+    await click(session, 'http://localhost:3000/6');
+    expect(urls(session)).toEqual(['0', '2', '3', '4', '5', '6']);
+  });
+
+  it("closes a finished agent's loaded tab before the person's own, never one written in or in use", async () => {
+    const h = harness();
+    const session = await h.registry.ensureSession('chat-a');
+    session.present(BOUNDS, 1, 1);
+    await clickLinks(h, 1);
+    for (const name of ['form', 'read', 'busy', 'later']) {
+      const url = `http://localhost:3000/${name}`;
+      await session.openPage({ url, ownerSubChatId: 's1', activate: false });
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    await click(session, 'http://localhost:3000/1');
+    noteAgentWriting(h.views[1].webContents, { action: 'type', text: 'Ada' });
+    noteAgentWriting(h.views[2].webContents, { action: 'click' });
+    h.justReleased.add(h.views[2].webContents);
+    h.leased.add(h.views[3].webContents);
+    await click(session, 'http://localhost:3000/2');
+    expect(urls(session)).toEqual(['0', 'form', 'busy', 'later', '1', '2']);
+    await click(session, 'http://localhost:3000/3');
+    await click(session, 'http://localhost:3000/4');
+    expect(urls(session)).toEqual(['form', 'busy', '1', '2', '3', '4']);
+  });
+
+  it('closes none of the tabs of the person, nor a loaded one, for a page they did not ask for', async () => {
+    const h = harness();
+    const session = await clickLinks(h, 5);
+    const url = 'http://localhost:3000/agent';
+    await session.openPage({ url, ownerSubChatId: 's1', activate: false });
+    session.pages[0].discard();
+    await vi.advanceTimersByTimeAsync(0);
+    for (const ownerSubChatId of ['s1', null]) {
+      const opened = session.openPage({ url: `${url}/2`, ownerSubChatId, activate: false });
+      await expect(opened).rejects.toThrow(TOO_MANY_TABS_MESSAGE);
+    }
+    expect(session.pages).toHaveLength(6);
+  });
+
+  it("opens a page's own new-tab link by the same rules, if the person clicked and no agent has it", async () => {
+    const h = harness();
+    const session = await clickLinks(h, 6);
+    const openFrom = (at: number, url: string, byPerson = true) =>
+      h.install.mock.calls[at][1].openPage(url, byPerson);
+    openFrom(5, 'http://localhost:3000/2');
+    expect(session.activePageId).toBe(session.pages[2].id);
+    openFrom(2, 'http://localhost:3000/new', false);
+    beginAgentAction(session.pages[5], 's1');
+    openFrom(5, 'http://localhost:3000/new');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(urls(session)).toEqual(['0', '1', '2', '3', '4', '5']);
+    openFrom(2, 'http://localhost:3000/2');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(urls(session)).toEqual(['1', '2', '3', '4', '5', '2']);
+  });
+
+  it('can bring back the tab it closed for room, even one still loading', async () => {
+    const hang = vi.spyOn(FakeContents.prototype, 'loadURL');
+    hang.mockImplementationOnce(() => new Promise(() => {}));
+    const h = harness();
+    const session = await clickLinks(h, 7);
+    expect(session.state().canReopen).toBe(true);
+    const page = await session.reopenPage();
+    expect(page?.state().url).toBe('http://localhost:3000/0');
+    expect(session.activePageId).toBe(page?.id);
+    expect(session.pages).toHaveLength(6);
+    hang.mockRestore();
+  });
+});
+
+describe('reopening a closed tab', () => {
+  const urls = (session: { pages: readonly BrowserPage[] }) =>
+    session.pages.map((page) => page.state().url);
+
+  it('opens the tab closed last again, shown and with its way back, for the person', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 1);
+    const agents = await session.openPage({
+      url: 'https://docs.test/',
+      ownerSubChatId: 's1',
+      activate: true,
+    });
+    await agents.navigate('https://docs.test/two');
+    session.closePage(agents.id);
+    expect(session.state().canReopen).toBe(true);
+    const page = await session.reopenPage();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page?.state()).toMatchObject({ url: 'https://docs.test/two', canGoBack: true });
+    expect(page?.ownerSubChatId).toBeNull();
+    expect(session.activePageId).toBe(page?.id);
+    expect(session.state().canReopen).toBe(false);
+    expect(await session.reopenPage()).toBeNull();
+  });
+
+  it('never brings back a page that closed itself, as that could repeat a sign-in', async () => {
+    const h = harness();
+    const session = await openPages(h, 'chat-a', 2);
+    h.views[1].contents.emit('destroyed');
+    expect(session.pages).toHaveLength(1);
+    expect(await session.reopenPage()).toBeNull();
+  });
+
+  it('keeps the last ten, and loses none to a full chat', async () => {
+    const h = harness();
+    const session = await h.registry.ensureSession('chat-a');
+    for (let i = 0; i < 11; i++) {
+      const url = `https://site.test/${i}`;
+      const page = await session.openPage({ url, ownerSubChatId: null, activate: true });
+      await vi.advanceTimersByTimeAsync(0);
+      session.closePage(page.id);
+    }
+    await openPages(h, 'chat-a', 6);
+    for (const page of session.pages) takeOver(page);
+    await expect(session.reopenPage()).rejects.toThrow(TOO_MANY_TABS_MESSAGE);
+    while (session.pages.length > 0) session.closePage(session.pages[0].id, { remember: false });
+    for (let i = 0; i < 6; i++) await session.reopenPage();
+    expect(urls(session)).toEqual([10, 9, 8, 7, 6, 5].map((i) => `https://site.test/${i}`));
+    while (session.pages.length > 0) session.closePage(session.pages[0].id, { remember: false });
+    while (await session.reopenPage());
+    expect(urls(session)).toEqual([4, 3, 2, 1].map((i) => `https://site.test/${i}`));
   });
 });
 
