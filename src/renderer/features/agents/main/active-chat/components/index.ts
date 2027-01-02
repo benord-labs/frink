@@ -8,6 +8,7 @@ export { ManagerComponentsGroup } from './ManagerComponentsGroup';
 export { MessageGroup } from './MessageGroup';
 export { useSearchScrollManager } from './MessageSyncManager';
 export { MessagesScrollContainer } from './MessagesScrollContainer';
+export { OwnMessages } from './OwnMessages';
 export { usePendingQuestionsManager } from './PendingQuestionsManager';
 export { RollbackConfirmDialog } from './RollbackConfirmDialog';
 export { SidebarsSection } from './SidebarsSection';

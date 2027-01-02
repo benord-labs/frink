@@ -144,6 +144,7 @@ import {
   ManagerComponentsGroup,
   MessageGroup,
   MessagesScrollContainer,
+  OwnMessages,
   RollbackConfirmDialog,
   SidebarsSection,
   StatusAndQueueSection,
@@ -1456,6 +1457,14 @@ const ChatViewInner = memo(function ChatViewInner({
                     status={status}
                   />
                 </MessagesScrollContainer>
+                <OwnMessages
+                  subChatId={subChatId}
+                  containerRef={chatContainerRef}
+                  hasOlder={hasOlderMessages}
+                  hasKeyboard={isActive && isPaneActive}
+                  hasLeftBottom={!isAtBottom}
+                  onScrollToBottom={scrollToBottom}
+                />
               </CurrentChatWorktreeProvider>
             </SearchHighlightProvider>
           }

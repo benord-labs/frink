@@ -51,6 +51,8 @@ export type ShortcutActionId =
   | 'approve-plan'
   | 'force-submit'
   | 'scroll-to-bottom'
+  | 'previous-own-message'
+  | 'next-own-message'
   | 'search-next'
   | 'search-prev'
   | 'reorder-pane-left'

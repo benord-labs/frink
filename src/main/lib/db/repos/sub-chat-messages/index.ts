@@ -76,6 +76,31 @@ export function readTranscriptTail(db: Db, subChatId: string, limit: number, bef
   return { messages: messages.slice(-limit), hasMore: messages.length > limit };
 }
 
+/** Every user message's id, text and metadata, oldest first. The JSON stays in SQLite, so a
+ * long transcript's pictures and tool output are never copied out to read a few lines. */
+export function readUserTexts(db: Db, subChatId: string) {
+  const { message, seq } = subChatMessages;
+  return db
+    .select({
+      id: sql<string>`json_extract(${message}, '$.id')`,
+      text: sql<string | null>`(
+        SELECT group_concat(json_extract(part.value, '$.text'), char(10))
+        FROM json_each(${message}, '$.parts') AS part
+        WHERE json_extract(part.value, '$.type') = 'text'
+      )`,
+      metadata: sql<string | null>`json_extract(${message}, '$.metadata')`,
+    })
+    .from(subChatMessages)
+    .where(
+      and(
+        eq(subChatMessages.subChatId, subChatId),
+        sql`json_valid(${message}) AND json_extract(${message}, '$.role') = 'user'`,
+      ),
+    )
+    .orderBy(asc(seq))
+    .all();
+}
+
 /**
  * Writes `next` over the rows `prev` was read as, touching only messages whose JSON changed, and
  * bumps `sub_chats.updated_at` (the renderer's durability floor) only when something did.
