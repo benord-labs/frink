@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import picomatch from 'picomatch';
 import { z } from 'zod';
-import { isPathWithinProject, resolveToRealPath } from '../permissions/path-check';
+import { isPathWithinProject, realPlaceOf } from '../permissions/path-check';
 import type { CodexApprovalRequest } from './codex/codex-events';
 import { envFileAsks, envGlobAsks } from './env-file-reads';
 
@@ -93,7 +93,7 @@ export function readQuestions(
   return readStarts(paths, cwd, pattern)
     ?.flatMap(({ root, file, opened }) => {
       // A link can make the text and the real folder differ: a search opens one, a view the other.
-      const places = opened && opened !== resolveToRealPath(file) ? [file, opened] : [file];
+      const places = opened && opened !== realPlaceOf(file) ? [file, opened] : [file];
       const outside = places.filter((place) => !isPathWithinProject(place, cwd));
       const filter = glob === undefined ? undefined : path.resolve(root, glob);
       // Judged from the root, so folder names before it are not read as glob syntax. Asked
