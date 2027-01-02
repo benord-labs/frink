@@ -40,7 +40,6 @@ export type CredentialResult = {
   login?: string;
 };
 
-export const MAX_DESCRIPTION_ACCOUNT_ATTEMPTS = 3;
 // Claude rows only: codex auth is machine-local, and resolution paths select codex explicitly
 // via inArray.
 const CLAUDE_TYPE_FILTER = sql`${claudeCodeCredentials.type} = 'claude-code'`;
@@ -304,51 +303,6 @@ export async function getClaudeCodeTokenById(accountId: string): Promise<Credent
   } catch (error) {
     log.error('[getClaudeCodeTokenById] Failed:', error);
     return emptyResult();
-  }
-}
-
-/**
- * Description-generation credentials: default account first, then other authenticated accounts by
- * recency, capped at MAX_DESCRIPTION_ACCOUNT_ATTEMPTS. Async because passthrough reads the keychain.
- */
-export async function getDescriptionCredentialAttempts(): Promise<CredentialResult[]> {
-  try {
-    const db = getDatabase();
-
-    const defaultRow = db
-      .select(selectColumns())
-      .from(claudeCodeCredentials)
-      .where(sql`${claudeCodeCredentials.isDefault} = 1 AND ${CLAUDE_TYPE_FILTER}`)
-      .get();
-
-    // Active = api-key with token OR passthrough without needsReauthAt.
-    const activeRows = db
-      .select(selectColumns())
-      .from(claudeCodeCredentials)
-      .where(sql`${RESOLVABLE_FIRST_RANK} AND ${CLAUDE_TYPE_FILTER}`)
-      .orderBy(desc(claudeCodeCredentials.connectedAt))
-      .all();
-
-    const orderedRows = defaultRow ? [defaultRow, ...activeRows] : activeRows;
-    const seen = new Set<string>();
-    const attempts: CredentialResult[] = [];
-
-    for (const row of orderedRows) {
-      const dedupeKey = `${row.id}:${row.accountLabel ?? ''}:${row.type ?? ''}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-
-      const result = await rowToCredentialResult(row);
-      if (!isResolvedCredential(result)) continue;
-      attempts.push(result);
-
-      if (attempts.length >= MAX_DESCRIPTION_ACCOUNT_ATTEMPTS) break;
-    }
-
-    return attempts;
-  } catch (error) {
-    log.error('[getDescriptionCredentialAttempts] Failed:', error);
-    return [];
   }
 }
 

@@ -4,10 +4,5 @@ export {
   claudeVersionSupportsXhigh,
   getBundledClaudeVersion,
 } from './bundled-claude-version';
-export {
-  buildClaudeEnv,
-  buildOneShotClaudeLaunch,
-  getBundledClaudeBinaryPath,
-  getClaudeShellEnvironment,
-} from './env';
+export { buildClaudeEnv, getBundledClaudeBinaryPath } from './env';
 export { createTransformer } from './transform';
