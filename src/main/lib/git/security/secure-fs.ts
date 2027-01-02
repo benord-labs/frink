@@ -1,6 +1,7 @@
 import type { Stats } from 'node:fs';
 import { lstat, readFile, readlink, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { isPathWithin } from '../../platform/path-within';
 import { PathValidationError, resolvePathInWorktree } from './path-validation';
 
 /**
@@ -13,27 +14,6 @@ import { PathValidationError, resolvePathInWorktree } from './path-validation';
  *
  * The worktree path itself is trusted — see path-validation.ts for why.
  */
-
-/**
- * Check if a resolved path is within the worktree boundary using path.relative().
- * This is safer than string prefix matching which can have boundary bugs.
- */
-function isPathWithinWorktree(worktreeReal: string, targetReal: string): boolean {
-  if (targetReal === worktreeReal) {
-    return true;
-  }
-  const relativePath = relative(worktreeReal, targetReal);
-  // Check if path escapes worktree:
-  // - ".." means direct parent
-  // - "../" prefix means ancestor escape (use sep for cross-platform)
-  // - Absolute path means completely outside
-  // Note: Don't use startsWith("..") as it incorrectly catches "..config" directories
-  // Note: Empty relativePath ("") case is already handled by the equality check above
-  const escapesWorktree =
-    relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath);
-
-  return !escapesWorktree;
-}
 
 /**
  * Validate that the parent directory chain stays within the worktree.
@@ -67,7 +47,7 @@ async function assertParentInWorktree(worktreePath: string, fullPath: string): P
         // Try to get the realpath of the resolved target
         try {
           const targetReal = await realpath(resolvedTarget);
-          if (!isPathWithinWorktree(worktreeReal, targetReal)) {
+          if (!isPathWithin(worktreeReal, targetReal)) {
             throw new PathValidationError(
               'Symlink in path resolves outside the worktree',
               'SYMLINK_ESCAPE',
@@ -106,7 +86,7 @@ async function assertParentInWorktree(worktreePath: string, fullPath: string): P
 
       // Not a symlink - get realpath and validate
       const parentReal = await realpath(currentPath);
-      if (!isPathWithinWorktree(worktreeReal, parentReal)) {
+      if (!isPathWithin(worktreeReal, parentReal)) {
         throw new PathValidationError(
           'Parent directory resolves outside the worktree',
           'SYMLINK_ESCAPE',
@@ -146,7 +126,7 @@ async function assertRealpathInWorktree(worktreePath: string, fullPath: string):
     const worktreeReal = await realpath(worktreePath);
 
     // Use path.relative for safer boundary checking
-    if (!isPathWithinWorktree(worktreeReal, real)) {
+    if (!isPathWithin(worktreeReal, real)) {
       throw new PathValidationError(
         'File is a symlink pointing outside the worktree',
         'SYMLINK_ESCAPE',
@@ -383,7 +363,7 @@ export const secureFs = {
       const real = await realpath(fullPath);
       const worktreeReal = await realpath(worktreePath);
 
-      return isPathWithinWorktree(worktreeReal, real) ? null : real;
+      return isPathWithin(worktreeReal, real) ? null : real;
     } catch {
       // If we can't determine, assume not escaping (file may not exist)
       // NOTE: This makes this method unsuitable as a security gate

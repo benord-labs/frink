@@ -16,6 +16,7 @@ import {
   isNull,
   type SQLWrapper,
 } from 'drizzle-orm';
+import type { FlowRunStatus } from '../../../shared/types/flow';
 import type { SidebarBatchGroup } from '../../../shared/types/flows/sidebar-batch-group';
 import type { BatchSummary } from '../../../shared/types/flows/flow-batch';
 import { getDatabase } from '../db';
@@ -33,6 +34,23 @@ const RUN_HAS_LIVE_CHAT = drizzleSql`EXISTS (SELECT 1 FROM ${chats} WHERE ${chat
   OR ${chats.id} IN (SELECT ${nodeChatId} FROM ${nodeRuns} WHERE ${nodeRuns.flowRunId} = ${flowRuns.id})
   OR ${chats.id} IN (SELECT ${taskChatId} FROM ${tasks} WHERE ${tasks.flowRunId} = ${flowRuns.id})))`;
 
+const countStatus = (status: FlowRunStatus) =>
+  drizzleSql<number>`sum(case when ${flowRuns.status} = ${status} then 1 else 0 end)`.as(
+    `${status}_count`,
+  );
+
+const RUN_TOTALS = {
+  runCount: drizzleSql<number>`count(${flowRuns.id})`.as('run_count'),
+  completedCount: countStatus('completed'),
+  failedCount: countStatus('failed'),
+  runningCount: countStatus('running'),
+  firstAt: drizzleSql<number | null>`min(${flowRuns.createdAt})`.as('first_at'),
+  lastAt: drizzleSql<number | null>`max(${flowRuns.createdAt})`.as('last_at'),
+};
+
+const toIso = (seconds: number | null): string | null =>
+  seconds ? new Date(Number(seconds) * 1000).toISOString() : null;
+
 export async function listBatchSummaries(flowId: string, limit: number): Promise<BatchSummary[]> {
   const db = getDatabase();
 
@@ -40,33 +58,10 @@ export async function listBatchSummaries(flowId: string, limit: number): Promise
   const rows = await db
     .select({
       batchId: flowRuns.batchId,
-      runCount: drizzleSql<number>`count(${flowRuns.id})`.as('run_count'),
-      completedCount:
-        drizzleSql<number>`sum(case when ${flowRuns.status} = 'completed' then 1 else 0 end)`.as(
-          'completed_count',
-        ),
-      failedCount:
-        drizzleSql<number>`sum(case when ${flowRuns.status} = 'failed' then 1 else 0 end)`.as(
-          'failed_count',
-        ),
-      cancelledCount:
-        drizzleSql<number>`sum(case when ${flowRuns.status} = 'cancelled' then 1 else 0 end)`.as(
-          'cancelled_count',
-        ),
-      runningCount:
-        drizzleSql<number>`sum(case when ${flowRuns.status} = 'running' then 1 else 0 end)`.as(
-          'running_count',
-        ),
-      pausedCount:
-        drizzleSql<number>`sum(case when ${flowRuns.status} = 'paused' then 1 else 0 end)`.as(
-          'paused_count',
-        ),
-      pendingCount:
-        drizzleSql<number>`sum(case when ${flowRuns.status} = 'pending' then 1 else 0 end)`.as(
-          'pending_count',
-        ),
-      firstAt: drizzleSql<number | null>`min(${flowRuns.createdAt})`.as('first_at'),
-      lastAt: drizzleSql<number | null>`max(${flowRuns.createdAt})`.as('last_at'),
+      ...RUN_TOTALS,
+      cancelledCount: countStatus('cancelled'),
+      pausedCount: countStatus('paused'),
+      pendingCount: countStatus('pending'),
     })
     .from(flowRuns)
     .innerJoin(flowVersions, eq(flowRuns.flowVersionId, flowVersions.id))
@@ -87,8 +82,8 @@ export async function listBatchSummaries(flowId: string, limit: number): Promise
       errored_count: erroredCount,
       running_count: Number(r.runningCount),
       active_count: activeCount,
-      first_run_at: r.firstAt ? new Date(Number(r.firstAt) * 1000).toISOString() : null,
-      last_activity_at: r.lastAt ? new Date(Number(r.lastAt) * 1000).toISOString() : null,
+      first_run_at: toIso(r.firstAt),
+      last_activity_at: toIso(r.lastAt),
     };
     return [summary];
   });
@@ -107,9 +102,6 @@ export async function listSidebarBatchGroups(
   ];
 }
 
-const toIso = (seconds: number | null): string | null =>
-  seconds ? new Date(Number(seconds) * 1000).toISOString() : null;
-
 async function listBatchGroupRows(
   db: ReturnType<typeof getDatabase>,
   batchIds: string[],
@@ -122,21 +114,7 @@ async function listBatchGroupRows(
       // deterministically. Grouping by batchId alone is correct (the renderer keys its map on batch_id;
       // splitting by flowId would emit duplicate batch_id rows that collide in that map).
       flowName: drizzleSql<string>`min(${flows.name})`.as('flow_name'),
-      runCount: drizzleSql<number>`count(${flowRuns.id})`.as('run_count'),
-      completedCount:
-        drizzleSql<number>`sum(case when ${flowRuns.status} = 'completed' then 1 else 0 end)`.as(
-          'completed_count',
-        ),
-      failedCount:
-        drizzleSql<number>`sum(case when ${flowRuns.status} = 'failed' then 1 else 0 end)`.as(
-          'failed_count',
-        ),
-      runningCount:
-        drizzleSql<number>`sum(case when ${flowRuns.status} = 'running' then 1 else 0 end)`.as(
-          'running_count',
-        ),
-      firstAt: drizzleSql<number | null>`min(${flowRuns.createdAt})`.as('first_at'),
-      lastAt: drizzleSql<number | null>`max(${flowRuns.createdAt})`.as('last_at'),
+      ...RUN_TOTALS,
     })
     .from(flowRuns)
     .innerJoin(flowVersions, eq(flowRuns.flowVersionId, flowVersions.id))

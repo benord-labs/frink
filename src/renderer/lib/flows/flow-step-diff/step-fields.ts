@@ -1,5 +1,5 @@
+import stableStringify from 'fast-json-stable-stringify';
 import { z } from 'zod';
-import { canonicalStringify } from '../../../../shared/lib/canonical-stringify';
 import { flowNodeConfigLabel } from '../../../../shared/lib/flows/flow-change-config-detail';
 import {
   formatModelPickerLabel,
@@ -121,6 +121,11 @@ function isDisplayedKey(key: string): boolean {
   return TEXT_KEYS.has(key) || VALUE_KEYS.has(key);
 }
 
+/** One config value as comparable text; an absent value and null read the same. */
+function configText(node: FlowNode, key: string): string {
+  return stableStringify(node.config?.[key] ?? null);
+}
+
 /** Field rows for one step, one per user-facing label, with display-safe keys claiming it first. */
 export function stepFieldChanges(before: FlowNode, after: FlowNode): StepFieldChange[] {
   const rows: StepFieldChange[] = [];
@@ -132,14 +137,12 @@ export function stepFieldChanges(before: FlowNode, after: FlowNode): StepFieldCh
       after: after.label || NOT_SET,
     });
   }
-  const beforeConfig = before.config ?? {};
-  const afterConfig = after.config ?? {};
-  const keys = [...new Set([...Object.keys(beforeConfig), ...Object.keys(afterConfig)])].sort(
+  const keys = Object.keys({ ...before.config, ...after.config }).sort(
     (a, b) => Number(isDisplayedKey(b)) - Number(isDisplayedKey(a)),
   );
   const labels = new Set<string>();
   for (const key of keys) {
-    if (canonicalStringify(beforeConfig[key]) === canonicalStringify(afterConfig[key])) continue;
+    if (configText(before, key) === configText(after, key)) continue;
     const label = flowNodeConfigLabel(key) ?? 'Other step setup';
     const row = labels.has(label) ? undefined : fieldChange({ key, label, before, after });
     if (!row) continue;

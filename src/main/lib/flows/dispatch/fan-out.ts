@@ -1,8 +1,8 @@
+import { resolveFanOutStructure } from '../../../../shared/lib/compute-fan-out-body-chain';
 import { getDatabase } from '../../db';
 import { getFlowRun } from '../../db/repos/flow-runs';
 import { getVersion } from '../../db/repos/flow-versions';
 import { type FanOutIterationState, saveBodyMembers, saveFanOutState } from '../fan-out-state';
-import { resolveFanOutStructure } from '../graph';
 import type { Dispatcher } from './types';
 
 const MAX_ITERATIONS_CAP = 50;

@@ -1,7 +1,8 @@
 // Picks the tsconfig/jsconfig that owns a file, including solution-style roots and monorepo packages.
 import { statSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import ts from 'typescript';
+import { isPathWithin } from '../platform/path-within';
 import { CONFIG_CANDIDATES } from './constants';
 
 type ParsedConfig = {
@@ -116,14 +117,9 @@ function* configsInDirectory(dir: string): Generator<ParsedConfig> {
   }
 }
 
-export function isWithin(root: string, dir: string): boolean {
-  const rel = relative(root, dir);
-  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-}
-
 function* configsUpTo(projectPath: string, containingFile: string): Generator<ParsedConfig> {
   let dir = dirname(containingFile);
-  while (isWithin(projectPath, dir)) {
+  while (isPathWithin(projectPath, dir)) {
     yield* configsInDirectory(dir);
     const parent = dirname(dir);
     if (parent === dir) return;

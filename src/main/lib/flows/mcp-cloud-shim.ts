@@ -41,20 +41,24 @@ import { commitFlowVersion } from './version-events';
 
 // ============ flows CRUD ============
 
+function summaryOf(version: Awaited<ReturnType<typeof getLatestVersion>>) {
+  const graph =
+    version && typeof version.graph === 'object' && version.graph !== null
+      ? (version.graph as { nodes?: { blockType: string }[] })
+      : null;
+  return {
+    nodeCount: graph?.nodes?.length ?? null,
+    triggerType: graph?.nodes?.[0]?.blockType ?? null,
+  };
+}
+
 export async function listFlows(projectId?: string | null) {
   const db = getDatabase();
   const rows = await listFlowsLocal(db, projectId);
   return Promise.all(
     rows.map(async (row) => {
       const version = await getLatestVersion(db, row.id);
-      const graph =
-        version && typeof version.graph === 'object' && version.graph !== null
-          ? (version.graph as { nodes?: { blockType: string }[] })
-          : null;
-      return toDbFlow(row, {
-        nodeCount: graph?.nodes?.length ?? null,
-        triggerType: graph?.nodes?.[0]?.blockType ?? null,
-      });
+      return toDbFlow(row, summaryOf(version));
     }),
   );
 }
@@ -64,14 +68,7 @@ export async function getFlow(id: string) {
   const row = await getFlowById(db, id);
   if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Flow not found' });
   const version = await getLatestVersion(db, row.id);
-  const graph =
-    version && typeof version.graph === 'object' && version.graph !== null
-      ? (version.graph as { nodes?: { blockType: string }[] })
-      : null;
-  return toDbFlowWithLatestVersion(row, version, {
-    nodeCount: graph?.nodes?.length ?? null,
-    triggerType: graph?.nodes?.[0]?.blockType ?? null,
-  });
+  return toDbFlowWithLatestVersion(row, version, summaryOf(version));
 }
 
 export async function createFlow(input: {

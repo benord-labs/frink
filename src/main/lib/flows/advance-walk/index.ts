@@ -4,6 +4,7 @@
  */
 
 import log from 'electron-log';
+import { resolveFanOutStructure } from '../../../../shared/lib/compute-fan-out-body-chain';
 import { CONDITION_TRUE_RESULT, type NodeOutput } from '../../../../shared/types/flow';
 import type { getDatabase } from '../../db';
 import { cancelRemainingNodeRunsForRun, listNodeRunsForFlowRun } from '../../db/repos/node-runs';
@@ -19,7 +20,6 @@ import {
   type FlowGraphNode,
   type ParsedFlowGraph,
   pickNextTargetNodeId,
-  resolveFanOutStructure,
 } from '../graph';
 import type { RunContext } from './run-context';
 import { type RunFence, setFencedRunStatus } from '../transitions';

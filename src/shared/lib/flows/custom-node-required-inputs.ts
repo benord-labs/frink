@@ -24,21 +24,12 @@ export type { JsonValue } from '../../types/permissions';
  */
 export const RESERVED_INPUT_KEY = 'projectId';
 
-/** The fields of one declared input this check reads. Unlisted manifest keys are ignored. */
-const JSON_VALUE_SCHEMA: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(JSON_VALUE_SCHEMA),
-    z.record(z.string(), JSON_VALUE_SCHEMA),
-  ]),
-);
+const JSON_VALUE_SCHEMA: z.ZodType<JsonValue> = z.json();
 
 /** An `inputs` block is an object of declarations; anything else carries no declarations at all. */
 const INPUTS_BLOCK_SCHEMA = z.record(z.string(), JSON_VALUE_SCHEMA);
 
+/** The fields of one declared input this check reads. Unlisted manifest keys are ignored. */
 const DECLARATION_SCHEMA = z.object({
   type: z.string().optional(),
   required: z.boolean().optional(),

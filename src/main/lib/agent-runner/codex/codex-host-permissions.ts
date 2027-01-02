@@ -1,4 +1,5 @@
 import path from 'node:path';
+import stableStringify from 'fast-json-stable-stringify';
 import { isPlainObject } from '../../../../shared/lib/case-converter';
 import type { CodexApprovalRequest } from './codex-events';
 
@@ -191,7 +192,7 @@ function patchApprovalRequests(
     }
   }
   return [...requests.values()].sort((left, right) =>
-    fingerprint(left).localeCompare(fingerprint(right)),
+    stableStringify(left).localeCompare(stableStringify(right)),
   );
 }
 
@@ -215,25 +216,11 @@ export function mapFrinkHostPermissionRequests(
   ];
 }
 
-function canonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalize);
-  if (!isPlainObject(value)) return value;
-  return Object.fromEntries(
-    Object.entries(value)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, nested]) => [key, canonicalize(nested)]),
-  );
-}
-
-function fingerprint(value: unknown): string {
-  return JSON.stringify(canonicalize(value));
-}
-
 export class CodexHostPermissionDeduper {
   private readonly mcpCalls = new Map<string, ApprovedMcpCall>();
 
   private mcpKey(threadId: string, turnId: string, itemId: string): string {
-    return fingerprint({ threadId, turnId, itemId });
+    return stableStringify({ threadId, turnId, itemId });
   }
 
   remember(request: FrinkHostToolPermissionRequest): void {
@@ -266,7 +253,7 @@ export class CodexHostPermissionDeduper {
       approved.turnId === turnId &&
       approved.server === server &&
       approved.tool === tool &&
-      fingerprint(approved.arguments) === fingerprint(args)
+      stableStringify(approved.arguments) === stableStringify(args)
     );
   }
 

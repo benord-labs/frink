@@ -1,6 +1,7 @@
 /** Rebuilds the previousOutput advance.ts first handed a node, from persisted node_runs. Pure. */
 
 import { z } from 'zod';
+import { resolveFanOutStructure } from '../../../../shared/lib/compute-fan-out-body-chain';
 import type { NodeOutput } from '../../../../shared/types/flow';
 import type { NodeRun } from '../../db/schema';
 import {
@@ -9,7 +10,7 @@ import {
   iterationOutput,
   laneItemOutputs,
 } from '../fan-out';
-import { findNodeById, type ParsedFlowGraph, resolveFanOutStructure } from '../graph';
+import { findNodeById, type ParsedFlowGraph } from '../graph';
 
 export type FanOutLaneScope = { laneIndex: number; parentFanOutNodeRunId: string };
 

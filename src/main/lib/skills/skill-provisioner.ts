@@ -31,7 +31,7 @@ import { existsSync } from 'node:fs';
 import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import log from 'electron-log';
-import { canonicalStringify } from '../../../shared/lib/canonical-stringify';
+import stableStringify from 'fast-json-stable-stringify';
 import { getFrinkSkillsDir } from '../frink-skills-dir';
 import { ensureDirExistsAsync } from '../fs-helpers';
 import { resolveElectronResourcePath } from '../platform/electron-resource-path';
@@ -74,14 +74,14 @@ function tryRequireElectron(): typeof import('electron') | null {
 /**
  * Compare two baseline manifests for "logical equality" — version + the
  * `files` map (sorted keys, all fields). `generatedAt` is excluded because it
- * is derived from `version`. Uses `canonicalStringify` so any future fields
+ * is derived from `version`. Uses `stableStringify` so any future fields
  * added to `BaselineFile` (e.g. `mtime`, `chmod`) are picked up without code
  * changes here.
  */
 function baselinesEqual(a: Baseline, b: Baseline): boolean {
   return (
-    canonicalStringify({ version: a.version, files: a.files }) ===
-    canonicalStringify({ version: b.version, files: b.files })
+    stableStringify({ version: a.version, files: a.files }) ===
+    stableStringify({ version: b.version, files: b.files })
   );
 }
 
@@ -124,8 +124,7 @@ function onlyPreservedDiffer(user: Baseline, shipped: Baseline, preserved: strin
   const keep = new Set(preserved);
   const paths = new Set([...Object.keys(user.files), ...Object.keys(shipped.files)]);
   return [...paths].every(
-    (p) =>
-      keep.has(p) || canonicalStringify(user.files[p]) === canonicalStringify(shipped.files[p]),
+    (p) => keep.has(p) || stableStringify(user.files[p]) === stableStringify(shipped.files[p]),
   );
 }
 

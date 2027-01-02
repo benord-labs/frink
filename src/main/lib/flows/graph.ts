@@ -2,7 +2,6 @@
  * Flow graph traversal helpers — parse + edge lookup + next-node selection.
  */
 
-import { resolveFanOutStructure as resolveSharedFanOutStructure } from '../../../shared/lib/compute-fan-out-body-chain';
 import { CONDITION_TRUE_RESULT } from '../../../shared/types/flow';
 
 export type FlowGraphNode = {
@@ -123,12 +122,4 @@ export function pickNextTargetNodeId(
   }
 
   return outgoing[0].target;
-}
-
-export function resolveFanOutStructure(
-  nodes: FlowGraphNode[],
-  edges: FlowGraphEdge[],
-  fanOutNodeId: string,
-) {
-  return resolveSharedFanOutStructure(nodes, edges, fanOutNodeId);
 }

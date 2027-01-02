@@ -1,4 +1,4 @@
-import { canonicalStringify } from '../../../../shared/lib/canonical-stringify';
+import stableStringify from 'fast-json-stable-stringify';
 import { applyChatOps, patchMessage } from '../../../../shared/lib/mobile-chat-ops';
 import type {
   MobileChatDetail,
@@ -13,7 +13,7 @@ function chatState({ messages, subChatId, ...state }: MobileChatDetail): MobileC
 }
 
 function same<Value>(left: Value, right: Value): boolean {
-  return canonicalStringify(left) === canonicalStringify(right);
+  return stableStringify(left) === stableStringify(right);
 }
 
 /** The text a part gained when it only grew; null for any other change. */

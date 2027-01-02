@@ -1,5 +1,5 @@
+import stableStringify from 'fast-json-stable-stringify';
 import type { UIMessage } from 'ai';
-import { canonicalStringify } from '../../../../shared/lib/canonical-stringify';
 
 type RehydrationCandidate = {
   /** Held on background work between wake bursts. */
@@ -22,10 +22,6 @@ type TransientMessage = UIMessage & {
   inFlight?: boolean;
   isInFlight?: boolean;
 };
-
-function durableValueSignature(value: unknown): string | undefined {
-  return value === undefined ? undefined : canonicalStringify(value);
-}
 
 function hasTransientMessage(messages: UIMessage[]): boolean {
   return messages.some((message) => {
@@ -65,8 +61,8 @@ function hasDurableContentChange(existing: UIMessage[], fetched: UIMessage[]): b
     const current = existing[index];
     return (
       !current ||
-      durableValueSignature(message.parts) !== durableValueSignature(current.parts) ||
-      durableValueSignature(message.metadata) !== durableValueSignature(current.metadata)
+      stableStringify(message.parts) !== stableStringify(current.parts) ||
+      stableStringify(message.metadata) !== stableStringify(current.metadata)
     );
   });
 }

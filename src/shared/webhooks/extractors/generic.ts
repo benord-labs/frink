@@ -11,18 +11,8 @@ import type { PayloadExtractor, WebhookEventData } from './types';
 type JsonValue = string | number | boolean | null | ReadonlyArray<JsonValue> | JsonObject;
 export type JsonObject = { readonly [key: string]: JsonValue };
 
-const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(jsonValue),
-    z.record(z.string(), jsonValue),
-  ]),
-);
 /** What `JSON.parse` yields for an object body; the receiver narrows its parse through it. */
-export const jsonObject: z.ZodType<JsonObject> = z.record(z.string(), jsonValue);
+export const jsonObject: z.ZodType<JsonObject> = z.record(z.string(), z.json());
 
 function isJsonObject(value: JsonValue | undefined): value is JsonObject {
   return value instanceof Object && !Array.isArray(value);
