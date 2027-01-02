@@ -2,13 +2,8 @@ import { z } from 'zod';
 import type { BrowserToolName } from '../../../../shared/lib/browser/tool-names';
 import { BROWSER_VIEWPORT_PRESET_IDS } from '../../../../shared/lib/browser/viewport-presets';
 import type { EmulationPatch } from '../../../../shared/types/browser';
+import { browserLoginInputSchema, pageId } from './owner-schemas';
 
-const pageId = z
-  .string()
-  .min(1)
-  .max(64)
-  .optional()
-  .describe('A pageId from browser_status. Default: your own page in this chat.');
 const ref = z
   .string()
   .regex(/^e\d{1,9}$/)
@@ -281,14 +276,14 @@ export const browserSnapshotInputSchema = z.strictObject({
     .min(1)
     .max(200)
     .optional()
-    .describe('Only lines containing this text, with their ancestors. Add fullText to search long text whole.'),
+    .describe(
+      'Only lines containing this text, with their ancestors. Add fullText to search long text whole.',
+    ),
   fullText: z
     .boolean()
     .optional()
     .describe('Each text whole, up to 4,000 characters, instead of cut with … at 100.'),
 });
-
-export const browserLoginInputSchema = z.strictObject({ pageId });
 
 export const browserScreenshotInputSchema = z.strictObject({
   pageId,
@@ -459,7 +454,7 @@ export const BROWSER_TOOL_DEFINITIONS: readonly BrowserToolDefinition[] = [
   ),
   actTool(
     'browser_login',
-    'Sign in on a page that shows a login form. Frink uses the login the user saved for that site, or asks them for it in its own popup, and types it into the form and sends it. You never see it. Use it for every login page, and never type a password with browser_act or ask for one in the chat. It can take a minute.',
+    'Sign in on a page that shows a login form, or give a page the new password it asks for, as when you make an account for the user. Frink uses the login the user saved for that site, or asks them in its own popup, and types it into the form and sends it. You never see it. For a new password, set newPassword and fill in the rest of the form first. Use it for every page that asks for a password, and never type one with browser_act or ask for one in the chat. It can take a minute.',
     browserLoginInputSchema,
   ),
   readTool(

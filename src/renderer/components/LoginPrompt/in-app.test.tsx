@@ -54,6 +54,8 @@ it('asks for a login over whatever page is open', async () => {
     resembles: null,
     sendsTo: null,
     isLocal: false,
+    isNew: false,
+    replaces: false,
     asksUsername: true,
     hasFailed: false,
     canSave: true,

@@ -42,6 +42,8 @@ function ask(): string {
     resembles: null,
     sendsTo: null,
     isLocal: false,
+    isNew: false,
+    replaces: false,
     asksUsername: true,
     hasFailed: false,
     canSave: true,

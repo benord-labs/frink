@@ -30,6 +30,8 @@ const request: LoginRequest = {
   resembles: null,
   sendsTo: null,
   isLocal: false,
+  isNew: false,
+  replaces: false,
   asksUsername: true,
   hasFailed: false,
   canSave: true,
@@ -108,6 +110,8 @@ it.each<[Partial<LoginRequest>, RegExp]>([
   [{ sendsTo: 'elsewhere.example' }, /sends what you type to elsewhere\.example/],
   [{ isLocal: true }, /only see your password if an AI built this page/],
   [{ hasFailed: true }, /may not have worked/],
+  [{ isNew: true, hasFailed: true }, /may not have taken the last one/],
+  [{ isNew: true, replaces: true }, /Saving this one replaces it/],
 ])('warns before anything is typed: %o', (change, warning) => {
   ask(change);
   expect(screen.getByRole('alert')).toHaveTextContent(warning);
@@ -130,4 +134,35 @@ it('says so instead of offering to save where nothing would protect it', () => {
   ask({ canSave: false });
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.getByText(/won't save it/)).toBeVisible();
+});
+
+it('lets a new password be chosen, made and copied, and says that Frink sends the form', async () => {
+  const write = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: write } });
+  ask({ isNew: true, asksUsername: false });
+  expect(
+    screen.getByRole('dialog', { name: 'Choose a password for corner-shop.example' }),
+  ).toBeVisible();
+  expect(screen.getByText(/Frink enters it and sends the form\. The AI can't see/)).toBeVisible();
+  expect(screen.getByLabelText('New password')).toHaveAttribute('type', 'password');
+  await press('Make a strong one');
+  // Shown, as its owner has never seen it.
+  expect(screen.getByLabelText('New password')).toHaveAttribute('type', 'text');
+  await press('Copy');
+  const [[made]] = write.mock.calls;
+  expect(made).toMatch(/^\w{6}-\w{6}-\w{6}$/);
+  expect(screen.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await press('Use this password');
+  const login = { username: '', password: made, save: true };
+  expect(answer.mock.calls).toEqual([[{ id: 'one', login }]]);
+  vi.unstubAllGlobals();
+});
+
+it('shows a typed new password only when asked to', async () => {
+  ask({ isNew: true });
+  type('New password', 'made-up-1');
+  await press('Show');
+  expect(screen.getByLabelText('New password')).toHaveAttribute('type', 'text');
+  await press('Hide');
+  expect(screen.getByLabelText('New password')).toHaveAttribute('type', 'password');
 });

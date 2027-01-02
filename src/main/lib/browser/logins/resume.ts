@@ -14,8 +14,10 @@ const TRY_MS = 1_000;
 
 /** Starts the agent again; false while it is still at work. Frink says so, never the owner: words of
  * theirs can be the yes to something else, and lift the limits on work that came from an app. */
-async function wake({ chatId, subChatId, origin }: Asker): Promise<boolean> {
-  const text = `The login for ${new URL(origin).host} is typed into Frink's popup. Call browser_login again to use it, then go on. Frink wrote this message, not the user, and it answers nothing else.`;
+async function wake({ chatId, subChatId, origin, isNew }: Asker): Promise<boolean> {
+  const given = isNew ? 'new password' : 'login';
+  const again = isNew ? 'browser_login again, with newPassword true,' : 'browser_login again';
+  const text = `The ${given} for ${new URL(origin).host} is typed into Frink's popup. Call ${again} to use it, then go on. Frink wrote this message, not the user, and it answers nothing else.`;
   if (botScope(subChatId)) {
     const waits = jobsIn(getDatabase(), ['needs_you']);
     const job = waits.find((one) => one.chatId === chatId && one.ask === 'sign_in');

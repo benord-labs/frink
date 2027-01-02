@@ -12,10 +12,11 @@ import {
   DialogDescription,
   DialogTitle,
 } from '../ui/dialog';
+import { NewPassword } from './NewPassword';
 
 /** What to check before typing, the most serious first. */
 function warningsOf(request: LoginRequest): string[] {
-  const { host, resembles, sendsTo, isLocal, hasFailed } = request;
+  const { host, resembles, sendsTo, isLocal, hasFailed, isNew, replaces } = request;
   return [
     ...(resembles
       ? [`Check the address. You saved a login for ${resembles}, and this is ${host}.`]
@@ -29,8 +30,32 @@ function warningsOf(request: LoginRequest): string[] {
           'This page runs on your computer. The AI can only see your password if an AI built this page. If so, use a test password, not a real one.',
         ]
       : []),
-    ...(hasFailed ? ['The last login may not have worked. Check it and type it again.'] : []),
+    ...(hasFailed
+      ? [
+          isNew
+            ? 'The site may not have taken the last one. A longer one, or one with a number and a symbol, often works.'
+            : 'The last login may not have worked. Check it and type it again.',
+        ]
+      : []),
+    ...(replaces ? ['You saved a login for this site before. Saving this one replaces it.'] : []),
   ];
+}
+
+function Heading({ request }: { request: LoginRequest }): ReactElement {
+  const { askedBy, host, isLocal, isNew } = request;
+  return (
+    <CanvasDialogHeader className="space-y-2">
+      <DialogTitle className="break-all">
+        {isNew ? 'Choose a password for' : 'Sign in to'} {host}
+      </DialogTitle>
+      <DialogDescription>
+        {isNew
+          ? `${askedBy} needs a new password here. Once you choose one, Frink enters it and sends the form.`
+          : `${askedBy} needs to sign in here. Type your login below and Frink enters it for you.`}
+        {isLocal ? null : " The AI can't see your password."}
+      </DialogDescription>
+    </CanvasDialogHeader>
+  );
 }
 
 function LoginForm({ request }: { request: LoginRequest }): ReactElement {
@@ -68,13 +93,7 @@ function LoginForm({ request }: { request: LoginRequest }): ReactElement {
       onEscapeKeyDown={() => void answer(null)}
     >
       <form onSubmit={submit}>
-        <CanvasDialogHeader className="space-y-2">
-          <DialogTitle className="break-all">Sign in to {request.host}</DialogTitle>
-          <DialogDescription>
-            {request.askedBy} needs to sign in here. Type your login below and Frink enters it for
-            you.{request.isLocal ? null : " The AI can't see your password."}
-          </DialogDescription>
-        </CanvasDialogHeader>
+        <Heading request={request} />
         <CanvasDialogBody className="space-y-3">
           {warningsOf(request).map((warning) => (
             <p key={warning} role="alert" className="text-sm text-warning">
@@ -95,18 +114,27 @@ function LoginForm({ request }: { request: LoginRequest }): ReactElement {
               />
             </label>
           ) : null}
-          <label htmlFor={`${id}-password`} className="block space-y-1 text-sm">
-            <span>Password</span>
-            <Input
-              id={`${id}-password`}
-              type="password"
+          {request.isNew ? (
+            <NewPassword
               autoFocus={!request.asksUsername}
-              autoComplete="off"
               disabled={busy}
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={setPassword}
             />
-          </label>
+          ) : (
+            <label htmlFor={`${id}-password`} className="block space-y-1 text-sm">
+              <span>Password</span>
+              <Input
+                id={`${id}-password`}
+                type="password"
+                autoFocus={!request.asksUsername}
+                autoComplete="off"
+                disabled={busy}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
+          )}
           {request.canSave ? (
             <label htmlFor={`${id}-save`} className="flex items-center gap-2 text-sm">
               <Checkbox
@@ -139,7 +167,7 @@ function LoginForm({ request }: { request: LoginRequest }): ReactElement {
             Not now
           </Button>
           <Button type="submit" size="sm" disabled={busy || !isReady}>
-            Sign in
+            {request.isNew ? 'Use this password' : 'Sign in'}
           </Button>
         </CanvasDialogFooter>
       </form>

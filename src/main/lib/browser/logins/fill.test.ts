@@ -25,6 +25,8 @@ interface FakeCdp {
 /** What the site shows: one screen after the other, each a new document. */
 let screens: FormState[];
 let asked: FormAsk['do'][];
+/** The page shows a new password only to who says it is one. */
+let isUnmarked: boolean;
 let isEcho: boolean;
 /** How often the page has the password in a field when that is emptied. */
 let puts: number;
@@ -103,6 +105,7 @@ function answer(ask: FormAsk): FormState {
   if (ask.do === 'echoes') return isEcho ? 'sent' : 'none';
   if (ask.do === 'clear')
     return asked.filter((one) => one === 'clear').length > puts ? 'none' : 'password';
+  if (isUnmarked && ask.do === 'look' && !ask.isNew) return 'both';
   if (ask.do !== 'fill') return screens[0];
   if (leavesFor) {
     const { requestPaused } = pausedAt(leavesFor);
@@ -130,6 +133,7 @@ beforeEach(() => {
   looks = [];
   events.clear();
   isEcho = false;
+  isUnmarked = false;
   puts = 0;
   filling = 'sent';
   Object.assign(cdp, { navGen: 1, loading: false, pendingDialog: null });
@@ -172,7 +176,7 @@ afterEach(() => {
   forgetScrubForTests();
 });
 
-const run = () => signIn(page, SITE, LOGIN, new AbortController().signal);
+const run = (isNew?: boolean) => signIn(page, SITE, LOGIN, new AbortController().signal, isNew);
 
 describe('signing in to a page', () => {
   it.each<[string, FormState[]]>([
@@ -184,12 +188,44 @@ describe('signing in to a page', () => {
     ['wrong', ['both', 'both']],
     ['wrong', ['both', 'refused']],
     ['wrong', ['username', 'username']],
-    // Both of these can follow a wrong login, so it is not kept as one that works.
+    // Each of these can follow a wrong login, so it is not kept as one that works.
     ['new', ['both', 'new']],
     ['new', ['username', 'new']],
+    ['several', ['both', 'several']],
   ])('ends as %s after the screens %s', async (end, shown) => {
     screens = [...shown];
     expect(await run()).toBe(end);
+  });
+
+  it.each<[string, FormState[], boolean]>([
+    ['sent', ['new', 'none'], false],
+    // The page to sign in on often follows.
+    ['sent', ['new', 'both'], false],
+    ['code', ['new', 'code'], false],
+    ['wrong', ['new', 'new'], false],
+    ['wrong', ['new', 'unfinished'], false],
+    ['wrong', ['new', 'refused'], false],
+    ['unclear', ['new', 'new'], true],
+    ['unclear', ['new', 'several'], false],
+  ])('with a new password, ends as %s after the screens %s', async (end, shown, unmarked) => {
+    screens = [...shown];
+    isUnmarked = unmarked;
+    expect(await run(true)).toBe(end);
+  });
+
+  it.each([
+    [undefined, 'unclear'],
+    [true, 'sent'],
+  ])('reads a login form in place of one marked new, called new: %s, as %s', async (isNew, end) => {
+    screens = ['new'];
+    looks = ['both'];
+    expect(await run(isNew)).toBe(end);
+  });
+
+  it('types no new password in a form that became unfinished', async () => {
+    screens = ['new'];
+    filling = 'unfinished';
+    expect(await run(true)).toBe('unfinished');
   });
 
   it.each([

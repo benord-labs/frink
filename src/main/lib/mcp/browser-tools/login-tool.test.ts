@@ -29,7 +29,13 @@ vi.mock('electron', () => ({
 const SITE = 'https://shop.example';
 const CTX = { executionId: 'x1', chatId: 'c1', subChatId: 's1', mode: 'agent' as const };
 const LOGIN = { username: 'sam', password: 'hunter-22', sendsTo: SITE };
-const JOB = { ...CTX, systemPrompt: '', apps: [], sites: new Set([SITE]), files: new Set<string>() };
+const JOB = {
+  ...CTX,
+  systemPrompt: '',
+  apps: [],
+  sites: new Set([SITE]),
+  files: new Set<string>(),
+};
 
 type Page = runtime.PageEnv['page'];
 let db: TestDb;
@@ -90,9 +96,12 @@ afterEach(() => {
   resetBotScopesForTests();
 });
 
-const call = async (ctx: Partial<runtime.BrowserToolContext> = {}): Promise<string> => {
+const call = async (
+  ctx: Partial<runtime.BrowserToolContext> = {},
+  input: Parameters<typeof browserLogin>[0] = {},
+): Promise<string> => {
   // SAFETY: openPageEnv is the only reader of the dependencies.
-  const result = await browserLogin({}, { ...CTX, ...ctx }, {} as runtime.BrowserToolDeps);
+  const result = await browserLogin(input, { ...CTX, ...ctx }, {} as runtime.BrowserToolDeps);
   return JSON.stringify(result);
 };
 const typeIn = async (login: { save?: boolean } | null = {}) => {
@@ -223,6 +232,96 @@ describe('browser_login', () => {
   });
 });
 
+describe('a page that makes a password', () => {
+  const NEW = 'made-up-new-1';
+  const choose = async (username = '') => {
+    await vi.waitFor(() => expect(shown[0]).toMatchObject({ isNew: true }));
+    answerRequest(shown[0].id, { username, password: NEW, save: true });
+  };
+  beforeEach(() => look.mockResolvedValue({ state: 'new', sendsTo: SITE, username: 'kim' }));
+
+  it('gets one the owner chooses, which is saved with the name the page has', async () => {
+    const answer = call({}, { newPassword: true });
+    await vi.waitFor(() => expect(shown[0]).toMatchObject({ asksUsername: false }));
+    await choose();
+    const told = await answer;
+    expect(told).toMatch('typed the new password');
+    expect(told).not.toMatch(NEW);
+    expect(look.mock.calls[0]?.[2]).toBe(true);
+    expect(signIn.mock.calls[0]?.[4]).toBe(true);
+    expect(readLogin(db, SITE)).toEqual({ username: 'kim', password: NEW, sendsTo: SITE });
+  });
+
+  it.each([
+    ['is kept', null, NEW],
+    ['replaces none that is saved', LOGIN, LOGIN.password],
+  ])('%s when it is stopped while the site answers', async (_, saved, kept) => {
+    if (saved) saveLogin(db, SITE, saved);
+    signIn.mockRejectedValue(new Error('stopped'));
+    const answer = call({}, { newPassword: true });
+    await choose();
+    await expect(answer).rejects.toThrow('stopped');
+    expect(readLogin(db, SITE)).toMatchObject({ password: kept });
+  });
+
+  it('asks for the name as well where the page has none', async () => {
+    look.mockResolvedValue({ state: 'new', sendsTo: SITE });
+    const answer = call();
+    await vi.waitFor(() => expect(shown[0]).toMatchObject({ asksUsername: true }));
+    await choose('sam');
+    await answer;
+    expect(readLogin(db, SITE)).toMatchObject({ username: 'sam' });
+  });
+
+  it('never gets a saved login, and says that a new one takes its place', async () => {
+    saveLogin(db, SITE, LOGIN);
+    const answer = call();
+    await vi.waitFor(() => expect(shown[0]).toMatchObject({ replaces: true }));
+    await choose();
+    await answer;
+    expect(readLogin(db, SITE)).toMatchObject({ password: NEW });
+  });
+
+  it.each([
+    ['unclear', false, NEW],
+    ['slow', false, NEW],
+    ['unclear', true, LOGIN.password],
+    ['wrong', true, LOGIN.password],
+  ] as const)('after %s, with one saved before: %s, has %s saved', async (end, hadOne, kept) => {
+    if (hadOne) saveLogin(db, SITE, LOGIN);
+    signIn.mockResolvedValue(end);
+    const answer = call();
+    await choose();
+    await answer;
+    expect(readLogin(db, SITE)?.password).toBe(kept);
+  });
+
+  it('that took none does not keep a saved login from being used', async () => {
+    saveLogin(db, SITE, LOGIN);
+    signIn.mockResolvedValueOnce('wrong');
+    const answer = call();
+    await choose();
+    expect(await answer).toMatch('did not take the new password');
+    look.mockResolvedValue({ state: 'both', sendsTo: SITE });
+    expect(await call()).toMatch('Frink typed the login');
+  });
+
+  it('has the rest of its form filled in first, and stays ready meanwhile', async () => {
+    look.mockResolvedValue({ state: 'unfinished', sendsTo: SITE, username: '' });
+    expect(await call()).toMatch('Fill in everything except the password');
+    expect(ready).toHaveBeenCalledOnce();
+    expect(shown).toEqual([]);
+    expect(stopWaiting).not.toHaveBeenCalled();
+  });
+
+  it('tells an agent that stopped waiting to ask for a new one again', async () => {
+    LOGIN_TIMING.waitMs = 10;
+    expect(await call()).toMatch('browser_login again with newPassword true');
+    await choose();
+    expect(await call()).toMatch('typed the new password');
+  });
+});
+
 describe('a page that was loaded again to be safe', () => {
   beforeEach(() => ready.mockResolvedValue(true));
 
@@ -242,7 +341,7 @@ describe('a page that was loaded again to be safe', () => {
 
   it.each([
     ['none', 'Open the form again, then call browser_login'],
-    ['new', 'makes or changes a password'],
+    ['several', 'call browser_login again with newPassword true'],
   ] as const)('asks for nothing when it then shows %s', async (state, said) => {
     look
       .mockResolvedValueOnce({ state: 'both', sendsTo: SITE })
@@ -339,7 +438,7 @@ describe('where no login goes', () => {
     expect(readLogin(db, SITE)).toBeNull();
   });
 
-  it.each(['new', 'code', 'none', 'moved'] as const)('a page that shows %s', async (state) => {
+  it.each(['several', 'code', 'none', 'moved'] as const)('a page that shows %s', async (state) => {
     look.mockResolvedValue({ state, sendsTo: SITE });
     expect(await call()).toMatch('"isError":true');
   });

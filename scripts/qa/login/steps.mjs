@@ -5,7 +5,7 @@ import { PASSWORD, USER } from './site.mjs';
 /** The ways through Frink's window that both login flows take. */
 export function stepsOn(page) {
   const box = page.locator('[role="textbox"][contenteditable="true"]').last();
-  const popup = page.getByRole('dialog', { name: /^Sign in to / });
+  const popup = page.getByRole('dialog', { name: /^(Sign in to|Choose a password for) / });
   const say = async (text) => {
     await box.click();
     await page.keyboard.insertText(text);
