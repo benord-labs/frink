@@ -1,4 +1,5 @@
 import { Button } from '@benord-labs/frink-primitives';
+import { useRef } from 'react';
 import {
   Check,
   Copy,
@@ -10,6 +11,7 @@ import {
   RotateCcw,
   Search,
   SquareCode,
+  TextSearch,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -44,6 +46,7 @@ type BrowserMenuProps = {
   canReopen?: boolean;
   emulation: EmulationState;
   actions: BrowserActions;
+  onFind: () => void;
 };
 
 type ChoiceProps = { label: string; selected: boolean; onSelect: () => void };
@@ -124,7 +127,10 @@ export function BrowserMenu({
   canReopen = false,
   emulation,
   actions,
+  onFind,
 }: BrowserMenuProps) {
+  /** What gives a field the keyboard waits, as a closing menu hands it back to its button. */
+  const afterClose = useRef<(() => void) | null>(null);
   const web = page.url.startsWith('http');
   const viewport = emulation.viewport ? viewportPresetId(emulation.viewport) : null;
   return (
@@ -140,12 +146,23 @@ export function BrowserMenu({
           <Ellipsis className="size-4" aria-hidden />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent
+        align="end"
+        className="w-56"
+        onCloseAutoFocus={(event) => {
+          if (!afterClose.current) return;
+          event.preventDefault();
+          afterClose.current();
+          afterClose.current = null;
+        }}
+      >
         <Action
           icon={Plus}
           command="new-page"
           label={pageCount >= MAX_BROWSER_PAGES ? 'New page (closes an old one)' : 'New page'}
-          onSelect={() => actions.openPage()}
+          onSelect={() => {
+            afterClose.current = actions.openPage;
+          }}
         />
         <Action
           icon={RotateCcw}
@@ -153,6 +170,14 @@ export function BrowserMenu({
           label="Reopen closed page"
           disabled={!canReopen}
           onSelect={() => actions.reopenPage()}
+        />
+        <Action
+          icon={TextSearch}
+          command="find"
+          label="Find on this page"
+          onSelect={() => {
+            afterClose.current = onFind;
+          }}
         />
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs">Screen size</DropdownMenuLabel>

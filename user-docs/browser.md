@@ -27,6 +27,8 @@ When no page is open, the tab shows an address field and the dev servers running
 
 The toolbar has back, forward, reload, the address field, a red error count, **Pick elements**, **Edit the page**, **Screenshot** and a **⋯** menu. **⌘L / Ctrl+L** jumps to the address field and **⌘R / Ctrl+R** reloads the page.
 
+To find words on a page, press **⌘F / Ctrl+F** or choose **⋯** → **Find on this page**. A row under the toolbar shows how many matches there are. **Enter** goes to the next one, **Shift+Enter** to the one before, and **Esc** closes the row.
+
 **Full screen** in the toolbar fills the Frink window with this browser, keeping your page, picks and edits in place. Click **Exit full screen**, or press **Esc** in Frink's controls after closing any menu or finishing a pick or edit; switching chats or opening another Frink page ends full screen too.
 
 A chat can have up to 6 pages, shown as tabs above the page once there are two. Open more from **⋯** → **New page**. When you open a seventh, a page closes to make room: one that is asleep if there is one, and one the agent opened and has finished with before one of yours, starting with the page unused for longest. Frink never closes the page you're looking at, one the agent is using, one you took over, one playing sound, or a loaded page that you or the agent typed in; if that leaves none, it asks you to close one. A page you haven't looked at for a while goes to sleep to save memory, and later closes; it opens again at the same address when you come back to it. A chat's pages also come back after you restart Frink. They load when you or the agent next use them.
@@ -39,6 +41,7 @@ While you use the browser, with the cursor in the page, the address field or the
 | Close the page | **⌘W** | **Ctrl+W** |
 | Reopen the page you closed | **⇧⌘T** | **Ctrl+Shift+T** |
 | Next page, previous page | **⌃Tab**, **⌃⇧Tab** | **Ctrl+Tab**, **Ctrl+Shift+Tab** |
+| Find on the page | **⌘F** | **Ctrl+F** |
 | Back, forward | **⌘[**, **⌘]** | **Alt+←**, **Alt+→** |
 
 Anywhere else, such as the message box or a terminal, these keys do what they always did. A page the agent is using doesn't close with the key; wait for it to finish first.

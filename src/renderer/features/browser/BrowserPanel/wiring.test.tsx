@@ -167,6 +167,24 @@ describe('BrowserPanel', () => {
       expect(screen.getByRole('combobox')).toHaveFocus();
     });
 
+    it('open the find row, whose search goes to the page shown', async () => {
+      showPanel(STATE);
+      press('f');
+      const field = screen.getByRole('textbox', { name: 'Find on this page' });
+      expect(field).toHaveFocus();
+      fireEvent.change(field, { target: { value: 'price' } });
+      await waitFor(() => expect(sent()).toEqual(['browser.find']));
+      const search = { chatId: 'c1', pageId: 'p1', text: 'price', forward: true };
+      expect(mutations()[0]?.input).toEqual(superjson.serialize(search));
+
+      // An agent shows another page: the row goes, and its key still opens one there.
+      const other = { ...STATE.pages[0], pageId: 'p2' };
+      showState({ ...STATE, pages: [...STATE.pages, other], activePageId: 'p2' });
+      expect(field).not.toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: 'f', code: 'KeyF', ctrlKey: true });
+      expect(screen.getByRole('textbox', { name: 'Find on this page' })).toHaveFocus();
+    });
+
     it('stay with the browser once its last page is closed', async () => {
       const closeChatTab = vi.fn();
       window.addEventListener('keydown', closeChatTab);

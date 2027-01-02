@@ -17,7 +17,7 @@ let presses = 0;
 
 /** Runs one key, then hands the keyboard to the page shown. */
 async function runKey(
-  command: BrowserKeyCommand,
+  command: Exclude<BrowserKeyCommand, 'find'>,
   chatId: string,
   actions: BrowserActions,
 ): Promise<void> {
@@ -37,6 +37,7 @@ export function useTabCommands(
   page: BrowserPageState | null,
   actions: BrowserActions,
   focusAddress: () => void,
+  onFind: () => void,
 ): void {
   const pageId = page?.pageId;
   const isBlank = page !== null && (page.url === '' || page.url === 'about:blank');
@@ -44,8 +45,9 @@ export function useTabCommands(
     if (pageId && isBlank && takeAddressFocusRequest(chatId)) focusAddress();
   }, [chatId, pageId, isBlank, focusAddress]);
   const onKey = useCallback(
-    (command: BrowserKeyCommand) => void runKey(command, chatId, actions),
-    [actions, chatId],
+    (command: BrowserKeyCommand) =>
+      command === 'find' ? onFind() : void runKey(command, chatId, actions),
+    [actions, chatId, onFind],
   );
   useBrowserKeys(chatId, isActive, onKey);
 }

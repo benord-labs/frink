@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserPageState, DevServerTarget } from '../../../../shared/types/browser';
@@ -87,6 +87,7 @@ function renderToolbar(current: BrowserPageState, actions = fakeActions(), picke
       actions={actions}
       picker={picker}
       onStopEditing={vi.fn()}
+      onFind={vi.fn()}
     />,
   );
   return actions;
@@ -110,6 +111,7 @@ describe('BrowserToolbar', () => {
           onStopEditing={vi.fn()}
           fullScreen={fullScreen}
           onToggleFullScreen={toggle}
+          onFind={vi.fn()}
         />
       </TooltipProvider>
     );
@@ -182,13 +184,27 @@ describe('BrowserToolbar', () => {
 describe('BrowserMenu', () => {
   const openMenu = (canReopen: boolean) => {
     const actions = fakeActions();
-    const menu = { page: page(), pageCount: 1, emulation: {}, actions };
+    const menu = { page: page(), pageCount: 1, emulation: {}, actions, onFind: vi.fn() };
     wrap(<BrowserMenu {...menu} canReopen={canReopen} />);
     fireEvent.keyDown(screen.getByRole('button', { name: 'More browser options' }), {
       key: 'Enter',
     });
     return actions;
   };
+
+  it('leaves the cursor in the address of a new page that shows at once', async () => {
+    const actions = fakeActions();
+    actions.openPage.mockImplementation(() => screen.getByRole('combobox').focus());
+    renderToolbar(page(), actions);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More browser options' }), {
+      key: 'Enter',
+    });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New page' }));
+    // Long enough for a closing menu to give the keyboard to its button.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(actions.openPage).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('combobox')).toHaveFocus();
+  });
 
   it('brings back a closed page, and offers it only once one was closed', () => {
     const actions = openMenu(true);

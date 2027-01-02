@@ -13,6 +13,7 @@ const BROWSER_KEYS = [
   { mac: 'ctrl+shift+tab', other: 'ctrl+shift+tab', command: 'previous-page' },
   { mac: 'cmd+[', other: 'alt+arrowleft', command: 'back' },
   { mac: 'cmd+]', other: 'alt+arrowright', command: 'forward' },
+  { mac: 'cmd+f', other: 'ctrl+f', command: 'find' },
 ] as const;
 
 export type BrowserKeyCommand = (typeof BROWSER_KEYS)[number]['command'];

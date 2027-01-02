@@ -38,6 +38,7 @@ type BrowserToolbarProps = {
   addressRef?: Ref<HTMLInputElement>;
   fullScreen?: boolean;
   onToggleFullScreen?: () => void;
+  onFind: () => void;
 };
 
 const withKey = (label: string, command: BrowserKeyCommand) => (
@@ -113,6 +114,7 @@ export function BrowserToolbar({
   addressRef,
   fullScreen,
   onToggleFullScreen,
+  onFind,
 }: BrowserToolbarProps) {
   const { pageId } = page;
   return (
@@ -160,6 +162,7 @@ export function BrowserToolbar({
         canReopen={canReopen}
         emulation={emulation}
         actions={actions}
+        onFind={onFind}
       />
       <FullScreenButton fullScreen={fullScreen} onToggleFullScreen={onToggleFullScreen} />
     </div>
