@@ -12,12 +12,17 @@ export function stillAllowed({ sourceKind, sourceId, sites }: BotJobRow): boolea
   return sites.every((site) => rule.sites.includes(site));
 }
 
-/** What a job may do. One that only reads just gets the app tools that say they do. */
+/** What a job may do. A look of its own, or a job on any site, just gets the app tools that say they
+ * read. A task that only reads on its sites keeps its apps whole: the owner said yes to those by name. */
 export async function limitsOf(
-  job: Pick<BotJobRow, 'apps' | 'sites' | 'sourceKind' | 'key'>,
-): Promise<Pick<BotScope, 'apps' | 'sites' | 'isLook' | 'isSignedOut'>> {
+  job: Pick<BotJobRow, 'apps' | 'sites' | 'sourceKind' | 'key' | 'onlyReads'>,
+): Promise<Pick<BotScope, 'apps' | 'sites' | 'isLook' | 'isSignedOut' | 'onlyReads'>> {
   const { apps, sites } = job;
-  const ways = { isLook: lookNumber(job) > 0, isSignedOut: isSignedOut(job) };
+  const ways = {
+    isLook: lookNumber(job) > 0,
+    isSignedOut: isSignedOut(job),
+    onlyReads: job.onlyReads,
+  };
   if (sites !== 'any' && !ways.isLook) return { ...ways, apps, sites: new Set(sites) };
   const reading = apps.map(async ({ appId }) => ({
     appId,

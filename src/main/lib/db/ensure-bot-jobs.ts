@@ -34,6 +34,7 @@ export function ensureBotJobsTable(dbInstance: NodeSqliteDatabase): void {
       about text,
       seen_at integer,
       wrote_at integer,
+      only_reads integer DEFAULT false NOT NULL,
       FOREIGN KEY (chat_id) REFERENCES chats(id) ON UPDATE no action ON DELETE set null
     );
     CREATE UNIQUE INDEX IF NOT EXISTS bot_jobs_source_key_idx ON bot_jobs (source_id, key);
@@ -51,6 +52,7 @@ export function ensureBotJobsTable(dbInstance: NodeSqliteDatabase): void {
     about: 'text',
     seen_at: 'integer',
     wrote_at: 'integer',
+    only_reads: 'integer DEFAULT false NOT NULL',
   };
   for (const [column, type] of Object.entries(added)) {
     if (hasColumn.get(column)) continue;

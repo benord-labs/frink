@@ -30,6 +30,8 @@ export const botJobs = sqliteTable(
     said: text('said').$type<BotSay>(),
     apps: text('apps', { mode: 'json' }).$type<BotJobApp[]>().notNull(),
     sites: text('sites', { mode: 'json' }).$type<BotSites>().notNull(),
+    /** It can change nothing on its sites, whatever its instructions say. */
+    onlyReads: integer('only_reads', { mode: 'boolean' }).notNull().default(false),
     /** Real paths the browser may attach. */
     files: text('files', { mode: 'json' }).$type<string[]>().notNull(),
     state: text('state').$type<BotJobState>().notNull(),

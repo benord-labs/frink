@@ -95,7 +95,7 @@ describe('the sites the instructions rule out', () => {
     saveMemory(host.db, 'Basar nein danke');
     host.means = () => 'bazaar.example';
     const job = { sites: 'any', sourceKind: 'routine', key: 'lamp' } as const;
-    const { sites } = await limitsOf({ ...job, apps: [] });
+    const { sites } = await limitsOf({ ...job, apps: [], onlyReads: false });
     if (!('except' in sites)) throw new Error('not any site');
     expect([BAZAAR, SHOP].map(sites.except)).toEqual([true, false]);
   });

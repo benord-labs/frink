@@ -1,4 +1,4 @@
-import type { BotNewsWhen } from '../../../../shared/types/bot';
+import type { BotNewsWhen, BotRoutineWhen } from '../../../../shared/types/bot';
 import { findApp, isWork, tellsOf } from '../../apps/installed';
 
 /** Whether the bot starts on this news by itself, as it is something the owner gave it to do. */
@@ -23,3 +23,10 @@ export function whenSays(when: BotNewsWhen): string {
   if (words !== when.words) return `${app.name} changed, so ask me for this again`;
   return `When ${app.name} says: ${words}${mayTell(when) ? '' : ' (turned off)'}`;
 }
+
+/** Whether two tasks start on the same news of the same app, in the same words. */
+export const isSameNews = (one: BotRoutineWhen | undefined, other: BotNewsWhen): boolean =>
+  one?.kind === 'event' &&
+  one.appId === other.appId &&
+  one.event === other.event &&
+  one.words === other.words;

@@ -86,6 +86,10 @@ const NAMED_SITES =
 const ANY_SITE =
   '\n\nYou may look at any public site, but only to read: go to pages and scroll, and change nothing. Never go to a site the standing instructions rule out. To say what is in the way is an answer too: end with ok true then.';
 
+/** For a task of the owner's, which may sign in to see what is theirs. */
+const SET_TO_READ =
+  '\n\nThis task can only read there: go to pages and scroll. It cannot press, fill in or change anything on a site, whatever its words say. If they ask for more, do the reading, and say at the end that it was set up only to read.';
+
 const ONLY_READ =
   '\n\nOnly read there: go to pages and scroll, and change nothing. If one shows a login or a check, look no further there and end the job.';
 
@@ -95,7 +99,8 @@ function sitesOf(job: SentJob): string {
   const { sites } = job;
   if (sites === 'any') return ANY_SITE + (isSignedOut(job) ? SIGNED_OUT : '');
   if (sites.length === 0) return '';
-  return list('Sites you may use', sites) + (lookNumber(job) > 0 ? ONLY_READ : NAMED_SITES);
+  const ways = job.onlyReads ? SET_TO_READ + NAMED_SITES : NAMED_SITES;
+  return list('Sites you may use', sites) + (lookNumber(job) > 0 ? ONLY_READ : ways);
 }
 
 /** So that a job which meets the same thing again does not tell it again. */
