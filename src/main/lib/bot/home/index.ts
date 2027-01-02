@@ -35,10 +35,11 @@ import {
   shownJobs,
 } from '../store';
 import { PROOF } from '../tools';
-import { askKey, pendingJobs as jobsAsking, requestOf, rulesFor } from './answers';
-import { isFromOwner, noteShown, wasShown } from './consent';
+import { askKey, pendingJobs as jobsAsking, rulesFor } from './answers';
+import { isFromOwner, noteShown, saidSince, wasShown } from './consent';
 import { dropGivenNow, limitForTurn, startGiven, stopGiven, takeGiven } from './given';
 import { homeHost } from './host';
+import { dropOwnAsks, isOwnAsk } from './own';
 import { setHomeTools } from './registry';
 import { readShownAbove } from './shown';
 import { startOfChat, withChanges } from './start';
@@ -62,11 +63,7 @@ let stopWatching: (() => void)[] = [];
 /** The ask that stands on the message box. */
 let onTop: string | undefined;
 
-function noteAsk(job: BotJobRow): void {
-  noteShown(askKey(job));
-  const request = requestOf(job);
-  if (request) noteShown(rulesFor(job.sourceId, request).key);
-}
+const noteAsk = (job: BotJobRow): void => noteShown(askKey(job));
 
 /** An ask that waits behind another shows none of its words. Once another one comes up on the message
  * box, what the owner wrote before is no yes to a message or to work. A plain question only needs words. */
@@ -75,7 +72,11 @@ function noteTop(): void {
   const key = asks.length > 0 ? askKey(asks[0]) : undefined;
   if (key === onTop) return;
   onTop = key;
-  for (const each of asks) if (each.preview || each.ask !== 'question') noteAsk(each);
+  for (const each of asks) {
+    // The bot's own came with all its words, so what the owner wrote right after it still counts.
+    const isAnswered = isOwnAsk(each) && saidSince(askKey(each)).length <= 1;
+    if (!isAnswered && (each.preview || each.ask !== 'question')) noteAsk(each);
+  }
 }
 
 /** Notes what is put to the owner as it appears, so a reply after it can be told from one before. */
@@ -132,6 +133,7 @@ export function handOver(news: BotJobRow): void {
 export function startHome(): void {
   const home = readHome(botHost.getDatabase());
   if (home) giveTools(home);
+  dropOwnAsks();
   noteAsks();
   if (stopWatching.length > 0) return;
   stopWatching = [

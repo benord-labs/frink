@@ -15,6 +15,9 @@ import { readHome } from './store';
 const MESSAGES_READ = 40;
 const LATELY = 6;
 const OWN_WORDS_MAX = 300;
+/** So long after the bot wrote, a yes can still be to that and not to what an app asks meanwhile. A
+ * guess: too long means one more question, too short a yes to the wrong thing. */
+const STILL_ASKED_MS = 10 * 60_000;
 
 const partSchema = z.object({
   type: z.string(),
@@ -29,7 +32,12 @@ const messageSchema = z.object({
   /** Marks a message that Frink, a flow or a task wrote. */
   metadata: dispatchMetadataSchema
     .unwrap()
-    .extend({ limitCarryOn: z.unknown(), triggerSummary: z.unknown() })
+    .extend({
+      limitCarryOn: z.unknown(),
+      triggerSummary: z.unknown(),
+      startedAt: z.number().catch(0),
+      durationMs: z.number().catch(0),
+    })
     .partial()
     .optional(),
 });
@@ -39,7 +47,7 @@ type Words = { id: string; text: string };
 
 /** A message without what the composer put in it: text picked from a page or a file is not the
  * owner's own. */
-export function typed(text: string): string {
+function typed(text: string): string {
   let rest = '';
   let cursor = 0;
   for (const { start, end } of findMentionTokens(text)) {
@@ -105,8 +113,10 @@ function chatParts(): Said[] {
 /** The id of the newest thing the owner wrote. */
 export const newestFromOwner = (): string | undefined => ownerWords().at(-1)?.id;
 
-/** How far the bot has written in its chat. It differs once the bot wrote more. */
-export function writtenSoFar(): string {
+type Written = { written: string; at?: number };
+
+/** How far the bot has written in its chat, and when, if that is known. */
+function lastFromBot(): Written {
   const db = botHost.getDatabase();
   const home = readHome(db);
   const tail = home && readTranscriptTail(db, home.subChatId, MESSAGES_READ);
@@ -114,9 +124,22 @@ export function writtenSoFar(): string {
     const { data } = messageSchema.safeParse(message);
     if (data?.role !== 'assistant') continue;
     const said = data.parts.flatMap((part) => partSchema.safeParse(part).data?.text ?? []);
-    if (said.length > 0) return `${data.id}:${said.join('').length}`;
+    if (said.length === 0) continue;
+    const { startedAt, durationMs = 0 } = data.metadata ?? {};
+    const at = startedAt ? startedAt + durationMs : undefined;
+    return { written: `${data.id}:${said.join('').length}`, at };
   }
-  return '';
+  return { written: '' };
+}
+
+/** It differs once the bot wrote more. */
+export const writtenSoFar = (): string => lastFromBot().written;
+
+/** How far the bot had written, when the owner answered that or it is long ago. */
+function doneWith(): string | undefined {
+  const { written, at } = lastFromBot();
+  const isLongAgo = at !== undefined && botHost.now() - at > STILL_ASKED_MS;
+  return isLongAgo || chatParts().at(-1)?.isOwner ? written : undefined;
 }
 
 /** What the owner's last few messages say in their own words, oldest first. */
@@ -125,18 +148,23 @@ export const saidLately = (count = LATELY): string[] =>
     .slice(-count)
     .flatMap(({ text }) => (text.length <= OWN_WORDS_MAX ? [text] : []));
 
-/** What was put to the owner: when, and the messages of theirs that were there before it. */
-const shown = new Map<string, { at: number; before: ReadonlySet<string> }>();
+/** What was put to the owner: when, the messages of theirs that were there before it, and the words of
+ * the bot that were done with by then. */
+const shown = new Map<string, { at: number; before: ReadonlySet<string>; doneWith?: string }>();
 
 export const wasShown = (key: string): boolean => shown.has(key);
 
 /** Something was put to the owner just now; only what they write after it can be a yes to it. */
 export function noteShown(key: string): void {
-  shown.set(key, { at: moment(), before: new Set(ownerWords().map(({ id }) => id)) });
+  const before = new Set(ownerWords().map(({ id }) => id));
+  shown.set(key, { at: moment(), before, doneWith: doneWith() });
 }
 
 /** When this was last put to them. Words typed earlier can still wait in a queue and be read after it. */
 export const shownAt = (key: string): number => shown.get(key)?.at ?? 0;
+
+/** Whether the bot wrote nothing that could ask for this, or for something else, by now. */
+export const isWithoutWords = (key: string): boolean => shown.get(key)?.doneWith === writtenSoFar();
 
 /** A yes is for one time. */
 export const spend = (key: string): boolean => shown.delete(key);
@@ -153,54 +181,26 @@ export function saidSince(key: string): string[] {
 
 const word = (words: string) =>
   new RegExp(`(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`, 'iu');
-const YES = word(
-  'y|yes|yeah|yea|yep|yup|sure|ok|okay|okey|fine|agreed|approved?|confirm(?:ed)?|absolutely|definitely|go ahead|go for it|go on|do it|do that|please do|sounds good|of course|ja|klar|oui|si|sí|sim|claro|vale|tak|jo|hai|da|да|はい|是|是的|好|好的|可以|네|👍\\p{EMod}?|✅|👌\\p{EMod}?',
-);
-const NO = word(
-  "no|nope|nah|not|never|(?:do|does|is|ca|wo|should)n['’]?t|without|stop|cancel|avoid|wait|hold on|(?:stay|keep) (?:off|away|out)|nein|nicht|nie|kein|non|pas|não|nem|нет|не|不|不要",
-);
-const ALWAYS = word(
-  "always|automatically|every time|each time|from now on|by itself|(?:without|stop|no need to|do(?: not|n['’]?t)) ask(?:ing)?(?: me)?|immer|siempre|toujours|sempre|zawsze|всегда|いつも|总是",
-);
-const WORDS_BEFORE_YES = 3;
+type Replies = { bot: string | null; owner: string[] };
 
-type Say = 'yes' | 'always' | 'no';
-
-/** What one message says to a request; null when it is about something else, or only asks. */
-function sayOf(message: string): Say | null {
-  const sentences = message.match(/[^.!?\n]+[.!?]*/g) ?? [];
-  const said = sentences.filter((sentence) => !sentence.includes('?'));
-  if (said.some((sentence) => NO.test(sentence.replace(ALWAYS, '')))) return 'no';
-  if (message.length > OWN_WORDS_MAX) return null;
-  if (said.some((sentence) => ALWAYS.test(sentence))) return 'always';
-  // Further on in a sentence it is mostly part of something else: "find one in fine condition".
-  const starts = said.map((each) => each.trim().split(/\s+/).slice(0, WORDS_BEFORE_YES).join(' '));
-  return starts.some((start) => YES.test(start)) ? 'yes' : null;
+/** What to go by for an answer to this: what the owner wrote since it was put to them, after any long
+ * message, and what the bot last wrote to them before the newest of it. */
+export function repliesTo(key: string): Replies {
+  const said = saidSince(key);
+  const owner = said.slice(said.findLastIndex((text) => text.length > OWN_WORDS_MAX) + 1);
+  return { bot: lastAsked(), owner };
 }
 
-const BESIDE_YES = word('please|pls|thanks|thank you|send(?: it)?');
-
-/** Nothing but a yes, with or without what it is to. "Yes, but say Monday" asks for other words, and
- * is not one to these. */
-export function isOnlyYes(message: string, doing = BESIDE_YES): boolean {
-  if (sayOf(message) !== 'yes') return false;
-  const rest = [YES, BESIDE_YES, doing].reduce(
-    (text, words) => text.replace(new RegExp(words.source, 'giu'), ''),
-    message,
+/** What the bot wrote to the owner right before their newest message; null when that was nothing. */
+function lastAsked(): string | null {
+  const chat = chatParts();
+  const before = chat.slice(
+    0,
+    chat.findLastIndex(({ isOwner }) => isOwner),
   );
-  return /^[\p{P}\p{Z}\p{M}\s]*$/u.test(rest);
-}
-
-/** What the owner said to this since it was put to them; the last time counts. */
-export const saidTo = (key: string): Say | null =>
-  saidSince(key)
-    .map(sayOf)
-    .findLast((say) => say !== null) ?? null;
-
-/** Whether the owner said yes to this since it was put to them. */
-export function agreedTo(key: string): boolean {
-  const say = saidTo(key);
-  return say === 'yes' || say === 'always';
+  const asked = before.findLast(({ isOwner }) => !isOwner);
+  const said = before.filter(({ id, isOwner }) => !isOwner && id === asked?.id);
+  return said.map(({ text }) => text).join('\n') || null;
 }
 
 /** Phones write another apostrophe than the one the bot may read it out with. */
@@ -209,30 +209,6 @@ export const wordsOf = (text: string): string[] =>
     .toLowerCase()
     .replaceAll('’', "'")
     .match(/[\p{L}\p{N}]+(?:[.,:'@/-][\p{L}\p{N}]+)*/gu) ?? [];
-
-const does = (verbs: string) =>
-  word(`(?:(?:you can|and) )?(?:${verbs})(?: (?:it|(?:that|this)(?: (?:one|rule|line))?))?`);
-const DOING = {
-  remember: does('remember|save|add|keep'),
-  forget: does('forget|drop|remove|delete|get rid of'),
-};
-
-/** Whether the newest thing the owner wrote is nothing but a yes to doing this with the line, and the
- * bot had just read it out to them: an "ok" to something else, or a yes they took back, is none. */
-export function agreedToLine(key: string, line: string, doing: keyof typeof DOING): boolean {
-  const chat = chatParts();
-  const at = chat.findLastIndex(({ isOwner }) => isOwner);
-  const newest = chat[at];
-  if (!newest || !shown.has(key) || shown.get(key)?.before.has(newest.id)) return false;
-  if (!isOnlyYes(newest.text, DOING[doing])) return false;
-  const before = chat.slice(0, at);
-  const asked = before.at(-1);
-  if (!asked || asked.isOwner) return false;
-  const said = before.filter(({ id, isOwner }) => !isOwner && id === asked.id);
-  const read = wordsOf(said.map(({ text }) => text).join(' ')).join(' ');
-  const words = wordsOf(line).join(' ');
-  return words !== '' && ` ${read} `.includes(` ${words} `);
-}
 
 /** The owner's own message, whole, that has these words in it; the newest one since it was asked. */
 export function answerWith(key: string, reply: string): string | undefined {
@@ -246,14 +222,13 @@ const MOSTLY = 0.6;
 
 export const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?])\s+|\n+/);
 
-/** The owner's own whole sentences behind this line: half of one can say the opposite.
- * Undefined when there are none, or when what they wrote after them may take them back. */
-export function theirWordsFor(line: string): string | undefined {
+/** The owner's own whole sentences behind this line: half of one can say the opposite. `said` is what
+ * they wrote from that message on, when there is more of it: that may take them back. */
+export function theirWordsFor(line: string): { whole: string; said?: string[] } | undefined {
   const words = wordsOf(line).filter((each) => each.length > SHORT || /\d/.test(each));
-  let after = '';
+  const said: string[] = [];
   for (const { text: message } of ownerWords().slice(-3).toReversed()) {
-    const later = after;
-    after = `${message}\n${after}`;
+    said.unshift(message);
     if (message.length > OWN_WORDS_MAX) continue;
     const all = new Set(wordsOf(message));
     const theirs = words.filter((each) => all.has(each));
@@ -262,11 +237,8 @@ export function theirWordsFor(line: string): string | undefined {
     const sentences = sentencesOf(message);
     const { from, to } = shortestWith(theirs, sentences);
     const whole = sentences.slice(from, to).join(' ').replace(/\s+/g, ' ').trim();
-    const spoken = wordsOf(whole);
-    const end = Math.max(...theirs.map((each) => spoken.indexOf(each))) + 1;
-    if (UNSAYS.test(spoken.slice(end).join(' '))) continue;
-    const rest = `${sentences.slice(to).join(' ')}\n${later}`;
-    if (!NO.test(rest) && !DROPS.test(rest)) return whole;
+    const isAll = wordsOf(line).join(' ') === wordsOf(message).join(' ') && !/[?？؟]/.test(message);
+    return isAll && said.length === 1 ? { whole } : { whole, said };
   }
   return undefined;
 }
@@ -282,12 +254,6 @@ function shortestWith(words: string[], sentences: string[]) {
   }
   return { from: 0, to: sentences.length };
 }
-
-const DROPS = word(
-  "forget|drop|remove|delete|scrap|clear|undo|ignore|change|instead|actually|stop|never mind|no longer|not|(?:do|is|does)n['’]?t|any ?more",
-);
-/** Takes back the sentence it stands in. A "but not to dealers" there is kept with it instead. */
-const UNSAYS = word('forget|scrap|undo|ignore|actually|never mind|cancel|wait|hold on');
 
 const TIMED = word(
   [

@@ -33,7 +33,7 @@ export function BotPreview({ text, picture, onOpenPicture }: Props): ReactElemen
         </Button>
       )}
       {text && (
-        <blockquote className="max-h-60 min-w-0 overflow-y-auto px-2 py-1 text-sm leading-[21px] whitespace-pre-wrap text-foreground wrap-anywhere">
+        <blockquote className="min-w-0 px-2 py-1 text-sm leading-[21px] whitespace-pre-wrap text-foreground wrap-anywhere">
           {text}
         </blockquote>
       )}

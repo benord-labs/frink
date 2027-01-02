@@ -12,6 +12,7 @@ import { localTime } from '../../when';
 import { askKey } from '../answers';
 import { writtenSoFar } from '../consent';
 import { givenNow, isInLine } from '../given/store';
+import { isOwnAsk, isToldByFrink, ownAsks } from '../own';
 import type { ShownAbove } from '../registry';
 import { jobsInOrder, shownAt } from '../timeline';
 import { asData } from '../tools/refusal';
@@ -42,7 +43,13 @@ type Shown = { job: BotJobRow; isPinned: boolean };
 
 /** All the chat shows besides messages, from the top down. */
 function shownNow(): Shown[] {
-  const jobs = jobsInOrder().filter(({ state }) => state !== 'queued' && state !== 'running');
+  const jobs = jobsInOrder().filter(
+    (job) =>
+      job.state !== 'queued' &&
+      job.state !== 'running' &&
+      !(isOwnAsk(job) && isOpen(job)) &&
+      !isToldByFrink(job),
+  );
   const [pinned] = asksOf(jobs);
   const rest = jobs.filter((job) => job !== pinned).map((job) => ({ job, isPinned: false }));
   return pinned ? [...rest, { job: pinned, isPinned: true }] : rest;
@@ -59,10 +66,14 @@ const keyOf = ({ job, isPinned }: Shown): string =>
   isOpen(job) ? `${askKey(job)}${isPinned ? ':now' : ''}` : `${job.id}:${job.endedAt}`;
 
 function kindOf({ job, isPinned }: Shown): string {
+  if (isOwnAsk(job)) {
+    if (!job.said) return 'your own card, which was taken down without an answer';
+    return `your own card, on which the owner pressed ${job.said === 'yes' ? 'Yes' : 'Not now'}`;
+  }
   if (isNews(job)) return 'news';
   if (isPutAside(job)) return 'question the owner put aside, not answered';
   if (!isOpen(job)) return `job ${job.state}`;
-  const asks = job.state === 'waiting' ? 'asks for a yes, always or no' : 'question that waits';
+  const asks = job.state === 'waiting' ? 'asks for a yes or no' : 'question that waits';
   return `${asks}, ${isPinned ? 'on the message box now' : 'after the one on the message box'}`;
 }
 
@@ -136,7 +147,7 @@ function noteOfAsk(
 ): string {
   const isRequest = state === 'waiting';
   const how = isRequest
-    ? 'yes or always when they say so, and no also when it is done already or not needed anymore'
+    ? 'yes when they say so, and no also when it is done already or not needed anymore'
     : 'word for word, also when it settles the question in another way than it was asked: it is sold, done already, not needed, or something to do first';
   // A bare "yes" may be to what the bot itself asked last. Taken for this, it could send a message that
   // nobody agreed to.
@@ -159,6 +170,16 @@ function noteOfCards(): string {
     cleanPageText(JSON.stringify({ ...card, message: short(card.message, TEXT_MAX) }), CHARS_MAX),
   );
   return `These messages wait for the owner's yes, each on a card in front of them with its own button. Nothing went yet. When their message now means that one should not go, or not in these words, call answer with its id and no before you write anything: that closes the card. Never tell them to close it themselves. If they want other words, then write those and press again, which shows them a new card. If more than one waits and it could be either, ask which. A yes in words sends nothing: tell them to press the button. When their message is about something else, or asks for time or about the message, leave the card and do not bring it up.\n${asData(lines.join('\n'))}`;
+}
+
+/** The bot's own cards, said with every message while they wait. */
+function noteOfOwn(): string {
+  const cards = ownAsks().slice(-CARDS_MAX);
+  if (cards.length === 0) return '';
+  const lines = cards.map(({ id, title, preview }) =>
+    cleanPageText(JSON.stringify({ id, title, says: short(preview, TEXT_MAX) }), CHARS_MAX),
+  );
+  return `You asked the owner for these yourself. Each is on a card in front of them, with the buttons Yes and Not now, and nothing was done yet. When their message now answers one, call answer with its id before you write anything: yes when they agree to it as it stands, and no when they do not want it. Frink goes by their own words. When they want it another way, call the same tool again with the change, which puts up a new card. When their message is about something else, or only asks about it, reply to that and leave the card.\n${asData(lines.join('\n'))}`;
 }
 
 const GIVEN_TEXT_MAX = 1_200;
@@ -226,7 +247,7 @@ export function readShownAbove(isNewSession: boolean, isLimited = false): ShownA
   const pinned = all.find(({ isPinned }) => isPinned);
   const ask = pinned && askedAt(pinned);
   const noteForAsk = pinned ? noteOfAsk(pinned.job, ask?.written === writtenSoFar()) : '';
-  const noteForCards = noteOfCards();
+  const noteForCards = [noteOfOwn(), noteOfCards()].filter(Boolean).join('\n\n');
   const lines = newestLines(fresh, CHARS_MAX - noteForAsk.length - noteForCards.length);
   const leftOut = fresh.slice(0, fresh.length - lines.length).map(({ job }) => job.id);
   const notes = [

@@ -100,7 +100,7 @@ export const schemas = {
   stop: z.object({ id: line(64).describe('What runs or waits, from tasks.') }),
   answer: z.object({
     id: line(64).describe('What waits, from tasks.'),
-    reply: line(4_000).describe("'yes', 'always' or 'no' to a request, or what the owner said."),
+    reply: line(4_000).describe("'yes' or 'no' to a request, or what the owner said."),
   }),
   set_app: z.object({
     app: line(120),

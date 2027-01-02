@@ -77,6 +77,14 @@ const read = (folder: string, name: string) => {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8') || '{}') : {};
 };
 
+/** The app's job once it is in a state. The app keeps rewriting the file, so it is read only once. */
+const jobThatIs = (folder: string, state: string) =>
+  vi.waitFor(() => {
+    const job = read(folder, 'job.json');
+    expect(job.state).toBe(state);
+    return job;
+  }, WAIT);
+
 async function addApp(server = SERVER, bot = BOT): Promise<string> {
   const file = { ...STOCKROOM_FILE, bot };
   const files = { 'server.mjs': server, 'phone.jpg': 'photo' };
@@ -107,11 +115,10 @@ async function callAs(folder: string, { method = 'POST', path = '/jobs', headers
 
 it('takes a job from a running app, waits for the first yes, and reports back to it', async () => {
   const folder = await addApp(ASKING_SERVER);
-  await vi.waitFor(() => expect(read(folder, 'job.json').state).toBe('waiting'), WAIT);
+  const { id } = await jobThatIs(folder, 'waiting');
   expect(findApp('stockroom')?.local?.bot).toEqual({ ...BOT, mode: 'ask' });
-  await bot.decide({ id: read(folder, 'job.json').id, say: 'yes' });
-  await vi.waitFor(() => expect(read(folder, 'job.json').state).toBe('done'), WAIT);
-  expect(read(folder, 'job.json')).toMatchObject({
+  await bot.decide({ id, say: 'yes' });
+  expect(await jobThatIs(folder, 'done')).toMatchObject({
     status: 202,
     summary: 'Posted it.\nProof: shop.example/1',
   });

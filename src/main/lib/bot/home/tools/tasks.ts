@@ -4,14 +4,16 @@ import { normalizeAgentUrl, toOrigin } from '../../../../../shared/lib/browser/o
 import { chatLink } from '../../../../../shared/lib/chat-links';
 import {
   type BotMode,
+  type BotRepeat,
   type BotRoutineInput,
   type BotRoutineWhen,
   type BotSites,
 } from '../../../../../shared/types/bot';
+import { sitesText } from '../../../../../shared/lib/bot/sites-text';
 import { type InstalledApp, installedApps } from '../../../apps/installed';
 import { remindFromChat } from '../../follow-ups';
 import { botHost } from '../../host';
-import { nextRepeat } from '../../repeat';
+import { nextRepeat, paceOf } from '../../repeat';
 import { dayOf, startOfDay } from '../../repeat/day';
 import { beginsAt } from '../../replies';
 import { assertFits, comingUp, deleteRoutine, IS_OFF, saveRoutine, WAITS } from '../../routines';
@@ -33,7 +35,7 @@ import { PROOF } from '../../tools';
 import { laterAt, localTime, nextTimes, saysLeftOut } from '../../when';
 import { knowRules, namesApp, namesSite, rulesOut } from '../avoid';
 import { pendingJobs } from '../answers';
-import { agreedTo, asksForLater, saidLately } from '../consent';
+import { asksForLater, saidLately } from '../consent';
 import { homeHost } from '../host';
 import { isLimitedTurn } from '../registry';
 import { takeLeftOut } from '../shown';
@@ -86,6 +88,47 @@ export function notNamed(sites: BotSites, appIds: string[]): string[] {
   ];
 }
 
+const TIMES_SHOWN = 3;
+
+/** A rule by its next times and how often it comes, as one that is wrong may start out right. */
+function repeatWords(when: BotRepeat): string {
+  const now = botHost.now();
+  const times = nextTimes({ when, since: now }, now, TIMES_SHOWN);
+  const { daysAYear, timesADay } = paceOf(when);
+  if (daysAYear === 365 && timesADay === 1 && !when.from && !when.until)
+    return `every day at ${new Date(times[0]).toLocaleTimeString('en-GB', { timeStyle: 'short' })}`;
+  const first = times.map(localTime).join(', then ');
+  if (times.length < TIMES_SHOWN) return first;
+  const end = when.until && new Date(startOfDay(when.until));
+  const until = end ? ` until ${end.toLocaleDateString('en-GB', { dateStyle: 'medium' })}` : '';
+  return `${first} and so on${until}, ${daysAYear} ${daysAYear === 1 ? 'day' : 'days'} a year`;
+}
+
+/** When a task starts, in words for the owner. */
+function startWords(when: BotRoutineWhen): string {
+  switch (when.kind) {
+    case 'repeat':
+      return repeatWords(when);
+    case 'every':
+      return `every ${when.minutes} minutes`;
+    case 'once':
+      return localTime(when.at);
+    case 'event':
+      return `each time ${appName(when.appId)} says: ${when.words ?? when.event}`;
+  }
+}
+
+/** What a task will do, as it is stored. */
+function taskCard({ name, instructions, when, sites, appIds }: BotRoutineInput) {
+  const where = sites === 'any' ? ['any public site, only to read'] : [sitesText(sites)];
+  const uses = [...where, ...appIds.map(appName)].filter(Boolean).join(', ') || 'nothing';
+  return {
+    title: `Set up “${name}”`,
+    words: `When: ${startWords(when)}\nUses: ${uses}\nWhat I do: ${instructions}`,
+    done: `“${name}” is set up.`,
+  };
+}
+
 /** Tasks put to the owner for a yes, as they were then. */
 const asked = new Map<string, BotRoutineInput>();
 
@@ -93,7 +136,7 @@ const asked = new Map<string, BotRoutineInput>();
  * they said yes to, in the words it had when they were asked. A one-time reminder only tells them
  * something, so it takes no yes. On an app's news, one that only looks things up or reminds is saved
  * at once, and one that uses a site or an app always takes a yes. */
-function wantedTask(task: BotRoutineInput): BotRoutineInput {
+async function wantedTask(task: BotRoutineInput): Promise<BotRoutineInput> {
   const { id, name, instructions, when, sites, appIds, isReminder } = task;
   const news = notNamed(sites, appIds);
   const onlyLooks = sites === 'any' || sites.length === 0;
@@ -110,9 +153,12 @@ function wantedTask(task: BotRoutineInput): BotRoutineInput {
       ? `It starts each time ${appName(when.appId)} says this, so tell them that too:\n${asData(when.words ?? '')}\n`
       : '';
   const ask = `The owner has not ${lacks}. Tell them in a few plain words what "${name}" would do, when and with what, and ask if you may set it up. All of it:\n${instructions}\n${starts}`;
-  const key = `task:${JSON.stringify([id, when, sites, appIds, isReminder])}`;
-  if (!agreedTo(key)) asked.set(key, task);
-  needsYes(key, ask);
+  const key = `task:${JSON.stringify([id, name, when, sites, appIds, isReminder])}`;
+  await needsYes(key, {
+    ...taskCard(task),
+    ask,
+    onAsk: () => asked.set(key, task),
+  });
   return asked.get(key) ?? task;
 }
 
@@ -143,12 +189,17 @@ const heldBy = (whenSays?: string): string | undefined => {
 function comesAt(id: string, nextAt: number): string {
   const routine = readRoutines(botHost.getDatabase()).find((each) => each.id === id);
   if (routine?.when.kind !== 'repeat') return localTime(nextAt);
-  const times = nextTimes(routine, botHost.now(), 3).map(localTime);
+  const times = nextTimes(routine, botHost.now(), TIMES_SHOWN).map(localTime);
   return `${times.join(', then ')}. Check that against what they asked for`;
+}
+
+function assertThere(id?: string): void {
+  if (id !== undefined && !comingUp().some((task) => task.id === id)) throw noTask(id);
 }
 
 export async function schedule(input: Input<'schedule'>): Promise<string> {
   const { id, title: name, instructions, reminder: isReminder, apps } = input;
+  assertThere(id);
   if (input.unasked && isReminder && !id && input.when.kind === 'once') {
     return remindFromChat(name, instructions, input.when.at);
   }
@@ -157,11 +208,15 @@ export async function schedule(input: Input<'schedule'>): Promise<string> {
     : { sites: await sitesFor(input), appIds: apps.map((app) => findAppCalled(app).id) };
   // After the wait for the sites: meanwhile the time can pass, or the owner can drop the task.
   const when = whenFor(input.when);
-  if (id !== undefined && !comingUp().some((each) => each.id === id)) throw noTask(id);
+  assertThere(id);
   const task = { id, name, instructions, when, isReminder, ...uses };
   // Before the owner is asked for a yes, which is for one time.
   assertFits(task);
-  const saved = saveRoutine(wantedTask(task));
+  const wanted = await wantedTask(task);
+  // The owner can have dropped it, or set up others, while their answer was read.
+  assertThere(id);
+  assertFits(wanted);
+  const saved = saveRoutine(wanted);
   if (when.kind === 'event') return `Set up as ${saved}. It starts each time the app says so.`;
   const { nextAt = null, whenSays } = comingUp().find((each) => each.id === saved) ?? {};
   const idle = heldBy(whenSays) ?? 'It starts once you are woken up.';
@@ -285,7 +340,7 @@ export async function tasks(): Promise<string> {
       id,
       from: sourceName,
       title,
-      asks: state === 'waiting' ? 'May I? (yes, always or no)' : question,
+      asks: state === 'waiting' ? 'May I? (yes or no)' : question,
     })),
     ...elsewhere,
     runningOrNext: open

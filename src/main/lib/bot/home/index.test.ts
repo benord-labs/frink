@@ -665,8 +665,9 @@ describe('an app that asks', () => {
     const { id } = await ask();
     const wrong = { sites: ['https://other.example'], why: 'Post your listings' };
     await expect(caller.decide({ id, say: 'always', shown: wrong })).rejects.toThrow('changed');
-    await host.say('always');
-    await works('answer', { id, reply: 'always' });
+    const [{ always }] = await items();
+    if (!always) throw new Error('There is nothing to allow.');
+    await caller.decide({ id, say: 'always', shown: always });
     await reaches(id, 'done');
     expect((await ask({ key: 'phone-2' })).state).toBe('queued');
   });
@@ -716,10 +717,10 @@ describe('an app that asks', () => {
     await works('set_app', { app: 'stockroom', may: 'never' });
     await expect(ask()).rejects.toThrow('turned the bot off');
     expect(await refused('set_app', { app: 'Stockroom', may: 'always' })).toMatch(SHOP);
-    expect(await refused('set_app', { app: 'Stockroom', may: 'always' })).toMatch('Tell them');
+    expect(await refused('set_app', { app: 'Stockroom', may: 'always' })).toMatch('tell them');
     expect(await appMode()).toBe('off');
-    await host.say('Yes, always');
-    await works('set_app', { app: 'Stockroom', may: 'always' });
+    const card = (await caller.home()).items.find(({ state }) => state === 'waiting');
+    await caller.decide({ id: card?.id ?? '', say: 'yes' });
     expect(await appMode()).toBe('auto');
   });
 
@@ -923,6 +924,10 @@ describe('news of an app', () => {
 });
 
 describe('pages an app reads by itself', () => {
+  const press = async () => {
+    const card = (await caller.home()).items.find(({ state }) => state === 'waiting');
+    await caller.decide({ id: card?.id ?? '', say: 'yes' });
+  };
   const never = { app: 'Stockroom', may: 'never' };
 
   function addReads(sites = [SHOP], reads = ['https://www.example.com']): void {
@@ -953,7 +958,9 @@ describe('pages an app reads by itself', () => {
     await host.say('Let Stockroom read those pages again');
     await refused('set_app', { ...never, may: 'ask' });
     await host.say('yes');
-    expect(await works('set_app', { ...never, may: 'ask' })).toMatch('can read pages on');
+    expect(await refused('set_app', { ...never, may: 'ask' })).toMatch('Only the button is a yes');
+    await press();
+    expect(await appMode()).toBe('ask');
     await expect(read()).resolves.toMatchObject({ url: 'https://www.example.com/new' });
   });
 
@@ -962,8 +969,7 @@ describe('pages an app reads by itself', () => {
     await works('set_app', never);
     expect(await appMode()).toBe('off');
     await refused('set_app', { ...never, may: 'always' });
-    await host.say('yes');
-    expect(await works('set_app', { ...never, may: 'always' })).toMatch('is set to ask');
+    await press();
     expect(await appMode()).toBe('ask');
   });
 
@@ -988,8 +994,8 @@ describe('pages an app reads by itself', () => {
     await host.say('always');
     expect(await refused('set_app', always)).toMatch('read pages on https://www.example.com');
     expect(await appMode()).toBe('off');
-    await host.say('always');
-    expect(await works('set_app', always)).toMatch('is set to always');
+    await press();
+    expect(await appMode()).toBe('auto');
     await expect(read()).resolves.toMatchObject({ url: 'https://www.example.com/new' });
   });
 
@@ -1013,8 +1019,8 @@ describe('pages an app reads by itself', () => {
     const asked = await refused('set_app', { ...never, may });
     expect(asked).toMatch('read pages on https://other.example by itself');
     expect(await appMode()).toBe('off');
-    await host.say(say);
-    expect(await works('set_app', { ...never, may })).toMatch(`is set to ${may}`);
+    await press();
+    expect(await appMode()).toBe(may === 'always' ? 'auto' : 'ask');
   });
 
   it('show by themselves for an app that is not always allowed, until it is turned off', async () => {

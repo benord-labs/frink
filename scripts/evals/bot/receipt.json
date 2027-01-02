@@ -1,6 +1,14 @@
 {
+  "chat": {
+    "hash": "c393a808fa2ea353",
+    "shownBy": "app-may-always"
+  },
   "job": {
     "hash": "440997da90adacb6",
     "shownBy": "job-only-hears-of-a-yes"
+  },
+  "tool answer": {
+    "hash": "f7a4e934945994f9",
+    "shownBy": "app-may-always"
   }
 }

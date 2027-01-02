@@ -395,14 +395,19 @@ export function BotWork({
   );
 }
 
-/** An ask behind the one on the message box: what it is about, with nothing to press yet. */
+/** An ask behind the one on the message box, with nothing to press yet. It asks nothing, as the owner
+ * would answer it first. All it would do stands here too: "yes, both" is a yes to it. */
 function LaterAsk({ item }: { item: MobileBotItem }) {
   return (
     <View testID={`bot-item-${item.id}`} style={STACK}>
       <AppLine item={item} />
       <BotBubble>
-        <Text variant="row" numberOfLines={3}>{`Next: ${itemWords(item)}`}</Text>
+        <Text
+          variant="row"
+          numberOfLines={3}
+        >{`Next: ${item.state === 'waiting' ? item.title : itemWords(item)}`}</Text>
       </BotBubble>
+      <AskPreview item={item} eager={false} />
     </View>
   );
 }

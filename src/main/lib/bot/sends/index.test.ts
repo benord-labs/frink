@@ -1,7 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { SEND_IT } from '../../../../shared/lib/bot/queue';
 import type { Written } from '../../../../shared/lib/browser/written';
 import type { SubAgentSending } from '../../../../shared/types/sub-agents';
 import * as database from '../../db';
@@ -296,12 +295,10 @@ describe('a task of the owner’s own', () => {
     });
 
   /** The owner answers, and then the task goes on. */
-  const answers = (to: Parameters<typeof answerHeld>[1]): void => {
-    markAnswered(TASK.subChatId);
-    answerHeld(TASK.subChatId, to);
+  const answer = ({ held }: Pick<BotScope, 'held'>, isYes: boolean): void => {
+    markAnswered(TASK.subChatId, isYes);
+    answerHeld(TASK.subChatId, { preview: held ?? null });
   };
-  const answer = ({ held }: BotScope, reply: string) =>
-    answers({ ask: 'question', reply, preview: held ?? null });
 
   it('stops with the exact words in its question, and a yes lets just those go once', async () => {
     const scope = open(true);
@@ -311,58 +308,40 @@ describe('a task of the owner’s own', () => {
     expect(scope.held).toBe(
       'Site: mail.example.com\nTo: desk@example.com\nPage: Mail\nButton: Send\n\nFriday?',
     );
-    answer(scope, 'ok');
+    answer(scope, true);
     expect(mayGo(TASK, letter('Monday?'))).toBe(false);
     expect(mayGo(TASK, letter('Friday?'))).toBe(true);
     expect(mayGo(TASK, letter('Friday?')), 'a second time').toBe(false);
   });
 
-  it.each([SEND_IT, 'yes', 'Yes please!', 'ok, send it', 'go ahead, thanks', 'ja', '👍'])(
-    'sends on %s',
-    async (reply) => {
-      const scope = open(true);
-      await askToSend(TASK, letter('Friday?'));
-      answer(scope, reply);
-      expect(mayGo(TASK, letter('Friday?'))).toBe(true);
-    },
-  );
-
-  it.each([
-    'no',
-    'make it Monday',
-    'yes but say Monday',
-    'ok change Friday to Monday',
-    'fine, but make it Monday',
-    'yes. Send it to Ana',
-    'ok?',
-  ])('sends nothing on %s', async (reply) => {
+  it('sends nothing after any other answer', async () => {
     const scope = open(true);
     await askToSend(TASK, letter('Friday?'));
-    answer(scope, reply);
+    answer(scope, false);
     expect(mayGo(TASK, letter('Friday?'))).toBe(false);
   });
 
   it('takes a yes for no words but the ones that were shown', async () => {
     open(true);
     await askToSend(TASK, letter('Friday?'));
-    answers({ ask: 'question', reply: 'yes', preview: 'Other words' });
+    answer({ held: 'Other words' }, true);
     expect(mayGo(TASK, letter('Friday?'))).toBe(false);
   });
 
   it('keeps no card or yes of before after another answer', async () => {
     const scope = open(true);
     await askToSend(TASK, letter('Friday?'));
-    answer(scope, 'yes');
-    answer(scope, 'no');
-    answer(scope, 'yes');
+    answer(scope, true);
+    answer(scope, false);
+    answer(scope, true);
     expect(mayGo(TASK, letter('Friday?'))).toBe(false);
   });
 
   it('takes no later yes for words that went with no question', async () => {
     const scope = open(true);
     await askToSend(TASK, letter('Friday?'));
-    answers({ ask: 'sign_in', reply: 'yes', preview: scope.held ?? null });
-    answer(scope, 'yes');
+    answer(scope, false);
+    answer(scope, true);
     expect(mayGo(TASK, letter('Friday?'))).toBe(false);
   });
 
@@ -375,9 +354,9 @@ describe('a task of the owner’s own', () => {
   });
 });
 
-function writes(subChatId: string, wrote: string, isUnread = false): number {
+function writes(subChatId: string, _wrote: string, isUnread = false): number {
   const at = moment();
-  takeBackYeses(subChatId, { wrote, at, isUnread });
+  takeBackYeses(subChatId, { at, isUnread });
   return at;
 }
 
@@ -414,11 +393,10 @@ describe('what the owner writes while a card waits', () => {
   it.each([
     ['home-1', 'what’s the weather?'],
     ['other-1', 'No, wait'],
-    ['sub-chat', 'yes'],
   ])('leaves the card of a sub-agent for words in %s: %s', async (where, wrote) => {
     const helper = helperOf('home');
     await waits(helper);
-    writes(where === 'sub-chat' ? helper.subChatId : where, wrote);
+    writes(where, wrote);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(cards()).toHaveLength(1);
   });
@@ -481,6 +459,7 @@ describe('what the owner writes after a yes', () => {
   it.each([
     ['home-1', 'No, wait, don’t send that'],
     ['home-1', 'thanks!'],
+    ['home-1', 'yes'],
     ['sub-chat', 'niet doen'],
   ])('takes it back, in %s: %s', async (where, wrote) => {
     const helper = helperOf('home');
@@ -497,13 +476,10 @@ describe('what the owner writes after a yes', () => {
     expect(mayGo(helper, letter('Friday?'))).toBe(true);
   });
 
-  it.each([
-    ['home-1', 'yes'],
-    ['other-1', 'No, wait'],
-  ])('leaves it when they wrote in %s: %s', async (where, wrote) => {
+  it('leaves it when they wrote in another chat', async () => {
     const helper = helperOf('home');
     await saidYes(helper);
-    writes(where, wrote);
+    writes('other-1', 'No, wait');
     expect(mayGo(helper, letter('Friday?'))).toBe(true);
   });
 
@@ -556,7 +532,7 @@ describe('what the owner writes after a yes', () => {
   it('leaves it when they typed the words before the yes', async () => {
     const at = moment();
     await saidYes(HOME);
-    takeBackYeses('home-1', { wrote: 'And the weather tomorrow?', at, isUnread: false });
+    takeBackYeses('home-1', { at, isUnread: false });
     expect(mayGo(HOME, letter('Friday?'))).toBe(true);
   });
 

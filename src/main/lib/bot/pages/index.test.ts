@@ -83,7 +83,7 @@ it('carries on after an answer without counting the page that was open already',
   const { id } = await ask('one');
   await over(id, 'needs_you');
   host.now += 60_000;
-  giveAnswer(id, 'The blue one');
+  giveAnswer(id, { text: 'The blue one', isYes: false });
   await over(id, 'done');
   expect(readTrails()[0].pages).toEqual([
     { url: `${SHOP}/inbox`, ms: 1000 },

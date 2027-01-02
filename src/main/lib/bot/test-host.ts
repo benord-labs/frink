@@ -18,7 +18,7 @@ import { homeHost } from './home/host';
 import { readHome } from './home/store';
 import type { MessageSendPayload } from '../socket/client';
 import { botHost } from './host';
-import { readerHost } from './reader';
+import { type Answered, readerHost } from './reader';
 
 export const SHOP = 'https://shop.example';
 
@@ -32,6 +32,8 @@ export type AgentTurn = {
   /** Calls a tool of Frink's own server, the way its process would. */
   call: (name: string, args?: CallToolRequest['params']['arguments']) => Promise<McpToolResult>;
 };
+/** What the reader is given of a chat: words that answer something, or a line the owner wrote. */
+type Heard = Partial<Answered & { cards: Record<string, string>; line: string; said: string[] }>;
 type Agent = (turn: AgentTurn) => Promise<McpToolResult | void>;
 
 export const finishes: Agent = ({ call }) =>
@@ -50,6 +52,14 @@ export class TestHost {
   means: (input: string) => string | null | Promise<string | null> = () => null;
   /** Everything that reader was given, in order. */
   readonly readings: string[] = [];
+  /** The same for what they wrote in the chat. Here the last word counts, and a line of theirs is kept. */
+  hears = ({ owner, cards }: Heard): string | null => {
+    if (!owner) return 'keep';
+    const isYes = /^(yes|ok|always)/i.test(owner.at(-1) ?? '');
+    if (cards) return isYes ? Object.keys(cards).join(', ') : 'none';
+    return isYes ? 'yes' : 'other';
+  };
+  readonly heard: Heard[] = [];
   /** Every page kept open for apps, in order. */
   readonly keptPages: Array<{ isOpen: boolean }> = [];
   /** The computer goes to sleep. */
@@ -133,8 +143,13 @@ export class TestHost {
       briefChanged: () => undefined,
     } satisfies Partial<typeof botHost>);
     readerHost.ask = async (_question, input) => {
-      this.readings.push(input);
-      return this.means(input);
+      if (!input.startsWith('{')) {
+        this.readings.push(input);
+        return this.means(input);
+      }
+      const words: Heard = JSON.parse(input);
+      this.heard.push(words);
+      return this.hears(words);
     };
     forgetShown();
     forgetLimit();
@@ -203,12 +218,13 @@ export class TestHost {
   }
 
   /** The owner, or the bot, writes in its chat. */
-  async say(text: string, role: 'user' | 'assistant' = 'user'): Promise<void> {
+  async say(text: string, role: 'user' | 'assistant' = 'user', startedAt?: number): Promise<void> {
     const parts = [{ type: 'text', text }];
     await appendUserMessage(this.db, this.home().subChatId, {
       id: randomUUID(),
       role,
       parts,
+      metadata: startedAt ? { startedAt } : undefined,
     });
   }
 
