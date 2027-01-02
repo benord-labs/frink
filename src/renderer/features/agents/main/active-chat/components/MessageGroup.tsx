@@ -17,8 +17,9 @@ export const MessageGroup = ({ children, isLastGroup }: Props): ReactElement => 
     if (!groupEl) return;
 
     // Find the actual bubble element (not the wrapper which includes gradient)
-    const bubbleEl = groupEl.querySelector('[data-user-bubble]') as HTMLDivElement | null;
-    if (!bubbleEl) return;
+    const bubbleEl = groupEl.querySelector<HTMLDivElement>('[data-user-bubble]');
+    // A steered message's bubble is inside a reply and never sticks to the top.
+    if (!bubbleEl || bubbleEl.closest('[data-assistant-message-id]')) return;
 
     userMessageRef.current = bubbleEl;
 

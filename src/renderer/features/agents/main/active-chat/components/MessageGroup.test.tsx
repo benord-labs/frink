@@ -34,6 +34,18 @@ describe('MessageGroup', () => {
     expect(screen.getByText('live').style.minHeight).toBe('');
   });
 
+  it('does not take the bubble of a steered message for the one that started the turn', () => {
+    render(
+      <MessageGroup>
+        <div data-assistant-message-id="reply">
+          <div data-user-bubble />
+        </div>
+      </MessageGroup>,
+    );
+    const group = document.querySelector<HTMLElement>('[data-assistant-message-id]')?.parentElement;
+    expect(group?.style.getPropertyValue('--user-message-height')).toBe('');
+  });
+
   // An inline content-visibility would override the :nth-last-child live-tail exemption.
   it('applies content-visibility through the class, never inline', () => {
     render(<MessageGroup isLastGroup>live</MessageGroup>);

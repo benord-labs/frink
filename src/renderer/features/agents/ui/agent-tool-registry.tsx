@@ -30,6 +30,7 @@ import {
   partLifecycleState,
   reRootAtProjectDir,
   stepTitle,
+  toolSearchLabel,
   type ToolMeta,
 } from './tool-registry-shared';
 
@@ -43,7 +44,6 @@ import { hasActiveTransport } from '../../../lib/stores/active-transport-registr
 import type { MessagePart } from '../stores/message-store';
 import { ASK_AGENT_TOOL_ENTRY } from './ask-agent-tool';
 import { SECRET_REQUEST_TOOL_ENTRY } from './secret-request-tool';
-import { STEER_TOOL_ENTRY } from './steer-card';
 import { FLOWS_TOOL_ENTRIES } from './tool-registry-flows';
 import { BROWSER_TOOL_ENTRIES } from './tool-registry-browser';
 import { getEditToolDenialState } from './agent-edit-permission';
@@ -433,13 +433,10 @@ const agentToolRegistryDefinition = {
     },
     subtitle: (part) => {
       if (part.state === 'input-streaming') return '';
-      const query = getStringValue(part.input, 'query');
-      return query.length > 40 ? `${query.slice(0, 37)}...` : query;
+      const label = toolSearchLabel(part.input);
+      return label.length > 40 ? `${label.slice(0, 37)}...` : label;
     },
-    subtitleLong: (part) => {
-      if (part.state === 'input-streaming') return '';
-      return getStringValue(part.input, 'query');
-    },
+    subtitleLong: (part) => (part.state === 'input-streaming' ? '' : toolSearchLabel(part.input)),
     variant: 'simple',
   },
 
@@ -697,7 +694,6 @@ export const AgentToolRegistry = Object.fromEntries(
     agentToolRegistryDefinition,
     FLOWS_TOOL_ENTRIES,
     BROWSER_TOOL_ENTRIES,
-    STEER_TOOL_ENTRY,
     SECRET_REQUEST_TOOL_ENTRY,
     ASK_AGENT_TOOL_ENTRY,
   ].flatMap((table) => Object.entries<ToolMeta>(table)),

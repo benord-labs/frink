@@ -56,12 +56,15 @@ describe('sweepChatArtifacts', () => {
     ]);
   });
 
-  it('gives up copies of sent pictures before anything a chat shows', async () => {
-    const shown = writeFile('livesubchat1', 'old111.full.jpg', 60, 300);
-    const sent = writeFile('livesubchat1', 'new222.attached.jpg', 60, 100);
-    await sweepChatArtifacts({ db, root, capBytes: 70 });
-    expect([existsSync(shown), existsSync(sent)]).toEqual([true, false]);
-  });
+  it.each(['old111.full.jpg', 'old111.steered.jpg'])(
+    'gives up copies of sent pictures before %s, which a chat shows',
+    async (name) => {
+      const shown = writeFile('livesubchat1', name, 60, 300);
+      const sent = writeFile('livesubchat1', 'new222.attached.jpg', 60, 100);
+      await sweepChatArtifacts({ db, root, capBytes: 70 });
+      expect([existsSync(shown), existsSync(sent)]).toEqual([true, false]);
+    },
+  );
 
   it('does nothing when the artifact folder was never created', async () => {
     rmSync(root, { recursive: true, force: true });

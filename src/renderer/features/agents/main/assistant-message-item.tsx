@@ -76,6 +76,7 @@ import {
   MarkdownToggleButton,
 } from '../ui/message-action-buttons';
 import { MessageJsonDisplay } from '../ui/message-json-display';
+import { SteeredMessage } from '../ui/SteeredMessage';
 import { WorkedLabel } from '../ui/WorkedLabel';
 import { WorkLog } from '../ui/WorkLog';
 import { CollapsibleSteps } from '../CollapsibleSteps';
@@ -360,6 +361,9 @@ export const AssistantMessageItem = memo(function AssistantMessageItem({
           </BotReply>
         );
       }
+
+      if (part.type === 'tool-Steer')
+        return <SteeredMessage key={idx} part={part} useReadImage={useReadImageFile} />;
 
       if (isSubagentTaskPart(part)) {
         const nestedTools = part.toolCallId ? nestedToolsMap.get(part.toolCallId) || [] : [];
