@@ -9,6 +9,8 @@ import { filterBuiltinCommands, hiddenInMode } from '@/lib/commands/builtin-comm
 import { commandBadgeLabels } from '@/lib/commands/command-badge-labels';
 import type { SlashCommandOption } from '@/lib/commands/types';
 import { usePendingCommandArguments } from '@/lib/commands/use-pending-command-arguments';
+import { caretMenuPosition } from '@/lib/mentions/caret-menu-position';
+import { useSelectedOptionInView } from '@/lib/mentions/use-selected-option-in-view';
 import type { ChatMode } from '../../../../shared/types/chat-mode';
 import { CommandArgumentsPopover } from './CommandArgumentsPopover';
 import { CommandRowAction } from './CommandRowAction';
@@ -384,21 +386,7 @@ export const AgentsSlashCommand = memo(function AgentsSlashCommand({
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
   }, [isOpen, args.pending, options, selectedIndex, handleSelect, onClose, onEditCommand]);
 
-  // Auto-scroll selected item into view
-  useEffect(() => {
-    if (!isOpen || !dropdownRef.current) return;
-
-    if (selectedIndex === 0) {
-      dropdownRef.current.scrollTo({ top: 0, behavior: 'auto' });
-      return;
-    }
-
-    const elements = dropdownRef.current.querySelectorAll('[data-option-index]');
-    const selectedElement = elements[selectedIndex] as HTMLElement;
-    if (selectedElement) {
-      selectedElement.scrollIntoView({ block: 'nearest' });
-    }
-  }, [selectedIndex, isOpen]);
+  useSelectedOptionInView(dropdownRef, selectedIndex, isOpen);
 
   // Click outside
   useEffect(() => {
@@ -428,50 +416,19 @@ export const AgentsSlashCommand = memo(function AgentsSlashCommand({
     options.length * itemHeight + headersCount * headerHeight + createButtonHeight + 8,
     240, // Slightly taller to accommodate create button
   );
-  const gap = 8;
-
-  // Decide placement like Radix Popover (auto-flip top/bottom)
-  const safeMargin = 10;
-  const caretOffsetBelow = 20;
-  const availableBelow = window.innerHeight - (position.top + caretOffsetBelow) - safeMargin;
-  const availableAbove = position.top - safeMargin;
-
-  // Compute desired placement, but lock it for the duration of the open state
-  if (placementRef.current === null) {
-    const condition1 = availableAbove >= requestedHeight && availableBelow < requestedHeight;
-    const condition2 = availableAbove > availableBelow && availableAbove >= requestedHeight;
-    const shouldPlaceAbove = condition1 || condition2;
-    placementRef.current = shouldPlaceAbove ? 'above' : 'below';
-  }
-  const placeAbove = placementRef.current === 'above';
-
-  // Compute final top based on placement
-  const finalTop = placeAbove ? position.top - gap : position.top + gap + caretOffsetBelow;
-
-  // Slight left bias to better align with '/'
-  const leftOffset = -4;
-  let finalLeft = position.left + leftOffset;
-
-  // Adjust horizontal overflow
-  if (finalLeft + dropdownWidth > window.innerWidth - safeMargin) {
-    finalLeft = window.innerWidth - dropdownWidth - safeMargin;
-  }
-  if (finalLeft < safeMargin) {
-    finalLeft = safeMargin;
-  }
-
-  // Compute actual maxHeight based on available space on the chosen side
-  const computedMaxHeight = Math.max(
-    80,
-    Math.min(requestedHeight, placeAbove ? availableAbove - gap : availableBelow - gap),
-  );
-  const transformY = placeAbove ? 'translateY(-100%)' : 'translateY(0)';
+  const { maxHeight, ...placement } = caretMenuPosition({
+    position,
+    width: dropdownWidth,
+    requestedHeight,
+    leftOffset: -4, // Slight left bias to better align with '/'
+    placementRef,
+  });
 
   if (args.pending) {
     return (
       <CommandArgumentsPopover
         command={args.pending}
-        style={{ top: finalTop, left: finalLeft, width: dropdownWidth, transform: transformY }}
+        style={{ ...placement, width: dropdownWidth }}
         onResolve={(filled) => {
           args.resolve();
           if (filled) onSelect(filled);
@@ -491,11 +448,9 @@ export const AgentsSlashCommand = memo(function AgentsSlashCommand({
       className={`fixed z-99999 overflow-y-auto rounded-[10px] border py-1 text-xs text-popover-foreground shadow-lg [&::-webkit-scrollbar]:hidden ${overlayGlass}`}
       style={
         {
-          top: finalTop,
-          left: finalLeft,
+          ...placement,
           width: `${dropdownWidth}px`,
-          maxHeight: `${computedMaxHeight}px`,
-          transform: transformY,
+          maxHeight: `${maxHeight}px`,
           scrollbarWidth: 'none',
         } as React.CSSProperties
       }

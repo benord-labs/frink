@@ -476,7 +476,6 @@ export const ChatInputArea = memo(function ChatInputArea({
     onSend,
   ]);
 
-  const handlePromptInputSubmit = useAfterWords(subChatId, onSend);
   const handleMentionsEditorSubmit = useAfterWords(subChatId, handleEditorSubmit);
   const handleForceSubmit = useAfterWords(subChatId, onForceSend);
   const handleSendClick = useAfterWords(subChatId, () => {
@@ -665,8 +664,6 @@ export const ChatInputArea = memo(function ChatInputArea({
                 agentsChatComposerShellClass(isDragOver, isFocused),
                 bot && BOT_COMPOSER_CLASS,
               )}
-              maxHeight={200}
-              onSubmit={handlePromptInputSubmit}
               contextItems={
                 taskAttachment.attachedTask ||
                 hasEditorContext ||

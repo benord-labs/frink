@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SEARCH_DEBOUNCE_MS } from './constants';
 
 type ReturnValue = {
   searchQuery: string;
   debouncedQuery: string;
   setSearchQuery: (query: string) => void;
-  clearSearch: () => void;
 };
 
 /**
@@ -24,14 +23,9 @@ export function useSearchDebounce(): ReturnValue {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  const clearSearch = useCallback(() => {
-    setSearchQuery('');
-  }, []);
-
   return {
     searchQuery,
     debouncedQuery,
     setSearchQuery,
-    clearSearch,
   };
 }

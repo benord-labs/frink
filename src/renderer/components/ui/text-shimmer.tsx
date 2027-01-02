@@ -3,7 +3,7 @@
  * chat-title generation line (theme gradient sweep); other callers use `default`.
  */
 import { motion } from 'motion/react';
-import React, { type JSX, useEffect, useMemo, useState } from 'react';
+import React, { type JSX } from 'react';
 import { usePrefersReducedMotion } from '../../hooks/use-prefers-reduced-motion';
 import { cn } from '../../lib/utils';
 
@@ -14,8 +14,6 @@ type TextShimmerProps = {
   as?: React.ElementType;
   className?: string;
   duration?: number;
-  spread?: number;
-  delay?: number;
   variant?: TextShimmerVariant;
 };
 
@@ -24,30 +22,13 @@ function TextShimmerComponent({
   as: Component = 'p',
   className,
   duration = 2,
-  spread = 2,
-  delay = 0,
   variant = 'default',
 }: TextShimmerProps) {
   const prefersReducedMotion = usePrefersReducedMotion();
   // biome-ignore lint/style/useNamingConvention: Renders as a component
   const MotionComponent = motion(Component as keyof JSX.IntrinsicElements);
-  const [shouldAnimate, setShouldAnimate] = useState(delay === 0);
 
-  useEffect(() => {
-    if (delay > 0) {
-      const timer = setTimeout(() => {
-        setShouldAnimate(true);
-      }, delay * 1000);
-      return () => clearTimeout(timer);
-    }
-  }, [delay]);
-
-  const dynamicSpread = useMemo(() => {
-    if (typeof children === 'string') {
-      return children.length * spread;
-    }
-    return 50 * spread;
-  }, [children, spread]);
+  const spread = typeof children === 'string' ? children.length * 2 : 100;
 
   if (prefersReducedMotion) {
     // createElement (not JSX) so a dynamic `ElementType` doesn't infer `children: never` under React 19.
@@ -85,17 +66,15 @@ function TextShimmerComponent({
         className,
       )}
       initial={{ backgroundPosition: '100% center' }}
-      animate={
-        shouldAnimate ? { backgroundPosition: '0% center' } : { backgroundPosition: '100% center' }
-      }
+      animate={{ backgroundPosition: '0% center' }}
       transition={{
-        repeat: shouldAnimate ? Infinity : 0,
+        repeat: Infinity,
         duration,
         ease: 'linear',
       }}
       style={
         {
-          '--spread': `${dynamicSpread}px`,
+          '--spread': `${spread}px`,
           backgroundImage,
         } as React.CSSProperties
       }

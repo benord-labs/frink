@@ -6,7 +6,7 @@ import { ContextItems } from '../components/context-items';
 import type { AgentsMentionsEditorHandle } from '../mentions';
 import { AgentsMentionsEditor } from '../mentions';
 import { agentsChatComposerShellClass } from './chat-composer-shell-classes';
-import { LIMITS, STRINGS } from './new-chat-form-constants';
+import { STRINGS } from './new-chat-form-constants';
 
 type Image = {
   id: string;
@@ -92,8 +92,6 @@ export function EditorSection({
   return (
     <PromptInput
       className={agentsChatComposerShellClass(isDragOver, isFocused)}
-      maxHeight={LIMITS.INPUT_MAX_HEIGHT}
-      onSubmit={onSubmit}
       contextItems={
         <ContextItems
           images={images}

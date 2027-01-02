@@ -22,11 +22,11 @@ type FileTreeKeyboardCallbacks = {
   /** Copy the selected path to internal clipboard */
   onCopy: (path: string) => void;
   /** Expand a folder node */
-  onExpand: (path: string) => void;
+  onExpand?: (path: string) => void;
   /** Collapse a folder node */
-  onCollapse: (path: string) => void;
-  /** Get the expanded state of a folder */
-  isExpanded: (path: string) => boolean;
+  onCollapse?: (path: string) => void;
+  /** Get the expanded state of a folder; without it no key expands or collapses one */
+  isExpanded?: (path: string) => boolean;
   /** Open a file in the editor */
   onOpenFile: (path: string) => void;
   /** Extend selection range (Shift+Arrow) — if provided, enables multi-select */
@@ -170,11 +170,11 @@ export function useFileTreeNavigation(
             return;
           }
           case 'ArrowRight': {
-            if (selectedNode?.type !== 'folder') return;
+            if (!isExpanded || selectedNode?.type !== 'folder') return;
             e.preventDefault();
             e.stopPropagation();
             if (!isExpanded(selectedNode.path)) {
-              onExpand(selectedNode.path);
+              onExpand?.(selectedNode.path);
             } else {
               const childIndex = currentIndex + 1;
               if (childIndex < visiblePaths.length) {
@@ -184,11 +184,11 @@ export function useFileTreeNavigation(
             return;
           }
           case 'ArrowLeft': {
-            if (!selectedNode) return;
+            if (!isExpanded || !selectedNode) return;
             e.preventDefault();
             e.stopPropagation();
             if (selectedNode.type === 'folder' && isExpanded(selectedNode.path)) {
-              onCollapse(selectedNode.path);
+              onCollapse?.(selectedNode.path);
             } else {
               const parentPath = selectedNode.path.includes('/')
                 ? selectedNode.path.slice(0, selectedNode.path.lastIndexOf('/'))
@@ -206,12 +206,8 @@ export function useFileTreeNavigation(
             e.stopPropagation();
             if (selectedNode.type === 'file') {
               onOpenFile(selectedNode.path);
-            } else {
-              if (isExpanded(selectedNode.path)) {
-                onCollapse(selectedNode.path);
-              } else {
-                onExpand(selectedNode.path);
-              }
+            } else if (isExpanded) {
+              (isExpanded(selectedNode.path) ? onCollapse : onExpand)?.(selectedNode.path);
             }
             return;
           }
@@ -237,11 +233,12 @@ export function useFileTreeNavigation(
     ],
   );
 
+  // No dependency list: the container can be replaced while every callback stays the same.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     container.addEventListener('keydown', handleKeyDown);
     return () => container.removeEventListener('keydown', handleKeyDown);
-  }, [containerRef, handleKeyDown]);
+  });
 }

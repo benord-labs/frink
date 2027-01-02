@@ -24,18 +24,16 @@ type StageRunListProps = {
   flowId: string;
   batchId: string;
   stageId: string;
-  selectedRunId?: string | null;
   onRunSelect?: (run: BatchStageRunRow, index: number) => void;
 };
 
 type RunRowProps = {
   run: BatchStageRunRow;
   index: number;
-  isSelected: boolean;
   onSelect: () => void;
 };
 
-function RunRow({ run, index, isSelected, onSelect }: RunRowProps): ReactElement {
+function RunRow({ run, index, onSelect }: RunRowProps): ReactElement {
   const { showDialog, requestNav, confirmNav, cancelNav } = useDirtyNavGuard();
   const label = deriveRunLabel(run.trigger_context, index);
   const status = runDisplayStatus(run);
@@ -45,17 +43,12 @@ function RunRow({ run, index, isSelected, onSelect }: RunRowProps): ReactElement
       : null;
 
   return (
-    <li
-      className={cn(
-        'flex items-center gap-2.5 px-4 py-2.5 border-b border-border/20 last:border-0 cursor-pointer transition-colors',
-        isSelected ? 'bg-primary/6' : 'hover:bg-muted/30',
-      )}
-    >
+    <li className="flex items-center gap-2.5 px-4 py-2.5 border-b border-border/20 last:border-0 cursor-pointer transition-colors hover:bg-muted/30">
       <Button
         variant="ghost"
         className="flex h-auto flex-1 justify-start gap-2.5 min-w-0 p-0 text-left font-normal hover:bg-transparent"
         onClick={onSelect}
-        aria-pressed={isSelected}
+        aria-pressed={false}
         aria-label={`Run: ${label}`}
       >
         <FlowRunStatusIcon status={status.icon} size="md" labelled={false} />
@@ -103,7 +96,6 @@ export function StageRunList({
   flowId,
   batchId,
   stageId,
-  selectedRunId,
   onRunSelect,
 }: StageRunListProps): ReactElement {
   const [offset, setOffset] = useState(0);
@@ -154,7 +146,6 @@ export function StageRunList({
             key={run.id}
             run={run}
             index={offset + i}
-            isSelected={run.id === selectedRunId}
             onSelect={() => onRunSelect?.(run, offset + i)}
           />
         ))}

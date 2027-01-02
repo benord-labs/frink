@@ -44,8 +44,6 @@ type TerminalTabProps = {
   canCloseOthers: boolean;
   /** This session is shown in one of the two split columns */
   showSplitPaneIndicator?: boolean;
-  /** Use smaller text size for widget mode */
-  small?: boolean;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onCloseOthers: () => void;
@@ -69,7 +67,6 @@ const TerminalTab = memo(
       hasTabsToRight,
       canCloseOthers,
       showSplitPaneIndicator,
-      small,
       onSelect,
       onClose,
       onCloseOthers,
@@ -216,10 +213,7 @@ const TerminalTab = memo(
                   onBlur={handleBlur}
                   onClick={(e) => e.stopPropagation()}
                   aria-label={`Rename ${terminal.name}`}
-                  className={cn(
-                    'relative z-0 text-left flex-1 min-w-0 pr-1 bg-transparent outline-hidden border-none',
-                    small ? 'text-xs' : 'text-sm',
-                  )}
+                  className="relative z-0 text-left flex-1 min-w-0 pr-1 bg-transparent outline-hidden border-none text-sm"
                 />
               ) : (
                 <span
@@ -237,7 +231,7 @@ const TerminalTab = memo(
                   title="Shown in split view"
                   aria-hidden
                 >
-                  <Columns2 className={small ? 'h-2.5 w-2.5' : 'h-3 w-3'} strokeWidth={2} />
+                  <Columns2 className="h-3 w-3" strokeWidth={2} />
                 </span>
               )}
 
@@ -300,15 +294,11 @@ const TerminalTab = memo(
   }),
 );
 
-type TerminalTabsProps = {
+export type TerminalTabsProps = {
   terminals: readonly TerminalInstance[];
   activeTerminalId: string | null;
   cwds: Record<string, string>;
   initialCwd: string;
-  /** Hide the plus button (when it's rendered externally) */
-  hidePlusButton?: boolean;
-  /** Use smaller text size for widget mode */
-  small?: boolean;
   onSelectTerminal: (id: string) => void;
   onCloseTerminal: (id: string) => void;
   onCloseOtherTerminals: (id: string) => void;
@@ -332,8 +322,6 @@ export const TerminalTabs = memo(function TerminalTabs({
   activeTerminalId,
   cwds,
   initialCwd,
-  hidePlusButton = false,
-  small = false,
   onSelectTerminal,
   onCloseTerminal,
   onCloseOtherTerminals,
@@ -506,7 +494,7 @@ export const TerminalTabs = memo(function TerminalTabs({
         role="tablist"
         className={cn(
           'flex items-center px-1 py-1 -my-1 gap-1 flex-1 min-w-0 overflow-x-auto scrollbar-hide',
-          !hidePlusButton && (onAddSplitPane ? 'pr-17' : 'pr-12'),
+          onAddSplitPane ? 'pr-17' : 'pr-12',
         )}
         style={{
           // @ts-expect-error - WebKit-specific property for Electron
@@ -550,7 +538,6 @@ export const TerminalTabs = memo(function TerminalTabs({
               hasTabsToRight={hasTabsToRight}
               canCloseOthers={canCloseOthers}
               showSplitPaneIndicator={showSplitPaneIndicator}
-              small={small}
               onSelect={onSelectTerminal}
               onClose={handleTabClose}
               onCloseOthers={() => onCloseOtherTerminals(terminal.id)}
@@ -571,51 +558,49 @@ export const TerminalTabs = memo(function TerminalTabs({
       </div>
 
       {/* Split + new — absolute right (VS Code–style cluster) */}
-      {!hidePlusButton && (
-        <div
-          className="absolute right-0 top-0 bottom-0 z-20 flex items-center"
-          style={{
-            // @ts-expect-error - WebKit-specific property for Electron
-            // biome-ignore lint/style/useNamingConvention: WebKit CSS property name
-            WebkitAppRegion: 'no-drag',
-          }}
-        >
-          <div className="h-full w-7 bg-linear-to-r from-transparent to-card" />
-          <div className="flex h-full items-center gap-0.5 bg-transparent pr-1">
-            {onAddSplitPane && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    type="button"
-                    onClick={onAddSplitPane}
-                    className="touch-target-h6 rounded-md transition-[background-color,transform] duration-150 ease-out active:scale-[0.97]"
-                    aria-label="Split terminal"
-                  >
-                    <Columns2 className="h-3.5 w-3.5" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">Split terminal</TooltipContent>
-              </Tooltip>
-            )}
+      <div
+        className="absolute right-0 top-0 bottom-0 z-20 flex items-center"
+        style={{
+          // @ts-expect-error - WebKit-specific property for Electron
+          // biome-ignore lint/style/useNamingConvention: WebKit CSS property name
+          WebkitAppRegion: 'no-drag',
+        }}
+      >
+        <div className="h-full w-7 bg-linear-to-r from-transparent to-card" />
+        <div className="flex h-full items-center gap-0.5 bg-transparent pr-1">
+          {onAddSplitPane && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon"
-                  onClick={onCreateTerminal}
-                  className="touch-target-h6 transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] rounded-md"
-                  aria-label="New terminal"
+                  type="button"
+                  onClick={onAddSplitPane}
+                  className="touch-target-h6 rounded-md transition-[background-color,transform] duration-150 ease-out active:scale-[0.97]"
+                  aria-label="Split terminal"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Columns2 className="h-3.5 w-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">New terminal</TooltipContent>
+              <TooltipContent side="bottom">Split terminal</TooltipContent>
             </Tooltip>
-          </div>
+          )}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onCreateTerminal}
+                className="touch-target-h6 transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] rounded-md"
+                aria-label="New terminal"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">New terminal</TooltipContent>
+          </Tooltip>
         </div>
-      )}
+      </div>
     </div>
   );
 });

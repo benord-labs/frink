@@ -16,7 +16,6 @@ type RenameDialogProps = {
   onCloseAutoFocus?: (event: Event) => void;
   onSave: (name: string) => Promise<void>;
   currentName: string;
-  isLoading?: boolean;
   title?: string;
   placeholder?: string;
 };
@@ -27,7 +26,6 @@ export function RenameDialog({
   onCloseAutoFocus,
   onSave,
   currentName,
-  isLoading = false,
   title = 'Rename',
   placeholder = 'Name',
 }: RenameDialogProps) {
@@ -84,27 +82,22 @@ export function RenameDialog({
             onFocus={(e) => e.target.select()}
             placeholder={placeholder}
             size="lg"
-            disabled={isSaving || isLoading}
+            disabled={isSaving}
             autoFocus
           />
         </CanvasDialogBody>
 
         <CanvasDialogFooter>
-          <Button
-            onClick={onClose}
-            variant="ghost"
-            disabled={isSaving || isLoading}
-            className="rounded-md"
-          >
+          <Button onClick={onClose} variant="ghost" disabled={isSaving} className="rounded-md">
             Cancel
           </Button>
           <Button
             onClick={handleSave}
             variant="primary"
-            disabled={isUnchanged || isSaving || isLoading}
+            disabled={isUnchanged || isSaving}
             className="rounded-md"
           >
-            {isSaving || isLoading ? 'Saving...' : 'Save'}
+            {isSaving ? 'Saving...' : 'Save'}
           </Button>
         </CanvasDialogFooter>
       </CanvasDialogContent>

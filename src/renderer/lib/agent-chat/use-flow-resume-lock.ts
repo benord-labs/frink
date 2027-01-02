@@ -17,7 +17,6 @@ import { toast } from 'sonner';
  */
 export function useFlowResumeLock(
   flowRunId: string,
-  subChatId: string,
   isTurnActive: boolean,
   readChat: () => { status?: string } | undefined,
 ) {

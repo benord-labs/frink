@@ -6,35 +6,19 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { SendToChatButton } from './SendToChatButton';
 import { TerminalModeSwitcher } from './terminal-mode-switcher';
-import { TerminalTabs } from './terminal-tabs';
+import { TerminalTabs, type TerminalTabsProps } from './terminal-tabs';
 import type { TerminalInstance } from './types';
 
-type TerminalPanelHeaderProps = {
+type TerminalPanelHeaderProps = Omit<TerminalTabsProps, 'cwds'> & {
   /** 'side' for right sidebar, 'bottom' for bottom panel */
   orientation: 'side' | 'bottom';
   chatId: string;
   /** The pane Send to chat reads (the one with keyboard focus). */
   targetTerminal: TerminalInstance | null;
   closePanel: () => void;
-  terminals: TerminalInstance[];
-  activeTerminalId: string | null;
-  terminalCwds: Record<string, string>;
-  initialCwd: string;
-  onSelectTerminal: (id: string) => void;
-  onCloseTerminal: (id: string) => void;
-  onCloseOtherTerminals: (id: string) => void;
-  onCloseTerminalsToRight: (id: string) => void;
-  onCreateTerminal: () => void;
-  onRenameTerminal: (id: string, name: string) => void;
+  terminalCwds: TerminalTabsProps['cwds'];
   /** Hide the mode switcher (e.g. new-chat has no sidebar counterpart) */
   hideModeSwitcher?: boolean;
-  /** Multi-pane strip — tab split indicators when true. */
-  terminalSplitEnabled?: boolean;
-  onAddSplitPane?: () => void;
-  /** Session ids in the horizontal strip (tab chrome). */
-  splitPaneTerminalIds?: readonly string[];
-  keyboardFocusTerminalId?: string | null;
-  onCloseSplitGroup?: () => void;
 };
 
 /**

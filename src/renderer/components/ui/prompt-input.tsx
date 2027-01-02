@@ -1,74 +1,18 @@
 import type React from 'react';
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext } from 'react';
 import { cn } from '../../lib/utils';
 
-type PromptInputContextType = {
-  isLoading: boolean;
-  value: string;
-  setValue: (_value: string) => void;
-  maxHeight: number | string;
-  onSubmit?: () => void;
-  disabled?: boolean;
-  contextItems?: React.ReactNode;
-};
-
-const PromptInputContext = createContext<PromptInputContextType>({
-  isLoading: false,
-  value: '',
-  setValue: () => {},
-  maxHeight: 240,
-  onSubmit: undefined,
-  disabled: false,
-  contextItems: null,
-});
-
-function usePromptInput() {
-  const context = useContext(PromptInputContext);
-  if (!context) {
-    throw new Error('usePromptInput must be used within a PromptInput');
-  }
-  return context;
-}
+const PromptInputContext = createContext<React.ReactNode>(null);
 
 type PromptInputProps = {
-  isLoading?: boolean;
-  value?: string;
-  onValueChange?: (_value: string) => void;
-  maxHeight?: number | string;
-  onSubmit?: () => void;
   children: React.ReactNode;
   className?: string;
   contextItems?: React.ReactNode;
 };
 
-function PromptInput({
-  className,
-  isLoading = false,
-  maxHeight = 240,
-  value,
-  onValueChange,
-  onSubmit,
-  children,
-  contextItems,
-}: PromptInputProps) {
-  const [internalValue, setInternalValue] = useState(value || '');
-
-  const handleChange = (newValue: string) => {
-    setInternalValue(newValue);
-    onValueChange?.(newValue);
-  };
-
+function PromptInput({ className, children, contextItems }: PromptInputProps) {
   return (
-    <PromptInputContext.Provider
-      value={{
-        isLoading,
-        value: value ?? internalValue,
-        setValue: onValueChange ?? handleChange,
-        maxHeight,
-        onSubmit,
-        contextItems,
-      }}
-    >
+    <PromptInputContext.Provider value={contextItems}>
       <div className={cn('flex flex-col gap-2', className)}>{children}</div>
     </PromptInputContext.Provider>
   );
@@ -86,11 +30,7 @@ function PromptInputActions({ children, className, ...props }: PromptInputAction
 
 // Used for displaying context items (components, shapes, etc.) that are added to the chat context
 function PromptInputContextItems() {
-  const { contextItems } = usePromptInput();
-
-  if (!contextItems) return null;
-
-  return <>{contextItems}</>;
+  return <>{useContext(PromptInputContext)}</>;
 }
 
 export { PromptInput, PromptInputActions, PromptInputContextItems };

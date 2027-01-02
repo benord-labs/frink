@@ -104,7 +104,6 @@ export function ResizableSidebar({
   className = '',
   initialWidth = 0,
   exitWidth = 0,
-  dataAttributes,
   disableClickToClose = false,
   showResizeTooltip = false,
   style,
@@ -139,16 +138,6 @@ export function ResizableSidebar({
 
   const resizeHandleStyle = useMemo(() => calculateResizeHandleStyle(side), [side]);
   const extendedHoverAreaStyle = useMemo(() => calculateExtendedHoverAreaStyle(side), [side]);
-
-  const dataProps = useMemo(
-    () =>
-      dataAttributes
-        ? Object.fromEntries(
-            Object.entries(dataAttributes).map(([key, value]) => [`data-${key}`, value]),
-          )
-        : {},
-    [dataAttributes],
-  );
 
   const paneTier = minWidth <= PANE_NARROW_PANEL_MAX_MIN_WIDTH ? 'narrow' : 'wide';
   const paneTierClass = paneTier === 'narrow' ? PANE_NARROW_PANEL_CLASS : PANE_WIDE_PANEL_CLASS;
@@ -214,7 +203,6 @@ export function ResizableSidebar({
         inert={collapsedPreserve ? true : undefined}
         aria-hidden={collapsedPreserve ? true : undefined}
         data-pane-panel={isOpen ? paneTier : undefined}
-        {...dataProps}
         data-testid="preserved-child-shell"
       >
         {sidebarChrome}
@@ -257,7 +245,6 @@ export function ResizableSidebar({
           )}
           style={{ minWidth, overflow: 'hidden', ...style }}
           data-pane-panel={paneTier}
-          {...dataProps}
         >
           {sidebarChrome}
         </motion.div>

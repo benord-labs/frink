@@ -144,11 +144,6 @@ function useBatchHighlight(
 
   // Create stable key from lines content to detect changes
   // Only compute when NOT streaming to avoid expensive join during animation
-  const _linesKey = useMemo(
-    () => (isStreaming ? '' : lines.map((l) => l.content).join('\n')),
-    [lines, isStreaming],
-  );
-
   useEffect(() => {
     // Skip highlighting during streaming - show plain text for better FPS
     if (isStreaming) {
@@ -226,7 +221,6 @@ const EditCard = memo(function EditCard({
   const isInputStreaming = part.state === 'input-streaming' && isActivelyStreaming;
 
   const filePath = getStringProperty(part.input, 'file_path');
-  const _oldString = getStringProperty(part.input, 'old_string');
   const newString = getStringProperty(part.input, 'new_string');
 
   // For Write mode, content is in input.content
@@ -318,16 +312,6 @@ const EditCard = memo(function EditCard({
     }
   }, [isOutputExpanded, isPending, isInputStreaming]);
 
-  const _handleHeaderKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        handleHeaderClick();
-      }
-    },
-    [handleHeaderClick],
-  );
-
   const handleFilenameKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -341,16 +325,6 @@ const EditCard = memo(function EditCard({
       }
     },
     [getEditorOpenInput, openFile, displayPath, handleOpenInDiff],
-  );
-
-  const _handleContentKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        handleContentClick();
-      }
-    },
-    [handleContentClick],
   );
 
   // Get file icon component and language

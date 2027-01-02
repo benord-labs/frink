@@ -111,26 +111,17 @@ export function createTerminalInstance(
 ): XtermInstance {
   const { initialTheme, isDark = true, onFileLinkClick, onUrlClick } = options;
 
-  // Debug: Check container dimensions
-  const _rect = container.getBoundingClientRect();
-
   // Use provided theme, or get theme based on isDark
   const theme = initialTheme ?? getTerminalTheme(isDark);
   const terminalOptions = { ...TERMINAL_OPTIONS, theme };
   const xterm = new XTerm(terminalOptions);
   xterm.open(container);
 
-  // Debug: Check _renderService after open
-  const _core = (xterm as unknown as { _core?: { _renderService?: unknown } })._core;
   const fitAddon = new FitAddon();
   xterm.loadAddon(fitAddon);
   const serializeAddon = new SerializeAddon();
   xterm.loadAddon(serializeAddon);
   const renderer = loadRenderer(xterm);
-
-  // Debug: Check dimensions after renderer
-  const _coreAfter = (xterm as unknown as { _core?: { _renderService?: { dimensions?: unknown } } })
-    ._core;
   const cleanupQuerySuppression = suppressQueryResponses(xterm);
 
   // 7. Set up URL link provider using official WebLinksAddon

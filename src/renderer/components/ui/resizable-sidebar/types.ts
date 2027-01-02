@@ -18,7 +18,6 @@ export type ResizableSidebarProps = {
   className?: string;
   initialWidth?: number | string;
   exitWidth?: number | string;
-  dataAttributes?: Record<string, string | boolean>;
   disableClickToClose?: boolean;
   showResizeTooltip?: boolean;
   style?: CSSProperties;

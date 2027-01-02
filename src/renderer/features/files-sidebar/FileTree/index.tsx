@@ -99,8 +99,6 @@ type Props = {
   onPasteIntoFolder?: (targetFolder: string) => void;
   /** Whether internal file-tree clipboard currently has a copied item */
   hasCopiedItem?: boolean;
-  /** Whether an inline input is currently active (exposed for keyboard hook) */
-  isCreating?: boolean;
   /**
    * When `true` (default), FileTree renders its own DndContext + DragOverlay.
    * Set to `false` when a parent component provides a shared DndContext
