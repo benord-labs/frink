@@ -617,6 +617,7 @@ describe('forkMutationResultToSidebarItem', () => {
       prNumber: null,
       taskId: null,
       provider: 'claude-code',
+      isTemporary: false,
       batchId: null,
       worktreeHistory: null,
       subChats: [],

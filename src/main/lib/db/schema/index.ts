@@ -90,6 +90,8 @@ export const chats = sqliteTable(
       onDelete: 'set null', // Stamped at creation; a deleted login leaves NULL and blocks the chat.
     }),
     provider: text('provider').notNull().default('claude-code'), // Stamped at creation; never changes.
+    // Chosen at creation: Frink deletes the chat a day after its last message.
+    isTemporary: integer('is_temporary', { mode: 'boolean' }).notNull().default(false),
   },
   (table) => [index('chats_worktree_path_idx').on(table.worktreePath)],
 );
@@ -214,21 +216,6 @@ export const backfillProgress = sqliteTable('_backfill_progress', {
 // Permissions overhaul ticket 06: rule-string storage for the v2 dispatcher.
 // One row per rule. Rule strings are claude-code grammar (`Bash(git push:*)`,
 // `Edit(src/**)`, `mcp__shortcut__*`). Local-only.
-export const userPermissionRules = sqliteTable(
-  'user_permission_rules',
-  {
-    id: text('id')
-      .primaryKey()
-      .$defaultFn(() => createId()),
-    ruleString: text('rule_string').notNull(),
-    ruleType: text('rule_type').notNull(), // 'allow' | 'deny' | 'ask' (CHECK in migration SQL)
-    createdAt: integer('created_at', { mode: 'timestamp' })
-      .notNull()
-      .$defaultFn(() => new Date()),
-  },
-  (table) => [uniqueIndex('upr_unique_idx').on(table.ruleString, table.ruleType)],
-);
-
 export const projectPermissionRules = sqliteTable(
   'project_permission_rules',
   {
@@ -645,8 +632,6 @@ export type ClaudeCodeCredential = typeof claudeCodeCredentials.$inferSelect;
 export type NewClaudeCodeCredential = typeof claudeCodeCredentials.$inferInsert;
 export type BackfillProgress = typeof backfillProgress.$inferSelect;
 export type NewBackfillProgress = typeof backfillProgress.$inferInsert;
-export type UserPermissionRule = typeof userPermissionRules.$inferSelect;
-export type NewUserPermissionRule = typeof userPermissionRules.$inferInsert;
 export type ProjectPermissionRule = typeof projectPermissionRules.$inferSelect;
 export type NewProjectPermissionRule = typeof projectPermissionRules.$inferInsert;
 export type Flow = typeof flows.$inferSelect;
@@ -675,4 +660,5 @@ export type ProjectAgent = typeof projectAgents.$inferSelect;
 export type NewProjectAgent = typeof projectAgents.$inferInsert;
 export { appPreferences } from './app-preferences';
 export { pluginInstallations } from './plugin-installations';
+export { type UserPermissionRule, userPermissionRules } from './permission-rules';
 export { integrations, integrationWebhooks } from './webhook-ingress';

@@ -92,6 +92,7 @@ export function initDatabase() {
     // no-op without rebuilding via 0006 are missing the column. Affects task-executor
     // createChat and any other path that writes taskId.)
     ensureChatsTaskIdColumn(sqlite);
+    ensureChatsTemporaryColumn(sqlite);
 
     // Defensive: ensure project_ai_accounts and the projects.description column exist
     // (migration 0066, project localization milestone).
@@ -173,6 +174,14 @@ function ensureChatsTaskIdColumn(dbInstance: NodeSqliteDatabase): void {
   if (!cols.some((r) => r.name === 'task_id')) {
     dbInstance.exec('ALTER TABLE chats ADD COLUMN task_id TEXT');
   }
+}
+
+/** Adds migration 0130's column on a machine whose journal skipped it: every chat read names it. */
+export function ensureChatsTemporaryColumn(dbInstance: NodeSqliteDatabase): void {
+  // SAFETY: table_info names every column it lists.
+  const columns = dbInstance.prepare('PRAGMA table_info(chats)').all() as { name: string }[];
+  if (columns.some(({ name }) => name === 'is_temporary')) return;
+  dbInstance.exec('ALTER TABLE chats ADD COLUMN is_temporary integer DEFAULT false NOT NULL');
 }
 
 /**

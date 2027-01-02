@@ -195,6 +195,7 @@ export function NewChatForm({
   });
   const [staging] = useState(createNewChatStaging);
   const { workMode, setWorkMode } = useEffectiveWorkModeForPane(splitPaneIndex);
+  const [isTemporary, setIsTemporary] = useState(false);
   const [selectedWorktreePath, setSelectedWorktreePath] = useAtom(newChatWorktreePathAtom);
 
   // New chat intentionally omits SplitPaneBranchBarHeightSync for its distinct column layout.
@@ -343,7 +344,6 @@ export function NewChatForm({
 
   const createChatMutation = trpc.chats.create.useMutation({
     onSuccess: async (data, variables) => {
-      // Link task to chat if present
       if (variables.taskId) {
         await taskAttachment.linkTaskToChat(variables.taskId, data.id);
       }
@@ -356,6 +356,7 @@ export function NewChatForm({
       clearCurrentDraft();
       rotateSubChatId();
       newChatAccount.clearPick();
+      setIsTemporary(false);
       appStore.set(newChatWorktreePathAtom, null);
       appStore.set(pendingNewChatTextAtom, null);
       appStore.set(codeSelectionContextAtomFamily(NEW_CHAT_PANE), null);
@@ -377,7 +378,6 @@ export function NewChatForm({
       scaffoldedProjectIdRef.current = null;
       isSendingRef.current = false;
 
-      // Hand the pane's panels to the new chat, then drop the sentinel's stored state
       cleanupSentinelState(terminalId, data.id);
     },
     onError: (error) => {
@@ -414,7 +414,6 @@ export function NewChatForm({
     // Prepend attached task message if present
     const taskToLink = taskAttachment.prependTaskMessage();
 
-    // Get value from uncontrolled editor
     let message: string = editorRef.current?.getValue() || '';
 
     // Allow send if there's text, images, pasted text files, code selection, or attached task
@@ -522,7 +521,6 @@ export function NewChatForm({
       }
     }
 
-    // Create chat with the selected or freshly-scaffolded project, branch, message, and task ID
     staging.capture();
     createChatMutation.mutate({
       projectId,
@@ -546,12 +544,13 @@ export function NewChatForm({
       accountId: pickedAccountId,
       subChatId,
       chatId: newChatId,
+      isTemporary,
     });
-    // Editor, images, pasted texts, and attached task are cleared in onSuccess callback
   }, [
     isUploading,
     subChatId,
     newChatId,
+    isTemporary,
     taskAttachment,
     selectedProject,
     localProjectPath,
@@ -632,7 +631,6 @@ export function NewChatForm({
     [chatMode, setChatMode, editorHandlers, selectedProject],
   );
 
-  // Container click handler
   const handleContainerClick = useCallback((e: React.MouseEvent) => {
     const { target } = e;
     // Portaled popovers (e.g. the project picker) bubble clicks through React but sit outside the DOM.
@@ -692,6 +690,8 @@ export function NewChatForm({
             projectId={validatedProject?.id}
             splitPaneIndex={splitPaneIndex}
             projectPath={localProjectPath}
+            isTemporary={isTemporary}
+            onTemporaryChange={setIsTemporary}
           />
 
           <div className="flex flex-1 items-center justify-center overflow-y-auto relative">

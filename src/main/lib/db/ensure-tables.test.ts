@@ -4,6 +4,7 @@ import { ENSURE_CHAT_FOLDER_TABLES } from './ensure-chat-folders';
 import {
   ensureBotPagesTable,
   ensureChatLinkedProjectsTable,
+  ensureChatsTemporaryColumn,
   ensureLimitWaitsTable,
   ensureOpenTurnsTable,
   ensureSubAgentsTable,
@@ -47,6 +48,15 @@ describe('ensured tables', () => {
 
     expect(tableDefinition(sqlite, table)).toEqual(migrated);
     expect(migrated[2]).toHaveLength(indexes);
+  });
+
+  it('adds the temporary column to chats as migrated, and is safe to run twice', () => {
+    const sqlite = freshDb().$client;
+    const migrated = tableDefinition(sqlite, 'chats');
+    sqlite.exec('ALTER TABLE chats DROP COLUMN is_temporary');
+    ensureChatsTemporaryColumn(sqlite);
+    ensureChatsTemporaryColumn(sqlite);
+    expect(tableDefinition(sqlite, 'chats')).toEqual(migrated);
   });
 
   it('adds what a bot_jobs table made by an earlier build lacks, and keeps its rows', () => {

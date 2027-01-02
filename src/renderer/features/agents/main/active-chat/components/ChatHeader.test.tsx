@@ -79,6 +79,7 @@ const baseProps = (): React.ComponentProps<typeof ChatHeader> => ({
   diffStats: { isLoading: false, hasChanges: false },
   isArchived: false,
   taskId: null,
+  isTemporary: false,
   onBackToChats: vi.fn(),
   onOpenDiff: vi.fn(),
   onOpenTerminal: vi.fn(),
@@ -114,6 +115,11 @@ describe('ChatHeader', () => {
     // Its word yields to an icon square in a tight header but stays readable to screen readers.
     expect(getByText('Task')).toHaveClass('@max-[26rem]/pane-header:sr-only');
     expect(getByText('Task').parentElement).toHaveAttribute('title', 'Work Queue task');
+  });
+
+  it('says a temporary chat is one', () => {
+    const { getByText } = render(<ChatHeader {...baseProps()} isTemporary />);
+    expect(getByText('Temporary')).toBeInTheDocument();
   });
 
   // Electron drag regions never deliver mouse events to the DOM, so a click on an inactive pane's

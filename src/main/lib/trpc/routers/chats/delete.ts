@@ -23,6 +23,9 @@ import { publicProcedure, router } from '../../index';
 import { mapLocalChatResponse } from './map-chat-response';
 import { tearDownChatWorktree } from './teardown-worktree';
 
+/** `keepWorktree` leaves the chat's folder and branch on disk. */
+const DeleteInput = z.object({ id: z.string(), keepWorktree: z.boolean().optional() });
+
 /** The tabs of these chats; empty when they cannot be read. */
 async function listSubChatIds(
   db: ReturnType<typeof getDatabase>,
@@ -43,7 +46,7 @@ async function listSubChatIds(
  * runs in the background using local git tooling (sibling check via the local repo).
  */
 export const deleteRouter = router({
-  delete: publicProcedure.input(z.object({ id: z.string() })).mutation(async ({ input }) => {
+  delete: publicProcedure.input(DeleteInput).mutation(async ({ input }) => {
     const db = getDatabase();
 
     const chat = await getChatByIdLocal(db, input.id).catch((error) => {
@@ -88,7 +91,7 @@ export const deleteRouter = router({
     void (async () => {
       await Promise.all(chatIds.map((id) => terminalManager.killByWorkspaceId(id).catch(() => {})));
       await removeSubChatArtifacts(subChatIds).catch(() => {});
-      await tearDownChatWorktree(db, chat);
+      if (!input.keepWorktree) await tearDownChatWorktree(db, chat);
     })();
 
     trackWorkspaceDeleted(input.id);

@@ -16,7 +16,7 @@ These go to PostHog and answer questions like "how many installs opened Frink th
 | `account_connect_failed` | Frink can't connect an AI account, or you leave the connect page or the sign-in without finishing | Which agent it is, and one of these reasons: not installed, not signed in, access denied, couldn't read the sign-in or start the agent bundled inside Frink, cancelled, or unknown. Each agent sends each reason at most once per launch |
 | `project_opened` | You add or open a project | The project's local id, and whether it has a git remote (yes or no) |
 | `workspace_created` | A chat is created in a project | The chat's and project's local ids, and whether it uses a worktree |
-| `workspace_archived`, `workspace_deleted` | You archive or delete a chat | The chat's local id |
+| `workspace_archived`, `workspace_deleted` | You archive or delete a chat, or Frink deletes a temporary chat | The chat's local id |
 | `message_sent` | You send a message, including the one that starts a chat | The sub-chat's local id, the message's length in characters, the chat mode, and whether the message started the chat |
 | `reply_finished` | Your AI finishes a reply in a chat. A reply you stop, one that fails, and one inside a Flow run are not counted | The sub-chat's local id |
 | `pr_created` | A chat's reply links a new GitHub pull request | The chat's local id and the pull request number |

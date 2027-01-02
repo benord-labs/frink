@@ -29,6 +29,11 @@ export const STRINGS = {
   BUTTON_SETTINGS: 'Settings',
   BUTTON_DISMISS: 'Dismiss',
 
+  // Temporary chats
+  TEMPORARY_LABEL: 'Temporary',
+  TEMPORARY_HINT:
+    "Deleted a day after its last message, unless it's pinned or has code you haven't pushed.",
+
   // Mode labels
   MODE_AGENT: 'Agent',
   MODE_PLAN: 'Plan',

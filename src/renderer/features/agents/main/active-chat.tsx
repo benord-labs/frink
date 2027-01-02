@@ -2235,6 +2235,7 @@ export const ChatView = memo(function ChatView({
                 diffStats={diffStats}
                 isArchived={isArchived}
                 taskId={agentChat?.taskId ?? null}
+                isTemporary={agentChat?.isTemporary ?? false}
                 onBackToChats={onBackToChats ?? (() => {})}
                 onOpenDiff={onOpenDiff ?? (() => {})}
                 onOpenTerminal={onOpenTerminal ?? (() => {})}
